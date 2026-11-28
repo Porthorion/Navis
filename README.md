@@ -113,7 +113,7 @@ The iOS build is not on the App Store yet; App Store distribution is coming soon
 - A download deleted in the Files app is dropped from your downloads at the next launch rather than downloaded again; remove downloads inside Navis.
 - On the narrowest phones (iPhone SE and mini) the Now Playing transport buttons stay at 40 pt.
 - Fast Seeking, notifications and background library sync are not available.
-- CarPlay, Shortcuts, widgets and Live Activities, an output device button and share links are planned for 1.6.
+- CarPlay, widgets and Live Activities, an output device button and share links are planned for 1.6.
 - Siri plays music from your library ("Play a song, album, artist or playlist in Navis") from 1.5.3.
 
 Open work is tracked in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
@@ -150,7 +150,7 @@ flutter run           # on a connected device or desktop
 
 Bug reports and ideas are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-Pull requests are invited after an issue: open one first, and a maintainer will say whether and how to send a patch (see [CONTRIBUTING.md](CONTRIBUTING.md)). Invited pull requests target `dev`, and `./tool/check.sh` must pass.
+Pull requests are invited after an issue: open one first, and a maintainer will say whether and how to send a patch (see [CONTRIBUTING.md](CONTRIBUTING.md)). Invited pull requests target `dev` (or `release/X.Y` when fixing a shipped release line), and `./tool/check.sh` must pass.
 
 - 💬 [Ask a question or share an idea](https://github.com/Porthorion/Navis/discussions)
 - 🐞 [Report a bug](https://github.com/Porthorion/Navis/issues/new?template=bug_report.yml)
