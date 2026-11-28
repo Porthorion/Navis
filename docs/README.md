@@ -21,6 +21,7 @@ product contracts.
 | Quality gates, releases, signing, CI-equivalent workflow | [development/ci-cd.md](development/ci-cd.md), [release/release-secrets.md](release/release-secrets.md) and [release/release-r2.md](release/release-r2.md) (update channel) |
 | Side-by-side/dev builds | [development/dev-testing-builds.md](development/dev-testing-builds.md) |
 | Production symptom recovery | [development/troubleshooting.md](development/troubleshooting.md) |
+| Playback validation coverage map (2026-10-26 inventory) | [development/playback-validation-coverage.md](development/playback-validation-coverage.md) |
 | iOS TestFlight and App Store releases | [release/release-ios.md](release/release-ios.md) |
 | App Store listing text, privacy and age answers, review notes | [release/app-store-listing.md](release/app-store-listing.md) |
 | Linux, macOS, Windows, or multi-host releases | [release/release-from-linux.md](release/release-from-linux.md), [release/release-linux.md](release/release-linux.md), [release/release-macos.md](release/release-macos.md), [release/release-windows.md](release/release-windows.md), [release/multi-os-build-from-mac.md](release/multi-os-build-from-mac.md) |
@@ -84,7 +85,8 @@ Dated reports live in `audits/`:
 - [Compliance audit — 2026-10-07](audits/compliance-audit-2026-10-07.md),
   [security audit — 2026-10-09](audits/security-audit-2026-10-09.md)
   and [Linux packages — 2026-10-13](audits/linux-packages-2026-10-13.md).
-- [Large downloaded queue investigation — 2026-10-14](audits/downloads-queue-stall-2026-10-14.md).
+- [Large downloaded queue investigation — 2026-10-14](audits/downloads-queue-stall-2026-10-14.md)
+  and [Android startup hang — 2026-10-14](audits/startup-hang-2026-10-14.md).
 
 The dependency inventory is the retained readable snapshot. Its raw JSON/TXT
 and empty evidence files were removed during the documentation reorganization;

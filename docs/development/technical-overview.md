@@ -7,8 +7,8 @@ Developer-facing detail moved out of the README. For setup and the quality gate 
 | Platform | Status | Notes |
 |---|---|---|
 | Android | Supported | Primary mobile target; `audio_service` media session, Android Auto phone projection, and internally gated WorkManager library-sync recovery |
-| iOS | Unreleased | Configured for iOS 16 (iPhone and iPad), SwiftPM plugins only. Plays through just_audio on AVFoundation (loopback stream proxy; plain-http LAN and https servers verified), with the equalizer (a `MTAudioProcessingTap` in the vendored just_audio Darwin code), system Now Playing through `audio_service` (no iOS runtime evidence yet), keychain sign-in, downloads in the Files app and an accessibility pass; verified on the simulator only, device checks (lock screen, AirPods, interruptions, local network prompt, VoiceOver) are pending. TestFlight and App Store are planned for 1.5.2; CarPlay, Siri, widgets, sleep timer and share links are 1.6. Work items are in the [iOS parity plan](../plans/iOS_Parity_Plan.md) and the [iOS testing playbook](../platforms/ios-testing-playbook.md) |
-| macOS | Unreleased | Configured for macOS 12 (universal). Bundles Navis's own LGPL libmpv (equalizer, Fast Seeking and system-trust TLS in release builds; debug builds use AVFoundation); Now Playing and media keys through `audio_service` (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`), Dock and Controls menus, login-keychain sign-in and a self-update that rolls back; hardware media keys, AirPods and a real update are not yet runtime-verified. Gaps and work items are in the [macOS parity plan](../plans/macOS_Parity_Plan.md) |
+| iOS | Sideload IPA; App Store coming soon | Configured for iOS 16 (iPhone and iPad), SwiftPM plugins only. Plays through just_audio on AVFoundation (loopback stream proxy; plain-http LAN and https servers verified), with the equalizer (a `MTAudioProcessingTap` in the vendored just_audio Darwin code), system Now Playing through `audio_service` (no iOS runtime evidence yet), keychain sign-in, downloads in the Files app and an accessibility pass; verified on the simulator only, device checks (lock screen, AirPods, interruptions, local network prompt, VoiceOver) are pending. Independent pitch runs in the same tap, and Siri plays music from the library (`INPlayMediaIntent`, 1.5.3). CarPlay, Shortcuts, widgets and share links are planned for 1.6; a sleep timer is a [non-goal](../project/non-goals.md). Open work is in the [1.5.3 milestone](https://github.com/Porthorion/Navis/milestone/5) and the [iOS testing playbook](../platforms/ios-testing-playbook.md) |
+| macOS | Supported (notarized DMG) | Configured for macOS 12 (universal). Bundles Navis's own LGPL libmpv (equalizer, Fast Seeking and system-trust TLS in release builds; debug builds use AVFoundation); Now Playing and media keys through `audio_service` (`MPNowPlayingInfoCenter`, `MPRemoteCommandCenter`), Dock and Controls menus, login-keychain sign-in and a self-update that rolls back; hardware media keys, AirPods and a real update are not yet runtime-verified. Open work is in the [1.5.3 milestone](https://github.com/Porthorion/Navis/milestone/5) |
 | Linux | Supported | Native desktop build with adaptive shell, shortcuts, MPRIS integration, and bundled LGPL libmpv (x86_64); tar.gz, deb, rpm and AUR binary recipe |
 | Windows | Supported | Native desktop build with adaptive shell, shortcuts, SMTC integration, and bundled LGPL libmpv |
 
@@ -30,7 +30,7 @@ Released target baselines:
   library checks after normal process death. It respects the sync network
   preference and never promises an exact run time; this capability is enabled
   gradually for internal testing.
-- Gradual speed and independent pitch controls with reusable local presets (pitch on Android and desktop media-kit; unavailable on iOS/default Apple backend)
+- Gradual speed and independent pitch controls with reusable local presets (pitch on Android, iOS (equalizer tap) and desktop media-kit; unavailable on the debug AVFoundation macOS backend)
 - Gapless/background playback and lock-screen controls
 - Queue management, portable Subsonic server mix, Last.fm Same Vibes, balanced Instant Radio, and smart queue behaviors
 - Synced/unsynced lyrics with full-screen now playing
@@ -51,7 +51,7 @@ Released target baselines:
   MPRIS bridge over `dbus`.
 - Windows: system media transport controls use Navis’s owned manual-SMTC
   Rust/WinRT adapter with a stable Navis session identity.
-- Apple builds are not shipped or certified. iOS is verified on the simulator through the authenticated diagnostics API; hardware behaviour is listed in the [iOS testing playbook](../platforms/ios-testing-playbook.md). On macOS, `audio_service`'s Darwin plugin publishes `MPNowPlayingInfoCenter` metadata and handles `MPRemoteCommandCenter` commands; a scripted pass confirmed them, and hardware media keys and AirPods remain a hands-on check in the [macOS testing playbook](../platforms/macos-testing-playbook.md) (see item M1 of the [macOS parity plan](../plans/macOS_Parity_Plan.md)).
+- iOS is verified on the simulator through the authenticated diagnostics API; hardware behaviour is listed in the [iOS testing playbook](../platforms/ios-testing-playbook.md). On macOS, `audio_service`'s Darwin plugin publishes `MPNowPlayingInfoCenter` metadata and handles `MPRemoteCommandCenter` commands; a scripted pass confirmed them, and hardware media keys and AirPods remain a hands-on check in the [macOS testing playbook](../platforms/macos-testing-playbook.md) (see item M1 of the [macOS parity plan](../plans/macOS_Parity_Plan.md)).
 
 ## Tech Stack
 
@@ -59,13 +59,13 @@ Released target baselines:
 |---|---|---|
 | UI framework | Flutter | ≥ 3.47.5 |
 | Language | Dart | ^3.13.0 |
-| State management | flutter_riverpod | ^3.4.3 |
-| Navigation | go_router | ^18.0.1 |
-| Local database | drift + drift_flutter | ^2.35.4 / ^0.3.1 |
-| Audio playback | just_audio + audio_service | ^0.10.6 / ^0.18.19 |
+| State management | flutter_riverpod | ^3.5.0 |
+| Navigation | go_router | ^18.1.4 |
+| Local database | drift | ^2.35.4 |
+| Audio playback | vendored just_audio (`third_party/just_audio`) + audio_service | path / ^0.18.19 |
 | Android background work | WorkManager | 2.12.0 |
-| Data classes | freezed_annotation + json_annotation | ^3.1.0 / ^4.12.0 |
-| Linux desktop media | dbus | ^0.7.15 |
+| Data classes | freezed_annotation | ^3.1.0 |
+| Linux desktop media | dbus | ^0.8.1 |
 | Windows desktop media | Navis-owned `navis_windows_smtc` | local Rust/WinRT adapter |
 
 ## Dependency Maintenance
