@@ -112,9 +112,9 @@ void main() {
     expect(handler.snapshot.repeatMode, AudioServiceRepeatMode.one);
   });
 
-  for (final (saved, expected) in [
-    (schema.RepeatMode.off, AudioServiceRepeatMode.none),
-    (schema.RepeatMode.one, AudioServiceRepeatMode.one),
+  for (final (saved, expected, icon) in [
+    (schema.RepeatMode.off, AudioServiceRepeatMode.none, 'repeat_off'),
+    (schema.RepeatMode.one, AudioServiceRepeatMode.one, 'repeat_one'),
   ]) {
     test('a restored queue keeps its saved ${saved.name} mode', () async {
       final (handler, _, _) = await make(
@@ -127,6 +127,13 @@ void main() {
       await handler.debugWaitForStartupQueueRestore();
       expect(handler.snapshot.queueSongIds, ids(3));
       expect(handler.snapshot.repeatMode, expected);
+      // #850: the Android Auto repeat button shows the restored mode.
+      expect(
+        handler.playbackState.value.controls
+            .lastWhere((c) => c.action == MediaAction.custom)
+            .androidIcon,
+        'drawable/ic_navis_$icon',
+      );
     });
   }
 
