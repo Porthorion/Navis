@@ -15,6 +15,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/api/lrclib_client.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -1619,6 +1620,45 @@ void main() {
 
       container.read(configState.notifier).set(initial);
       final original = container.read(subsonicApiProvider)!;
+      container
+          .read(configState.notifier)
+          .set(
+            initial.copyWith(capabilitiesJson: '{"navis":{"lastChecked":1}}'),
+          );
+
+      expect(container.read(subsonicApiProvider), same(original));
+    });
+
+    test('subsonicApiProvider builds a legacy client and keeps it for '
+        'sync metadata updates', () {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      const initial = ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+        useLegacyAuth: true,
+      );
+      final configState =
+          NotifierProvider<
+            _MutableServerConfigState,
+            AsyncValue<ServerConfigModel?>
+          >(_MutableServerConfigState.new);
+      final container = ProviderContainer(
+        overrides: [
+          navisDatabaseProvider.overrideWithValue(database),
+          networkTypeProvider.overrideWith((_) => NetworkType.other),
+          serverConfigStateProvider.overrideWith(
+            (ref) => ref.watch(configState),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      container.read(configState.notifier).set(initial);
+      final original = container.read(subsonicApiProvider)!;
+      expect(original.authConfig.authType, SubsonicAuthType.legacyPassword);
       container
           .read(configState.notifier)
           .set(

@@ -102,150 +102,168 @@ void main() {
     }, skip: !sqliteAvailable);
   }
 
-  test('a worker fenced out mid-pass reports leaseHeld or stoppedBySystem '
-      'without a retry', () async {
-    const connectivityChannel = MethodChannel(
-      'dev.fluttercommunity.plus/connectivity',
-    );
-    messenger
-      ..setMockMethodCallHandler(connectivityChannel, (_) async => ['wifi'])
-      ..setMockStreamHandler(
-        const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
-        MockStreamHandler.inline(onListen: (_, _) {}),
-      )
-      ..setMockMethodCallHandler(
-        const MethodChannel('com.navis.app/network_cost'),
-        (_) async => false,
+  for (final legacy in [false, true]) {
+    test('a worker fenced out mid-pass reports leaseHeld or stoppedBySystem '
+        'without a retry (legacy auth: $legacy)', () async {
+      const connectivityChannel = MethodChannel(
+        'dev.fluttercommunity.plus/connectivity',
       );
-    addTearDown(() {
       messenger
-        ..setMockMethodCallHandler(connectivityChannel, null)
+        ..setMockMethodCallHandler(connectivityChannel, (_) async => ['wifi'])
         ..setMockStreamHandler(
           const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
-          null,
+          MockStreamHandler.inline(onListen: (_, _) {}),
         )
         ..setMockMethodCallHandler(
           const MethodChannel('com.navis.app/network_cost'),
-          null,
+          (_) async => false,
         );
-    });
+      addTearDown(() {
+        messenger
+          ..setMockMethodCallHandler(connectivityChannel, null)
+          ..setMockStreamHandler(
+            const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
+            null,
+          )
+          ..setMockMethodCallHandler(
+            const MethodChannel('com.navis.app/network_cost'),
+            null,
+          );
+      });
 
-    // The test binding answers every HttpClient request with a 400.
-    final httpOverrides = HttpOverrides.current;
-    HttpOverrides.global = null;
-    addTearDown(() => HttpOverrides.global = httpOverrides);
+      // The test binding answers every HttpClient request with a 400.
+      final httpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = httpOverrides);
 
-    final requests = <String>[];
-    final heldRequestArrived = Completer<void>();
-    final answerHeldRequest = Completer<void>();
-    final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(() => httpServer.close(force: true));
-    httpServer.listen((request) async {
-      requests.add(request.uri.path);
-      // The scan observation precedes the lease; hold the first run request.
-      if (!heldRequestArrived.isCompleted &&
-          !request.uri.path.contains('getScanStatus')) {
-        heldRequestArrived.complete();
-        await answerHeldRequest.future;
-      }
-      request.response.headers.contentType = ContentType.json;
-      request.response.write(
-        jsonEncode({
-          'subsonic-response': {
-            'status': 'ok',
-            'version': '1.16.1',
-            'indexes': {'lastModified': 1767225600000},
-            'albumList2': <String, Object?>{},
-            'starred2': <String, Object?>{},
-            'playlists': <String, Object?>{},
-            'scanStatus': {'scanning': false, 'count': 0},
-          },
-        }),
-      );
-      await request.response.close();
-    });
+      final requests = <String>[];
+      final queries = <Map<String, String>>[];
+      final heldRequestArrived = Completer<void>();
+      final answerHeldRequest = Completer<void>();
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => httpServer.close(force: true));
+      httpServer.listen((request) async {
+        requests.add(request.uri.path);
+        queries.add(request.uri.queryParameters);
+        // The scan observation precedes the lease; hold the first run request.
+        if (!heldRequestArrived.isCompleted &&
+            !request.uri.path.contains('getScanStatus')) {
+          heldRequestArrived.complete();
+          await answerHeldRequest.future;
+        }
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'subsonic-response': {
+              'status': 'ok',
+              'version': '1.16.1',
+              'indexes': {'lastModified': 1767225600000},
+              'albumList2': <String, Object?>{},
+              'starred2': <String, Object?>{},
+              'playlists': <String, Object?>{},
+              'scanStatus': {'scanning': false, 'count': 0},
+            },
+          }),
+        );
+        await request.response.close();
+      });
 
-    final database = createTestDatabase();
-    addTearDown(database.close);
-    Future<Map<String, Object?>>? workerRun;
-    addTearDown(() async {
-      if (!answerHeldRequest.isCompleted) answerHeldRequest.complete();
-      await workerRun;
-    });
-    await database.serverDao.saveServer(
-      ServerConfigTableCompanion.insert(
-        url: 'http://127.0.0.1:${httpServer.port}',
-        username: 'fixture',
-        apiVersion: '1.16.1',
-        isAuthenticated: const Value(true),
-        lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
-      ),
-    );
-    final server = (await database.serverDao.getActiveServer())!;
-    await database.librarySyncDao.writeState(
-      LibrarySyncStateTableCompanion(
-        serverId: Value(server.id),
-        currentGeneration: const Value(1),
-        initialCatalogUsableAt: Value(DateTime.now()),
-        androidBackgroundSyncEnabled: const Value(true),
-      ),
-    );
-
-    workerRun = runAndroidBackgroundSyncForTesting(
-      database: database,
-      credentials: _WorkerCredentialStore(failRead: false, password: 'pw'),
-      profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(
-        ServerConfigModel(
-          url: server.url,
-          username: server.username,
-          password: 'pw',
-          apiVersion: server.apiVersion,
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      Future<Map<String, Object?>>? workerRun;
+      addTearDown(() async {
+        if (!answerHeldRequest.isCompleted) answerHeldRequest.complete();
+        await workerRun;
+      });
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'http://127.0.0.1:${httpServer.port}',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+          useLegacyAuth: Value(legacy),
+          isAuthenticated: const Value(true),
+          lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
         ),
-      ),
-    );
-    await heldRequestArrived.future.timeout(const Duration(seconds: 20));
-    final workerLease = await database.librarySyncDao.getExecutionLease(
-      server.id,
-    );
-    expect(workerLease?.ownerKind, 'androidWorker');
+      );
+      final server = (await database.serverDao.getActiveServer())!;
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(server.id),
+          currentGeneration: const Value(1),
+          initialCatalogUsableAt: Value(DateTime.now()),
+          androidBackgroundSyncEnabled: const Value(true),
+        ),
+      );
 
-    expect(
-      await database.librarySyncDao.acquireExecutionLease(
-        serverId: server.id,
-        ownerToken: 'foreground-owner',
-        ownerKind: 'foreground',
-        now: DateTime.now(),
-        ttl: const Duration(minutes: 10),
-      ),
-      isTrue,
-    );
-    answerHeldRequest.complete();
-    final result = await workerRun.timeout(const Duration(seconds: 30));
+      workerRun = runAndroidBackgroundSyncForTesting(
+        database: database,
+        credentials: _WorkerCredentialStore(failRead: false, password: 'pw'),
+        profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(
+          ServerConfigModel(
+            url: server.url,
+            username: server.username,
+            password: 'pw',
+            apiVersion: server.apiVersion,
+          ),
+        ),
+      );
+      await heldRequestArrived.future.timeout(const Duration(seconds: 20));
+      // The worker reads the persisted flag: legacy sends `p=enc:`, token `t`.
+      expect(
+        queries.every(
+          (q) => legacy
+              ? (q['p'] ?? '').startsWith('enc:') && !q.containsKey('t')
+              : q.containsKey('t') && !q.containsKey('p'),
+        ),
+        isTrue,
+        reason: '$queries',
+      );
+      final workerLease = await database.librarySyncDao.getExecutionLease(
+        server.id,
+      );
+      expect(workerLease?.ownerKind, 'androidWorker');
 
-    expect(result['category'], anyOf('leaseHeld', 'stoppedBySystem'));
-    expect(result['retry'], isFalse);
-    expect(
-      (await database.librarySyncDao.getOrCreateState(server.id))
-          .androidWorkerResult,
-      result['category'],
-    );
-    expect(
-      (await database.librarySyncDao.getExecutionLease(server.id))?.ownerToken,
-      'foreground-owner',
-    );
-    expect(
-      await (database.select(
-        database.librarySyncWorkTable,
-      )..where((work) => work.status.equals('running'))).get(),
-      isEmpty,
-    );
-    // The worker's own request is recorded with the worker origin.
-    final origins = await (database.select(
-      database.librarySyncRunRequestTable,
-    )..where((row) => row.targetKind.equals(0))).map((row) => row.origin).get();
-    expect(origins, isNotEmpty);
-    expect(origins, everyElement(SyncRunOrigin.androidWorker.index));
-  }, skip: !sqliteAvailable);
+      expect(
+        await database.librarySyncDao.acquireExecutionLease(
+          serverId: server.id,
+          ownerToken: 'foreground-owner',
+          ownerKind: 'foreground',
+          now: DateTime.now(),
+          ttl: const Duration(minutes: 10),
+        ),
+        isTrue,
+      );
+      answerHeldRequest.complete();
+      final result = await workerRun.timeout(const Duration(seconds: 30));
+
+      expect(result['category'], anyOf('leaseHeld', 'stoppedBySystem'));
+      expect(result['retry'], isFalse);
+      expect(
+        (await database.librarySyncDao.getOrCreateState(server.id))
+            .androidWorkerResult,
+        result['category'],
+      );
+      expect(
+        (await database.librarySyncDao.getExecutionLease(server.id))
+            ?.ownerToken,
+        'foreground-owner',
+      );
+      expect(
+        await (database.select(
+          database.librarySyncWorkTable,
+        )..where((work) => work.status.equals('running'))).get(),
+        isEmpty,
+      );
+      // The worker's own request is recorded with the worker origin.
+      final origins =
+          await (database.select(database.librarySyncRunRequestTable)
+                ..where((row) => row.targetKind.equals(0)))
+              .map((row) => row.origin)
+              .get();
+      expect(origins, isNotEmpty);
+      expect(origins, everyElement(SyncRunOrigin.androidWorker.index));
+    }, skip: !sqliteAvailable);
+  }
 
   group('worker result category for a scan deferral', () {
     test('a scanChanged deferral is reported as such', () {

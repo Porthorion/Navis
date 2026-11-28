@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
@@ -1099,5 +1100,91 @@ void main() {
       await repository.save(candidate);
       expect((await database.serverDao.getActiveServer())?.username, 'bob');
     }, skip: !sqliteAvailable);
+
+    group('legacy authentication', () {
+      const legacy = ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+        useLegacyAuth: true,
+      );
+
+      test('is stored and read back by get and watch', () async {
+        await repository.save(legacy);
+
+        expect(
+          (await database.serverDao.getActiveServer())!.useLegacyAuth,
+          isTrue,
+        );
+        expect((await repository.getActiveServer())!.useLegacyAuth, isTrue);
+        expect(
+          (await repository.watchActiveServer().first)!.useLegacyAuth,
+          isTrue,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('survives sync writes on the watched stream', () async {
+        await repository.save(legacy);
+        final emitted = <bool?>[];
+        final subscription = repository.watchActiveServer().listen(
+          (config) => emitted.add(config?.useLegacyAuth),
+        );
+        addTearDown(subscription.cancel);
+        await pumpEventQueue();
+
+        await repository.updateCapabilitiesJson('{"navis":{"lastChecked":1}}');
+        await repository.updateSyncTimestamps(lastSynced: DateTime.now());
+        await pumpEventQueue();
+
+        expect(emitted, isNotEmpty);
+        expect(emitted, everyElement(isTrue));
+        expect((await repository.getActiveServer())!.useLegacyAuth, isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('keep-data sign-out then re-sign-in re-probes the flag', () async {
+        await repository.save(legacy);
+        final id = (await database.serverDao.getActiveServer())!.id;
+        await repository.signOutKeepData();
+
+        await repository.save(legacy.copyWith(useLegacyAuth: false));
+        expect((await repository.getActiveServer())!.useLegacyAuth, isFalse);
+        expect((await database.serverDao.getActiveServer())!.id, id);
+
+        await repository.signOutKeepData();
+        await repository.save(legacy);
+        expect((await repository.getActiveServer())!.useLegacyAuth, isTrue);
+        expect((await database.serverDao.getActiveServer())!.id, id);
+      }, skip: !sqliteAvailable);
+
+      test('is refused on remote plain http and nothing is stored', () async {
+        await expectLater(
+          repository.save(legacy.copyWith(url: 'http://example.com')),
+          throwsA(isA<SubsonicInsecureLegacyAuthException>()),
+        );
+
+        expect(await database.serverDao.getRetainedServer(), isNull);
+        expect(credentials.password, isNull);
+      }, skip: !sqliteAvailable);
+
+      for (final url in ['http://127.0.0.1:4533', 'http://localhost:4533']) {
+        test('is allowed on loopback http ($url)', () async {
+          await repository.save(legacy.copyWith(url: url));
+
+          expect((await repository.getActiveServer())!.useLegacyAuth, isTrue);
+        }, skip: !sqliteAvailable);
+      }
+
+      test('a stored flag never maps onto remote plain http', () async {
+        await repository.save(legacy.copyWith(url: 'https://example.com'));
+        final row = (await database.serverDao.getActiveServer())!;
+        await database.serverDao.updateRetainedServer(
+          row.id,
+          const ServerConfigTableCompanion(url: Value('http://example.com')),
+        );
+
+        expect((await repository.getActiveServer())!.useLegacyAuth, isFalse);
+      }, skip: !sqliteAvailable);
+    });
   });
 }
