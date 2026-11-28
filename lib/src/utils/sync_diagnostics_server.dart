@@ -4082,9 +4082,26 @@ class SyncDiagnosticsServer {
       });
       return;
     }
-    final probe = await _container
-        .read(serverConnectionServiceProvider)
-        .probe(url: url, username: username, password: password);
+    final service = _container.read(serverConnectionServiceProvider);
+    final probe = await service.probe(
+      url: url,
+      username: username,
+      password: password,
+    );
+    // The second address is probed like the login does: unreachable is fine
+    // (it may only answer at home or only outside), any other error is not.
+    final alternateUrl = (body['alternateUrl'] as String? ?? '').trim();
+    if (alternateUrl.isNotEmpty) {
+      try {
+        await service.probe(
+          url: alternateUrl,
+          username: username,
+          password: password,
+        );
+      } on SubsonicConnectionException {
+        // Saved anyway.
+      }
+    }
     final uri = Uri.tryParse(url);
     await _container
         .read(serverConfigProvider.notifier)
@@ -4092,6 +4109,8 @@ class SyncDiagnosticsServer {
           ServerConfigModel(
             name: uri?.host.isEmpty ?? true ? null : uri!.host,
             url: url,
+            alternateUrl: alternateUrl.isEmpty ? null : alternateUrl,
+            alternateIsInternal: body['alternateIsInternal'] as bool? ?? false,
             username: username,
             password: password,
             apiVersion: probe.apiVersion,

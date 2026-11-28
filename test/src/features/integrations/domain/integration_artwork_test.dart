@@ -5,8 +5,11 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 void main() {
   const server = 'music.example.org';
 
-  IntegrationFeature? map(String url, {String? serverHost = server}) =>
-      integrationFeatureForArtworkUri(Uri.parse(url), serverHost: serverHost);
+  IntegrationFeature? map(
+    String url, {
+    Set<String> serverHosts = const {server},
+  }) =>
+      integrationFeatureForArtworkUri(Uri.parse(url), serverHosts: serverHosts);
 
   test(
     'radio artwork needs both radio metadata and the mapped host service',
@@ -24,7 +27,7 @@ void main() {
           integrationAllowsRadioArtworkUri(
             IntegrationPolicy(disabledKeys: disabled),
             image,
-            serverHost: server,
+            serverHosts: {server},
           ),
           isFalse,
         );
@@ -33,7 +36,7 @@ void main() {
         integrationAllowsRadioArtworkUri(
           const IntegrationPolicy(masterEnabled: false),
           uri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
@@ -41,7 +44,7 @@ void main() {
         integrationAllowsRadioArtworkUri(
           const IntegrationPolicy(),
           uri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
       );
@@ -59,7 +62,7 @@ void main() {
         integrationAllowsRadioArtworkUri(
           policy,
           Uri.parse('https://MUSIC.example.org:4533/cover.jpg'),
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
       );
@@ -77,7 +80,7 @@ void main() {
         integrationAllowsRadioArtworkUri(
           const IntegrationPolicy(),
           Uri.parse(url),
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
         reason: url,
@@ -87,7 +90,7 @@ void main() {
       integrationAllowsRadioArtworkUri(
         const IntegrationPolicy.denyAll(),
         Uri.parse('http://music.example.org/cover.jpg'),
-        serverHost: server,
+        serverHosts: {server},
       ),
       isTrue,
     );
@@ -155,9 +158,23 @@ void main() {
       );
     });
 
+    test('every address host of the server is its own server', () {
+      const hosts = {'192.168.1.20', 'music.example.org'};
+      for (final url in [
+        'http://192.168.1.20:4533/rest/getCoverArt.view?id=1',
+        'https://music.example.org/rest/getCoverArt.view?id=1',
+      ]) {
+        expect(map(url, serverHosts: hosts), isNull);
+      }
+      expect(
+        map('https://cdn.example.net/a.jpg', serverHosts: hosts),
+        IntegrationFeature.artworkServerLinked,
+      );
+    });
+
     test('without a known server every host is external', () {
       expect(
-        map('https://music.example.org/cover.jpg', serverHost: null),
+        map('https://music.example.org/cover.jpg', serverHosts: const {}),
         IntegrationFeature.artworkServerLinked,
       );
     });
@@ -175,7 +192,7 @@ void main() {
         integrationAllowsArtworkUri(
           const IntegrationPolicy.denyAll(),
           Uri.parse('https://music.example.org/cover.jpg'),
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
       );
@@ -184,14 +201,14 @@ void main() {
     test('external artwork follows master and feature switches', () {
       const on = IntegrationPolicy();
       expect(
-        integrationAllowsArtworkUri(on, externalUri, serverHost: server),
+        integrationAllowsArtworkUri(on, externalUri, serverHosts: {server}),
         isTrue,
       );
       expect(
         integrationAllowsArtworkUri(
           const IntegrationPolicy(masterEnabled: false),
           externalUri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
@@ -199,7 +216,7 @@ void main() {
         integrationAllowsArtworkUri(
           const IntegrationPolicy(disabledKeys: {'artwork.serverLinked'}),
           externalUri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
@@ -207,7 +224,7 @@ void main() {
         integrationAllowsArtworkUri(
           const IntegrationPolicy(disabledKeys: {'artwork'}),
           externalUri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
@@ -219,7 +236,7 @@ void main() {
         integrationAllowsArtworkUri(
           const IntegrationPolicy(),
           Uri.parse('https://coverartarchive.org/release/a/front'),
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
       );
@@ -231,13 +248,17 @@ void main() {
         integrationAllowsArtworkUri(
           radioOff,
           externalUri,
-          serverHost: server,
+          serverHosts: {server},
           feature: IntegrationFeature.radioNowPlaying,
         ),
         isFalse,
       );
       expect(
-        integrationAllowsArtworkUri(radioOff, externalUri, serverHost: server),
+        integrationAllowsArtworkUri(
+          radioOff,
+          externalUri,
+          serverHosts: {server},
+        ),
         isTrue,
       );
     });
@@ -253,14 +274,18 @@ void main() {
           radioOff,
           externalUri,
           'radio.nowPlaying',
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
       // The host's own service is still on, which is all the service-level
       // gate looks at.
       expect(
-        integrationAllowsArtworkHost(radioOff, externalUri, serverHost: server),
+        integrationAllowsArtworkHost(
+          radioOff,
+          externalUri,
+          serverHosts: {server},
+        ),
         isTrue,
       );
       expect(
@@ -268,7 +293,7 @@ void main() {
           const IntegrationPolicy(),
           externalUri,
           'radio.nowPlaying',
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
       );
@@ -280,7 +305,7 @@ void main() {
           const IntegrationPolicy.denyAll(),
           Uri.parse('https://music.example.org/cover.jpg'),
           'radio.nowPlaying',
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
       );
@@ -289,7 +314,7 @@ void main() {
           const IntegrationPolicy(),
           externalUri,
           'not.a.feature',
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
@@ -303,7 +328,7 @@ void main() {
         integrationAllowsArtworkHost(
           const IntegrationPolicy(disabledKeys: {'deezer.artistImages'}),
           uri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isTrue,
         reason: 'feature switches are the widget gate, not the loader gate',
@@ -312,7 +337,7 @@ void main() {
         integrationAllowsArtworkHost(
           const IntegrationPolicy(disabledKeys: {'deezer'}),
           uri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );
@@ -320,7 +345,7 @@ void main() {
         integrationAllowsArtworkHost(
           const IntegrationPolicy(masterEnabled: false),
           uri,
-          serverHost: server,
+          serverHosts: {server},
         ),
         isFalse,
       );

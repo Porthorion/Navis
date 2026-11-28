@@ -729,8 +729,30 @@ a re-sign-in through the second address keeps the retained `url`, and a
 candidate with two addresses replaces only the non-identity one. The second
 address cannot carry user-info and must differ from the first
 (`ServerConfigRepository.updateAlternateAddress`, `_matchRetained`).
-`SubsonicApiClient.identityUrl` keeps `connectionIdentity` stable when a later
-phase switches the base URL between the two addresses. Only keep-data
+`SubsonicApiClient.identityUrl` keeps `connectionIdentity` stable when the base
+URL switches between the two addresses.
+
+Address resolution is plumbing only (the switching state machine and UI come
+later). `ServerAddressRole` (`internal`/`external`), `addressOrder` (home
+first; outside first on cellular without a VPN; a remote `http` address is
+skipped under legacy auth) and `urlFor` (`features/auth/domain/server_address.dart`)
+are pure. `activeServerAddressProvider` holds the active role as runtime state,
+seeded from `addressOrder` when the session or its addresses change and read,
+not watched, for the network type; `subsonicApiProvider` watches it and the
+reduced `serverTransportConfigProvider`, builds the client on `urlFor`, and
+returns no client when legacy auth would go to a remote `http` address. It must
+not watch the reachability controller (`pingServerProvider` watches it).
+`SubsonicApiClient.authenticateCoverArtUri` rebases a cover URL minted on either
+address (`serverUrls`) onto the active one, and the system media-session art
+fetch runs through it. `onTransportFailure` fires only for connection errors,
+connect timeouts and TLS handshake failures. `probeServerAddress`
+(`features/auth/data/server_address_probe.dart`) is a one-shot probe with no
+retry: an unauthenticated `ping.view` must return a `subsonic-response`
+envelope (of the expected server `type`, when known) before credentials are
+sent; HTML, a foreign envelope, an auth error or any transport error mean "not
+this address". The headless Android worker resolves its base URL with
+`resolveReachableServerUrl` (internal 2 s/3 s, outside 5 s/8 s windows; no
+mid-run failover). Only keep-data
 logout, wipe logout and `clear()` delete the stored password. Reading the
 active server while no row is authenticated returns nothing and leaves the
 password alone, because sign-in stores the password before it marks the row
@@ -3712,8 +3734,8 @@ and Subsonic delivery continues independently.
   `coverArtCacheManagerProvider`; a refused URL shows the caller's own
   placeholder. `integrationFeatureForArtworkUri`
   (`features/integrations/domain/integration_artwork.dart`) is the single
-  host-to-feature mapping: the user's server host (`serverHostProvider`) always
-  loads; `dzcdn.net` and `deezer.com` map to `deezer.artistImages`; `last.fm`,
+  host-to-feature mapping: the hosts of both server addresses
+  (`serverHostsProvider`) always load; `dzcdn.net` and `deezer.com` map to `deezer.artistImages`; `last.fm`,
   `lastfm*` and `audioscrobbler.com` to `artwork.serverLinked`;
   `listenbrainz.org` and `coverartarchive.org` to
   `listenbrainz.weeklyPlaylists`; any other host to `artwork.serverLinked`.

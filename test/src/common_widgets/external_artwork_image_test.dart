@@ -37,7 +37,7 @@ Widget _harness({
       if (recorder != null)
         integrationCallRecorderProvider.overrideWithValue(recorder),
       integrationPolicyProvider.overrideWithValue(policy),
-      serverHostProvider.overrideWithValue(serverHost),
+      serverHostsProvider.overrideWithValue({?serverHost}),
       coverArtCacheManagerProvider.overrideWithValue(manager),
     ],
     child: MaterialApp(
@@ -89,7 +89,7 @@ void main() {
       final container = ProviderContainer(
         overrides: [
           integrationCallRecorderProvider.overrideWithValue(recorder),
-          serverHostProvider.overrideWithValue(null),
+          serverHostsProvider.overrideWithValue(const {}),
           coverArtCacheManagerProvider.overrideWithValue(
             _UntouchableCacheManager(),
           ),
@@ -313,7 +313,7 @@ void main() {
   ) async {
     final container = ProviderContainer(
       overrides: [
-        serverHostProvider.overrideWithValue(null),
+        serverHostsProvider.overrideWithValue(const {}),
         coverArtCacheManagerProvider.overrideWithValue(_FailingCacheManager()),
         integrationPolicyProvider.overrideWith(
           (ref) => ref.watch(_policyState),

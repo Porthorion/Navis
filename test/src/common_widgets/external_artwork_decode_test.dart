@@ -67,7 +67,7 @@ void main() {
             integrationPolicyProvider.overrideWithValue(
               const IntegrationPolicy(),
             ),
-            serverHostProvider.overrideWithValue(null),
+            serverHostsProvider.overrideWithValue(const {}),
             subsonicApiProvider.overrideWithValue(null),
             dynamicAccentEnabledProvider.overrideWithValue(true),
             colorSchemeSeedProvider.overrideWithValue(0xFF123456),

@@ -3,6 +3,9 @@ import 'package:navis/src/features/cache/data/rolling_cache_sidecar_downloader.d
 
 import 'dart:math';
 
+import 'package:flutter_cache_manager/flutter_cache_manager.dart'
+    show FileServiceResponse;
+
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/foundation.dart'
     show TargetPlatform, debugDefaultTargetPlatformOverride;
@@ -1898,6 +1901,64 @@ void main() {
       await initializations.last.service.pause();
       expect(second.$2.playing, isFalse);
     },
+  );
+
+  test(
+    'system art minted on the other address is fetched from the active one',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'navis-art-rebase-',
+      );
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => directory.path);
+      PlaybackArtCache.resetKeyForTesting();
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        PlaybackArtCache.resetKeyForTesting();
+      });
+      await PlaybackArtCache.initializeKey(supportDirectory: directory);
+      final art = _RecordingArtworkService();
+      final client = SubsonicApiClient(
+        baseUrl: 'http://192.168.1.20:4533',
+        identityUrl: 'https://music.example.com',
+        serverUrls: const [
+          'https://music.example.com',
+          'http://192.168.1.20:4533',
+        ],
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      );
+      final (handler, _, database) = await createHandler(
+        directory,
+        1,
+        sidecarStreams: true,
+        artworkFileService: art,
+        readApiClient: () => client,
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+      });
+
+      final path = await handler.cacheSystemArtwork(
+        'cover-1',
+        Uri.parse(
+          'https://music.example.com/rest/getCoverArt.view?id=cover-1&u=old&t=stale',
+        ),
+      );
+
+      expect(path, isNotNull);
+      final fetched = Uri.parse(art.urls.single);
+      expect(fetched.origin, 'http://192.168.1.20:4533');
+      expect(fetched.queryParameters['t'], isNot('stale'));
+    },
+    skip: noSystemArtCacheOnMacOS,
   );
 
   test(
@@ -5231,7 +5292,7 @@ void main() {
           (uri) => integrationAllowsRadioArtworkUri(
             policy,
             uri,
-            serverHost: 'music.example.org',
+            serverHosts: {'music.example.org'},
           ),
         );
         handler.updateRadioMetadata(title: 'Own', artUrl: ownArt);
@@ -5285,4 +5346,14 @@ void main() {
       expect(handler.mediaItem.value!.artUri, isNull);
     });
   });
+}
+
+class _RecordingArtworkService extends JpegArtworkService {
+  final urls = <String>[];
+
+  @override
+  Future<FileServiceResponse> get(String url, {Map<String, String>? headers}) {
+    urls.add(url);
+    return super.get(url, headers: headers);
+  }
 }

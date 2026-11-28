@@ -377,7 +377,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
             .watch(artistDeezerDetailsProvider(artistKey))
             .value;
         final policy = ref.watch(integrationPolicyProvider);
-        final serverHost = ref.watch(serverHostProvider);
+        final serverHosts = ref.watch(serverHostsProvider);
         // Server photo first, then Deezer's; placeholders and refused URLs
         // are left out (see artistHeaderImageUrls).
         final headerImageUrls =
@@ -392,7 +392,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                       integrationAllowsArtworkUri(
                         policy,
                         uri,
-                        serverHost: serverHost,
+                        serverHosts: serverHosts,
                       );
                 })
                 .toList(growable: false);

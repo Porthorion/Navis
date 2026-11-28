@@ -54,7 +54,7 @@ void main() {
 
   // The user's server is 127.0.0.1; "localhost" is another host.
   bool allow(IntegrationPolicy policy, Uri uri) =>
-      integrationAllowsRadioArtworkUri(policy, uri, serverHost: '127.0.0.1');
+      integrationAllowsRadioArtworkUri(policy, uri, serverHosts: {'127.0.0.1'});
 
   CoverArtHttpFileService build(
     IntegrationPolicy Function() policy, {

@@ -54,6 +54,8 @@ import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/features/auth/data/server_connection_service.dart';
+import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
@@ -1954,6 +1956,33 @@ void main() {
     expect(authorized.statusCode, HttpStatus.ok);
     expect(authorized.body['mode'], 'clone');
     expect(authorized.body['schemaVersion'], fixture.database.schemaVersion);
+  });
+
+  test('session connect probes and saves an optional second address', () async {
+    final service = _RecordingConnectionService();
+    final fixture = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      overrides: [serverConnectionServiceProvider.overrideWithValue(service)],
+    );
+    addTearDown(fixture.close);
+
+    final response = await fixture.post('/v1/session/connect', {
+      'url': 'https://music.example.com',
+      'alternateUrl': 'http://192.168.1.20:4533',
+      'alternateIsInternal': true,
+      'username': 'alice',
+      'password': 'secret',
+    });
+
+    expect(response.statusCode, HttpStatus.ok);
+    expect(service.urls, [
+      'https://music.example.com',
+      'http://192.168.1.20:4533',
+    ]);
+    final saved = (await fixture.container.read(serverConfigProvider.future))!;
+    expect(saved.url, 'https://music.example.com');
+    expect(saved.alternateUrl, 'http://192.168.1.20:4533');
+    expect(saved.alternateIsInternal, isTrue);
   });
 
   test('cache upgrade clears then completes a full library scan', () async {
@@ -4659,4 +4688,22 @@ class _DiagnosticsUpdateCheckStore extends UpdateCheckStore {
   @override
   Future<void> clearVerifiedManifest({String? sourceIdentity}) async =>
       verifiedManifest = null;
+}
+
+class _RecordingConnectionService extends ServerConnectionService {
+  final urls = <String>[];
+
+  @override
+  Future<ServerConnectionProbeResult> probe({
+    required String url,
+    required String username,
+    required String password,
+  }) async {
+    urls.add(url);
+    return const ServerConnectionProbeResult(
+      apiVersion: '1.16.1',
+      useLegacyAuth: false,
+      capabilities: ServerCapabilities(),
+    );
+  }
 }

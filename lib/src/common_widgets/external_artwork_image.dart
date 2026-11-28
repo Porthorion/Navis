@@ -78,7 +78,7 @@ class _ExternalArtworkImageState extends ConsumerState<ExternalArtworkImage> {
     // change clears deduplication before this image reports its refusal.
     ref.read(artworkCallRecorderProvider);
     ref.listenManual(integrationPolicyProvider, (_, _) => _recordRefusal());
-    ref.listenManual(serverHostProvider, (_, _) => _recordRefusal());
+    ref.listenManual(serverHostsProvider, (_, _) => _recordRefusal());
     _recordRefusal();
   }
 
@@ -100,7 +100,7 @@ class _ExternalArtworkImageState extends ConsumerState<ExternalArtworkImage> {
           allowed: integrationAllowsArtworkUri(
             ref.read(integrationPolicyProvider),
             uri,
-            serverHost: ref.read(serverHostProvider),
+            serverHosts: ref.read(serverHostsProvider),
             feature: widget.feature,
           ),
         );
@@ -112,13 +112,13 @@ class _ExternalArtworkImageState extends ConsumerState<ExternalArtworkImage> {
     if (uri == null || !uri.hasScheme) {
       return widget.fallbackBuilder(context);
     }
-    final serverHost = ref.watch(serverHostProvider);
+    final serverHosts = ref.watch(serverHostsProvider);
     final allowed = ref.watch(
       integrationPolicyProvider.select(
         (policy) => integrationAllowsArtworkUri(
           policy,
           uri,
-          serverHost: serverHost,
+          serverHosts: serverHosts,
           feature: widget.feature,
         ),
       ),

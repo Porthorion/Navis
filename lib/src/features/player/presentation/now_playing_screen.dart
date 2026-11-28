@@ -276,7 +276,7 @@ ImageProvider<Object>? resolveNowPlayingImageProvider({
       !integrationAllowsArtworkUri(
         ref.read(integrationPolicyProvider),
         artUri,
-        serverHost: ref.read(serverHostProvider),
+        serverHosts: ref.read(serverHostsProvider),
         feature: IntegrationFeature.radioNowPlaying,
       )) {
     return null;

@@ -10,13 +10,13 @@ class GuardedSystemArtworkLoader {
   new({
     required this._readCacheManager,
     required this._readPolicy,
-    required this._readServerHost,
+    required this._readServerHosts,
     this.artworkRecorder,
   });
 
   final BaseCacheManager Function() _readCacheManager;
   final IntegrationPolicy Function() _readPolicy;
-  final String? Function() _readServerHost;
+  final Set<String> Function() _readServerHosts;
   final ArtworkCallRecorder? artworkRecorder;
 
   bool _isRadio(MediaItem item) =>
@@ -26,11 +26,19 @@ class GuardedSystemArtworkLoader {
     final uri = item.artUri;
     if (uri == null || !isHostedHttpUri(uri)) return false;
     final policy = _readPolicy();
-    final serverHost = _readServerHost();
+    final serverHosts = _readServerHosts();
     return _isRadio(item)
-        ? integrationAllowsRadioArtworkUri(policy, uri, serverHost: serverHost)
-        : integrationAllowsArtworkUri(policy, uri, serverHost: serverHost) &&
-              integrationAllowsArtworkHost(policy, uri, serverHost: serverHost);
+        ? integrationAllowsRadioArtworkUri(
+            policy,
+            uri,
+            serverHosts: serverHosts,
+          )
+        : integrationAllowsArtworkUri(policy, uri, serverHosts: serverHosts) &&
+              integrationAllowsArtworkHost(
+                policy,
+                uri,
+                serverHosts: serverHosts,
+              );
   }
 
   Future<String?> fetch(MediaItem item) async {
