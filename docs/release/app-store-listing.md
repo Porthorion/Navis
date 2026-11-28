@@ -22,7 +22,7 @@ Character limits are Apple's, and every field below fits its limit.
 ### Promotional text (170)
 
 ```
-Stream and download your own music library from Navidrome or any Subsonic server. Gapless playback, an equalizer, synced lyrics and offline listening. No account.
+Stream or download your own library from Navidrome or any Subsonic server. Color Styles, an equalizer with AutoEQ, gapless playback, synced lyrics. No account.
 ```
 
 ### Keywords (100)
@@ -34,7 +34,7 @@ navidrome,subsonic,opensubsonic,self-hosted,music server,offline,flac,lyrics,equ
 ### Description (4000)
 
 ```
-Navis is a fast, offline-first music player for your own music server. Connect it to Navidrome or any Subsonic or OpenSubsonic server and your whole library is on your iPhone and iPad: instant to browse, and ready to play when the network isn't.
+Navis is a free, open-source music player for your own music server. Connect it to Navidrome or any Subsonic or OpenSubsonic server and browse your whole library on your iPhone and iPad. Download albums and playlists to keep them on the device.
 
 There is no Navis account, no tracking and no cloud in between. Navis talks straight to your server.
 
@@ -46,10 +46,10 @@ PLAYBACK DONE RIGHT
 • Synced, scrolling lyrics
 • Lock Screen and Control Center controls
 
-OFFLINE FIRST
+DOWNLOADS AND OFFLINE PLAYBACK
 • Download albums and playlists to keep them on the device
 • A smart rolling cache keeps what you play ready for next time
-• With no connection, your library stays browsable and downloads keep playing
+• With no connection, a synced library stays browsable and downloads keep playing
 
 DISCOVER MORE
 • Instant Mix from any song, and Personal Radio from Home

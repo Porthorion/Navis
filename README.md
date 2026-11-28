@@ -4,7 +4,7 @@
 
 # Navis
 
-**A fast, offline-first music player for Navidrome and other Subsonic / OpenSubsonic servers.**
+**A free, open-source music player for Navidrome and other Subsonic / OpenSubsonic servers.**
 
 [![CI](https://img.shields.io/github/actions/workflow/status/Porthorion/Navis/ci.yml?branch=dev&style=flat-square&label=CI)](https://github.com/Porthorion/Navis/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/Porthorion/Navis?style=flat-square&color=e8a598)](https://github.com/Porthorion/Navis/releases/latest)
@@ -27,34 +27,34 @@
 
 ## Why Navis
 
-Navis connects straight to **your own music server**. There's no Navis account, no tracking and no cloud in between. It keeps your library on the device, so browsing is instant and playback keeps going when the network doesn't.
+Navis connects straight to **your own music server**. There's no Navis account, no tracking and no cloud in between. Your library, playlists and artwork are kept on the device, so browsing stays instant, and downloaded music keeps playing when the network doesn't.
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
+### 🎨 Make it yours
+Light, Dark and OLED, four **Color Styles**, colours taken from the album art, saved Looks, corner and density options, and Flat Surfaces.
+
 ### 🎧 Playback done right
-Gapless playback and crossfade, an **equalizer** (simple, 10-band or fully parametric) with AutoEQ headphone profiles, speed and pitch controls, ReplayGain, and synced lyrics.
+Gapless playback and crossfade, an **equalizer** (simple, 10-band or fully parametric) with AutoEQ headphone profiles, speed and pitch controls, ReplayGain with Quiet, Normal, Loud and Custom loudness presets, and synced lyrics.
 
 On Linux, Windows and macOS (release builds), Fast Seeking can play an Opus 256 kbps stream when you
 seek beyond a lossless download on a server with offset support. The original
 keeps downloading for the cache; seek back into the downloaded part or replay
 the song to return to lossless.
 
-### 📥 Offline first
-Permanent downloads, a smart rolling cache and an offline mode. Your library stays browsable with no connection at all.
-
-### 📻 Discover more
-Personal Radio, Instant Mix, ListenBrainz **Weekly Jams & Exploration**, Deezer new releases and "This Is" playlists, all matched to songs on your server.
+### 📥 Downloads and offline playback
+Download albums and playlists to the device, backed by a smart rolling cache. Downloaded music plays with no connection.
 
 </td>
 <td width="50%" valign="top">
 
-### 🎨 Make it yours
-Light, Dark and OLED, four **Color Styles**, colours taken from the album art, saved Looks, corner and density options, and Flat Surfaces.
-
 ### 🚗 Everywhere you listen
-**Android Auto**, lock-screen and notification controls, Windows media controls, Linux MPRIS, desktop keyboard shortcuts and a Mini Player.
+**Android Auto**, lock-screen and notification controls, Siri on iOS, Windows media controls, Linux MPRIS, desktop keyboard shortcuts and a Mini Player.
+
+### 📻 Discover more
+Browse by genre, play internet radio stations from your server, and get Personal Radio, Instant Mix, ListenBrainz **Weekly Jams & Exploration**, Deezer new releases and "This Is" playlists, all matched to songs on your server.
 
 ### 🔒 Private by design
 Every online service has its own switch. Turn off *Online services* and Navis only ever talks to your server.
@@ -103,19 +103,20 @@ The macOS build ships as a notarized DMG from 1.5.2 (the Mac App Store is planne
 - It is a universal build, but Intel Macs are untested: no Intel hardware was available. Feedback is welcome through [GitHub issues](https://github.com/Porthorion/Navis/issues).
 - Debug builds use AVFoundation instead of libmpv (unless `NAVIS_ENABLE_MEDIA_KIT_DEBUG=true`), so they have no equalizer or Fast Seeking.
 
-Open work is tracked in the [macOS parity plan](docs/plans/macOS_Parity_Plan.md).
+Open work is tracked in the [1.5.3 milestone](https://github.com/Porthorion/Navis/milestone/5).
 
 ### iOS status
 
 The iOS build is not on the App Store yet; App Store distribution is coming soon. Each release has an unsigned IPA (`navis-<tag>-ios-sideload.ipa`, linked from [navis.porthorion.com](https://navis.porthorion.com)) for AltStore or SideStore, which sign and install it with your own Apple ID. That build checks for updates and, when one exists, links to the release page; iOS cannot install it for you, so install the new IPA the same way. TestFlight and App Store builds never check for updates. It has been checked on the iOS simulator only. It streams, downloads and caches in Navis's usual order (permanent download, rolling cache, stream), including from plain-http LAN servers and https servers, and it has the equalizer, a sign-in saved in the keychain, downloads visible in the Files app (under Navis, On My iPhone), and larger-text and Reduce Motion support. Known limits:
 
-- Nothing has run on a physical iPhone yet. Lock screen and Control Center Now Playing, AirPods, interruptions, the local network prompt and VoiceOver are device checks still pending ([iOS testing playbook](docs/platforms/ios-testing-playbook.md)).
+- Nothing has run on a physical iPhone yet. Lock screen and Control Center Now Playing, AirPods, interruptions, the local network prompt, Siri and VoiceOver are device checks still pending ([iOS testing playbook](docs/platforms/ios-testing-playbook.md)).
 - A download deleted in the Files app is dropped from your downloads at the next launch rather than downloaded again; remove downloads inside Navis.
 - On the narrowest phones (iPhone SE and mini) the Now Playing transport buttons stay at 40 pt.
-- Independent pitch, Fast Seeking, notifications and background library sync are not available.
-- CarPlay, Siri and Shortcuts, widgets and Live Activities, an output device button, a sleep timer and share links are planned for 1.6.
+- Fast Seeking, notifications and background library sync are not available.
+- CarPlay, Shortcuts, widgets and Live Activities, an output device button and share links are planned for 1.6.
+- Siri plays music from your library ("Play a song, album, artist or playlist in Navis") from 1.5.3.
 
-Open work is tracked in the [iOS parity plan](docs/plans/iOS_Parity_Plan.md).
+Open work is tracked in the [1.5.3 milestone](https://github.com/Porthorion/Navis/milestone/5).
 
 ### Linux install script
 
@@ -147,9 +148,9 @@ flutter run           # on a connected device or desktop
 
 ## Contributing
 
-Bug reports, ideas and pull requests are all welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first. Pull requests target `dev`, and `./tool/check.sh` must pass.
+Bug reports and ideas are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
 
-Pull requests are invited after an issue: open one first, and a maintainer will say whether and how to send a patch (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+Pull requests are invited after an issue: open one first, and a maintainer will say whether and how to send a patch (see [CONTRIBUTING.md](CONTRIBUTING.md)). Invited pull requests target `dev`, and `./tool/check.sh` must pass.
 
 - 💬 [Ask a question or share an idea](https://github.com/Porthorion/Navis/discussions)
 - 🐞 [Report a bug](https://github.com/Porthorion/Navis/issues/new?template=bug_report.yml)
