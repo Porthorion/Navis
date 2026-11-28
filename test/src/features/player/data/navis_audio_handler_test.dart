@@ -69,12 +69,99 @@ void main() {
           playing: playing,
         );
         expect(
-          navisNotificationControls(capabilities: capabilities)
-              .map((control) => control.action),
-          [MediaAction.skipToPrevious, transportAction, MediaAction.skipToNext],
+          navisNotificationControls(
+            capabilities: capabilities,
+            shuffleEnabled: false,
+            repeatMode: AudioServiceRepeatMode.none,
+          ).map((control) => control.action),
+          [
+            MediaAction.skipToPrevious,
+            transportAction,
+            MediaAction.skipToNext,
+            MediaAction.custom,
+            MediaAction.custom,
+          ],
         );
       });
     }
+
+    group('shuffle and repeat controls (#850)', () {
+      NavisOsControlCapabilities caps({
+        int queueLength = 3,
+        int? currentIndex = 1,
+        bool isRadio = false,
+        Duration duration = const Duration(minutes: 3),
+      }) => navisOsControlCapabilities(
+        queueLength: queueLength,
+        currentIndex: currentIndex,
+        isRadioMode: isRadio,
+        duration: duration,
+        processingState: AudioProcessingState.ready,
+        playing: true,
+      );
+
+      List<MediaControl> controls(
+        NavisOsControlCapabilities c, {
+        bool shuffle = false,
+        AudioServiceRepeatMode repeat = AudioServiceRepeatMode.none,
+      }) => navisNotificationControls(
+        capabilities: c,
+        shuffleEnabled: shuffle,
+        repeatMode: repeat,
+      );
+
+      test('custom actions and icons follow shuffle and repeat state', () {
+        for (final (shuffle, shuffleIcon, shuffleLabel) in [
+          (false, 'ic_navis_shuffle_off', 'Shuffle'),
+          (true, 'ic_navis_shuffle_on', 'Shuffle Off'),
+        ]) {
+          for (final (repeat, repeatIcon, repeatLabel) in [
+            (AudioServiceRepeatMode.none, 'ic_navis_repeat_off', 'Repeat Off'),
+            (AudioServiceRepeatMode.all, 'ic_navis_repeat_all', 'Repeat All'),
+            (AudioServiceRepeatMode.one, 'ic_navis_repeat_one', 'Repeat One'),
+          ]) {
+            final custom = controls(
+              caps(),
+              shuffle: shuffle,
+              repeat: repeat,
+            ).where((c) => c.action == MediaAction.custom).toList();
+            expect(custom.map((c) => c.customAction!.name), [
+              navisToggleShuffleAction,
+              navisCycleRepeatAction,
+            ]);
+            expect(custom.map((c) => c.androidIcon), [
+              'drawable/$shuffleIcon',
+              'drawable/$repeatIcon',
+            ]);
+            expect(custom.map((c) => c.label), [shuffleLabel, repeatLabel]);
+          }
+        }
+      });
+
+      test('compact view only counts native controls', () {
+        expect(
+          navisNotificationCompactActionIndicesForControls(controls(caps())),
+          [0, 1, 2],
+        );
+        expect(
+          navisNotificationCompactActionIndicesForControls(
+            controls(caps(currentIndex: 0, duration: Duration.zero)),
+          ),
+          [0, 1],
+        );
+      });
+
+      test('idle and radio expose no custom controls', () {
+        expect(controls(NavisOsControlCapabilities.idle), isEmpty);
+        final radio = controls(caps(isRadio: true, currentIndex: null));
+        expect(radio.where((c) => c.action == MediaAction.custom), isEmpty);
+      });
+
+      test('unknown duration keeps the custom controls', () {
+        final c = controls(caps(duration: Duration.zero));
+        expect(c.where((c) => c.action == MediaAction.custom), hasLength(2));
+      });
+    });
 
     group('OS media control capabilities', () {
       test('idle exposes no transport controls', () {
@@ -89,7 +176,14 @@ void main() {
         expect(capabilities.canSkipNext, isFalse);
         expect(capabilities.canSkipPrevious, isFalse);
         expect(capabilities.isLive, isFalse);
-        expect(navisNotificationControls(capabilities: capabilities), isEmpty);
+        expect(
+          navisNotificationControls(
+            capabilities: capabilities,
+            shuffleEnabled: false,
+            repeatMode: AudioServiceRepeatMode.none,
+          ),
+          isEmpty,
+        );
       });
 
       void capabilityCase(

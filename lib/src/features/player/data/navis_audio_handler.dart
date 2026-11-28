@@ -3611,7 +3611,15 @@ class NavisAudioHandler extends BaseAudioHandler
     if (name == 'clearQueue') {
       return clearQueue();
     }
-    if (name == 'toggleShuffle') {
+    // Stale car/notification taps while radio plays are ignored.
+    if ((name == navisToggleShuffleAction || name == navisCycleRepeatAction) &&
+        _radioStation != null) {
+      return Future<void>.value();
+    }
+    if (name == navisCycleRepeatAction) {
+      return setRepeatMode(nextRepeatMode(_mapRepeatMode(_desiredLoopMode)));
+    }
+    if (name == navisToggleShuffleAction) {
       final targetMode = _shuffleEnabled
           ? AudioServiceShuffleMode.none
           : AudioServiceShuffleMode.all;

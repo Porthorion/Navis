@@ -22,6 +22,9 @@ import 'package:uuid/uuid.dart';
 class SubsonicApiClient {
   new({
     required String baseUrl,
+    // The stable server address for [connectionIdentity]; a host switch
+    // changes [baseUrl] only.
+    String? identityUrl,
     required this.authConfig,
     Dio? dio,
     this.enableLogging = true,
@@ -31,7 +34,7 @@ class SubsonicApiClient {
            .convert(
              utf8.encode(
                jsonEncode(<String>[
-                 _normalizeBaseUrl(baseUrl),
+                 _normalizeBaseUrl(identityUrl ?? baseUrl),
                  authConfig.username,
                  authConfig.password,
                  authConfig.authType.name,

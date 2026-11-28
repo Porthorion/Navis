@@ -104,6 +104,15 @@ class ServerConfigNotifier extends AsyncNotifier<ServerConfigModel?> {
     }
   }
 
+  Future<void> updateAlternateAddress(
+    String? url, {
+    required bool isInternal,
+  }) async {
+    final repository = ref.read(serverConfigRepositoryProvider);
+    await repository.updateAlternateAddress(url, isInternal: isInternal);
+    await refresh();
+  }
+
   Future<void> updateLastSynced(DateTime value) async {
     final repository = ref.read(serverConfigRepositoryProvider);
     await repository.updateLastSynced(value);

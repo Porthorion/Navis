@@ -95,4 +95,54 @@ void main() {
       expect(isInsecureRemoteHttpUrl('http://localhost.'), isTrue);
     });
   });
+
+  test('validateAlternateServerUrl', () {
+    const primary = 'https://music.example.com/nd';
+    String? check(String? v) => validateAlternateServerUrl(v, primary, l10n);
+    expect(check(null), isNull);
+    expect(check('  '), isNull);
+    expect(check('http://192.168.1.5:4533'), isNull);
+    expect(check('nonsense'), l10n.loginValidationServerUrlInvalid);
+    expect(check('ftp://192.168.1.5'), l10n.loginValidationServerUrlInvalid);
+    expect(check('http://u:p@192.168.1.5'), l10n.loginAlternateUserInfo);
+    expect(
+      check('https://music.example.com/nd/'),
+      l10n.loginAlternateSameAsPrimary,
+    );
+    expect(
+      check('HTTPS://MUSIC.example.com:443/nd'),
+      l10n.loginAlternateSameAsPrimary,
+    );
+  });
+
+  test('looksInternal', () {
+    for (final host in [
+      '10.0.0.1',
+      '172.16.0.1',
+      '172.31.255.255',
+      '192.168.1.5',
+      '169.254.1.1',
+      '127.0.0.1',
+      'fd00::5',
+      'fe80::1',
+      '[fd00::5]',
+      'nas',
+      'nas.local',
+      'NAS.LAN',
+      'router.home.arpa',
+      'box.internal',
+    ]) {
+      expect(looksInternal(host), isTrue, reason: host);
+    }
+    for (final host in [
+      '172.15.0.1',
+      '172.32.0.1',
+      '8.8.8.8',
+      '2001:db8::1',
+      'music.example.com',
+      'localhostile.example.com',
+    ]) {
+      expect(looksInternal(host), isFalse, reason: host);
+    }
+  });
 }

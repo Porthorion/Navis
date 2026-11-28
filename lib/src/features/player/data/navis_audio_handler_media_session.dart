@@ -1383,7 +1383,11 @@ extension _NavisMediaSession on NavisAudioHandler {
       processingState: processingState,
       playing: _visiblePlaying,
     );
-    final controls = navisNotificationControls(capabilities: capabilities);
+    final controls = navisNotificationControls(
+      capabilities: capabilities,
+      shuffleEnabled: _shuffleEnabled,
+      repeatMode: _mapRepeatMode(_desiredLoopMode),
+    );
     final state = playbackState.value.copyWith(
       controls: controls,
       systemActions: navisSystemActionsForCapabilities(capabilities),

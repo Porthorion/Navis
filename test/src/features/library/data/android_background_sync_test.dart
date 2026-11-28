@@ -118,6 +118,24 @@ void main() {
     expect(key, matches(RegExp(r'^[0-9a-f]{32}$')));
   });
 
+  test('profile key ignores the second server address', () {
+    const base = ServerConfigModel(
+      url: 'https://music.example.test',
+      username: 'listener',
+      password: 'unused',
+      apiVersion: '1.16.1',
+    );
+    expect(
+      AndroidBackgroundSyncScheduler.profileKeyFor(
+        base.copyWith(
+          alternateUrl: 'http://192.168.1.5:4533',
+          alternateIsInternal: true,
+        ),
+      ),
+      AndroidBackgroundSyncScheduler.profileKeyFor(base),
+    );
+  });
+
   test('scheduler sends only opaque scheduling data to native code', () async {
     final profileKey = 'a'.padRight(32, 'a');
     MethodCall? captured;
