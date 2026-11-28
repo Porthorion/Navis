@@ -26,4 +26,13 @@ class ServerConfigTable extends Table {
   /// attached to the committed local catalog.
   BoolColumn get isAuthenticated =>
       boolean().withDefault(const Constant(true))();
+
+  /// The second address of the same server, credential-free. `url` stays the
+  /// identity; this one is transport only.
+  TextColumn get alternateUrl => text().nullable()();
+
+  /// True when [alternateUrl] is the home (internal) address and `url` the
+  /// outside one; false for the reverse.
+  BoolColumn get alternateIsInternal =>
+      boolean().withDefault(const Constant(false))();
 }

@@ -47,35 +47,64 @@ class ServerConfigRepository {
     if (retained == null) {
       return RetainedServerMatch.none;
     }
-    return _sameIdentity(
-          retained.url,
-          retained.username,
-          candidate.url,
-          candidate.username,
-        )
-        ? RetainedServerMatch.same
-        : RetainedServerMatch.different;
+    return _matchRetained(retained, candidate) == null
+        ? RetainedServerMatch.different
+        : RetainedServerMatch.same;
+  }
+
+  /// Sets, replaces or (with null) clears the second address. The identity
+  /// `url` and every identity key stay as they are. This is the explicit
+  /// settings action and the only path that changes the address roles: the
+  /// caller's [isInternal] (the user's pick) is stored as given. Clearing
+  /// stores a null address, so the flag then does not matter.
+  Future<void> updateAlternateAddress(
+    String? url, {
+    required bool isInternal,
+  }) async {
+    final retained = await _serverDao.getRetainedServer();
+    if (retained == null) {
+      throw StateError('No server profile to update.');
+    }
+    final stored = _checkedAlternate(url, retained.url);
+    await _serverDao.updateRetainedServer(
+      retained.id,
+      ServerConfigTableCompanion(
+        alternateUrl: Value(stored),
+        alternateIsInternal: Value(stored != null && isInternal),
+      ),
+    );
   }
 
   Future<void> save(ServerConfigModel config) async {
     final retained = await _serverDao.getRetainedServer();
-    if (retained != null &&
-        !_sameIdentity(
-          retained.url,
-          retained.username,
-          config.url,
-          config.username,
-        )) {
+    // Reject a bad second address before anything is stored.
+    _checkedAlternate(config.alternateUrl, config.url);
+    final match = retained == null ? null : _matchRetained(retained, config);
+    if (retained != null && match == null) {
       throw const RetainedServerMismatchException();
     }
     final uri = Uri.parse(config.url);
-    final storedUrl = credentialFreeUri(uri)
-        .toString()
-        .replaceFirst(RegExp(r'\?(?=#|$)'), '');
+    final storedUrl = _cleanUrl(config.url);
+    // A re-sign-in through the second address keeps the retained identity.
+    final bringsIdentity =
+        retained == null ||
+        canonicalServerIdentityUrl(config.url) ==
+            canonicalServerIdentityUrl(retained.url);
+    // ponytail: a re-sign-in through the second address cannot restore
+    // user-info stored on the identity address (basic-auth proxy); the user
+    // signs in through the identity address to restore it.
+    final alternateUrl = retained == null
+        ? _checkedAlternate(config.alternateUrl, config.url)
+        : _checkedAlternate(match!.url, retained.url);
+    final alternateIsInternal = retained == null
+        ? alternateUrl != null && config.alternateIsInternal
+        : match!.isInternal;
     await _credentials.savePassword(config.password);
     try {
       if (_credentials case final ServerUrlCredentialStore store) {
-        if (uri.userInfo.isEmpty) {
+        if (!bringsIdentity) {
+          // The stored user-info belongs to the identity address.
+        } else if (uri.userInfo.isEmpty) {
           await store.clearUserInfo();
         } else {
           await store.saveUserInfo(uri.userInfo);
@@ -94,6 +123,8 @@ class ServerConfigRepository {
             lastSynced: Value(config.lastSynced),
             lastFullSynced: Value(config.lastFullSyncedAt),
             isAuthenticated: const Value(true),
+            alternateUrl: Value(alternateUrl),
+            alternateIsInternal: Value(alternateIsInternal),
           ),
         );
       } else {
@@ -103,7 +134,9 @@ class ServerConfigRepository {
           retained.id,
           ServerConfigTableCompanion(
             name: Value(config.name),
-            url: Value(storedUrl),
+            url: Value(bringsIdentity ? storedUrl : retained.url),
+            alternateUrl: Value(alternateUrl),
+            alternateIsInternal: Value(alternateIsInternal),
             username: Value(config.username.trim()),
             apiVersion: Value(config.apiVersion),
             capabilities: Value(
@@ -241,6 +274,8 @@ class ServerConfigRepository {
       url: Uri.parse(migratedRow.url)
           .replace(userInfo: userInfo ?? '')
           .toString(),
+      alternateUrl: migratedRow.alternateUrl,
+      alternateIsInternal: migratedRow.alternateIsInternal,
       username: migratedRow.username,
       password: password,
       apiVersion: migratedRow.apiVersion,
@@ -255,6 +290,8 @@ class ServerConfigRepository {
       id: row.id,
       name: row.name,
       url: row.url,
+      alternateUrl: row.alternateUrl,
+      alternateIsInternal: row.alternateIsInternal,
       username: row.username,
       password: '',
       apiVersion: row.apiVersion,
@@ -264,15 +301,99 @@ class ServerConfigRepository {
     );
   }
 
-  bool _sameIdentity(
-    String leftUrl,
-    String leftUsername,
-    String rightUrl,
-    String rightUsername,
+  /// The second address to store when [candidate] is the retained profile
+  /// (same username, and one address matches the retained identity or second
+  /// address), else null. Never validates: [save] checks what it stores.
+  ///
+  /// The identity `url` is never replaced and the retained roles win:
+  /// - the candidate includes the identity address: its other address becomes
+  ///   the second address (a single-address candidate keeps the retained one).
+  ///   The role is the retained flag when the retained row had a second
+  ///   address, else the candidate's own flag for that address;
+  /// - it matched only through the retained second address: that address and
+  ///   its flag stay, and any third address the candidate brings is ignored.
+  ///
+  /// ponytail: a same-username candidate matching through one address only is
+  /// trusted (R10, there is no server id to compare). The P2/P3 sign-in must
+  /// probe both addresses before calling [save] or [updateAlternateAddress].
+  ({String? url, bool isInternal})? _matchRetained(
+    ServerConfigTableData retained,
+    ServerConfigModel candidate,
   ) {
-    return canonicalServerIdentityUrl(leftUrl) ==
-            canonicalServerIdentityUrl(rightUrl) &&
-        leftUsername.trim() == rightUsername.trim();
+    if (retained.username.trim() != candidate.username.trim()) return null;
+    final identity = canonicalServerIdentityUrl(retained.url);
+    final retainedAlt = retained.alternateUrl == null
+        ? null
+        : canonicalServerIdentityUrl(retained.alternateUrl!);
+    final addresses = [
+      (
+        url: candidate.url,
+        isInternal:
+            candidate.alternateUrl != null && !candidate.alternateIsInternal,
+      ),
+      if (candidate.alternateUrl != null)
+        (
+          url: candidate.alternateUrl!,
+          isInternal: candidate.alternateIsInternal,
+        ),
+    ];
+    final keys = [for (final a in addresses) canonicalServerIdentityUrl(a.url)];
+    final keep = (
+      url: retained.alternateUrl,
+      isInternal: retained.alternateIsInternal,
+    );
+    if (!keys.contains(identity)) {
+      return keys.contains(retainedAlt) ? keep : null;
+    }
+    for (var i = 0; i < addresses.length; i++) {
+      if (keys[i] == identity) continue;
+      return (
+        url: addresses[i].url,
+        isInternal: retained.alternateUrl != null
+            ? retained.alternateIsInternal
+            : addresses[i].isInternal,
+      );
+    }
+    return keep;
+  }
+
+  String _cleanUrl(String url) =>
+      credentialFreeUri(Uri.parse(url))
+          .toString()
+          .replaceFirst(RegExp(r'\?(?=#|$)'), '');
+
+  /// The credential-free form of a second address, or null for none. Throws
+  /// [ArgumentError] for a missing http(s) scheme or host, user-info (the second address has no credential
+  /// slot) or an address equal to the [primary] one.
+  String? _checkedAlternate(String? url, String primary) {
+    final trimmed = url?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null ||
+        !const {'http', 'https'}.contains(parsed.scheme) ||
+        parsed.host.isEmpty) {
+      throw ArgumentError.value(
+        'redacted',
+        'alternateUrl',
+        'The second address needs an http or https scheme and a host.',
+      );
+    }
+    if (parsed.userInfo.isNotEmpty) {
+      throw ArgumentError.value(
+        'redacted',
+        'alternateUrl',
+        'The second address cannot contain credentials.',
+      );
+    }
+    if (canonicalServerIdentityUrl(trimmed) ==
+        canonicalServerIdentityUrl(primary)) {
+      throw ArgumentError.value(
+        trimmed,
+        'alternateUrl',
+        'The second address must differ from the first.',
+      );
+    }
+    return _cleanUrl(trimmed).replaceFirst(RegExp(r'/+$'), '');
   }
 
   String? _mergeCapabilities(String? retained, String? probed) {

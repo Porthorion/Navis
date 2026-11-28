@@ -3957,6 +3957,90 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('119 to 120 second server address', () {
+    Future<File> fixture119({bool withRow = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v120_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      if (withRow) {
+        await seed.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: 'https://music.example.test',
+            username: 'alice',
+            apiVersion: '1.16.1',
+          ),
+        );
+      } else {
+        await seed.serverDao.getRetainedServer(); // opens (creates) the file
+      }
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute('ALTER TABLE server_config DROP COLUMN alternate_url');
+        raw.execute(
+          'ALTER TABLE server_config DROP COLUMN alternate_is_internal',
+        );
+        raw.execute('PRAGMA user_version = 119');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 120', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(120));
+    });
+
+    test('keeps the profile row and defaults to no second address', () async {
+      final db = createTestDatabase(file: await fixture119());
+      addTearDown(db.close);
+      final row = (await db.serverDao.getRetainedServer())!;
+      expect(row.url, 'https://music.example.test');
+      expect(row.username, 'alice');
+      expect(row.alternateUrl, isNull);
+      expect(row.alternateIsInternal, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps a stored address.
+      await db.serverDao.updateRetainedServer(
+        row.id,
+        const ServerConfigTableCompanion(
+          alternateUrl: Value('http://192.168.1.5:4533'),
+          alternateIsInternal: Value(true),
+        ),
+      );
+      await db.from119To120(Migrator(db));
+      expect(
+        (await db.serverDao.getRetainedServer())!.alternateUrl,
+        'http://192.168.1.5:4533',
+      );
+    });
+
+    test('adds the two columns with their definitions', () async {
+      final db = createTestDatabase(file: await fixture119());
+      addTearDown(db.close);
+      final info = {
+        for (final r
+            in await db.customSelect('PRAGMA table_info(server_config)').get())
+          r.read<String>('name'): r,
+      };
+      expect(info['alternate_url']!.read<int>('notnull'), 0);
+      expect(info['alternate_is_internal']!.read<int>('notnull'), 1);
+      expect(info['alternate_is_internal']!.read<String>('dflt_value'), '0');
+    });
+
+    test('a profile with no server row migrates cleanly', () async {
+      final db = createTestDatabase(file: await fixture119(withRow: false));
+      addTearDown(db.close);
+      expect(await db.serverDao.getRetainedServer(), isNull);
+    });
+  }, skip: !sqliteAvailable);
+
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',

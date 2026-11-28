@@ -716,7 +716,21 @@ keep-data logout clears secure credentials and marks the row signed out without
 discarding its committed catalog, sync generation, provider tuning, timestamps,
 or Navis capability metadata. Reauthenticating the same identity updates that
 row in place. A different identity must traverse the explicit destructive
-replacement boundary before its credentials can be stored. Only keep-data
+replacement boundary before its credentials can be stored.
+
+Schema v120 adds an optional second address of the same server
+(`server_config.alternate_url`, credential-free, plus `alternate_is_internal`:
+true when it is the home address and `url` the outside one). `url` stays the
+identity everywhere (profile key, sync fingerprints, replacement guard); the
+second address is transport only and never changes identity. A new two-address
+sign-in stores the outside address as `url`, because LAN addresses change. The
+replacement guard accepts either address as the same profile (same username):
+a re-sign-in through the second address keeps the retained `url`, and a
+candidate with two addresses replaces only the non-identity one. The second
+address cannot carry user-info and must differ from the first
+(`ServerConfigRepository.updateAlternateAddress`, `_matchRetained`).
+`SubsonicApiClient.identityUrl` keeps `connectionIdentity` stable when a later
+phase switches the base URL between the two addresses. Only keep-data
 logout, wipe logout and `clear()` delete the stored password. Reading the
 active server while no row is authenticated returns nothing and leaves the
 password alone, because sign-in stores the password before it marks the row

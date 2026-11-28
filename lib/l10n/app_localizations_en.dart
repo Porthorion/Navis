@@ -67,6 +67,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginValidationServerUrlInvalid => 'Enter a valid server URL.';
 
   @override
+  String get loginAlternateUserInfo =>
+      'The second address cannot contain a username or password.';
+
+  @override
+  String get loginAlternateSameAsPrimary =>
+      'The second address must differ from the first.';
+
+  @override
   String get loginInsecureHttpWarning =>
       'HTTP does not encrypt traffic. Use HTTPS when possible.';
 

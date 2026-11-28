@@ -32,6 +32,38 @@ void main() {
     };
   }
 
+  test('connectionIdentity follows identityUrl, not the active base url', () {
+    SubsonicApiClient at(String base, {String? identity}) => SubsonicApiClient(
+      baseUrl: base,
+      identityUrl: identity,
+      authConfig: const SubsonicAuthConfig(
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      ),
+      dio: Dio(),
+      enableLogging: false,
+    );
+    final outside = at(
+      'https://music.example.com',
+      identity: 'https://music.example.com',
+    );
+    final home = at(
+      'http://192.168.1.5:4533',
+      identity: 'https://music.example.com',
+    );
+    expect(home.connectionIdentity, outside.connectionIdentity);
+    // Without identityUrl the base url is the identity, as before.
+    expect(
+      at('https://music.example.com').connectionIdentity,
+      outside.connectionIdentity,
+    );
+    expect(
+      at('http://192.168.1.5:4533').connectionIdentity,
+      isNot(outside.connectionIdentity),
+    );
+  });
+
   group('SubsonicApiClient', () {
     group('radio administration', () {
       late SubsonicApiClient client;

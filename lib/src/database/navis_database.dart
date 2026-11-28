@@ -239,7 +239,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 119;
+  static const currentSchemaVersion = 120;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -419,6 +419,7 @@ class NavisDatabase extends _$NavisDatabase {
       from116To117,
       from117To118,
       from118To119,
+      from119To120,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -578,6 +579,24 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.replayGainLoudness,
+      );
+    }
+  }
+
+  /// A second server address (`server_config.alternate_url`,
+  /// `alternate_is_internal`). Two columns; the identity `url` is untouched
+  /// and existing profiles start with no second address.
+  Future<void> from119To120(Migrator migrator) async {
+    if (!await _columnExists('server_config', 'alternate_url')) {
+      await migrator.addColumn(
+        serverConfigTable,
+        serverConfigTable.alternateUrl,
+      );
+    }
+    if (!await _columnExists('server_config', 'alternate_is_internal')) {
+      await migrator.addColumn(
+        serverConfigTable,
+        serverConfigTable.alternateIsInternal,
       );
     }
   }

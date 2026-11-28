@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/auth/domain/server_identity_url.dart';
 
 String normalizeServerUrl(String rawUrl) {
   final trimmed = rawUrl.trim();
@@ -49,4 +50,43 @@ String? validateServerUrl(String? rawUrl, AppLocalizations l10n) {
   }
 
   return null;
+}
+
+/// Validates the optional second address against the [primaryUrl]. Empty is
+/// valid (no second address).
+String? validateAlternateServerUrl(
+  String? rawUrl,
+  String primaryUrl,
+  AppLocalizations l10n,
+) {
+  if (rawUrl == null || rawUrl.trim().isEmpty) return null;
+  final invalid = validateServerUrl(rawUrl, l10n);
+  if (invalid != null) return invalid;
+  if (parseServerUrl(rawUrl)!.userInfo.isNotEmpty) {
+    return l10n.loginAlternateUserInfo;
+  }
+  if (canonicalServerIdentityUrl(rawUrl) ==
+      canonicalServerIdentityUrl(primaryUrl)) {
+    return l10n.loginAlternateSameAsPrimary;
+  }
+  return null;
+}
+
+/// True for a host that is only reachable from a home network: private,
+/// loopback or link-local IPs, unique-local IPv6, `.local`, `.lan`,
+/// `.home.arpa`, `.internal` and single-label names.
+bool looksInternal(String host) {
+  final h = host.toLowerCase().replaceAll(RegExp(r'^\[|\]$'), '');
+  final ip = InternetAddress.tryParse(h);
+  if (ip != null) {
+    if (ip.isLoopback || ip.isLinkLocal) return true;
+    final b = ip.rawAddress;
+    return ip.type == InternetAddressType.IPv4
+        ? b[0] == 10 ||
+              (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
+              (b[0] == 192 && b[1] == 168)
+        : (b[0] & 0xfe) == 0xfc; // fc00::/7
+  }
+  return !h.contains('.') ||
+      ['.local', '.lan', '.home.arpa', '.internal'].any(h.endsWith);
 }
