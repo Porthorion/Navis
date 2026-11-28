@@ -740,6 +740,7 @@ class NavisOsControlCapabilities {
     required this.canSkipNext,
     required this.canSkipPrevious,
     required this.isLive,
+    required this.canChangeQueueMode,
   });
 
   final bool canPlay;
@@ -750,6 +751,9 @@ class NavisOsControlCapabilities {
   final bool canSkipPrevious;
   final bool isLive;
 
+  /// Shuffle and repeat only apply to a queue, never to radio or idle.
+  final bool canChangeQueueMode;
+
   static const idle = NavisOsControlCapabilities(
     canPlay: false,
     canPause: false,
@@ -758,6 +762,7 @@ class NavisOsControlCapabilities {
     canSkipNext: false,
     canSkipPrevious: false,
     isLive: false,
+    canChangeQueueMode: false,
   );
 }
 
@@ -804,6 +809,7 @@ NavisOsControlCapabilities navisOsControlCapabilities({
             ) ||
             (hasKnownDuration && hasValidQueueIndex)),
     isLive: isLive,
+    canChangeQueueMode: !isRadioMode && hasValidQueueIndex,
   );
 }
 
@@ -820,9 +826,53 @@ NavisOsControlCapabilities navisOsControlCapabilitiesForSnapshot(
   );
 }
 
+/// Custom-action names of the shuffle and repeat buttons (Android Auto and
+/// the API 33+ media notification).
+const navisToggleShuffleAction = 'toggleShuffle';
+const navisCycleRepeatAction = 'cycleRepeatMode';
+
+/// The repeat mode a tap on the repeat control selects: off, all, one, off.
+AudioServiceRepeatMode nextRepeatMode(AudioServiceRepeatMode mode) =>
+    switch (mode) {
+      AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
+      AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
+      AudioServiceRepeatMode.one => AudioServiceRepeatMode.none,
+      AudioServiceRepeatMode.group => AudioServiceRepeatMode.none,
+    };
+
+// Icon and label carry the state: MediaControl.== compares them, so a mode
+// change rebuilds the control.
+final _shuffleOffControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_shuffle_off',
+  label: 'Shuffle',
+  name: navisToggleShuffleAction,
+);
+final _shuffleOnControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_shuffle_on',
+  label: 'Shuffle Off',
+  name: navisToggleShuffleAction,
+);
+final _repeatOffControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_repeat_off',
+  label: 'Repeat Off',
+  name: navisCycleRepeatAction,
+);
+final _repeatAllControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_repeat_all',
+  label: 'Repeat All',
+  name: navisCycleRepeatAction,
+);
+final _repeatOneControl = MediaControl.custom(
+  androidIcon: 'drawable/ic_navis_repeat_one',
+  label: 'Repeat One',
+  name: navisCycleRepeatAction,
+);
+
 @visibleForTesting
 List<MediaControl> navisNotificationControls({
   required NavisOsControlCapabilities capabilities,
+  required bool shuffleEnabled,
+  required AudioServiceRepeatMode repeatMode,
 }) {
   return <MediaControl>[
     if (capabilities.canSkipPrevious) MediaControl.skipToPrevious,
@@ -831,14 +881,25 @@ List<MediaControl> navisNotificationControls({
     else if (capabilities.canPlay)
       MediaControl.play,
     if (capabilities.canSkipNext) MediaControl.skipToNext,
+    if (capabilities.canChangeQueueMode) ...<MediaControl>[
+      shuffleEnabled ? _shuffleOnControl : _shuffleOffControl,
+      switch (repeatMode) {
+        AudioServiceRepeatMode.all => _repeatAllControl,
+        AudioServiceRepeatMode.one => _repeatOneControl,
+        _ => _repeatOffControl,
+      },
+    ],
   ];
 }
 
+/// Compact notification slots: the native controls only (customs come last),
+/// at most the system's three.
 @visibleForTesting
 List<int> navisNotificationCompactActionIndicesForControls(
   List<MediaControl> controls,
 ) {
-  return List<int>.generate(controls.length, (index) => index);
+  final native = controls.where((c) => c.action != MediaAction.custom).length;
+  return List<int>.generate(native.clamp(0, 3), (index) => index);
 }
 
 @visibleForTesting

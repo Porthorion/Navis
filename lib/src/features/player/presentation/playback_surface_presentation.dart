@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
+export 'package:navis/src/features/player/data/navis_audio_handler.dart'
+    show nextRepeatMode;
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -85,15 +87,6 @@ RepeatPresentation repeatPresentation(
     active: false,
   ),
 };
-
-/// The repeat mode a tap on the repeat control selects: off, all, one, off.
-AudioServiceRepeatMode nextRepeatMode(AudioServiceRepeatMode mode) =>
-    switch (mode) {
-      AudioServiceRepeatMode.none => AudioServiceRepeatMode.all,
-      AudioServiceRepeatMode.all => AudioServiceRepeatMode.one,
-      AudioServiceRepeatMode.one => AudioServiceRepeatMode.none,
-      AudioServiceRepeatMode.group => AudioServiceRepeatMode.none,
-    };
 
 /// Pauses when [isPlaying], otherwise plays. A missing handler is ignored.
 Future<void> togglePlayPause(WidgetRef ref, {required bool isPlaying}) async {

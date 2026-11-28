@@ -153,6 +153,10 @@ Located in `lib/src/providers/app_providers.dart`:
   - `AndroidAutoBrowseNotifier` owns non-null child-change streams for the
     root, recent, and system-recent parents. This replaces deprecated static
     `notifyChildrenChanged` calls whose null options are rejected by AndroidX.
+  - `navisNotificationControls` appends two custom actions, `toggleShuffle` and
+    `cycleRepeatMode` (state in icon and label), for queue playback only (not radio or
+    idle). They sit on the shared `MediaSession`, so the API 33+ media notification
+    shows them in its spare slots; the compact view stays prev/play/next.
   - `tool/android_auto_cold_start_diagnostics.sh` validates the service-first
     contract from an external MediaBrowser client on a phone emulator before
     the physical-phone DHU projection smoke test.

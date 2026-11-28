@@ -280,8 +280,8 @@ Once the DHU is running, use these commands in the DHU terminal:
 
 - [ ] Switching songs from browse tree updates now-playing
 - [ ] Queue persists when switching between phone and car
-- [ ] Repeat mode toggle works
-- [ ] Shuffle mode toggle works
+- [ ] Repeat button cycles Off → All → One and its icon follows
+- [ ] Shuffle button toggles shuffle and its icon
 
 ### Search
 

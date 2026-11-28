@@ -171,4 +171,78 @@ void main() {
     await handler.replaceQueue(ids(3), expandMatchFlows: false);
     expect(handler.snapshot.repeatMode, AudioServiceRepeatMode.none);
   });
+
+  group('Android Auto shuffle and repeat buttons (#850)', () {
+    List<String?> icons(NavisAudioHandler h) => [
+      for (final c in h.playbackState.value.controls)
+        if (c.action == MediaAction.custom) c.androidIcon,
+    ];
+
+    test(
+      'cycleRepeatMode walks off, all, one, off and the icon follows',
+      () async {
+        final (handler, _, _) = await make(startAgain: false);
+        await handler.replaceQueue(ids(3), expandMatchFlows: false);
+        expect(
+          handler.playbackState.value.repeatMode,
+          AudioServiceRepeatMode.none,
+        );
+        expect(icons(handler).last, 'drawable/ic_navis_repeat_off');
+        for (final (mode, icon) in [
+          (AudioServiceRepeatMode.all, 'ic_navis_repeat_all'),
+          (AudioServiceRepeatMode.one, 'ic_navis_repeat_one'),
+          (AudioServiceRepeatMode.none, 'ic_navis_repeat_off'),
+        ]) {
+          await handler.customAction('cycleRepeatMode');
+          expect(handler.playbackState.value.repeatMode, mode);
+          expect(icons(handler).last, 'drawable/$icon');
+        }
+      },
+    );
+
+    test(
+      'toggleShuffle flips shuffle, keeps repeat one and the song',
+      () async {
+        final (handler, _, _) = await make(startAgain: false);
+        await handler.replaceQueue(ids(4), expandMatchFlows: false);
+        await handler.customAction('cycleRepeatMode');
+        await handler.customAction('cycleRepeatMode');
+        final song = handler.snapshot.currentSongId;
+        expect(icons(handler).first, 'drawable/ic_navis_shuffle_off');
+        await handler.customAction('toggleShuffle');
+        expect(
+          handler.playbackState.value.shuffleMode,
+          AudioServiceShuffleMode.all,
+        );
+        expect(icons(handler).first, 'drawable/ic_navis_shuffle_on');
+        expect(
+          handler.playbackState.value.repeatMode,
+          AudioServiceRepeatMode.one,
+        );
+        expect(handler.snapshot.currentSongId, song);
+        await handler.customAction('toggleShuffle');
+        expect(icons(handler).first, 'drawable/ic_navis_shuffle_off');
+      },
+    );
+
+    test('radio hides the buttons and ignores stale taps', () async {
+      final (handler, _, _) = await make(startAgain: false);
+      await handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example/live',
+      );
+      expect(icons(handler), isEmpty);
+      await handler.customAction('cycleRepeatMode');
+      await handler.customAction('toggleShuffle');
+      expect(
+        handler.playbackState.value.repeatMode,
+        AudioServiceRepeatMode.none,
+      );
+      expect(
+        handler.playbackState.value.shuffleMode,
+        AudioServiceShuffleMode.none,
+      );
+    });
+  });
 }

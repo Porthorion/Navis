@@ -74,4 +74,27 @@ void main() {
       contains('class MainActivity : AudioServiceActivity()'),
     );
   });
+
+  test(
+    'Android Auto shuffle/repeat icons exist and survive resource shrinking',
+    () {
+      const names = [
+        'ic_navis_shuffle_off',
+        'ic_navis_shuffle_on',
+        'ic_navis_repeat_off',
+        'ic_navis_repeat_all',
+        'ic_navis_repeat_one',
+      ];
+      final keep = File('android/app/src/main/res/raw/keep.xml')
+          .readAsStringSync();
+      for (final name in names) {
+        expect(
+          File('android/app/src/main/res/drawable/$name.xml').existsSync(),
+          isTrue,
+          reason: name,
+        );
+        expect(keep, contains('@drawable/$name'), reason: name);
+      }
+    },
+  );
 }
