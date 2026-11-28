@@ -415,6 +415,281 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    group('second server address', () {
+      const outside = 'https://music.example.com/navidrome';
+      const home = 'http://192.168.1.5:4533/navidrome';
+      const twoAddresses = ServerConfigModel(
+        url: outside,
+        alternateUrl: home,
+        alternateIsInternal: true,
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      );
+
+      test(
+        'stores both addresses credential-free and maps them back',
+        () async {
+          await repository.save(twoAddresses);
+
+          final row = (await database.serverDao.getActiveServer())!;
+          expect(row.url, outside);
+          expect(row.alternateUrl, home);
+          expect(row.alternateIsInternal, isTrue);
+          final config = (await repository.getActiveServer())!;
+          expect(config.alternateUrl, home);
+          expect(config.internalUrl, home);
+          expect(config.externalUrl, outside);
+          expect(config.serverUrls, [outside, home]);
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test('a single address has no alternate and no role getters', () async {
+        await repository.save(twoAddresses.copyWith(alternateUrl: null));
+
+        final config = (await repository.getActiveServer())!;
+        expect(config.alternateUrl, isNull);
+        expect(config.internalUrl, isNull);
+        expect(config.externalUrl, isNull);
+        expect(config.serverUrls, [outside]);
+      }, skip: !sqliteAvailable);
+
+      test(
+        'an alternate with user-info is rejected and nothing is stored',
+        () async {
+          await expectLater(
+            repository.save(
+              twoAddresses.copyWith(
+                alternateUrl: 'http://u:p@192.168.1.5:4533',
+              ),
+            ),
+            throwsArgumentError,
+          );
+          expect(await database.serverDao.getRetainedServer(), isNull);
+          expect(credentials.password, isNull);
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test('an alternate equal to the primary is rejected', () async {
+        for (final same in [
+          outside,
+          '$outside/',
+          'HTTPS://Music.Example.com:443/navidrome',
+        ]) {
+          await expectLater(
+            repository.save(twoAddresses.copyWith(alternateUrl: same)),
+            throwsArgumentError,
+            reason: same,
+          );
+        }
+        expect(await database.serverDao.getRetainedServer(), isNull);
+      }, skip: !sqliteAvailable);
+
+      test('re-sign-in with the outside address is the same profile', () async {
+        await repository.save(twoAddresses);
+        expect(
+          await repository.compareRetainedServer(
+            twoAddresses.copyWith(alternateUrl: null),
+          ),
+          RetainedServerMatch.same,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('re-sign-in via the alternate keeps the identity url', () async {
+        await repository.save(twoAddresses);
+        final viaHome = twoAddresses.copyWith(
+          url: home,
+          alternateUrl: null,
+          alternateIsInternal: false,
+        );
+        expect(
+          await repository.compareRetainedServer(viaHome),
+          RetainedServerMatch.same,
+        );
+
+        await repository.save(viaHome);
+
+        final row = (await database.serverDao.getRetainedServer())!;
+        expect(row.url, outside);
+        expect(row.alternateUrl, home);
+        expect(row.alternateIsInternal, isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('re-sign-in via the alternate with a changed LAN address replaces '
+          'only the non-identity address', () async {
+        await repository.save(twoAddresses);
+        const newHome = 'http://10.0.0.7:4533/navidrome';
+        // The login brings the outside address plus the new LAN address.
+        final viaOutside = twoAddresses.copyWith(alternateUrl: newHome);
+        // ...or only the stored LAN address plus a changed outside one.
+        final viaAlternate = twoAddresses.copyWith(
+          url: 'https://other.example.org/navidrome',
+          alternateUrl: home,
+        );
+        expect(
+          await repository.compareRetainedServer(viaOutside),
+          RetainedServerMatch.same,
+        );
+        expect(
+          await repository.compareRetainedServer(viaAlternate),
+          RetainedServerMatch.same,
+        );
+
+        await repository.save(viaOutside);
+        var row = (await database.serverDao.getRetainedServer())!;
+        expect(row.url, outside);
+        expect(row.alternateUrl, newHome);
+        expect(row.alternateIsInternal, isTrue);
+
+        // Via the (new) alternate: the third address is the outside one now.
+        await repository.save(
+          twoAddresses.copyWith(
+            url: 'https://other.example.org/navidrome',
+            alternateUrl: newHome,
+          ),
+        );
+        row = (await database.serverDao.getRetainedServer())!;
+        expect(row.url, outside);
+        expect(row.alternateUrl, 'https://other.example.org/navidrome');
+        expect(row.alternateIsInternal, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('a third address is a different server', () async {
+        await repository.save(twoAddresses);
+        final other = twoAddresses.copyWith(
+          url: 'https://elsewhere.example.net',
+          alternateUrl: 'http://10.9.9.9:4533',
+        );
+        expect(
+          await repository.compareRetainedServer(other),
+          RetainedServerMatch.different,
+        );
+        await expectLater(
+          repository.save(other),
+          throwsA(isA<RetainedServerMismatchException>()),
+        );
+        expect(
+          await repository.compareRetainedServer(
+            twoAddresses.copyWith(username: 'bob'),
+          ),
+          RetainedServerMatch.different,
+        );
+      }, skip: !sqliteAvailable);
+
+      test(
+        'canonical comparison covers IPv6 literals, ports and slashes',
+        () async {
+          const v6 = ServerConfigModel(
+            url: 'https://[2001:db8::1]:8443/music',
+            alternateUrl: 'http://[fd00::5]:4533',
+            alternateIsInternal: true,
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          );
+          await repository.save(v6);
+          for (final url in [
+            'https://[2001:DB8::1]:8443/music/',
+            'http://[fd00::5]:4533/',
+          ]) {
+            expect(
+              await repository.compareRetainedServer(
+                v6.copyWith(url: url, alternateUrl: null),
+              ),
+              RetainedServerMatch.same,
+              reason: url,
+            );
+          }
+          // Same host, different port is a different server.
+          expect(
+            await repository.compareRetainedServer(
+              v6.copyWith(url: 'http://[fd00::5]:4534', alternateUrl: null),
+            ),
+            RetainedServerMatch.different,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'keep-data sign-out keeps both addresses; either signs back in',
+        () async {
+          await repository.save(twoAddresses);
+          await repository.signOutKeepData();
+
+          expect(await repository.getActiveServer(), isNull);
+          final retained = (await repository.getRetainedServer())!;
+          expect(retained.url, outside);
+          expect(retained.alternateUrl, home);
+          expect(retained.alternateIsInternal, isTrue);
+          expect(retained.password, isEmpty);
+
+          for (final url in [outside, home]) {
+            await repository.signOutKeepData();
+            final again = twoAddresses.copyWith(url: url, alternateUrl: null);
+            expect(
+              await repository.compareRetainedServer(again),
+              RetainedServerMatch.same,
+            );
+            await repository.save(again);
+            final active = (await repository.getActiveServer())!;
+            expect(active.url, outside, reason: url);
+            expect(active.alternateUrl, home, reason: url);
+          }
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test('updateAlternateAddress sets, replaces and clears it', () async {
+        await repository.save(
+          twoAddresses.copyWith(alternateUrl: null, alternateIsInternal: false),
+        );
+
+        await repository.updateAlternateAddress(home, isInternal: true);
+        var row = (await database.serverDao.getRetainedServer())!;
+        expect(row.alternateUrl, home);
+        expect(row.alternateIsInternal, isTrue);
+        expect(row.url, outside);
+
+        await repository.updateAlternateAddress(
+          'http://192.168.1.9:4533/',
+          isInternal: true,
+        );
+        row = (await database.serverDao.getRetainedServer())!;
+        expect(row.alternateUrl, 'http://192.168.1.9:4533');
+
+        await repository.updateAlternateAddress(null, isInternal: true);
+        row = (await database.serverDao.getRetainedServer())!;
+        expect(row.alternateUrl, isNull);
+        expect(row.alternateIsInternal, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test(
+        'updateAlternateAddress rejects user-info and the primary',
+        () async {
+          await repository.save(twoAddresses);
+          await expectLater(
+            repository.updateAlternateAddress(
+              'http://u:p@192.168.1.5',
+              isInternal: true,
+            ),
+            throwsArgumentError,
+          );
+          await expectLater(
+            repository.updateAlternateAddress('$outside/', isInternal: false),
+            throwsArgumentError,
+          );
+          expect(
+            (await database.serverDao.getRetainedServer())!.alternateUrl,
+            home,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
+    });
+
     test('save writes drift metadata and secure password', () async {
       await repository.save(
         const ServerConfigModel(

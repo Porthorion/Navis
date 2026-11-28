@@ -111,6 +111,31 @@ class $ServerConfigTableTable extends ServerConfigTable
     ),
     defaultValue: const Constant(true),
   );
+  static const VerificationMeta _alternateUrlMeta = const VerificationMeta(
+    'alternateUrl',
+  );
+  @override
+  late final GeneratedColumn<String> alternateUrl = GeneratedColumn<String>(
+    'alternate_url',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _alternateIsInternalMeta =
+      const VerificationMeta('alternateIsInternal');
+  @override
+  late final GeneratedColumn<bool> alternateIsInternal = GeneratedColumn<bool>(
+    'alternate_is_internal',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("alternate_is_internal" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -122,6 +147,8 @@ class $ServerConfigTableTable extends ServerConfigTable
     lastSynced,
     lastFullSynced,
     isAuthenticated,
+    alternateUrl,
+    alternateIsInternal,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -201,6 +228,24 @@ class $ServerConfigTableTable extends ServerConfigTable
         ),
       );
     }
+    if (data.containsKey('alternate_url')) {
+      context.handle(
+        _alternateUrlMeta,
+        alternateUrl.isAcceptableOrUnknown(
+          data['alternate_url']!,
+          _alternateUrlMeta,
+        ),
+      );
+    }
+    if (data.containsKey('alternate_is_internal')) {
+      context.handle(
+        _alternateIsInternalMeta,
+        alternateIsInternal.isAcceptableOrUnknown(
+          data['alternate_is_internal']!,
+          _alternateIsInternalMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -246,6 +291,14 @@ class $ServerConfigTableTable extends ServerConfigTable
         DriftSqlType.bool,
         data['${effectivePrefix}is_authenticated'],
       )!,
+      alternateUrl: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}alternate_url'],
+      ),
+      alternateIsInternal: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}alternate_is_internal'],
+      )!,
     );
   }
 
@@ -271,6 +324,14 @@ class ServerConfigTableData extends DataClass
   /// The row itself survives a keep-data sign-out so its sync state remains
   /// attached to the committed local catalog.
   final bool isAuthenticated;
+
+  /// The second address of the same server, credential-free. `url` stays the
+  /// identity; this one is transport only.
+  final String? alternateUrl;
+
+  /// True when [alternateUrl] is the home (internal) address and `url` the
+  /// outside one; false for the reverse.
+  final bool alternateIsInternal;
   const ServerConfigTableData({
     required this.id,
     this.name,
@@ -281,6 +342,8 @@ class ServerConfigTableData extends DataClass
     this.lastSynced,
     this.lastFullSynced,
     required this.isAuthenticated,
+    this.alternateUrl,
+    required this.alternateIsInternal,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -302,6 +365,10 @@ class ServerConfigTableData extends DataClass
       map['last_full_synced'] = Variable<DateTime>(lastFullSynced);
     }
     map['is_authenticated'] = Variable<bool>(isAuthenticated);
+    if (!nullToAbsent || alternateUrl != null) {
+      map['alternate_url'] = Variable<String>(alternateUrl);
+    }
+    map['alternate_is_internal'] = Variable<bool>(alternateIsInternal);
     return map;
   }
 
@@ -322,6 +389,10 @@ class ServerConfigTableData extends DataClass
           ? const Value.absent()
           : Value(lastFullSynced),
       isAuthenticated: Value(isAuthenticated),
+      alternateUrl: alternateUrl == null && nullToAbsent
+          ? const Value.absent()
+          : Value(alternateUrl),
+      alternateIsInternal: Value(alternateIsInternal),
     );
   }
 
@@ -340,6 +411,10 @@ class ServerConfigTableData extends DataClass
       lastSynced: serializer.fromJson<DateTime?>(json['lastSynced']),
       lastFullSynced: serializer.fromJson<DateTime?>(json['lastFullSynced']),
       isAuthenticated: serializer.fromJson<bool>(json['isAuthenticated']),
+      alternateUrl: serializer.fromJson<String?>(json['alternateUrl']),
+      alternateIsInternal: serializer.fromJson<bool>(
+        json['alternateIsInternal'],
+      ),
     );
   }
   @override
@@ -355,6 +430,8 @@ class ServerConfigTableData extends DataClass
       'lastSynced': serializer.toJson<DateTime?>(lastSynced),
       'lastFullSynced': serializer.toJson<DateTime?>(lastFullSynced),
       'isAuthenticated': serializer.toJson<bool>(isAuthenticated),
+      'alternateUrl': serializer.toJson<String?>(alternateUrl),
+      'alternateIsInternal': serializer.toJson<bool>(alternateIsInternal),
     };
   }
 
@@ -368,6 +445,8 @@ class ServerConfigTableData extends DataClass
     Value<DateTime?> lastSynced = const Value.absent(),
     Value<DateTime?> lastFullSynced = const Value.absent(),
     bool? isAuthenticated,
+    Value<String?> alternateUrl = const Value.absent(),
+    bool? alternateIsInternal,
   }) => ServerConfigTableData(
     id: id ?? this.id,
     name: name.present ? name.value : this.name,
@@ -380,6 +459,8 @@ class ServerConfigTableData extends DataClass
         ? lastFullSynced.value
         : this.lastFullSynced,
     isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+    alternateUrl: alternateUrl.present ? alternateUrl.value : this.alternateUrl,
+    alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
   );
   ServerConfigTableData copyWithCompanion(ServerConfigTableCompanion data) {
     return ServerConfigTableData(
@@ -402,6 +483,12 @@ class ServerConfigTableData extends DataClass
       isAuthenticated: data.isAuthenticated.present
           ? data.isAuthenticated.value
           : this.isAuthenticated,
+      alternateUrl: data.alternateUrl.present
+          ? data.alternateUrl.value
+          : this.alternateUrl,
+      alternateIsInternal: data.alternateIsInternal.present
+          ? data.alternateIsInternal.value
+          : this.alternateIsInternal,
     );
   }
 
@@ -416,7 +503,9 @@ class ServerConfigTableData extends DataClass
           ..write('capabilities: $capabilities, ')
           ..write('lastSynced: $lastSynced, ')
           ..write('lastFullSynced: $lastFullSynced, ')
-          ..write('isAuthenticated: $isAuthenticated')
+          ..write('isAuthenticated: $isAuthenticated, ')
+          ..write('alternateUrl: $alternateUrl, ')
+          ..write('alternateIsInternal: $alternateIsInternal')
           ..write(')'))
         .toString();
   }
@@ -432,6 +521,8 @@ class ServerConfigTableData extends DataClass
     lastSynced,
     lastFullSynced,
     isAuthenticated,
+    alternateUrl,
+    alternateIsInternal,
   );
   @override
   bool operator ==(Object other) =>
@@ -445,7 +536,9 @@ class ServerConfigTableData extends DataClass
           other.capabilities == this.capabilities &&
           other.lastSynced == this.lastSynced &&
           other.lastFullSynced == this.lastFullSynced &&
-          other.isAuthenticated == this.isAuthenticated);
+          other.isAuthenticated == this.isAuthenticated &&
+          other.alternateUrl == this.alternateUrl &&
+          other.alternateIsInternal == this.alternateIsInternal);
 }
 
 class ServerConfigTableCompanion
@@ -459,6 +552,8 @@ class ServerConfigTableCompanion
   final Value<DateTime?> lastSynced;
   final Value<DateTime?> lastFullSynced;
   final Value<bool> isAuthenticated;
+  final Value<String?> alternateUrl;
+  final Value<bool> alternateIsInternal;
   const ServerConfigTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -469,6 +564,8 @@ class ServerConfigTableCompanion
     this.lastSynced = const Value.absent(),
     this.lastFullSynced = const Value.absent(),
     this.isAuthenticated = const Value.absent(),
+    this.alternateUrl = const Value.absent(),
+    this.alternateIsInternal = const Value.absent(),
   });
   ServerConfigTableCompanion.insert({
     this.id = const Value.absent(),
@@ -480,6 +577,8 @@ class ServerConfigTableCompanion
     this.lastSynced = const Value.absent(),
     this.lastFullSynced = const Value.absent(),
     this.isAuthenticated = const Value.absent(),
+    this.alternateUrl = const Value.absent(),
+    this.alternateIsInternal = const Value.absent(),
   }) : url = Value(url),
        username = Value(username),
        apiVersion = Value(apiVersion);
@@ -493,6 +592,8 @@ class ServerConfigTableCompanion
     Expression<DateTime>? lastSynced,
     Expression<DateTime>? lastFullSynced,
     Expression<bool>? isAuthenticated,
+    Expression<String>? alternateUrl,
+    Expression<bool>? alternateIsInternal,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -504,6 +605,9 @@ class ServerConfigTableCompanion
       if (lastSynced != null) 'last_synced': lastSynced,
       if (lastFullSynced != null) 'last_full_synced': lastFullSynced,
       if (isAuthenticated != null) 'is_authenticated': isAuthenticated,
+      if (alternateUrl != null) 'alternate_url': alternateUrl,
+      if (alternateIsInternal != null)
+        'alternate_is_internal': alternateIsInternal,
     });
   }
 
@@ -517,6 +621,8 @@ class ServerConfigTableCompanion
     Value<DateTime?>? lastSynced,
     Value<DateTime?>? lastFullSynced,
     Value<bool>? isAuthenticated,
+    Value<String?>? alternateUrl,
+    Value<bool>? alternateIsInternal,
   }) {
     return ServerConfigTableCompanion(
       id: id ?? this.id,
@@ -528,6 +634,8 @@ class ServerConfigTableCompanion
       lastSynced: lastSynced ?? this.lastSynced,
       lastFullSynced: lastFullSynced ?? this.lastFullSynced,
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      alternateUrl: alternateUrl ?? this.alternateUrl,
+      alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
     );
   }
 
@@ -561,6 +669,12 @@ class ServerConfigTableCompanion
     if (isAuthenticated.present) {
       map['is_authenticated'] = Variable<bool>(isAuthenticated.value);
     }
+    if (alternateUrl.present) {
+      map['alternate_url'] = Variable<String>(alternateUrl.value);
+    }
+    if (alternateIsInternal.present) {
+      map['alternate_is_internal'] = Variable<bool>(alternateIsInternal.value);
+    }
     return map;
   }
 
@@ -575,7 +689,9 @@ class ServerConfigTableCompanion
           ..write('capabilities: $capabilities, ')
           ..write('lastSynced: $lastSynced, ')
           ..write('lastFullSynced: $lastFullSynced, ')
-          ..write('isAuthenticated: $isAuthenticated')
+          ..write('isAuthenticated: $isAuthenticated, ')
+          ..write('alternateUrl: $alternateUrl, ')
+          ..write('alternateIsInternal: $alternateIsInternal')
           ..write(')'))
         .toString();
   }
@@ -36063,6 +36179,8 @@ typedef $$ServerConfigTableTableCreateCompanionBuilder =
       Value<DateTime?> lastSynced,
       Value<DateTime?> lastFullSynced,
       Value<bool> isAuthenticated,
+      Value<String?> alternateUrl,
+      Value<bool> alternateIsInternal,
     });
 typedef $$ServerConfigTableTableUpdateCompanionBuilder =
     ServerConfigTableCompanion Function({
@@ -36075,6 +36193,8 @@ typedef $$ServerConfigTableTableUpdateCompanionBuilder =
       Value<DateTime?> lastSynced,
       Value<DateTime?> lastFullSynced,
       Value<bool> isAuthenticated,
+      Value<String?> alternateUrl,
+      Value<bool> alternateIsInternal,
     });
 
 final class $$ServerConfigTableTableReferences
@@ -36368,6 +36488,16 @@ class $$ServerConfigTableTableFilterComposer
 
   ColumnFilters<bool> get isAuthenticated => $composableBuilder(
     column: $table.isAuthenticated,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get alternateUrl => $composableBuilder(
+    column: $table.alternateUrl,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get alternateIsInternal => $composableBuilder(
+    column: $table.alternateIsInternal,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -36673,6 +36803,16 @@ class $$ServerConfigTableTableOrderingComposer
     column: $table.isAuthenticated,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<String> get alternateUrl => $composableBuilder(
+    column: $table.alternateUrl,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get alternateIsInternal => $composableBuilder(
+    column: $table.alternateIsInternal,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ServerConfigTableTableAnnotationComposer
@@ -36718,6 +36858,16 @@ class $$ServerConfigTableTableAnnotationComposer
 
   GeneratedColumn<bool> get isAuthenticated => $composableBuilder(
     column: $table.isAuthenticated,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get alternateUrl => $composableBuilder(
+    column: $table.alternateUrl,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get alternateIsInternal => $composableBuilder(
+    column: $table.alternateIsInternal,
     builder: (column) => column,
   );
 
@@ -37027,6 +37177,8 @@ class $$ServerConfigTableTableTableManager
                 Value<DateTime?> lastSynced = const Value.absent(),
                 Value<DateTime?> lastFullSynced = const Value.absent(),
                 Value<bool> isAuthenticated = const Value.absent(),
+                Value<String?> alternateUrl = const Value.absent(),
+                Value<bool> alternateIsInternal = const Value.absent(),
               }) => ServerConfigTableCompanion(
                 id: id,
                 name: name,
@@ -37037,6 +37189,8 @@ class $$ServerConfigTableTableTableManager
                 lastSynced: lastSynced,
                 lastFullSynced: lastFullSynced,
                 isAuthenticated: isAuthenticated,
+                alternateUrl: alternateUrl,
+                alternateIsInternal: alternateIsInternal,
               ),
           createCompanionCallback:
               ({
@@ -37049,6 +37203,8 @@ class $$ServerConfigTableTableTableManager
                 Value<DateTime?> lastSynced = const Value.absent(),
                 Value<DateTime?> lastFullSynced = const Value.absent(),
                 Value<bool> isAuthenticated = const Value.absent(),
+                Value<String?> alternateUrl = const Value.absent(),
+                Value<bool> alternateIsInternal = const Value.absent(),
               }) => ServerConfigTableCompanion.insert(
                 id: id,
                 name: name,
@@ -37059,6 +37215,8 @@ class $$ServerConfigTableTableTableManager
                 lastSynced: lastSynced,
                 lastFullSynced: lastFullSynced,
                 isAuthenticated: isAuthenticated,
+                alternateUrl: alternateUrl,
+                alternateIsInternal: alternateIsInternal,
               ),
           withReferenceMapper: (p0) => p0
               .map(
