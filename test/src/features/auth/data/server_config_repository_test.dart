@@ -543,7 +543,8 @@ void main() {
         expect(row.alternateUrl, newHome);
         expect(row.alternateIsInternal, isTrue);
 
-        // Via the (new) alternate: the third address is the outside one now.
+        // Via the (new) alternate only: the third address is ignored and the
+        // retained alternate and its role stay.
         await repository.save(
           twoAddresses.copyWith(
             url: 'https://other.example.org/navidrome',
@@ -552,7 +553,89 @@ void main() {
         );
         row = (await database.serverDao.getRetainedServer())!;
         expect(row.url, outside);
-        expect(row.alternateUrl, 'https://other.example.org/navidrome');
+        expect(row.alternateUrl, newHome);
+        expect(row.alternateIsInternal, isTrue);
+      }, skip: !sqliteAvailable);
+
+      test('re-sign-in keeps the stored roles', () async {
+        await repository.save(twoAddresses);
+        // Matched via the alternate: the third address C is ignored.
+        final viaHome = twoAddresses.copyWith(
+          url: home,
+          alternateUrl: 'http://10.1.1.1:4533',
+          alternateIsInternal: false,
+        );
+        await repository.save(viaHome);
+        var row = (await database.serverDao.getRetainedServer())!;
+        expect(
+          (row.url, row.alternateUrl, row.alternateIsInternal),
+          (outside, home, true),
+        );
+        // Identity included: the other address replaces the alternate, and
+        // the retained role wins over the candidate's flag.
+        const z = 'http://10.2.2.2:4533';
+        await repository.save(
+          twoAddresses.copyWith(alternateUrl: z, alternateIsInternal: false),
+        );
+        row = (await database.serverDao.getRetainedServer())!;
+        expect(
+          (row.url, row.alternateUrl, row.alternateIsInternal),
+          (outside, z, true),
+        );
+      }, skip: !sqliteAvailable);
+
+      test('a candidate takes its own flag when none was stored', () async {
+        await repository.save(
+          twoAddresses.copyWith(alternateUrl: null, alternateIsInternal: false),
+        );
+        await repository.save(twoAddresses);
+        final row = (await database.serverDao.getRetainedServer())!;
+        expect((row.alternateUrl, row.alternateIsInternal), (home, true));
+      }, skip: !sqliteAvailable);
+
+      test('compareRetainedServer never throws on bad addresses', () async {
+        await repository.save(twoAddresses);
+        final odd = twoAddresses.copyWith(
+          url: home,
+          alternateUrl: 'http://u:p@192.168.7.7:4533',
+          alternateIsInternal: false,
+        );
+        expect(
+          await repository.compareRetainedServer(odd),
+          RetainedServerMatch.same,
+        );
+        expect(
+          await repository.compareRetainedServer(
+            odd.copyWith(url: 'http://u:p@10.8.8.8', alternateUrl: 'nope'),
+          ),
+          RetainedServerMatch.different,
+        );
+        // Saving validates.
+        await expectLater(
+          repository.save(odd.copyWith(url: outside)),
+          throwsArgumentError,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('an alternate needs an http(s) scheme and a host', () async {
+        for (final bad in ['home.lan:4533', 'ftp://home.lan', 'http://']) {
+          await expectLater(
+            repository.save(twoAddresses.copyWith(alternateUrl: bad)),
+            throwsArgumentError,
+            reason: bad,
+          );
+        }
+        await repository.save(twoAddresses);
+        await expectLater(
+          repository.updateAlternateAddress('home.lan:4533', isInternal: true),
+          throwsArgumentError,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('updateAlternateAddress may change the role', () async {
+        await repository.save(twoAddresses);
+        await repository.updateAlternateAddress(home, isInternal: false);
+        final row = (await database.serverDao.getRetainedServer())!;
         expect(row.alternateIsInternal, isFalse);
       }, skip: !sqliteAvailable);
 

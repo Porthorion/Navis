@@ -53,7 +53,10 @@ class ServerConfigRepository {
   }
 
   /// Sets, replaces or (with null) clears the second address. The identity
-  /// `url` and every identity key stay as they are.
+  /// `url` and every identity key stay as they are. This is the explicit
+  /// settings action and the only path that changes the address roles: the
+  /// caller's [isInternal] (the user's pick) is stored as given. Clearing
+  /// stores a null address, so the flag then does not matter.
   Future<void> updateAlternateAddress(
     String? url, {
     required bool isInternal,
@@ -87,9 +90,12 @@ class ServerConfigRepository {
         retained == null ||
         canonicalServerIdentityUrl(config.url) ==
             canonicalServerIdentityUrl(retained.url);
+    // ponytail: a re-sign-in through the second address cannot restore
+    // user-info stored on the identity address (basic-auth proxy); the user
+    // signs in through the identity address to restore it.
     final alternateUrl = retained == null
         ? _checkedAlternate(config.alternateUrl, config.url)
-        : match!.url;
+        : _checkedAlternate(match!.url, retained.url);
     final alternateIsInternal = retained == null
         ? alternateUrl != null && config.alternateIsInternal
         : match!.isInternal;
@@ -297,10 +303,19 @@ class ServerConfigRepository {
 
   /// The second address to store when [candidate] is the retained profile
   /// (same username, and one address matches the retained identity or second
-  /// address), else null. The identity `url` is never replaced; a candidate
-  /// with two addresses replaces the non-identity address with the one it
-  /// brings (preferring an address the profile does not have yet), and a
-  /// single-address candidate leaves the retained second address alone.
+  /// address), else null. Never validates: [save] checks what it stores.
+  ///
+  /// The identity `url` is never replaced and the retained roles win:
+  /// - the candidate includes the identity address: its other address becomes
+  ///   the second address (a single-address candidate keeps the retained one).
+  ///   The role is the retained flag when the retained row had a second
+  ///   address, else the candidate's own flag for that address;
+  /// - it matched only through the retained second address: that address and
+  ///   its flag stay, and any third address the candidate brings is ignored.
+  ///
+  /// ponytail: a same-username candidate matching through one address only is
+  /// trusted (R10, there is no server id to compare). The P2/P3 sign-in must
+  /// probe both addresses before calling [save] or [updateAlternateAddress].
   ({String? url, bool isInternal})? _matchRetained(
     ServerConfigTableData retained,
     ServerConfigModel candidate,
@@ -310,7 +325,7 @@ class ServerConfigRepository {
     final retainedAlt = retained.alternateUrl == null
         ? null
         : canonicalServerIdentityUrl(retained.alternateUrl!);
-    final candidates = [
+    final addresses = [
       (
         url: candidate.url,
         isInternal:
@@ -322,27 +337,24 @@ class ServerConfigRepository {
           isInternal: candidate.alternateIsInternal,
         ),
     ];
-    final keys = [
-      for (final c in candidates) canonicalServerIdentityUrl(c.url),
-    ];
-    if (!keys.any((k) => k == identity || k == retainedAlt)) return null;
-    final brought = [
-      for (var i = 0; i < candidates.length; i++)
-        if (keys[i] != identity) (candidates[i], keys[i]),
-    ];
-    if (candidates.length == 1 || brought.isEmpty) {
+    final keys = [for (final a in addresses) canonicalServerIdentityUrl(a.url)];
+    final keep = (
+      url: retained.alternateUrl,
+      isInternal: retained.alternateIsInternal,
+    );
+    if (!keys.contains(identity)) {
+      return keys.contains(retainedAlt) ? keep : null;
+    }
+    for (var i = 0; i < addresses.length; i++) {
+      if (keys[i] == identity) continue;
       return (
-        url: retained.alternateUrl,
-        isInternal: retained.alternateIsInternal,
+        url: addresses[i].url,
+        isInternal: retained.alternateUrl != null
+            ? retained.alternateIsInternal
+            : addresses[i].isInternal,
       );
     }
-    final pick = brought
-        .firstWhere((e) => e.$2 != retainedAlt, orElse: () => brought.first)
-        .$1;
-    return (
-      url: _checkedAlternate(pick.url, retained.url),
-      isInternal: pick.isInternal,
-    );
+    return keep;
   }
 
   String _cleanUrl(String url) =>
@@ -351,12 +363,22 @@ class ServerConfigRepository {
           .replaceFirst(RegExp(r'\?(?=#|$)'), '');
 
   /// The credential-free form of a second address, or null for none. Throws
-  /// [ArgumentError] for user-info (the second address has no credential
+  /// [ArgumentError] for a missing http(s) scheme or host, user-info (the second address has no credential
   /// slot) or an address equal to the [primary] one.
   String? _checkedAlternate(String? url, String primary) {
     final trimmed = url?.trim() ?? '';
     if (trimmed.isEmpty) return null;
-    if (Uri.parse(trimmed).userInfo.isNotEmpty) {
+    final parsed = Uri.tryParse(trimmed);
+    if (parsed == null ||
+        !const {'http', 'https'}.contains(parsed.scheme) ||
+        parsed.host.isEmpty) {
+      throw ArgumentError.value(
+        'redacted',
+        'alternateUrl',
+        'The second address needs an http or https scheme and a host.',
+      );
+    }
+    if (parsed.userInfo.isNotEmpty) {
       throw ArgumentError.value(
         'redacted',
         'alternateUrl',

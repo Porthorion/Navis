@@ -4021,6 +4021,19 @@ CREATE TABLE scrobble_queue (
       );
     });
 
+    test('adds the two columns with their definitions', () async {
+      final db = createTestDatabase(file: await fixture119());
+      addTearDown(db.close);
+      final info = {
+        for (final r
+            in await db.customSelect('PRAGMA table_info(server_config)').get())
+          r.read<String>('name'): r,
+      };
+      expect(info['alternate_url']!.read<int>('notnull'), 0);
+      expect(info['alternate_is_internal']!.read<int>('notnull'), 1);
+      expect(info['alternate_is_internal']!.read<String>('dflt_value'), '0');
+    });
+
     test('a profile with no server row migrates cleanly', () async {
       final db = createTestDatabase(file: await fixture119(withRow: false));
       addTearDown(db.close);
