@@ -1,5 +1,5 @@
 name: navis
-description: "Navis — a Subsonic/OpenSubsonic music player for Android, iOS, macOS, Linux, and Windows."
+description: "Navis — a free, open-source music player for Navidrome and Subsonic/OpenSubsonic servers."
 publish_to: 'none'
 
 version: 1.5.3+10503

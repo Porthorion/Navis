@@ -47,6 +47,7 @@ Run once on a physical iPhone, signed in to a real server, in a TestFlight build
 - Keychain: sign in, force-quit and relaunch (still signed in); sign in a second time over the existing item.
 - Equalizer: the audible A/B, AirPlay output, and CPU on a high-resolution file are acceptable.
 - Pitch (I21): the audible quality at +-12 semitones and at the 0 to non-0 switch (a 20 ms splice that repeats one AU latency, about 90 ms), the song tail at the end of the queue (does AVPlayer render its post-end blocks so the AU's last 90 ms is heard), CPU on a 96 kHz file with pitch on, the lock screen with pitch on, an interruption and backgrounding with pitch on, and AirPlay.
+- Siri (#530): "Play a song, album, artist or playlist in Navis" starts playback, including from a cold launch (the intent is replayed once Dart is up, `ios/Runner/SiriPlayMedia.swift`).
 - Files app: downloads appear under Navis > Downloads; a file deleted there is dropped from Navis downloads at the next launch.
 - VoiceOver: buttons are labelled and focus order is sensible on Now Playing, the mini player and settings; check at an accessibility text size.
 
