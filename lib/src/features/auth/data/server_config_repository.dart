@@ -444,6 +444,10 @@ class ServerConfigRepository {
       return jsonEncode(<String, dynamic>{
         ...probedRoot,
         if (retainedRoot['navis'] != null) 'navis': retainedRoot['navis'],
+        // A fresh probe's fingerprint wins; otherwise the stored one stays.
+        if (probedRoot['serverFingerprint'] == null &&
+            retainedRoot['serverFingerprint'] != null)
+          'serverFingerprint': retainedRoot['serverFingerprint'],
       });
     } on FormatException {
       return probed;
