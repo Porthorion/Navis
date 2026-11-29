@@ -88,6 +88,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   // A request failed to connect: the next check races both addresses.
   bool _transportFailed = false;
   DateTime? _lastSwitchAt;
+  // Diagnostics only: unlike _lastSwitchAt (the dwell clock, cleared when the
+  // addresses change) these survive until the session ends.
+  int _switchCount = 0;
+  DateTime? _lastSwitchReportedAt;
+  Duration? _dwellOverride;
   DateTime? _lastTransportCheckAt;
   String? _addressFingerprint;
   bool _pendingCheck = false;
@@ -167,6 +172,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _homeRecheckDue = false;
       _transportFailed = false;
       _lastSwitchAt = null;
+      _switchCount = 0;
+      _lastSwitchReportedAt = null;
       _cancelTimers();
       state = const ServerReachabilityState(
         status: ServerReachabilityStatus.checking,
@@ -196,6 +203,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
 
     _addressFingerprint = addresses;
     _lastSwitchAt = null;
+    _switchCount = 0;
+    _lastSwitchReportedAt = null;
     _homeRecheckDue = false;
     _transportFailed = false;
     _hasAuthenticatedSession = true;
@@ -248,6 +257,17 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _lastTransportCheckAt = now;
     _transportFailed = true;
     unawaited(_inFlightCheck ?? _checkReachability());
+  }
+
+  /// Address switches since the session started, and the last one (diagnostics).
+  int get switchCount => _switchCount;
+  DateTime? get lastSwitchAt => _lastSwitchReportedAt;
+
+  /// Looks for home now (diagnostics). [dwell] replaces the dwell for the next
+  /// check only, so a test can move back without waiting it out.
+  Future<void> recheckHome({Duration? dwell}) {
+    _dwellOverride = dwell;
+    return retryNow();
   }
 
   bool get _hasAlternate =>
@@ -416,7 +436,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _transportFailed = false;
     final now = ref.read(serverAddressClockProvider)();
     final lastSwitch = _lastSwitchAt;
-    final dwell = ref.read(serverAddressDwellProvider);
+    final Duration dwell = _dwellOverride ?? ref.read(serverAddressDwellProvider);
+    _dwellOverride = null;
     final dwellElapsed =
         lastSwitch == null || now.difference(lastSwitch) >= dwell;
 
@@ -520,6 +541,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     if (winner != active) {
       ref.read(activeServerAddressProvider.notifier).use(winner);
       _lastSwitchAt = now;
+      _switchCount++;
+      _lastSwitchReportedAt = now;
       // Rebuild the client on the new address now, not at its next reader.
       ref.read(subsonicApiProvider);
     }

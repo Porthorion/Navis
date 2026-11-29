@@ -38,7 +38,10 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
@@ -1857,6 +1860,19 @@ class SyncDiagnosticsServer {
       }
       if (request.method == 'GET' && path == '/v1/session/status') {
         await _respond(request, HttpStatus.ok, await _sessionStatusJson());
+        return;
+      }
+      if (request.method == 'GET' && path == '/v1/session/server-address') {
+        await _respond(request, HttpStatus.ok, _serverAddressJson());
+        return;
+      }
+      if (request.method == 'POST' &&
+          path == '/v1/session/server-address/recheck') {
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        await _recheckServerAddress(request);
         return;
       }
       if (request.method == 'POST' && path == '/v1/session/connect') {
@@ -4069,6 +4085,39 @@ class SyncDiagnosticsServer {
       'failure': state.failure?.name,
       'errorMessage': state.errorMessage,
     });
+  }
+
+  /// Which address is active and how often it switched; never the addresses.
+  Map<String, Object?> _serverAddressJson() {
+    final config = _container.read(serverTransportConfigProvider);
+    final controller = _container.read(
+      serverReachabilityControllerProvider.notifier,
+    );
+    return <String, Object?>{
+      'hasAlternate': config?.alternateUrl != null,
+      'activeRole': config?.alternateUrl == null
+          ? 'primary'
+          : _container.read(activeServerAddressProvider).name,
+      'switchCount': controller.switchCount,
+      'lastSwitchAt': controller.lastSwitchAt?.toUtc().toIso8601String(),
+    };
+  }
+
+  Future<void> _recheckServerAddress(HttpRequest request) async {
+    final body = await _readJson(request);
+    final seconds = body['dwellOverrideSeconds'];
+    if (seconds != null && (seconds is! int || seconds < 0)) {
+      await _respond(request, HttpStatus.badRequest, <String, Object?>{
+        'error': 'dwellOverrideSeconds must be a non-negative integer',
+      });
+      return;
+    }
+    await _container
+        .read(serverReachabilityControllerProvider.notifier)
+        .recheckHome(
+          dwell: seconds == null ? null : Duration(seconds: seconds as int),
+        );
+    await _respond(request, HttpStatus.ok, _serverAddressJson());
   }
 
   Future<void> _connectDiagnosticsSession(HttpRequest request) async {
