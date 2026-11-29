@@ -36,6 +36,8 @@ Future<bool> probeServerAddress(
       receiveTimeout: receive,
       sendTimeout: receive,
       validateStatus: (_) => true,
+      // A redirect must not carry the credentialed ping to another host.
+      followRedirects: false,
       headers: <String, Object>{'User-Agent': AppConstants.userAgent},
     ),
   );
@@ -44,6 +46,7 @@ Future<bool> probeServerAddress(
       '/rest/ping.view',
       queryParameters: query,
     );
+    if ((response.statusCode ?? 0) ~/ 100 == 3) return null;
     // Dio decodes JSON bodies itself; anything else (HTML) throws here.
     final data = response.data;
     final body = data is String ? jsonDecode(data) : data;

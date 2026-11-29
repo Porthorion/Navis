@@ -8,7 +8,7 @@ enum ServerAddressRole { internal, external }
 
 /// The role of [ServerConfigModel.url] itself (the other address, when there
 /// is one, takes the opposite role).
-ServerAddressRole _primaryRole(ServerConfigModel config) =>
+ServerAddressRole primaryRole(ServerConfigModel config) =>
     config.alternateIsInternal
     ? ServerAddressRole.external
     : ServerAddressRole.internal;
@@ -31,7 +31,7 @@ List<ServerAddressRole> addressOrder(
   NetworkType networkType, {
   bool vpn = false,
 }) {
-  if (config.alternateUrl == null) return [_primaryRole(config)];
+  if (config.alternateUrl == null) return [primaryRole(config)];
   final order = networkType == NetworkType.cellular && !vpn
       ? ServerAddressRole.values.reversed.toList()
       : ServerAddressRole.values.toList();

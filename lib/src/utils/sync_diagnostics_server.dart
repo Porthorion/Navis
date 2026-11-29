@@ -4082,6 +4082,13 @@ class SyncDiagnosticsServer {
       });
       return;
     }
+    final alternateIsInternal = body['alternateIsInternal'] ?? false;
+    if (alternateIsInternal is! bool) {
+      await _respond(request, HttpStatus.badRequest, <String, Object?>{
+        'error': 'alternateIsInternal must be a boolean',
+      });
+      return;
+    }
     final service = _container.read(serverConnectionServiceProvider);
     final probe = await service.probe(
       url: url,
@@ -4110,7 +4117,7 @@ class SyncDiagnosticsServer {
             name: uri?.host.isEmpty ?? true ? null : uri!.host,
             url: url,
             alternateUrl: alternateUrl.isEmpty ? null : alternateUrl,
-            alternateIsInternal: body['alternateIsInternal'] as bool? ?? false,
+            alternateIsInternal: alternateIsInternal,
             username: username,
             password: password,
             apiVersion: probe.apiVersion,

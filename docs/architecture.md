@@ -737,8 +737,9 @@ later). `ServerAddressRole` (`internal`/`external`), `addressOrder` (home
 first; outside first on cellular without a VPN; a remote `http` address is
 skipped under legacy auth) and `urlFor` (`features/auth/domain/server_address.dart`)
 are pure. `activeServerAddressProvider` holds the active role as runtime state,
-seeded from `addressOrder` when the session or its addresses change and read,
-not watched, for the network type; `subsonicApiProvider` watches it and the
+seeded to the primary address (`primaryRole`, the one signed in with) when the
+session or its addresses change, so credentials never reach an unprobed LAN
+address; only `use` moves it (the reachability controller, P2b); `subsonicApiProvider` watches it and the
 reduced `serverTransportConfigProvider`, builds the client on `urlFor`, and
 returns no client when legacy auth would go to a remote `http` address. It must
 not watch the reachability controller (`pingServerProvider` watches it).

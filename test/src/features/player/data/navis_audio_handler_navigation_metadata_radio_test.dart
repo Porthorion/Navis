@@ -1962,6 +1962,78 @@ void main() {
   );
 
   test(
+    'the media-session art cache fetches a cover minted on the other address '
+    'from the active one',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'navis-art-rebase-session-',
+      );
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => directory.path);
+      PlaybackArtCache.resetKeyForTesting();
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        PlaybackArtCache.resetKeyForTesting();
+      });
+      await PlaybackArtCache.initializeKey(supportDirectory: directory);
+      const auth = SubsonicAuthConfig(
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      );
+      const urls = ['https://music.example.com', 'http://192.168.1.20:4533'];
+      SubsonicApiClient clientOn(String baseUrl) => SubsonicApiClient(
+        baseUrl: baseUrl,
+        identityUrl: urls.first,
+        serverUrls: urls,
+        authConfig: auth,
+        enableLogging: false,
+      );
+      final active = clientOn(urls.last);
+      final art = _RecordingArtworkService();
+      final (handler, _, database) = await createHandler(
+        directory,
+        1,
+        sidecarStreams: true,
+        artworkFileService: art,
+        readApiClient: () => active,
+        // Queue items carry art minted on the other (external) address.
+        wrapResolver: (base) =>
+            _OtherAddressArtResolver(base, clientOn(urls.first)),
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+      });
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(
+          id: 'song-0',
+          title: 'song-0',
+          duration: const Value(300),
+          coverArt: const Value('cover-song-0'),
+        ),
+      ]);
+
+      await handler.replaceQueue(
+        ['song-0'],
+        startIndex: 0,
+        expandMatchFlows: false,
+      );
+      await settleQueue(handler);
+      await handler.play();
+      for (var i = 0; i < 300 && art.urls.isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+
+      final fetched = Uri.parse(art.urls.first);
+      expect(fetched.origin, 'http://192.168.1.20:4533');
+    },
+    skip: noSystemArtCacheOnMacOS,
+  );
+
+  test(
     'a cleared cover file is downloaded once and republished with art',
     () async {
       final directory = await Directory.systemTemp.createTemp(
@@ -5356,4 +5428,13 @@ class _RecordingArtworkService extends JpegArtworkService {
     urls.add(url);
     return super.get(url, headers: headers);
   }
+}
+
+class _OtherAddressArtResolver extends GatedSourceResolver {
+  _OtherAddressArtResolver(super.delegate, this.other);
+  final SubsonicApiClient other;
+
+  @override
+  Uri? resolveArtUri(SongsTableData song) =>
+      other.getCoverArtUrl(id: song.coverArt!, size: 512);
 }

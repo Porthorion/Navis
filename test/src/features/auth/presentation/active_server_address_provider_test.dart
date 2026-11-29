@@ -62,24 +62,24 @@ void main() {
   test('the client follows the active role while its identity stays', () {
     final container = containerFor(_two);
     container.listen(subsonicApiProvider, (_, _) {});
-    final atHome = container.read(subsonicApiProvider)!;
+    final signedIn = container.read(subsonicApiProvider)!;
     expect(
       container.read(activeServerAddressProvider),
-      ServerAddressRole.internal,
+      ServerAddressRole.external,
     );
-    expect(origin(atHome), 'http://192.168.1.20:4533');
+    expect(origin(signedIn), 'https://music.example.com');
 
     container
         .read(activeServerAddressProvider.notifier)
-        .use(ServerAddressRole.external);
-    final away = container.read(subsonicApiProvider)!;
-    expect(away, isNot(same(atHome)));
-    expect(origin(away), 'https://music.example.com');
+        .use(ServerAddressRole.internal);
+    final atHome = container.read(subsonicApiProvider)!;
+    expect(atHome, isNot(same(signedIn)));
+    expect(origin(atHome), 'http://192.168.1.20:4533');
     expect(
-      away.getCoverArtUrl(id: '1').path,
+      signedIn.getCoverArtUrl(id: '1').path,
       '/navidrome/rest/getCoverArt.view',
     );
-    expect(away.connectionIdentity, atHome.connectionIdentity);
+    expect(atHome.connectionIdentity, signedIn.connectionIdentity);
   });
 
   test('the graph builds without a provider cycle', () {
@@ -89,19 +89,24 @@ void main() {
     expect(container.read(activeServerAddressProvider), isNotNull);
   });
 
-  test('the first role comes from the network, a flip does not reseed', () {
+  test('a two-address config starts on the primary, whatever the network', () {
     final container = containerFor(_two);
-    container.read(network.notifier).set(NetworkType.cellular);
-    container.listen(activeServerAddressProvider, (_, _) {});
-    expect(
-      container.read(activeServerAddressProvider),
-      ServerAddressRole.external,
-    );
+    container.listen(subsonicApiProvider, (_, _) {});
+    for (final type in [NetworkType.wifi, NetworkType.cellular]) {
+      container.read(network.notifier).set(type);
+      expect(
+        container.read(activeServerAddressProvider),
+        ServerAddressRole.external,
+      );
+      expect(
+        origin(container.read(subsonicApiProvider)!),
+        'https://music.example.com',
+      );
+    }
     container
         .read(activeServerAddressProvider.notifier)
         .use(ServerAddressRole.internal);
     container.read(network.notifier).set(NetworkType.wifi);
-    container.read(network.notifier).set(NetworkType.cellular);
     expect(
       container.read(activeServerAddressProvider),
       ServerAddressRole.internal,
@@ -113,6 +118,9 @@ void main() {
     () {
       final container = containerFor(_two);
       container.listen(subsonicApiProvider, (_, _) {});
+      container
+          .read(activeServerAddressProvider.notifier)
+          .use(ServerAddressRole.internal);
       expect(
         origin(container.read(subsonicApiProvider)!),
         'http://192.168.1.20:4533',
@@ -148,7 +156,6 @@ void main() {
   test('legacy auth is refused on an active remote http address', () {
     final container = containerFor(_two.copyWith(useLegacyAuth: true));
     container.listen(subsonicApiProvider, (_, _) {});
-    // The seed already skips the http home address.
     expect(
       container.read(activeServerAddressProvider),
       ServerAddressRole.external,

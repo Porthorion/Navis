@@ -1985,6 +1985,26 @@ void main() {
     expect(saved.alternateIsInternal, isTrue);
   });
 
+  test('session connect rejects a non-boolean alternateIsInternal', () async {
+    final service = _RecordingConnectionService();
+    final fixture = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      overrides: [serverConnectionServiceProvider.overrideWithValue(service)],
+    );
+    addTearDown(fixture.close);
+
+    final response = await fixture.post('/v1/session/connect', {
+      'url': 'https://music.example.com',
+      'alternateUrl': 'http://192.168.1.20:4533',
+      'alternateIsInternal': 'yes',
+      'username': 'alice',
+      'password': 'secret',
+    });
+
+    expect(response.statusCode, HttpStatus.badRequest);
+    expect(service.urls, isEmpty);
+  });
+
   test('cache upgrade clears then completes a full library scan', () async {
     const succeeded = LibrarySyncState(
       status: LibrarySyncStatus.succeeded,

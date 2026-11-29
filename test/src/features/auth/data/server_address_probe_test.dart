@@ -116,6 +116,23 @@ void main() {
     },
   );
 
+  test('a redirect is unreachable and never carries credentials', () async {
+    final (target, targetQueries) = await _serve((request, _) {
+      _envelope(request, _ok());
+    });
+    final (url, queries) = await _serve((request, _) {
+      request.response.statusCode = HttpStatus.found;
+      request.response.headers.set(
+        HttpHeaders.locationHeader,
+        '$target/rest/ping.view?${request.uri.query}',
+      );
+      request.response.close();
+    });
+    expect(await probe(url), isFalse);
+    expect(queries, hasLength(1));
+    expect(targetQueries, isEmpty);
+  });
+
   test('a closed port answers false quickly', () async {
     final socket = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
     final port = socket.port;

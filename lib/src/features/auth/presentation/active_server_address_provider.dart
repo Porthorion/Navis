@@ -1,10 +1,7 @@
-import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
-import 'package:navis/src/providers/app_providers.dart';
-import 'package:navis/src/utils/connectivity.dart';
 
 /// The signed-in server reduced to what builds a transport: its addresses and
 /// credentials. Sync progress (capabilities, timestamps) must not tear down
@@ -26,10 +23,10 @@ final serverTransportConfigProvider = Provider<ServerConfigModel?>((ref) {
 });
 
 /// The address the app talks to right now. Runtime state only (nothing is
-/// persisted), seeded from [addressOrder] when the session or its addresses
-/// change; the reachability controller moves it afterwards. It deliberately
-/// reads the network type instead of watching it, so a connectivity flip does
-/// not reseed it.
+/// persisted). It starts on the primary address, the one the user signed in
+/// with: a LAN address is never trusted before the reachability controller has
+/// probed it (see `probeServerAddress`), so [use] is the only way off the
+/// primary. It is reseeded when the session or its addresses change.
 final activeServerAddressProvider =
     NotifierProvider<ActiveServerAddress, ServerAddressRole>(
       ActiveServerAddress.new,
@@ -39,19 +36,7 @@ class ActiveServerAddress extends Notifier<ServerAddressRole> {
   @override
   ServerAddressRole build() {
     final config = ref.watch(serverTransportConfigProvider);
-    if (config == null) return ServerAddressRole.internal;
-    final networkType = ref.read(networkTypeProvider);
-    // A VPN only matters on a cellular link (see addressOrder), so the
-    // platform connectivity stream is not touched otherwise.
-    final vpn =
-        networkType == NetworkType.cellular &&
-        (ref
-                .read(connectivityProvider)
-                .asData
-                ?.value
-                .contains(ConnectivityResult.vpn) ??
-            false);
-    return addressOrder(config, networkType, vpn: vpn).first;
+    return config == null ? ServerAddressRole.internal : primaryRole(config);
   }
 
   void use(ServerAddressRole role) => state = role;
