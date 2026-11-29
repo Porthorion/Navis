@@ -738,6 +738,20 @@ authenticated. An earlier read path deleted it in that gap, so a sign-in after
 a keep-data logout lost its password and the next credential read (for
 example an artist page's targeted sync) signed the user out again.
 
+Schema v121 stores legacy authentication per profile
+(`server_config.use_legacy_auth`, default false): the sign-in probe finds out
+that a server rejects token auth, and `ServerConfigRepository.save` persists
+the result. Before v121 the flag lived only in the saved model, so the active
+server stream (re-emitted after every sync write) dropped it and a legacy-only
+server broke mid-session and after a restart. Every reader (`subsonicApiProvider`,
+the Android worker, reachability and sync fingerprints) now gets it from the
+row. A keep-data sign-out keeps the flag, and re-sign-in always overwrites it
+with a fresh probe; `_matchRetained` ignores it, since a server that changes
+auth mode is still the same profile. Legacy auth is refused over remote plain
+http: `save` throws `SubsonicInsecureLegacyAuthException`, and a stored flag
+never maps onto such a URL (`isInsecureRemoteHttpUrl`). Existing profiles
+migrate to token auth; one re-sign-in fixes a legacy-only server.
+
 Routing derives a compact `SessionRoutePhase`. A newly authenticated profile
 without a usable catalog stays on the full-screen `/initial-sync` rebuild route.
 Promotion alone does not admit Home. A complete run requires no blocking album
