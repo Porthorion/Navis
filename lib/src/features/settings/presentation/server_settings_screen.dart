@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -19,6 +20,7 @@ import 'package:navis/src/features/auth/presentation/login_screen.dart'
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/sign_out_phase_text.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
+import 'package:navis/src/features/auth/presentation/second_address_role_chooser.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
@@ -193,19 +195,33 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                           ? l10n.loginRoleHome
                                           : l10n.loginRoleOutside,
                                       value: urlFor(config, role),
-                                      notes: <String>[
+                                      badges: <Widget>[
                                         if (role == activeRole)
-                                          l10n.serverSettingsAddressInUse,
+                                          _AddressStatusChip(
+                                            label:
+                                                l10n.serverSettingsAddressInUse,
+                                            icon: Icons.link,
+                                            tonal: true,
+                                          ),
                                         if (_addressStatus[role]
                                             case final status?)
-                                          switch (status) {
-                                            AddressProbeStatus.ok =>
-                                              l10n.serverSettingsAddressReachable,
-                                            AddressProbeStatus.authFailed =>
-                                              l10n.serverSettingsAddressSignInFailed,
-                                            _ =>
-                                              l10n.serverSettingsAddressNotReachable,
-                                          },
+                                          _AddressStatusChip(
+                                            label: switch (status) {
+                                              AddressProbeStatus.ok =>
+                                                l10n.serverSettingsAddressReachable,
+                                              AddressProbeStatus.authFailed =>
+                                                l10n.serverSettingsAddressSignInFailed,
+                                              _ =>
+                                                l10n.serverSettingsAddressNotReachable,
+                                            },
+                                            icon:
+                                                status == AddressProbeStatus.ok
+                                                ? Icons.check_circle_outline
+                                                : Icons.error_outline,
+                                            isError:
+                                                status ==
+                                                AddressProbeStatus.authFailed,
+                                          ),
                                       ],
                                     ),
                                 _ServerInfoRow(
@@ -232,6 +248,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                   child: TextButton(
                                     style: TextButton.styleFrom(
                                       minimumSize: const Size(0, 48),
+                                      padding: EdgeInsets.zero,
                                     ),
                                     onPressed: _isBusy
                                         ? null
@@ -359,10 +376,19 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
   }
 
   Future<void> _editSecondAddress(ServerConfigModel config) async {
-    final changed = await showDialog<bool>(
-      context: context,
-      builder: (_) => _SecondAddressDialog(config: config),
-    );
+    // Desktop keeps a dialog; phones use the app's sheet.
+    final changed = isDesktopRuntime
+        ? await showDialog<bool>(
+            context: context,
+            builder: (_) => _SecondAddressForm(config: config, sheet: false),
+          )
+        : await showNavisModalSheet<bool>(
+            context: context,
+            isScrollControlled: true,
+            showDragHandle: true,
+            useSafeArea: true,
+            builder: (_) => _SecondAddressForm(config: config, sheet: true),
+          );
     if ((changed ?? false) && mounted) {
       setState(() => _addressStatus = const {});
     }
@@ -497,17 +523,19 @@ _checkAddresses(
   return (first: first, second: second);
 }
 
-class _SecondAddressDialog extends ConsumerStatefulWidget {
-  const new({required this.config});
+class _SecondAddressForm extends ConsumerStatefulWidget {
+  const new({required this.config, required this.sheet});
 
   final ServerConfigModel config;
 
+  /// A bottom sheet on phones, a dialog on desktop.
+  final bool sheet;
+
   @override
-  ConsumerState<_SecondAddressDialog> createState() =>
-      _SecondAddressDialogState();
+  ConsumerState<_SecondAddressForm> createState() => _SecondAddressFormState();
 }
 
-class _SecondAddressDialogState extends ConsumerState<_SecondAddressDialog> {
+class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
   final _formKey = GlobalKey<FormState>();
   late final _controller = TextEditingController(
     text: widget.config.alternateUrl ?? '',
@@ -581,73 +609,83 @@ class _SecondAddressDialogState extends ConsumerState<_SecondAddressDialog> {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final config = widget.config;
-    return AlertDialog(
-      title: Text(l10n.loginSecondAddressTitle),
-      scrollable: true,
-      content: Form(
-        key: _formKey,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: <Widget>[
-            _ServerInfoRow(
-              label: _isHome ? l10n.loginRoleOutside : l10n.loginRoleHome,
-              value: config.url,
-              notes: <String>[l10n.serverSettingsFirstAddressNote],
+    final cancel = TextButton(
+      onPressed: _busy ? null : () => Navigator.of(context).pop(false),
+      child: Text(l10n.cancelAction),
+    );
+    final save = FilledButton(
+      onPressed: _busy ? null : () => _save(l10n),
+      child: Text(l10n.commonSave),
+    );
+    final form = Form(
+      key: _formKey,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            l10n.loginSecondAddressHelp,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            Text(
-              l10n.loginSecondAddressRoleLabel,
-              style: theme.textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          SecondAddressRoleChooser(
+            isHome: _isHome,
+            onChanged: _busy ? null : (home) => setState(() => _isHome = home),
+          ),
+          const SizedBox(height: 8),
+          TextFormField(
+            key: const ValueKey<String>('secondAddressField'),
+            controller: _controller,
+            autofocus: !widget.sheet,
+            decoration: InputDecoration(
+              labelText: l10n.loginSecondAddressLabel,
+              hintText: secondAddressHint(isHome: _isHome),
+              floatingLabelBehavior: FloatingLabelBehavior.always,
+              errorText: _error,
+              errorMaxLines: 3,
             ),
-            const SizedBox(height: 8),
-            SegmentedButton<bool>(
-              style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
-              segments: <ButtonSegment<bool>>[
-                ButtonSegment<bool>(
-                  value: true,
-                  label: Text(l10n.loginRoleHome),
-                ),
-                ButtonSegment<bool>(
-                  value: false,
-                  label: Text(l10n.loginRoleOutside),
-                ),
-              ],
-              selected: <bool>{_isHome},
-              onSelectionChanged: _busy
-                  ? null
-                  : (picked) => setState(() => _isHome = picked.first),
+            keyboardType: TextInputType.url,
+            autocorrect: false,
+            enableSuggestions: false,
+            enabled: !_busy,
+            onChanged: (_) => setState(() => _error = null),
+            validator: (value) => value == null || value.trim().isEmpty
+                ? l10n.loginValidationServerUrlRequired
+                : validateAlternateServerUrl(value, config.url, l10n),
+          ),
+          InsecureHttpWarning(_controller.text),
+          const SizedBox(height: 16),
+          Text(
+            _isHome
+                ? l10n.serverSettingsYourOutsideAddressLabel
+                : l10n.serverSettingsYourHomeAddressLabel,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            const SizedBox(height: 12),
-            TextFormField(
-              key: const ValueKey<String>('secondAddressField'),
-              controller: _controller,
-              autofocus: true,
-              decoration: InputDecoration(
-                labelText: l10n.loginSecondAddressLabel,
-                prefixIcon: const Icon(Icons.dns_outlined),
-                errorText: _error,
-                errorMaxLines: 3,
-              ),
-              keyboardType: TextInputType.url,
-              enabled: !_busy,
-              onChanged: (_) => setState(() => _error = null),
-              validator: (value) => value == null || value.trim().isEmpty
-                  ? l10n.loginValidationServerUrlRequired
-                  : validateAlternateServerUrl(value, config.url, l10n),
+          ),
+          Text(config.url, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 4),
+          Text(
+            l10n.serverSettingsFirstAddressNote,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
-            InsecureHttpWarning(_controller.text),
-            const SizedBox(height: 8),
-            Text(l10n.loginSecondAddressHelp, style: theme.textTheme.bodySmall),
-          ],
-        ),
+          ),
+        ],
       ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: _busy ? null : () => Navigator.of(context).pop(false),
-          child: Text(l10n.cancelAction),
-        ),
+    );
+    final actions = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
         if (config.alternateUrl != null)
           TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsetsDirectional.only(end: 12),
+              foregroundColor: theme.colorScheme.error,
+            ),
             onPressed: _busy ? null : _remove,
             child: Semantics(
               label: l10n.loginRemoveSecondAddress,
@@ -655,11 +693,54 @@ class _SecondAddressDialogState extends ConsumerState<_SecondAddressDialog> {
               child: Text(l10n.commonRemove),
             ),
           ),
-        FilledButton(
-          onPressed: _busy ? null : () => _save(l10n),
-          child: Text(l10n.commonSave),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: <Widget>[cancel, save],
+          ),
         ),
       ],
+    );
+    // Back and barrier taps wait for a running save or remove to finish.
+    // ponytail: a drag on the sheet still closes it mid-save (Flutter pops
+    // drags directly); the card's chips then stay stale until re-tested.
+    if (!widget.sheet) {
+      return PopScope(
+        canPop: !_busy,
+        child: AlertDialog(
+          title: Text(l10n.loginSecondAddressTitle),
+          scrollable: true,
+          content: form,
+          actions: <Widget>[actions],
+        ),
+      );
+    }
+    return PopScope(
+      canPop: !_busy,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              l10n.loginSecondAddressTitle,
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            form,
+            const SizedBox(height: 16),
+            actions,
+          ],
+        ),
+      ),
     );
   }
 }
@@ -669,53 +750,78 @@ class _SecondAddressDialogState extends ConsumerState<_SecondAddressDialog> {
 // ─────────────────────────────────────────────────────────────────────────────
 
 class _ServerInfoRow extends StatelessWidget {
-  const new({required this.label, required this.value, this.notes = const []});
+  const new({required this.label, required this.value, this.badges = const []});
 
   final String label;
   final String value;
 
-  /// Short status lines under the value ("In use", "Reachable", ...).
-  final List<String> notes;
+  /// Status chips under the value ("In use", "Reachable", ...).
+  final List<Widget> badges;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Label above value: a URL gets the full width instead of a 60% column.
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          // Natural width, capped so a long label at large text scales wraps
-          // instead of overflowing (no LayoutBuilder: dialogs ask for
-          // intrinsic widths).
-          ConstrainedBox(
-            constraints: BoxConstraints(
-              maxWidth: MediaQuery.sizeOf(context).width * 0.4,
-            ),
-            child: Text(
-              '$label: ',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-              ),
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(value, style: theme.textTheme.bodyMedium),
-                for (final note in notes)
-                  Text(
-                    note,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-              ],
+          Text(value, style: theme.textTheme.bodyMedium),
+          if (badges.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Wrap(spacing: 8, runSpacing: 4, children: badges),
             ),
-          ),
         ],
       ),
+    );
+  }
+}
+
+/// Compact status badge: tonal colour plus icon plus text, never colour alone.
+class _AddressStatusChip extends StatelessWidget {
+  const new({
+    required this.label,
+    required this.icon,
+    this.isError = false,
+    this.tonal = false,
+  });
+
+  final String label;
+  final IconData icon;
+
+  /// Sign-in failed: the only error-coloured chip.
+  final bool isError;
+
+  /// "In use": the one chip that stands out. Others are neutral outlines.
+  final bool tonal;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final ink = isError
+        ? cs.onErrorContainer
+        : tonal
+        ? cs.onSecondaryContainer
+        : cs.onSurfaceVariant;
+    return Chip(
+      avatar: Icon(icon, size: 16, color: ink),
+      label: Text(label),
+      labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: ink),
+      backgroundColor: isError
+          ? cs.errorContainer
+          : tonal
+          ? cs.secondaryContainer
+          : Colors.transparent,
+      side: isError || tonal ? BorderSide.none : BorderSide(color: cs.outline),
+      visualDensity: VisualDensity.compact,
     );
   }
 }

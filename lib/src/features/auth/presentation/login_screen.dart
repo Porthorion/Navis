@@ -20,6 +20,7 @@ import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
+import 'package:navis/src/features/auth/presentation/second_address_role_chooser.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
@@ -487,30 +488,33 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           ),
         ],
       ),
-      Text(l10n.loginSecondAddressRoleLabel, style: theme.textTheme.bodySmall),
-      const SizedBox(height: 8),
-      SegmentedButton<bool>(
-        style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
-        segments: <ButtonSegment<bool>>[
-          ButtonSegment<bool>(value: true, label: Text(l10n.loginRoleHome)),
-          ButtonSegment<bool>(value: false, label: Text(l10n.loginRoleOutside)),
-        ],
-        selected: <bool>{_secondIsHome},
-        onSelectionChanged: _isBusy
-            ? null
-            : (picked) => setState(() => _secondIsHomePick = picked.first),
+      Text(
+        l10n.loginSecondAddressHelp,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
       ),
-      const SizedBox(height: 12),
+      const SizedBox(height: 8),
+      SecondAddressRoleChooser(
+        isHome: _secondIsHome,
+        onChanged: _isBusy
+            ? null
+            : (home) => setState(() => _secondIsHomePick = home),
+      ),
+      const SizedBox(height: 8),
       TextFormField(
         key: const ValueKey<String>('secondAddressField'),
         controller: _secondController,
         decoration: InputDecoration(
           labelText: l10n.loginSecondAddressLabel,
-          prefixIcon: const Icon(Icons.dns_outlined),
+          hintText: secondAddressHint(isHome: _secondIsHome),
+          floatingLabelBehavior: FloatingLabelBehavior.always,
           errorText: _secondError,
           errorMaxLines: 3,
         ),
         keyboardType: TextInputType.url,
+        autocorrect: false,
+        enableSuggestions: false,
         textInputAction: TextInputAction.next,
         scrollPadding: EdgeInsets.only(bottom: bottomInset + 20),
         enabled: !_isBusy,
@@ -520,8 +524,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
             : validateAlternateServerUrl(value, _urlController.text, l10n),
       ),
       InsecureHttpWarning(_secondController.text),
-      const SizedBox(height: 8),
-      Text(l10n.loginSecondAddressHelp, style: theme.textTheme.bodySmall),
     ];
   }
 
