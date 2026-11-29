@@ -539,7 +539,9 @@ from outside is voluntary: it needs a due home re-check (a sticky flag set by
 `retryNow`, i.e. connectivity changes, resume, banner Retry, saving an address;
 by the 5-minute timer; or by the 15 s follow-up after a connectivity change),
 a non-cellular-only link, and `serverAddressDwellProvider` (2 min) since the
-last switch. The 5-minute timer runs only while outside is active, only
+last switch; a connectivity event that moves onto Wi-Fi or ethernet after that switch
+skips the dwell, so joining the LAN returns home at once (#875); VPN or mobile
+added beside Wi-Fi, and transport-failure flaps, still respect it. The 5-minute timer runs only while outside is active, only
 foreground or while playing, and survives with no widget listeners. The
 controller writes the role, then reads `subsonicApiProvider` so the client has
 moved, and only then publishes `online` (playback recovery keys on its fresh

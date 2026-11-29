@@ -410,7 +410,7 @@ void main() {
     async.elapse(_second);
     expect(env.role, ServerAddressRole.external);
     env.reachable.add(_home);
-    env.networkChanged();
+    unawaited(env.controller.retryNow());
     async.elapse(const Duration(seconds: 20));
     expect(env.role, ServerAddressRole.external, reason: 'inside the dwell');
     async.elapse(const Duration(minutes: 2));
@@ -876,7 +876,7 @@ void main() {
     async.elapse(_second);
     expect(env.role, ServerAddressRole.external);
     env.reachable.add(_home);
-    env.networkChanged();
+    unawaited(env.controller.retryNow());
     async.elapse(const Duration(seconds: 30));
     expect(env.role, ServerAddressRole.external, reason: 'inside the dwell');
     // No further trigger: the dwell's end re-arms the check.
@@ -1009,4 +1009,91 @@ void main() {
     expect(env.role, ServerAddressRole.internal);
     env.dispose();
   });
+
+  // A new network starts fresh: the dwell guards against flapping on one.
+  void joinWifiAfterCellularSwitch(_Env env, FakeAsync async) {
+    env.connectivity.last.add([ConnectivityResult.wifi]);
+    async.flushMicrotasks();
+    env.signIn(_two);
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.internal);
+    env.connectivity.last.add([ConnectivityResult.mobile]);
+    async.flushMicrotasks();
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    async.elapse(const Duration(seconds: 10));
+    env.calls.clear();
+  }
+
+  scenario('back on Wi-Fi 10 s after leaving it: home at the event, no dwell '
+      '(#875)', (async) {
+    final env = _Env(async, derivedNetworkType: true)
+      ..reachable.addAll({_home, _outside});
+    joinWifiAfterCellularSwitch(env, async);
+    env.connectivity.last.add([ConnectivityResult.wifi]);
+    async.flushMicrotasks();
+    async.elapse(_second);
+    expect(env.calls, contains(_home));
+    expect(env.role, ServerAddressRole.internal);
+    env.dispose();
+  });
+
+  scenario('back on Wi-Fi before its LAN route is ready: home at the 15 s '
+      'follow-up, no dwell (#875)', (async) {
+    final env = _Env(async, derivedNetworkType: true)
+      ..reachable.addAll({_home, _outside});
+    joinWifiAfterCellularSwitch(env, async);
+    env.reachable.remove(_home);
+    env.connectivity.last.add([ConnectivityResult.wifi]);
+    async.flushMicrotasks();
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    env.reachable.add(_home);
+    async.elapse(const Duration(seconds: 14));
+    expect(env.role, ServerAddressRole.internal);
+    env.dispose();
+  });
+
+  // Same network, other interfaces: no new network, the dwell stays.
+  void stayOutsideInsideDwell(
+    List<ConnectivityResult> first,
+    List<ConnectivityResult> second,
+  ) => scenario('$first then $second inside the dwell keeps the dwell (#875)', (
+    async,
+  ) {
+    final env = _Env(async, derivedNetworkType: true)
+      ..reachable.addAll({_home, _outside});
+    env.connectivity.last.add([ConnectivityResult.wifi]);
+    async.flushMicrotasks();
+    env.signIn(_two);
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.internal);
+    env.reachable.remove(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    env.reachable.add(_home);
+    env.connectivity.last.add(first);
+    async.flushMicrotasks();
+    env.connectivity.last.add(second);
+    async.flushMicrotasks();
+    async.elapse(const Duration(seconds: 20));
+    expect(env.role, ServerAddressRole.external, reason: 'inside the dwell');
+    env.dispose();
+  });
+
+  stayOutsideInsideDwell(
+    [ConnectivityResult.wifi, ConnectivityResult.mobile],
+    [ConnectivityResult.wifi],
+  );
+  stayOutsideInsideDwell(
+    [ConnectivityResult.wifi],
+    [ConnectivityResult.wifi, ConnectivityResult.vpn],
+  );
+
+  // Same network, no event: 'a transport failure inside the dwell keeps a
+  // working active address' and 'a healthy outside address is left for home
+  // only after the dwell'. Cellular never probes home: 'a cellular-only check
+  // never probes home, even when outside fails' and 'cellular never probes
+  // home'.
 }
