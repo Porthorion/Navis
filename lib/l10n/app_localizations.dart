@@ -208,6 +208,18 @@ abstract class AppLocalizations {
   /// **'Enter a valid server URL.'**
   String get loginValidationServerUrlInvalid;
 
+  /// No description provided for @loginAlternateUserInfo.
+  ///
+  /// In en, this message translates to:
+  /// **'The second address cannot contain a username or password.'**
+  String get loginAlternateUserInfo;
+
+  /// No description provided for @loginAlternateSameAsPrimary.
+  ///
+  /// In en, this message translates to:
+  /// **'The second address must differ from the first.'**
+  String get loginAlternateSameAsPrimary;
+
   /// No description provided for @loginInsecureHttpWarning.
   ///
   /// In en, this message translates to:

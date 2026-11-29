@@ -18,6 +18,8 @@
   "loginConnectSuccess": "Connected successfully.",
   "loginValidationServerUrlRequired": "Server URL is required.",
   "loginValidationServerUrlInvalid": "Enter a valid server URL.",
+  "loginAlternateUserInfo": "The second address cannot contain a username or password.",
+  "loginAlternateSameAsPrimary": "The second address must differ from the first.",
   "loginInsecureHttpWarning": "HTTP does not encrypt traffic. Use HTTPS when possible.",
   "serverSettingsHttpReminder": "This server uses HTTP. HTTPS is safer.",
   "@serverSettingsHttpReminder": {
