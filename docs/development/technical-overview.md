@@ -53,7 +53,7 @@ Released target baselines:
   MPRIS bridge over `dbus`.
 - Windows: system media transport controls use Navis’s owned manual-SMTC
   Rust/WinRT adapter with a stable Navis session identity.
-- iOS is verified on the simulator through the authenticated diagnostics API; hardware behaviour is listed in the [iOS testing playbook](../platforms/ios-testing-playbook.md). On macOS, `audio_service`'s Darwin plugin publishes `MPNowPlayingInfoCenter` metadata and handles `MPRemoteCommandCenter` commands; a scripted pass confirmed them, and hardware media keys and AirPods remain a hands-on check in the [macOS testing playbook](../platforms/macos-testing-playbook.md) (see item M1 of the [macOS parity plan](../plans/macOS_Parity_Plan.md)).
+- iOS is verified on the simulator through the authenticated diagnostics API; hardware behaviour is listed in the [iOS testing playbook](../platforms/ios-testing-playbook.md). On macOS, `audio_service`'s Darwin plugin publishes `MPNowPlayingInfoCenter` metadata and handles `MPRemoteCommandCenter` commands; a scripted pass confirmed them, and hardware media keys and AirPods remain a hands-on check in the [macOS testing playbook](../platforms/macos-testing-playbook.md) (open work is in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1)).
 
 ## Tech Stack
 
@@ -78,7 +78,7 @@ validation gates. The build baseline is Flutter 3.47.5 with Dart 3.13.
 
 The October 2026 upgrade moved Navis to the current Flutter hotfix and current
 navigation, artwork, storage, database and Windows components; the
-[dependency audit](../audits/dependency-audit-2026-10-01.md) records what
+dependency audit records what
 was checked and what stays pinned. Remaining `pub outdated` entries are
 blocked by SDK/toolchain or upstream constraints rather than local overrides.
 

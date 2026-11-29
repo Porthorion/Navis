@@ -121,7 +121,7 @@ Schema 1 contains:
 - candidate identity after execution and terminal status/exit code.
 
 Ignored files are excluded from candidate identity, and so is exactly one tracked
-path, `docs/project/progress.md` (both its content and its index entry): evidence
+path, `docs/project/progress.md` (both its content and its index entry; an internal tracker, no longer in the repository): evidence
 is recorded there after the run, which must not invalidate the run. Any other
 docs/tooling edit, and a commit that changes HEAD, still invalidates the evidence. Existing build outputs and
 local secrets must remain ignored; do not put an evidence output directory into

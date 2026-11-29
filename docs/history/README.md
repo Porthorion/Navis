@@ -16,5 +16,5 @@ contracts; Git remains the authoritative line-level history.
 - [Artist-detail Play/Shuffle specification](specs/2026-04-02-artist-detail-play-shuffle-design.md).
 - [Changelog redesign specification](specs/2026-09-30-changelog-redesign-design.md).
 
-Keep new active plans in `docs/plans/`. Preserve known dates and evidence;
+Plans, hand-offs and notes live in a gitignored `ops/` folder outside version control. Preserve known dates and evidence;
 mark unknown history as unknown rather than reconstructing it.

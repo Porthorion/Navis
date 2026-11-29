@@ -2633,7 +2633,7 @@ therefore persists even if server art is added later.
 Neither iOS nor macOS is released yet; iOS status is in the [iOS testing playbook](platforms/ios-testing-playbook.md).
 Their native configuration floors are iOS 16 and macOS 12; Linux validation does
 not certify either runner. macOS status and open work are in the
-[macOS parity plan](plans/macOS_Parity_Plan.md).
+[1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
 
 ## UI libraries and localization
 
@@ -5986,7 +5986,7 @@ Desktop volume follows a parallel local-settings path:
      (`replayGainBoost`, and `boostRequestedDb`, `boostAppliedDb`, `boostGuarded`,
      `boostClipSamples` in `/v1/equalizer` `application`) is read back from the tap.
      A song's head can be under-boosted for about 0.5 s after a join, skip or seek;
-     its tail is never over-boosted. Details: `docs/plans/iOS_I24_ReplayGain_Boost_Plan.md`.
+     its tail is never over-boosted. Details are in the I24 ReplayGain boost plan.
    - Fallback: with no stage (Android or iOS after
      `_rebuildPlayerWithoutEqualizer`, so iOS without a tap) nothing is stamped or pushed, boost is
      unsupported and the Dart cut applies through `setVolume` (late by the IPC

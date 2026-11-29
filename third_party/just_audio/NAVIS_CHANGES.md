@@ -390,7 +390,7 @@ one prepares and unprepares the one shared tap, with no pipeline identity, on
 other threads than the render thread. The single stream and pitch stage of I23
 and I21 therefore ran song N at song N+1's format, were freed at each unprepare
 and left the last pipeline with no EQ or pitch (evidence in
-`docs/plans/iOS_I25_Format_Streams_Plan.md`). `NavisTapFormats.c/.h` (plain C11 +
+the I25 format-streams plan). `NavisTapFormats.c/.h` (plain C11 +
 pthread, host-tested in `darwin/test/navis_tap_formats_test.c` with a fake AU
 under ASan/UBSan, and its concurrency tests under ThreadSanitizer on macOS)
 holds the lock, counters and a slot per (rounded rate, channels): an EQ stream,

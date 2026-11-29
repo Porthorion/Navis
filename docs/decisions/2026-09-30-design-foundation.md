@@ -8,7 +8,7 @@
 ## Context
 
 The 2026-09-30 UX/UI audit
-([audits/ux-ui-audit-2026-09-30.md](../audits/ux-ui-audit-2026-09-30.md))
+(the internal UX/UI audit of that date)
 found that Navis themed only colour. It had no type scale, no bundled font,
 and no component themes. Screens chose their own radii (about 120 literals),
 font weights (about 113 overrides) and button treatments. The same

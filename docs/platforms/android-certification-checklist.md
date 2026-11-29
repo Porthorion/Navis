@@ -61,7 +61,7 @@ line, or diagnostics export) per row.
 
 ## Recording results
 
-Append a short results block to `docs/plans/Fix_Stale_Cache_Execution_Plan.md` Stage 12
+Record a short results block in the tracking issue or PR
 with device/Android version, pass/fail per section, and any diagnostics
-exports. Android remains "user-pending" in the plan's acceptance until this
+exports. Android remains "user-pending" in release acceptance until this
 checklist is run.
