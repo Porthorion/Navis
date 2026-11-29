@@ -86,6 +86,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginSecondAddressTitle => 'Second address';
 
   @override
+  String get loginRemoveSecondAddress => 'Remove second address';
+
+  @override
   String get loginSecondAddressLabel => 'Second address URL';
 
   @override

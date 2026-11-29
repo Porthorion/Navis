@@ -238,6 +238,12 @@ abstract class AppLocalizations {
   /// **'Second address'**
   String get loginSecondAddressTitle;
 
+  /// No description provided for @loginRemoveSecondAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove second address'**
+  String get loginRemoveSecondAddress;
+
   /// No description provided for @loginSecondAddressLabel.
   ///
   /// In en, this message translates to:

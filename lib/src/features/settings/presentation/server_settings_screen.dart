@@ -319,6 +319,10 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
           config,
           second,
           opposite(primaryRole(config)),
+          // A server upgrade must not leave the stored fingerprint stale.
+          onIdentified: ref
+              .read(serverConfigProvider.notifier)
+              .saveServerFingerprint,
         );
         if (!mounted) return;
         setState(
@@ -359,7 +363,9 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
       context: context,
       builder: (_) => _SecondAddressDialog(config: config),
     );
-    if (changed ?? false) setState(() => _addressStatus = const {});
+    if ((changed ?? false) && mounted) {
+      setState(() => _addressStatus = const {});
+    }
   }
 
   Future<void> _showSignOutConfirmation(BuildContext context) async {
@@ -451,8 +457,9 @@ _checkAddresses(
   ServerConnectionService service,
   ServerConfigModel config,
   String? secondUrl,
-  ServerAddressRole secondRole,
-) async {
+  ServerAddressRole secondRole, {
+  Future<void> Function(ServerFingerprint)? onIdentified,
+}) async {
   Future<AddressProbeOutcome> ask(
     String url,
     ServerAddressRole role,
@@ -466,9 +473,17 @@ _checkAddresses(
     role: role,
     expected: expected,
   );
-  final first = await ask(config.url, primaryRole(config), null);
+  // The identity address is probed with the outside window: with no second
+  // address yet, `primaryRole` cannot tell a public address from a home one.
+  final first = await ask(config.url, ServerAddressRole.external, null);
+  final shown = first.status == AddressProbeStatus.ok
+      ? first.fingerprint
+      : null;
+  if (shown != null && canIdentifyServer(shown)) {
+    await onIdentified?.call(shown);
+  }
   final fingerprint = [
-    first.status == AddressProbeStatus.ok ? first.fingerprint : null,
+    shown,
     storedServerFingerprint(config.capabilitiesJson),
   ].nonNulls.where(canIdentifyServer).firstOrNull;
   AddressProbeOutcome? second;
@@ -586,6 +601,7 @@ class _SecondAddressDialogState extends ConsumerState<_SecondAddressDialog> {
             ),
             const SizedBox(height: 8),
             SegmentedButton<bool>(
+              style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
               segments: <ButtonSegment<bool>>[
                 ButtonSegment<bool>(
                   value: true,
@@ -633,7 +649,11 @@ class _SecondAddressDialogState extends ConsumerState<_SecondAddressDialog> {
         if (config.alternateUrl != null)
           TextButton(
             onPressed: _busy ? null : _remove,
-            child: Text(l10n.commonRemove),
+            child: Semantics(
+              label: l10n.loginRemoveSecondAddress,
+              excludeSemantics: true,
+              child: Text(l10n.commonRemove),
+            ),
           ),
         FilledButton(
           onPressed: _busy ? null : () => _save(l10n),
@@ -665,7 +685,13 @@ class _ServerInfoRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Flexible(
+          // Natural width, capped so a long label at large text scales wraps
+          // instead of overflowing (no LayoutBuilder: dialogs ask for
+          // intrinsic widths).
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: MediaQuery.sizeOf(context).width * 0.4,
+            ),
             child: Text(
               '$label: ',
               style: theme.textTheme.bodyMedium?.copyWith(

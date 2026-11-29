@@ -31,6 +31,10 @@ class _FakeServerConnectionService extends ServerConnectionService {
   int callCount = 0;
   Map<String, AddressProbeStatus> outcomes = {};
   final checks = <({String url, ServerFingerprint? expected})>[];
+  final roles = <ServerAddressRole>[];
+
+  /// Shared with the notifier: order of address checks and fingerprint saves.
+  final events = <String>[];
 
   @override
   Future<ServerConnectionProbeResult> probe({
@@ -53,6 +57,8 @@ class _FakeServerConnectionService extends ServerConnectionService {
     ServerFingerprint? expected,
   }) async {
     checks.add((url: url, expected: expected));
+    roles.add(role);
+    events.add('check $url');
     final status = outcomes[url] ?? AddressProbeStatus.ok;
     return (
       status: status,
@@ -118,6 +124,15 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   }
 
   ServerConfigModel? savedConfigSnapshot() => _savedConfig;
+
+  ServerFingerprint? savedFingerprint;
+  List<String>? events;
+
+  @override
+  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) async {
+    savedFingerprint = fingerprint;
+    events?.add('save fingerprint');
+  }
 
   /// The last second-address write: `(url, isInternal, fingerprint)`.
   ({String? url, bool isInternal, ServerFingerprint? fingerprint})? edit;
@@ -541,6 +556,77 @@ void main() {
       expect(h.notifier.edit?.url, isNull);
       expect(find.text('Add a home or outside address'), findsOneWidget);
       expect(find.text('In use'), findsNothing);
+    });
+
+    testWidgets('an address row gives the value more than half the width', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      const url = 'https://music.example.com/with/a/long/path/that/wraps/over';
+      await pumpAddresses(tester, initialConfig.copyWith(url: url));
+      final value = find.ancestor(
+        of: find.text(url),
+        matching: find.byType(Expanded),
+      );
+      expect(tester.getSize(value.first).width, greaterThan(200));
+    });
+
+    testWidgets('the identity probe uses the outside window', (tester) async {
+      final h = await pumpAddresses(tester, initialConfig);
+      await tester.ensureVisible(find.text('Add a home or outside address'));
+      await tester.tap(find.text('Add a home or outside address'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('secondAddressField')),
+        'http://192.168.1.20:4533',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(h.svc.checks.first.url, 'https://example.com');
+      expect(h.svc.roles.first, ServerAddressRole.external);
+      expect(h.svc.roles.last, ServerAddressRole.internal);
+    });
+
+    testWidgets('the dialog controls are accessible', (tester) async {
+      await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getSize(find.byType(SegmentedButton<bool>)).height,
+        greaterThanOrEqualTo(48),
+      );
+      expect(find.bySemanticsLabel('Remove second address'), findsOneWidget);
+    });
+
+    testWidgets('test connection refreshes the stored fingerprint first', (
+      tester,
+    ) async {
+      final stale = withStoredServerFingerprint(null, (
+        type: 'navidrome',
+        serverVersion: '0.54.0',
+        openSubsonic: true,
+      ));
+      final h = await pumpAddresses(
+        tester,
+        twoAddresses.copyWith(capabilitiesJson: stale),
+      );
+      h.notifier.events = h.svc.events;
+      await tester.ensureVisible(find.text('Test Connection'));
+      await tester.tap(find.text('Test Connection'));
+      await tester.pumpAndSettle();
+      expect(h.notifier.savedFingerprint, _fingerprint);
+      expect(h.svc.events, [
+        'check https://music.example.com',
+        'save fingerprint',
+        'check http://192.168.1.20:4533',
+      ]);
+      expect(find.text('Reachable'), findsNWidgets(2));
     });
 
     testWidgets('the address rows fit at 200% text scale', (tester) async {

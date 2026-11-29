@@ -479,13 +479,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     _secondController.clear();
                     _secondError = null;
                   }),
-            child: Text(l10n.commonRemove),
+            child: Semantics(
+              label: l10n.loginRemoveSecondAddress,
+              excludeSemantics: true,
+              child: Text(l10n.commonRemove),
+            ),
           ),
         ],
       ),
       Text(l10n.loginSecondAddressRoleLabel, style: theme.textTheme.bodySmall),
       const SizedBox(height: 8),
       SegmentedButton<bool>(
+        style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
         segments: <ButtonSegment<bool>>[
           ButtonSegment<bool>(value: true, label: Text(l10n.loginRoleHome)),
           ButtonSegment<bool>(value: false, label: Text(l10n.loginRoleOutside)),
@@ -545,6 +550,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       // second one (LAN addresses change).
       final identity = second == null || _secondIsHome ? first : second;
       final home = second == null ? null : (_secondIsHome ? second : first);
+      // The swap may turn the first field into the home address, which the
+      // second field's rule (no credentials in the URL) must cover too.
+      if (home != null && parseServerUrl(home)!.userInfo.isNotEmpty) {
+        setState(() => _secondError = l10n.loginAlternateUserInfo);
+        return;
+      }
 
       var signedInUrl = identity;
       ServerConnectionProbeResult result;

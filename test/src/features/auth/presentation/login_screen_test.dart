@@ -797,6 +797,48 @@ void main() {
       await _disposeApp(tester);
     });
 
+    testWidgets('the second-address controls are accessible', (tester) async {
+      await pumpLogin(tester);
+      await fill(
+        tester,
+        first: 'https://music.example.com',
+        second: 'http://192.168.1.20:4533',
+      );
+      await tester.ensureVisible(find.byType(SegmentedButton<bool>));
+      expect(
+        tester.getSize(find.byType(SegmentedButton<bool>)).height,
+        greaterThanOrEqualTo(48),
+      );
+      final remove = find.widgetWithText(TextButton, 'Remove');
+      expect(tester.getSize(remove).height, greaterThanOrEqualTo(48));
+      expect(find.bySemanticsLabel('Remove second address'), findsOneWidget);
+      await _disposeApp(tester);
+    });
+
+    testWidgets('credentials in the home address are refused before a probe', (
+      tester,
+    ) async {
+      final service = _FakeServerConnectionService();
+      final notifier = await pumpLogin(tester, service: service);
+      // Typed first, the swap turns it into the home (second) address.
+      await fill(
+        tester,
+        first: 'http://bob:pw@192.168.1.20:4533',
+        second: 'https://music.example.com',
+      );
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+      expect(service.probedUrls, isEmpty);
+      expect(service.checks, isEmpty);
+      expect(notifier.savedConfigSnapshot(), isNull);
+      expect(
+        find.text('The second address cannot contain a username or password.'),
+        findsOneWidget,
+      );
+      expect(find.text('Unexpected error while connecting.'), findsNothing);
+      await _disposeApp(tester);
+    });
+
     testWidgets('the second field validates like the first', (tester) async {
       await pumpLogin(tester);
       await fill(tester, first: 'https://music.example.com', second: 'nope');

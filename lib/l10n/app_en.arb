@@ -23,6 +23,7 @@
   "loginAddOutsideAddress": "Also reachable from outside your home? Add an outside address",
   "loginAddHomeAddress": "Have a faster address at home? Add a home address",
   "loginSecondAddressTitle": "Second address",
+  "loginRemoveSecondAddress": "Remove second address",
   "loginSecondAddressLabel": "Second address URL",
   "loginSecondAddressRoleLabel": "This is my",
   "loginRoleHome": "Home network",
