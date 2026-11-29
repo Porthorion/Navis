@@ -476,17 +476,13 @@ def sha256(path: Path) -> str:
         return hashlib.file_digest(stream, 'sha256').hexdigest()
 
 
-# The one path recorded after a run (evidence is logged there), so editing it must not invalidate that run.
-PROGRESS_LOG = 'docs/project/progress.md'
-
-
 def candidate_identity(root: Path = PROJECT) -> dict:
     """Hash source bytes and modes, never retain file contents (including secrets)."""
     done = run(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root)
     if done.returncode:
         raise InfraError('cannot inventory candidate')
     files = {}
-    for name in sorted(set(done.stdout.split('\0')) - {'', PROGRESS_LOG}):
+    for name in sorted(set(done.stdout.split('\0')) - {''}):
         path = root / name
         if path.is_symlink():
             digest = hashlib.sha256(os.fsencode(os.readlink(path))).hexdigest()
@@ -498,8 +494,7 @@ def candidate_identity(root: Path = PROJECT) -> dict:
             raise InfraError(f'unsupported source entry: {name}')
         files[name] = [digest, path.lstat().st_mode if path.exists() or path.is_symlink() else None]
     payload = {'head': git('rev-parse', 'HEAD', cwd=root), 'files': files,
-               'index': '\n'.join(line for line in git('ls-files', '--stage', cwd=root).splitlines()
-                                  if line.partition('\t')[2] != PROGRESS_LOG)}
+               'index': git('ls-files', '--stage', cwd=root)}
     return {'head': payload['head'], 'sha256': hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest(),
             'fileCount': len(files)}
 

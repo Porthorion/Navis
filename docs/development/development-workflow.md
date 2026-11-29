@@ -669,6 +669,21 @@ NAVIS_PERF_CREDENTIAL_FILE=build/perf-diagnostics/credentials.json \
   python3 tool/perf_diagnostics.py --label before
 ```
 
+- Home and outside address failover: connect a clone with
+  `POST /v1/session/connect` carrying `alternateUrl` and `alternateIsInternal`,
+  then read `GET /v1/session/server-address` (`hasAlternate`, `activeRole`,
+  `switchCount`, `lastSwitchAt`; no URLs). After taking one address down,
+  `POST /v1/session/server-address/recheck` with `{"dwellOverrideSeconds": 0}`
+  checks home now instead of waiting out the 2 minute dwell (0 to 86400; the
+  response follows the check). `switchCount` and `lastSwitchAt` reset on
+  sign-out or a session change but survive an address edit:
+
+  ```bash
+  curl -s -H "Authorization: Bearer $TOKEN" localhost:$PORT/v1/session/server-address
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -d '{"dwellOverrideSeconds":0}' \
+    localhost:$PORT/v1/session/server-address/recheck
+  ```
+
 - The credential file is a mode-600 JSON object with `url`, `username`, and
   `password`. Keep it under the ignored `build/` tree. The password is written
   only to the clone's mode-600 credential file and sent only to
@@ -1715,8 +1730,7 @@ python3 tool/playback_harness.py gate --base github/release/1.5 \
 
 There is no automatic discovery/reuse or fallback rerun on invalid reuse evidence.
 Source identity includes all tracked and nonignored untracked files, including
-tooling/docs; no playback-affecting path is ignored to enable reuse. The only
-exception is `docs/project/progress.md`, where evidence is recorded after the run. Reuse applies
+tooling/docs; no path is ignored to enable reuse. Reuse applies
 only to the attested state. Relevant environment values are hashed, never printed;
 see the coverage map for the stable selection and attestation limits.
 
@@ -1953,7 +1967,7 @@ states.
 
 ### Completion evidence
 
-For runtime-affecting work, the final handoff and any applicable `docs/project/progress.md`
+For runtime-affecting work, the final handoff and any applicable internal progress
 entry must record, without secrets:
 
 - Runtime target and whether an isolated clone or explicitly approved primary

@@ -56,6 +56,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
@@ -2006,6 +2007,83 @@ void main() {
 
     expect(response.statusCode, HttpStatus.badRequest);
     expect(service.urls, isEmpty);
+  });
+
+  test('server address reports roles and counters without any URL', () async {
+    final reachability = _RecordingReachability();
+    final fixture = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      overrides: [
+        serverReachabilityControllerProvider.overrideWith(() => reachability),
+      ],
+    );
+    addTearDown(fixture.close);
+
+    final none = await fixture.get('/v1/session/server-address');
+    expect(none.statusCode, HttpStatus.ok);
+    expect(none.body, {
+      'hasAlternate': false,
+      'activeRole': 'primary',
+      'switchCount': 2,
+      'lastSwitchAt': '2026-11-29T10:00:00.000Z',
+    });
+
+    await fixture.container
+        .read(serverConfigProvider.notifier)
+        .save(
+          const ServerConfigModel(
+            url: 'https://music.example.com',
+            alternateUrl: 'http://192.168.1.20:4533',
+            alternateIsInternal: true,
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+        );
+    fixture.container
+        .read(activeServerAddressProvider.notifier)
+        .use(ServerAddressRole.internal);
+    final two = await fixture.get('/v1/session/server-address');
+    expect(two.body['hasAlternate'], isTrue);
+    expect(two.body['activeRole'], 'internal');
+    expect(jsonEncode(two.body), isNot(contains('192.168')));
+    expect(jsonEncode(two.body), isNot(contains('example.com')));
+  });
+
+  test('server address recheck honours the dwell override', () async {
+    final reachability = _RecordingReachability();
+    final fixture = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      overrides: [
+        serverReachabilityControllerProvider.overrideWith(() => reachability),
+      ],
+    );
+    addTearDown(fixture.close);
+
+    final plain = await fixture.post('/v1/session/server-address/recheck');
+    expect(plain.statusCode, HttpStatus.ok);
+    final override = await fixture.post('/v1/session/server-address/recheck', {
+      'dwellOverrideSeconds': 0,
+    });
+    expect(override.statusCode, HttpStatus.ok);
+    final bad = await fixture.post('/v1/session/server-address/recheck', {
+      'dwellOverrideSeconds': 'soon',
+    });
+    expect(bad.statusCode, HttpStatus.badRequest);
+    final huge = await fixture.post('/v1/session/server-address/recheck', {
+      'dwellOverrideSeconds': 9223372036854775807,
+    });
+    expect(huge.statusCode, HttpStatus.badRequest);
+    expect(reachability.dwells, [null, Duration.zero]);
+  });
+
+  test('server address recheck is refused outside clone mode', () async {
+    final fixture = await _startFixture(
+      SyncDiagnosticsMode.primaryCertification,
+    );
+    addTearDown(fixture.close);
+    final response = await fixture.post('/v1/session/server-address/recheck');
+    expect(response.statusCode, HttpStatus.forbidden);
   });
 
   test('cache upgrade clears then completes a full library scan', () async {
@@ -4740,4 +4818,17 @@ class _RecordingConnectionService extends ServerConnectionService {
     required ServerAddressRole role,
     ServerFingerprint? expected,
   }) => throw UnimplementedError();
+}
+
+class _RecordingReachability extends ServerReachabilityController {
+  final dwells = <Duration?>[];
+
+  @override
+  int get switchCount => 2;
+
+  @override
+  DateTime? get lastSwitchAt => DateTime.utc(2026, 11, 29, 10);
+
+  @override
+  Future<void> recheckHome({Duration? dwell}) async => dwells.add(dwell);
 }

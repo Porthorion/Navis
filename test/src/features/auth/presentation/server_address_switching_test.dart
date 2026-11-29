@@ -844,4 +844,25 @@ void main() {
     expect(env.role, ServerAddressRole.internal);
     env.dispose();
   });
+
+  scenario('a recheck that joins a running check answers after its own', (
+    async,
+  ) {
+    final env = _Env(async)
+      ..reachable.add(_outside)
+      ..signIn(_two);
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    env.delays[_outside] = _second;
+    unawaited(env.controller.retryNow());
+    async.elapse(const Duration(milliseconds: 200));
+    env.reachable.add(_home);
+    ServerAddressRole? roleWhenAnswered;
+    unawaited(
+      env.controller.recheckHome().then((_) => roleWhenAnswered = env.role),
+    );
+    async.elapse(const Duration(seconds: 5));
+    expect(roleWhenAnswered, ServerAddressRole.internal);
+    env.dispose();
+  });
 }

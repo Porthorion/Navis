@@ -15,10 +15,11 @@ The current version and supported SDK constraints live in `pubspec.yaml`.
    [docs/history/removed-features.md](docs/history/removed-features.md).
 5. Select focused validation first. Runtime-affecting work must complete the
    runtime loop in [docs/development/development-workflow.md](docs/development/development-workflow.md).
-6. Update `docs/project/progress.md` with completion evidence. Architecture,
-   progress and decision docs are updated once per PR or release, and only for
-   lasting changes, not per commit. New implementation plans belong in
-   `docs/plans/`; completed plans go in `docs/history/completed-plans/`.
+6. Record completion evidence in the PR. Architecture and decision docs are
+   updated once per PR or release, and only for lasting changes, not per
+   commit. Plans, hand-offs, progress notes and audits live in a gitignored
+   `ops/` folder outside version control; the public repo keeps contributor
+   docs only.
 7. Review the complete diff and run `./tool/check.sh` before handoff, except
    for documentation-only changes where proportional validation is sufficient.
 
@@ -180,8 +181,7 @@ test requires them.
 | Engineering workflow/policy | `docs/development/agentic-engineering.md` and this entry point if needed |
 
 Keep active docs current; historical docs explain prior behavior and must not
-be presented as current implementation. `docs/project/development-plan.md` and `docs/project/progress.md`
-are planning/evidence records, not implementation authority.
+be presented as current implementation. Plans and trackers are internal and not part of this repository.
 
 ## Platform notes
 

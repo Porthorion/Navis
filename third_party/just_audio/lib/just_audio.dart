@@ -320,8 +320,15 @@ class AudioPlayer {
   /// The user agent to set on all HTTP requests.
   final String? _userAgent;
 
+  /// The User-Agent this player was built with (Navis addition, read-only).
+  String? get userAgent => _userAgent;
+
   /// Whether to use the proxy server to send request headers.
   final bool _useProxyForRequestHeaders;
+
+  /// Whether header-bearing requests go through the loopback proxy (Navis
+  /// addition, read-only).
+  bool get useProxyForRequestHeaders => _useProxyForRequestHeaders;
 
   final AudioLoadConfiguration? _audioLoadConfiguration;
   EqualizerConfigurationMessage? _equalizerConfiguration;

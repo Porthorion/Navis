@@ -1,7 +1,7 @@
 # Navis documentation map
 
-This directory separates current operating documentation from plans, audits,
-and historical evidence. Current implementation and tests take precedence if a
+This directory separates current operating documentation from
+historical evidence. Current implementation and tests take precedence if a
 document conflicts with code. Do not treat roadmap or audit records as current
 product contracts.
 
@@ -28,8 +28,7 @@ product contracts.
 | Android Auto | [platforms/android-auto-testing.md](platforms/android-auto-testing.md) and [platforms/android-auto-real-car-testing.md](platforms/android-auto-real-car-testing.md) |
 | Platform certification and readiness | [platforms/android-certification-checklist.md](platforms/android-certification-checklist.md), [platforms/flathub-readiness.md](platforms/flathub-readiness.md), [platforms/google-play-readiness.md](platforms/google-play-readiness.md), [platforms/macos-testing-playbook.md](platforms/macos-testing-playbook.md) and [platforms/ios-testing-playbook.md](platforms/ios-testing-playbook.md) |
 | Equalizer, AutoEQ, presets, DSP, and platform limits | [features/equalizer.md](features/equalizer.md) and [features/equalizer-phone-checklist.md](features/equalizer-phone-checklist.md) |
-| Current sync design, recovery boundaries, and certification evidence | [features/sync-reliability-recovery-plan.md](features/sync-reliability-recovery-plan.md), [features/sync-stability-validation.md](features/sync-stability-validation.md) and [features/android-background-sync-recovery-plan.md](features/android-background-sync-recovery-plan.md) |
-| Project backlog and progress evidence | [project/development-plan.md](project/development-plan.md) and [project/progress.md](project/progress.md) |
+| Sync stability validation and Android background sync | [features/sync-stability-validation.md](features/sync-stability-validation.md) and [features/android-background-sync-recovery-plan.md](features/android-background-sync-recovery-plan.md) |
 
 ## Document status
 
@@ -38,59 +37,15 @@ product contracts.
 `architecture.md` and the guides under `development/`, `release/`, `platforms/`
 and `features/` describe maintained workflows or explicit current gaps.
 Android background sync remains an active rollout, rollback and deferred-device
-certification reference. Project trackers preserve intent and evidence rather
-than defining implementation authority.
+certification reference.
 
-### Active plans
+### Plans, hand-offs and audits
 
-- [Idle robustness follow-ups — 1.5.1](plans/idle-robustness-followups.md) —
-  remaining storage, credential and resumed-work follow-ups; playback repairs
-  completed for release/1.5.
-
-New implementation plans go in `plans/`. Keep plans here while implementation,
-required validation or acceptance is open:
-
-- [Stale-cache recovery](plans/Fix_Stale_Cache_Plan.md) and its
-  [execution plan](plans/Fix_Stale_Cache_Execution_Plan.md) — Android certification
-  and release-acceptance evidence remain open.
-- [macOS parity](plans/macOS_Parity_Plan.md) — gap table and risk-ordered work
-  items for a complete macOS client.
-- [iOS parity](plans/iOS_Parity_Plan.md) — inventory and triaged items for the
-  first iOS release (TestFlight and App Store).
-- [Remote song handling](plans/Remote_Song_Handling_Plan.md) — cold remote
-  playback and Android runtime validation remain unresolved.
-- [Sync audit remediation](plans/Sync_Audit_Remediation_Plan.md) — consolidated
-  runtime certification and operator/device acceptance remain open.
-- [Sync improvement — 1.4.0](plans/Sync_Improvement_Plan_1-4-0.md) — broader
-  platform, audible-playback and soak acceptance remain open; the
-  [reproduction appendix](audits/sync-1-4-0-reproductions.md) preserves sanitized
-  characterization fixtures, not post-fix behavior contracts.
-
-Move a plan to [history/completed-plans/](history/completed-plans/README.md) only
-when its implementation and required in-repository validation are complete.
-Record accepted external coverage limits in its handoff.
-
-### Audits and evidence
-
-Dated reports live in `audits/`:
-
-- [Dependency inventory — 2026-09-27](audits/dependency-upgrades-2026-09-27.md)
-  and [dependency audit — 2026-10-01](audits/dependency-audit-2026-10-01.md).
-- [Mobile track-layout repair — 2026-09-28](audits/mobile-track-layout-repair-2026-09-28.md)
-  and [Polestar 4 automotive investigation — 2026-09-28](audits/polestar-4-automotive-investigation-2026-09-28.md).
-- [UX/UI audit — 2026-09-30](audits/ux-ui-audit-2026-09-30.md),
-  [performance audit — 2026-09-30](audits/performance-audit-2026-09-30.md),
-  [design, UX and motion audit — snapshot 2026-10-01](audits/design-ux-audit-2026-10-01.md)
-  and [Windows review — 2026-10-01](audits/windows-review-2026-10-01.md).
-- [Compliance audit — 2026-10-07](audits/compliance-audit-2026-10-07.md),
-  [security audit — 2026-10-09](audits/security-audit-2026-10-09.md)
-  and [Linux packages — 2026-10-13](audits/linux-packages-2026-10-13.md).
-- [Large downloaded queue investigation — 2026-10-14](audits/downloads-queue-stall-2026-10-14.md)
-  and [Android startup hang — 2026-10-14](audits/startup-hang-2026-10-14.md).
-
-The dependency inventory is the retained readable snapshot. Its raw JSON/TXT
-and empty evidence files were removed during the documentation reorganization;
-prior raw evidence remains available in Git history.
+Implementation plans, hand-offs, progress trackers, notes and dated audits are
+internal. They live in a gitignored `ops/` folder outside version control, and
+this repository keeps contributor docs only. Open work is tracked in the
+[1.6 milestone](https://github.com/Porthorion/Navis/milestone/1) and in
+[GitHub issues](https://github.com/Porthorion/Navis/issues).
 
 ### History and decisions
 

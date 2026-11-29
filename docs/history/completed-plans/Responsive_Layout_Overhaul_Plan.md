@@ -31,7 +31,7 @@ downloads; migration/localization; diagnostics; tests/goldens/runtime/restart;
 documentation/release notes. Excluded: Polestar/AAOS/Android Auto, queue redesign,
 Mini Player/full Now Playing redesign, playback/sync semantics, sortable or
 resizable columns, new metadata services. The
-[Polestar record](../../audits/polestar-4-automotive-investigation-2026-09-28.md)
+Polestar record (internal audit, 2026-09-28)
 remains separate.
 
 ### Why this direction
