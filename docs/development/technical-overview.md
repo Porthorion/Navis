@@ -32,6 +32,7 @@ Released target baselines:
   gradually for internal testing.
 - Gradual speed and independent pitch controls with reusable local presets (pitch on Android, iOS (equalizer tap) and desktop media-kit; unavailable on the debug AVFoundation macOS backend)
 - Gapless/background playback and lock-screen controls
+- Optional second server address (home network or outside) with automatic switching (1.5.3): the home address is used on Wi-Fi when reachable, credentials go to the second address only after it answers as the same server, and Server settings show the address in use and edit only the second address (see `architecture.md`)
 - Queue management, portable Subsonic server mix, Last.fm Same Vibes, balanced Instant Radio, and smart queue behaviors
 - Synced/unsynced lyrics with full-screen now playing
 - Offline cache plus permanent download modes
@@ -46,7 +47,8 @@ Released target baselines:
 - Android: media session and notification metadata are handled through
   `audio_service`; Android Auto projects the phone app's Liked, Recent,
   Playlists, and Library destinations plus search, downloads, queue
-  resume, and transport controls over a validated media browser connection.
+  resume, and transport controls (including shuffle and repeat buttons) over a validated
+  media browser connection.
 - Linux: desktop now-playing and media-key integration use the app-owned
   MPRIS bridge over `dbus`.
 - Windows: system media transport controls use Navis’s owned manual-SMTC
