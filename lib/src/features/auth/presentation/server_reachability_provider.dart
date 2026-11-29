@@ -145,7 +145,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     });
 
     ref.listen<AsyncValue<List<ConnectivityResult>>>(connectivityProvider, (
-      _,
+      previous,
       next,
     ) {
       if (!_hasAuthenticatedSession || next.isLoading) {
@@ -155,10 +155,20 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       // notification pass can still read the previous type (cellular drops
       // home from the probe order). Wait for the derived providers, as the
       // config-change path does.
+      // Only a move onto Wi-Fi or ethernet is a new network; an interface
+      // added or dropped beside a LAN link (VPN, mobile) is the same one.
+      bool onLan(AsyncValue<List<ConnectivityResult>>? value) =>
+          value?.asData?.value.any(
+            (r) =>
+                r == ConnectivityResult.wifi ||
+                r == ConnectivityResult.ethernet,
+          ) ??
+          false;
+      final joinedLan = onLan(next) && !onLan(previous);
       unawaited(
         Future<void>.microtask(() {
           if (!ref.mounted) return null;
-          if (!_isCellularOnly) {
+          if (joinedLan && !_isCellularOnly) {
             _networkJoinedAt = ref.read(serverAddressClockProvider)();
           }
           return retryNow();

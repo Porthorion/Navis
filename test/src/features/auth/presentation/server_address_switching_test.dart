@@ -1054,6 +1054,43 @@ void main() {
     env.dispose();
   });
 
+  // Same network, other interfaces: no new network, the dwell stays.
+  void stayOutsideInsideDwell(
+    List<ConnectivityResult> first,
+    List<ConnectivityResult> second,
+  ) => scenario('$first then $second inside the dwell keeps the dwell (#875)', (
+    async,
+  ) {
+    final env = _Env(async, derivedNetworkType: true)
+      ..reachable.addAll({_home, _outside});
+    env.connectivity.last.add([ConnectivityResult.wifi]);
+    async.flushMicrotasks();
+    env.signIn(_two);
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.internal);
+    env.reachable.remove(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    env.reachable.add(_home);
+    env.connectivity.last.add(first);
+    async.flushMicrotasks();
+    env.connectivity.last.add(second);
+    async.flushMicrotasks();
+    async.elapse(const Duration(seconds: 20));
+    expect(env.role, ServerAddressRole.external, reason: 'inside the dwell');
+    env.dispose();
+  });
+
+  stayOutsideInsideDwell(
+    [ConnectivityResult.wifi, ConnectivityResult.mobile],
+    [ConnectivityResult.wifi],
+  );
+  stayOutsideInsideDwell(
+    [ConnectivityResult.wifi],
+    [ConnectivityResult.wifi, ConnectivityResult.vpn],
+  );
+
   // Same network, no event: 'a transport failure inside the dwell keeps a
   // working active address' and 'a healthy outside address is left for home
   // only after the dwell'. Cellular never probes home: 'a cellular-only check
