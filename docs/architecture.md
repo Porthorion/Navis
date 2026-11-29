@@ -746,8 +746,8 @@ permits a legacy retry. That retry is blocked for non-loopback HTTP servers and
 asks the user to connect over HTTPS; code 40 never sends a reversible password.
 
 **Cleartext `http` server addresses.** Android's `network_security_config.xml`
-permits cleartext only for `127.0.0.1`/`localhost`, and iOS ATS likewise; Navis
-changes neither (#847, decision A). That is enough because only native code is
+permits cleartext only for `127.0.0.1`/`localhost`, and iOS sets
+`NSAllowsArbitraryLoads` to false; Navis changes neither (#847, decision A). That is enough because only native code is
 governed. API calls, downloads and cover art go through Dart's `HttpClient`,
 which neither policy covers. Audio reaches ExoPlayer/AVPlayer only through
 just_audio's Dart loopback proxy: every player is built with
