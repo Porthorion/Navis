@@ -169,14 +169,17 @@ const kMeteredSyncMaxResponseBytes = 16 * 1024 * 1024;
 const kMeteredSyncMaxInteractionBytes = 32 * 1024 * 1024;
 
 class SubsonicLibrarySyncApi implements LibrarySyncApi {
-  new(this._api);
+  /// [_readClient] returns the live client at each request: the transport is
+  /// rebuilt when the active address or the network changes, and a long run
+  /// must follow it instead of keeping the retired client.
+  new(this._readClient);
 
-  final SubsonicApiClient _api;
+  final SubsonicApiClient? Function() _readClient;
   final Set<CancelToken> _activeCancelTokens = {};
   bool _cancelled = false;
 
   Future<T> _withCancelToken<T>(
-    Future<T> Function(CancelToken cancelToken) request,
+    Future<T> Function(SubsonicApiClient api, CancelToken cancelToken) request,
   ) async {
     // Dio attaches listeners that retain responses until the token is released.
     final cancelToken = CancelToken();
@@ -185,7 +188,25 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
     }
     _activeCancelTokens.add(cancelToken);
     try {
-      return await request(cancelToken);
+      final api = _readClient();
+      if (api == null) {
+        throw const SubsonicConnectionException('No server connection.');
+      }
+      try {
+        return await request(api, cancelToken);
+      } on SubsonicConnectionException {
+        // The client was replaced while the request ran (address or network
+        // switch): sync calls are reads, so repeat once on the new client.
+        // A cancelled run raises the same exception and must stay cancelled.
+        final current = _readClient();
+        if (current == null ||
+            identical(current, api) ||
+            _cancelled ||
+            cancelToken.isCancelled) {
+          rethrow;
+        }
+        return await request(current, cancelToken);
+      }
     } finally {
       _activeCancelTokens.remove(cancelToken);
     }
@@ -195,7 +216,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
   Future<ScanStatus?> getScanStatusOrNull() async {
     try {
       return await _withCancelToken(
-        (cancelToken) => _api.getScanStatus(cancelToken: cancelToken),
+        (api, cancelToken) => api.getScanStatus(cancelToken: cancelToken),
       );
     } on SubsonicApiException catch (error) {
       // Servers without the endpoint typically answer with the not-found
@@ -224,13 +245,13 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
 
   @override
   Future<List<Artist>> getArtists() => _withCancelToken(
-    (cancelToken) => _api.getArtists(cancelToken: cancelToken),
+    (api, cancelToken) => api.getArtists(cancelToken: cancelToken),
   );
 
   @override
   Future<Artist> getArtist(String id, {int? maxResponseBytes}) =>
       _withCancelToken(
-        (cancelToken) => _api.getArtist(
+        (api, cancelToken) => api.getArtist(
           id,
           cancelToken: cancelToken,
           maxResponseBytes: maxResponseBytes,
@@ -240,7 +261,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
   @override
   Future<Album> getAlbum(String id, {int? maxResponseBytes}) =>
       _withCancelToken(
-        (cancelToken) => _api.getAlbum(
+        (api, cancelToken) => api.getAlbum(
           id,
           cancelToken: cancelToken,
           maxResponseBytes: maxResponseBytes,
@@ -250,7 +271,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
   @override
   Future<Playlist> getPlaylist(String id, {int? maxResponseBytes}) =>
       _withCancelToken(
-        (cancelToken) => _api.getPlaylist(
+        (api, cancelToken) => api.getPlaylist(
           id,
           cancelToken: cancelToken,
           maxResponseBytes: maxResponseBytes,
@@ -259,7 +280,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
 
   @override
   Future<StarredContent> getStarredContent() => _withCancelToken(
-    (cancelToken) => _api.getStarred2(cancelToken: cancelToken),
+    (api, cancelToken) => api.getStarred2(cancelToken: cancelToken),
   );
 
   @override
@@ -269,7 +290,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
     required int offset,
   }) {
     return _withCancelToken(
-      (cancelToken) => _api.search3(
+      (api, cancelToken) => api.search3(
         query: query,
         artistCount: 0,
         albumCount: 0,
@@ -286,7 +307,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
     required int offset,
   }) {
     return _withCancelToken(
-      (cancelToken) => _api.getAlbumList2(
+      (api, cancelToken) => api.getAlbumList2(
         type: 'alphabeticalByName',
         size: size,
         offset: offset,
@@ -301,7 +322,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
     required int offset,
   }) {
     return _withCancelToken(
-      (cancelToken) => _api.getAlbumList2(
+      (api, cancelToken) => api.getAlbumList2(
         type: 'newest',
         size: size,
         offset: offset,
@@ -315,7 +336,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
     DateTime? ifModifiedSince,
     bool disableRetry = false,
   }) => _withCancelToken(
-    (cancelToken) => _api.getIndexes(
+    (api, cancelToken) => api.getIndexes(
       ifModifiedSince: ifModifiedSince,
       cancelToken: cancelToken,
       disableRetry: disableRetry,
@@ -324,7 +345,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
 
   @override
   Future<List<Playlist>> getPlaylists() => _withCancelToken(
-    (cancelToken) => _api.getPlaylists(cancelToken: cancelToken),
+    (api, cancelToken) => api.getPlaylists(cancelToken: cancelToken),
   );
 }
 
@@ -624,7 +645,8 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
     required this._api,
     required this._database,
     required this._serverConfigRepository,
-    this.networkType = NetworkType.other,
+    this._networkType = NetworkType.other,
+    this._readNetworkType,
     this._readSyncNetworkPolicy,
     this._readMeteredResponseBudgetBytes,
     this.scanSettlePollInterval = const Duration(seconds: 5),
@@ -650,7 +672,12 @@ class DriftLibrarySyncEngine implements SyncPlanExecutor {
   final ServerConfigRepository _serverConfigRepository;
   final SyncNetworkPolicy Function()? _readSyncNetworkPolicy;
   final int? Function()? _readMeteredResponseBudgetBytes;
-  final NetworkType networkType;
+  final NetworkType _networkType;
+  final NetworkType Function()? _readNetworkType;
+
+  /// The current network type: the engine outlives network changes, so it
+  /// reads it live when a reader is given (else the type it was built with).
+  NetworkType get networkType => _readNetworkType?.call() ?? _networkType;
 
   /// Poll cadence while waiting for a running server scan to finish before
   /// releasing a capped scan-churn deferral. Constructor-injectable so tests

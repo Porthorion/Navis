@@ -11,6 +11,8 @@ import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
@@ -162,8 +164,13 @@ const bool _syncDiagnosticsEnabled = bool.fromEnvironment(
 );
 
 final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
-  final api = ref.watch(subsonicApiProvider);
-  if (api == null) {
+  // Only the session (server, account, credentials) replaces the engine. An
+  // address or network switch rebuilds the API client but must not retire a
+  // running sync: the engine reads the live client at each request instead.
+  final identity = ref.watch(
+    subsonicApiProvider.select((api) => api?.connectionIdentity),
+  );
+  if (identity == null) {
     return null;
   }
 
@@ -189,11 +196,18 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
   }
 
   return LibrarySyncExecutionBootstrap.createCoordinator(
-    client: api,
+    // Through the container: this provider watches the client's identity only,
+    // and a retired engine (other session) must not borrow the new session's
+    // client.
+    readClient: () =>
+        ref.mounted ? ref.container.read(subsonicApiProvider) : null,
     database: database,
     serverConfigRepository: repository,
     staleAfter: staleAfter,
     initialNetworkType: ref.read(networkTypeProvider),
+    readNetworkType: () => ref.mounted
+        ? ref.container.read(networkTypeProvider)
+        : NetworkType.other,
     readSyncNetworkPolicy: readPolicy,
     readMeteredResponseBudgetBytes: _syncDiagnosticsEnabled
         ? () {
@@ -269,6 +283,12 @@ final librarySyncControllerProvider =
     NotifierProvider<LibrarySyncController, LibrarySyncState>(
       LibrarySyncController.new,
     );
+
+/// Longest a manual sync waits for the home-address check before it starts on
+/// whatever address is active.
+final librarySyncHomeCheckCapProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 3),
+);
 
 /// Longest a pull to refresh waits for the sync to report running or failed.
 @visibleForTesting
@@ -543,11 +563,38 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     });
   }
 
+  /// A person who taps "Sync now" is usually on the network they just joined:
+  /// outside is still the active address on Wi-Fi, home not yet found (or
+  /// missed under load). Ask the reachability controller to look for home now
+  /// (no dwell), bounded by [librarySyncHomeCheckCapProvider], and sync on
+  /// whatever address is active afterwards. Automatic syncs never wait.
+  bool get _shouldLookForHomeFirst =>
+      ref.read(serverTransportConfigProvider)?.alternateUrl != null &&
+      ref.read(activeServerAddressProvider) == ServerAddressRole.external &&
+      ref.read(networkTypeProvider) == NetworkType.wifi;
+
+  Future<void> _lookForHomeBeforeManualSync() async {
+    try {
+      await ref
+          .read(serverReachabilityControllerProvider.notifier)
+          .recheckHome(dwell: Duration.zero)
+          .timeout(ref.read(librarySyncHomeCheckCapProvider));
+    } on Object catch (error) {
+      // Timed out or failed: the sync still runs on the active address.
+      AppLogger.info('Home check before manual sync did not finish: $error');
+    }
+  }
+
   Future<LibrarySyncState> syncNow({bool allowMeteredBroadOverride = false}) {
-    return _runSync(
+    Future<LibrarySyncState> run() => _runSync(
       force: true,
       tolerateUnavailableEngine: false,
       allowMeteredBroadOverride: allowMeteredBroadOverride,
+    );
+    // Every other case starts (and registers its catalog sync) synchronously.
+    if (!_shouldLookForHomeFirst) return run();
+    return _lookForHomeBeforeManualSync().then(
+      (_) => ref.mounted ? run() : LibrarySyncState.idle(),
     );
   }
 

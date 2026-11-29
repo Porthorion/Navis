@@ -83,7 +83,7 @@ final _networkProvider = NotifierProvider<_Network, NetworkType>(_Network.new);
 
 /// A fake network: which addresses answer, how slowly, and what was probed.
 class _Env {
-  _Env(this.async, {NetworkType? network}) {
+  _Env(this.async, {NetworkType? network, bool derivedNetworkType = false}) {
     final start = DateTime(2026, 11, 29);
     container = ProviderContainer(
       overrides: [
@@ -95,10 +95,16 @@ class _Env {
           connectivity.add(stream);
           return stream.stream;
         }),
-        networkTypeProvider.overrideWith((ref) => ref.watch(_networkProvider)),
+        // The production provider derives the type from connectivity events.
+        if (!derivedNetworkType)
+          networkTypeProvider.overrideWith(
+            (ref) => ref.watch(_networkProvider),
+          ),
         subsonicApiProvider.overrideWith((ref) {
           final config = ref.watch(serverTransportConfigProvider);
           if (config == null) return null;
+          // Like production, the client follows the network type.
+          if (derivedNetworkType) ref.watch(networkTypeProvider);
           final client = SubsonicApiClient(
             baseUrl: urlFor(config, ref.watch(activeServerAddressProvider)),
             identityUrl: config.url,
@@ -980,6 +986,27 @@ void main() {
     );
     async.elapse(const Duration(seconds: 5));
     expect(roleWhenAnswered, ServerAddressRole.internal);
+    env.dispose();
+  });
+
+  scenario('5G then Wi-Fi: the first check at the Wi-Fi event probes home '
+      '(#872)', (async) {
+    final env = _Env(async, derivedNetworkType: true)
+      ..reachable.addAll({_home, _outside});
+    env.connectivity.last.add([ConnectivityResult.mobile]);
+    async.flushMicrotasks();
+    env.signIn(_two);
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    expect(env.calls, isNot(contains(_home)));
+
+    env.calls.clear();
+    env.connectivity.last.add([ConnectivityResult.wifi]);
+    async.flushMicrotasks();
+    // Well inside the 15 s follow-up: only the event's own check counts.
+    async.elapse(_second);
+    expect(env.calls, contains(_home));
+    expect(env.role, ServerAddressRole.internal);
     env.dispose();
   });
 }
