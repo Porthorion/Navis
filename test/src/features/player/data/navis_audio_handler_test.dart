@@ -10,8 +10,25 @@ import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/utils/constants.dart';
 
 void main() {
+  test(
+    'mobile players use the request-header proxy and the app User-Agent',
+    () {
+      // Cleartext http server addresses work on Android/iOS only because the
+      // loopback proxy hides them from ExoPlayer/AVPlayer (#847, option A).
+      // Assert what the real builder hands the AudioPlayer, not the policy.
+      final mobile = NavisAudioHandler.buildBaseAudioPlayer(desktop: false);
+      addTearDown(mobile.dispose);
+      expect(mobile.useProxyForRequestHeaders, isTrue);
+      expect(mobile.userAgent, AppConstants.userAgent);
+      final desktop = NavisAudioHandler.buildBaseAudioPlayer(desktop: true);
+      addTearDown(desktop.dispose);
+      expect(desktop.useProxyForRequestHeaders, isFalse);
+      expect(desktop.userAgent, 'Navis Desktop');
+    },
+  );
   group('NavisAudioHandler fallback helpers', () {
     test('radio reconnects media-kit source failures but leaves Android renderer failures terminal', () {
       expect(
