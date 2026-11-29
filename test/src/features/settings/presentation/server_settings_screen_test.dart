@@ -404,6 +404,77 @@ void main() {
       return (notifier: notifier, svc: service);
     }
 
+    setUp(() => debugDesktopRuntimeOverride = false);
+    tearDown(() => debugDesktopRuntimeOverride = null);
+
+    testWidgets('desktop keeps the edit form in a dialog', (tester) async {
+      debugDesktopRuntimeOverride = true;
+      await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+    });
+
+    testWidgets('phones edit in a sheet with the role choice first', (
+      tester,
+    ) async {
+      await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('This is my'), findsNothing);
+      // Help under the title, then the chooser, field, and context.
+      double top(Finder f) => tester.getTopLeft(f).dy;
+      final order = [
+        top(find.text('Second address')),
+        top(find.textContaining('Navis uses your home address')),
+        top(find.byKey(const ValueKey<String>('secondAddressRoleHome'))),
+        top(find.byKey(const ValueKey<String>('secondAddressField'))),
+        top(find.textContaining('Your outside address:')),
+      ];
+      expect(order, [...order]..sort());
+    });
+
+    testWidgets('large text: no overflow, single 48 dp role targets', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 800);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      await pumpAddresses(tester, twoAddresses);
+      await tester.tap(find.text('Test Connection'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      for (final key in const [
+        'secondAddressRoleHome',
+        'secondAddressRoleOutside',
+      ]) {
+        final tile = find.byKey(ValueKey<String>(key));
+        expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
+        // One tap target: tapping the subtitle selects the option.
+      }
+      await tester.tap(find.text('Used everywhere else'));
+      await tester.pump();
+      expect(
+        tester
+            .widget<RadioGroup<bool>>(find.byType(RadioGroup<bool>))
+            .groupValue,
+        isFalse,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('shows both addresses and marks the one in use', (
       tester,
     ) async {
@@ -419,7 +490,7 @@ void main() {
         find.descendant(
           of: find.ancestor(
             of: find.text('In use'),
-            matching: find.byType(Row),
+            matching: find.byType(Column),
           ),
           matching: find.text('https://music.example.com'),
         ),
@@ -462,7 +533,18 @@ void main() {
         find.text('To change this address, sign out and sign in again.'),
         findsOneWidget,
       );
-      expect(find.byType(SegmentedButton<bool>), findsOneWidget);
+      expect(find.byType(RadioListTile<bool>), findsNWidgets(2));
+      expect(find.byType(SegmentedButton<bool>), findsNothing);
+      expect(
+        find.text('Your outside address: https://example.com'),
+        findsOneWidget,
+      );
+      expect(find.byIcon(Icons.dns_outlined), findsNothing);
+      expect(
+        find.text('https://192.168.1.20:4533'),
+        findsOneWidget,
+        reason: 'home hint',
+      );
       await tester.enterText(
         find.byKey(const ValueKey<String>('secondAddressField')),
         'http://192.168.1.20:4533',
@@ -558,7 +640,7 @@ void main() {
       expect(find.text('In use'), findsNothing);
     });
 
-    testWidgets('an address row gives the value more than half the width', (
+    testWidgets('an address row stacks the label above a full-width value', (
       tester,
     ) async {
       tester.view.devicePixelRatio = 1;
@@ -569,11 +651,11 @@ void main() {
       });
       const url = 'https://music.example.com/with/a/long/path/that/wraps/over';
       await pumpAddresses(tester, initialConfig.copyWith(url: url));
-      final value = find.ancestor(
-        of: find.text(url),
-        matching: find.byType(Expanded),
-      );
-      expect(tester.getSize(value.first).width, greaterThan(200));
+      final value = tester.getRect(find.text(url));
+      final label = tester.getRect(find.text('URL'));
+      expect(label.bottom, lessThanOrEqualTo(value.top));
+      expect(label.left, value.left);
+      expect(value.width, greaterThan(300));
     });
 
     testWidgets('the identity probe uses the outside window', (tester) async {
@@ -597,10 +679,15 @@ void main() {
       await tester.ensureVisible(find.text('Edit second address'));
       await tester.tap(find.text('Edit second address'));
       await tester.pumpAndSettle();
-      expect(
-        tester.getSize(find.byType(SegmentedButton<bool>)).height,
-        greaterThanOrEqualTo(48),
-      );
+      for (final key in const [
+        'secondAddressRoleHome',
+        'secondAddressRoleOutside',
+      ]) {
+        expect(
+          tester.getSize(find.byKey(ValueKey<String>(key))).height,
+          greaterThanOrEqualTo(48),
+        );
+      }
       expect(find.bySemanticsLabel('Remove second address'), findsOneWidget);
     });
 

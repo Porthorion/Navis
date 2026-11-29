@@ -92,13 +92,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get loginSecondAddressLabel => 'Second address URL';
 
   @override
-  String get loginSecondAddressRoleLabel => 'This is my';
-
-  @override
   String get loginRoleHome => 'Home network';
 
   @override
   String get loginRoleOutside => 'Outside address';
+
+  @override
+  String get loginRoleHomeHint => 'Used on Wi-Fi when it answers';
+
+  @override
+  String get loginRoleOutsideHint => 'Used everywhere else';
 
   @override
   String get loginSecondAddressHelp =>
@@ -129,6 +132,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get serverSettingsEditSecondAddress => 'Edit second address';
+
+  @override
+  String serverSettingsYourOutsideAddress(String url) {
+    return 'Your outside address: $url';
+  }
+
+  @override
+  String serverSettingsYourHomeAddress(String url) {
+    return 'Your home address: $url';
+  }
 
   @override
   String get serverSettingsFirstAddressNote =>

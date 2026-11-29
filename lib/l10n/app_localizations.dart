@@ -250,12 +250,6 @@ abstract class AppLocalizations {
   /// **'Second address URL'**
   String get loginSecondAddressLabel;
 
-  /// No description provided for @loginSecondAddressRoleLabel.
-  ///
-  /// In en, this message translates to:
-  /// **'This is my'**
-  String get loginSecondAddressRoleLabel;
-
   /// No description provided for @loginRoleHome.
   ///
   /// In en, this message translates to:
@@ -267,6 +261,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Outside address'**
   String get loginRoleOutside;
+
+  /// No description provided for @loginRoleHomeHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Used on Wi-Fi when it answers'**
+  String get loginRoleHomeHint;
+
+  /// No description provided for @loginRoleOutsideHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Used everywhere else'**
+  String get loginRoleOutsideHint;
 
   /// No description provided for @loginSecondAddressHelp.
   ///
@@ -321,6 +327,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Edit second address'**
   String get serverSettingsEditSecondAddress;
+
+  /// No description provided for @serverSettingsYourOutsideAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Your outside address: {url}'**
+  String serverSettingsYourOutsideAddress(String url);
+
+  /// No description provided for @serverSettingsYourHomeAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Your home address: {url}'**
+  String serverSettingsYourHomeAddress(String url);
 
   /// No description provided for @serverSettingsFirstAddressNote.
   ///

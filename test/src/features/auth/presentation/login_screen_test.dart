@@ -773,27 +773,28 @@ void main() {
         await tester.pump();
       }
 
-      SegmentedButton<bool> toggle() =>
-          tester.widget(find.byType(SegmentedButton<bool>));
+      // true = the second address is the home network.
+      bool? selectedHome() => tester
+          .widget<RadioGroup<bool>>(find.byType(RadioGroup<bool>))
+          .groupValue;
 
       await typeFirst('http://192.168.1.20:4533');
       await tester.tap(find.text(hint));
       await tester.pumpAndSettle();
       expect(find.text('Home network'), findsOneWidget);
       expect(find.text('Outside address'), findsOneWidget);
-      // true = the second address is the home network.
-      expect(toggle().selected, {false});
+      expect(selectedHome(), isFalse);
 
       await typeFirst('https://music.example.com');
       await tester.pump();
-      expect(toggle().selected, {true});
+      expect(selectedHome(), isTrue);
 
       await tester.tap(find.text('Outside address'));
       await tester.pump();
-      expect(toggle().selected, {false});
+      expect(selectedHome(), isFalse);
       await typeFirst('https://other.example.com');
       await tester.pump();
-      expect(toggle().selected, {false}, reason: 'a user pick is kept');
+      expect(selectedHome(), isFalse, reason: 'a user pick is kept');
       await _disposeApp(tester);
     });
 
@@ -804,10 +805,20 @@ void main() {
         first: 'https://music.example.com',
         second: 'http://192.168.1.20:4533',
       );
-      await tester.ensureVisible(find.byType(SegmentedButton<bool>));
+      for (final key in const [
+        'secondAddressRoleHome',
+        'secondAddressRoleOutside',
+      ]) {
+        final tile = find.byKey(ValueKey<String>(key));
+        await tester.ensureVisible(tile);
+        expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
+      }
       expect(
-        tester.getSize(find.byType(SegmentedButton<bool>)).height,
-        greaterThanOrEqualTo(48),
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('secondAddressField')),
+          matching: find.byIcon(Icons.dns_outlined),
+        ),
+        findsNothing,
       );
       final remove = find.widgetWithText(TextButton, 'Remove');
       expect(tester.getSize(remove).height, greaterThanOrEqualTo(48));
