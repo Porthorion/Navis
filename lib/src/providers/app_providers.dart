@@ -33,7 +33,10 @@ import 'package:navis/src/database/daos/network_usage_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/downloads/data/android_saf_storage.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -241,7 +244,7 @@ final artworkCallRecorderProvider = Provider<ArtworkCallRecorder>((ref) {
     isServerUri: (uri) =>
         integrationFeatureForArtworkUri(
           uri,
-          serverHost: ref.read(serverHostProvider),
+          serverHosts: ref.read(serverHostsProvider),
         ) ==
         null,
   );
@@ -262,13 +265,13 @@ CoverArtHttpFileService createPlaybackArtworkFileService(Ref ref) {
         integrationAllowsArtworkHost(
           ref.read(integrationPolicyProvider),
           uri,
-          serverHost: ref.read(serverHostProvider),
+          serverHosts: ref.read(serverHostsProvider),
         ),
     isServerUri: (uri) =>
         ref.mounted &&
         integrationFeatureForArtworkUri(
               uri,
-              serverHost: ref.read(serverHostProvider),
+              serverHosts: ref.read(serverHostsProvider),
             ) ==
             null,
     recorder: ref.read(integrationCallRecorderProvider),
@@ -298,7 +301,7 @@ final coverArtCacheManagerProvider = Provider<CacheManager>((ref) {
     allowUri: (uri) => integrationAllowsArtworkHost(
       ref.read(integrationPolicyProvider),
       uri,
-      serverHost: ref.read(serverHostProvider),
+      serverHosts: ref.read(serverHostsProvider),
     ),
     // Loads that name their feature (radio art) are also checked against
     // that feature's switch, at dispatch, after any queue wait.
@@ -306,12 +309,12 @@ final coverArtCacheManagerProvider = Provider<CacheManager>((ref) {
       ref.read(integrationPolicyProvider),
       uri,
       featureKey,
-      serverHost: ref.read(serverHostProvider),
+      serverHosts: ref.read(serverHostsProvider),
     ),
     isServerUri: (uri) =>
         integrationFeatureForArtworkUri(
           uri,
-          serverHost: ref.read(serverHostProvider),
+          serverHosts: ref.read(serverHostsProvider),
         ) ==
         null,
     onMissingCover: (coverArtId) {
@@ -344,14 +347,14 @@ final systemArtworkCacheManagerProvider = Provider<CacheManager>((ref) {
         integrationAllowsRadioArtworkUri(
           ref.read(integrationPolicyProvider),
           uri,
-          serverHost: ref.read(serverHostProvider),
+          serverHosts: ref.read(serverHostsProvider),
         ),
     recorder: ref.read(integrationCallRecorderProvider),
     isServerUri: (uri) =>
         ref.mounted &&
         integrationFeatureForArtworkUri(
               uri,
-              serverHost: ref.read(serverHostProvider),
+              serverHosts: ref.read(serverHostsProvider),
             ) ==
             null,
     reportNetworkUsage: _networkUsageReporter(
@@ -871,26 +874,17 @@ final activeStreamingQualityProvider = Provider<StreamingQuality>((ref) {
 });
 
 final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
-  // Sync progress updates capabilities and timestamps on the server config.
-  // Those fields must not tear down the active transport: a follow-up album
-  // request may still be using it. Rebuild only when its connection identity
-  // actually changes.
-  final connection = ref.watch(
-    serverConfigStateProvider.select((state) {
-      final config = state.asData?.value;
-      if (config == null || config.password.trim().isEmpty) {
-        return null;
-      }
-      return (
-        url: config.url,
-        username: config.username,
-        password: config.password,
-        apiVersion: config.apiVersion,
-        useLegacyAuth: config.useLegacyAuth,
-      );
-    }),
-  );
+  // The transport config and the active address are the only inputs that
+  // rebuild the client, so sync metadata updates cannot tear down the
+  // transport a follow-up album request may still be using. It must not watch
+  // the reachability controller: pingServerProvider watches this provider.
+  final connection = ref.watch(serverTransportConfigProvider);
   if (connection == null) {
+    return null;
+  }
+  final baseUrl = urlFor(connection, ref.watch(activeServerAddressProvider));
+  // Never send the legacy password in clear text, whichever address is active.
+  if (connection.useLegacyAuth && isInsecureRemoteHttpUrl(baseUrl)) {
     return null;
   }
   final networkType = ref.watch(networkTypeProvider);
@@ -901,7 +895,20 @@ final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
       : SubsonicAuthType.token;
 
   final client = SubsonicApiClient(
-    baseUrl: connection.url,
+    baseUrl: baseUrl,
+    // A host switch must never change the session identity.
+    identityUrl: connection.url,
+    serverUrls: connection.serverUrls,
+    // Looked up when it fires, never watched: this provider must not depend
+    // on the controller (pingServerProvider watches this one). Through the
+    // container, because Ref.read refuses a provider that depends on this one.
+    onTransportFailure: () {
+      if (ref.mounted) {
+        ref.container
+            .read(serverReachabilityControllerProvider.notifier)
+            .onTransportFailure();
+      }
+    },
     authConfig: SubsonicAuthConfig(
       username: connection.username,
       password: connection.password,
@@ -1184,17 +1191,24 @@ final externalDioFactoryProvider = Provider<ExternalDioFactory>((ref) {
   );
 });
 
-/// The host of the user's Subsonic server. Artwork from this host always
-/// loads; artwork from any other host is subject to the integration policy.
-final serverHostProvider = Provider<String?>((ref) {
-  return ref.watch(
+/// The hosts of the user's Subsonic server (both addresses). Artwork from
+/// these hosts always loads; artwork from any other host is subject to the
+/// integration policy.
+final serverHostsProvider = Provider<Set<String>>((ref) {
+  // Selected as one string: a Set has no value equality, so a Set select
+  // would notify on every config emission.
+  final hosts = ref.watch(
     serverConfigStateProvider.select((state) {
-      final url = state.asData?.value?.url;
-      if (url == null || url.trim().isEmpty) return null;
-      final host = Uri.tryParse(url.trim())?.host;
-      return host == null || host.isEmpty ? null : host.toLowerCase();
+      final urls = state.asData?.value?.serverUrls ?? const <String>[];
+      return [
+        for (final url in urls)
+          if (Uri.tryParse(url.trim())?.host case final host?
+              when host.isNotEmpty)
+            host.toLowerCase(),
+      ].join(',');
     }),
   );
+  return hosts.isEmpty ? const {} : hosts.split(',').toSet();
 });
 
 /// The policy for settings that were just read from storage, for code that
@@ -1491,7 +1505,8 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
       readPolicy: () => ref.mounted
           ? ref.read(integrationPolicyProvider)
           : const IntegrationPolicy.denyAll(),
-      readServerHost: () => ref.mounted ? ref.read(serverHostProvider) : null,
+      readServerHosts: () =>
+          ref.mounted ? ref.read(serverHostsProvider) : const {},
     );
     final handler = await initNavisAudioHandler(
       readLocalizations: () =>
@@ -1583,12 +1598,11 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           .allows(IntegrationFeature.radioNowPlaying),
       readRadioPlaybackAllowed: (stream) =>
           ref.read(integrationPolicyProvider).masterEnabled ||
-          stream.host.toLowerCase() ==
-              ref.read(serverHostProvider)?.toLowerCase(),
+          ref.read(serverHostsProvider).contains(stream.host.toLowerCase()),
       readRadioArtworkAllowed: (uri) => integrationAllowsRadioArtworkUri(
         ref.read(integrationPolicyProvider),
         uri,
-        serverHost: ref.read(serverHostProvider),
+        serverHosts: ref.read(serverHostsProvider),
       ),
       createRadioMetadataDio: () => ref.read(externalDioFactoryProvider)(
         IntegrationService.radioMetadata,
@@ -2985,7 +2999,7 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
     allowsArtworkUri: (uri) => integrationAllowsArtworkUri(
       ref.read(integrationPolicyProvider),
       uri,
-      serverHost: ref.read(serverHostProvider),
+      serverHosts: ref.read(serverHostsProvider),
     ),
     readCoverArtCacheManager: () => ref.read(coverArtCacheManagerProvider),
     readProfileIdentity: () {

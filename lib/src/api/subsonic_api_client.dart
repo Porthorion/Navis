@@ -25,6 +25,12 @@ class SubsonicApiClient {
     // The stable server address for [connectionIdentity]; a host switch
     // changes [baseUrl] only.
     String? identityUrl,
+    // Every address of this server, for rebasing cover URLs minted on the
+    // other one. Defaults to the transport's own base.
+    this.serverUrls,
+    // Called when a request fails to reach the server at all (connect error,
+    // connect timeout, TLS handshake), never for HTTP statuses or slow bodies.
+    this.onTransportFailure,
     required this.authConfig,
     Dio? dio,
     this.enableLogging = true,
@@ -66,6 +72,8 @@ class SubsonicApiClient {
   final Dio _dio;
   final Uuid _uuid;
   final SubsonicAuthConfig authConfig;
+  final List<String>? serverUrls;
+  final void Function()? onTransportFailure;
 
   /// Internal session key for comparing transports across connectivity-only
   /// rebuilds. Never expose it in logs or diagnostics.
@@ -602,7 +610,9 @@ class SubsonicApiClient {
     return _buildMediaUri('/rest/getCoverArt.view', query);
   }
 
-  /// Signs only this client's cover endpoint with the current credentials.
+  /// Signs only this server's cover endpoint with the current credentials. A
+  /// URI minted on any of the server's addresses is rebased onto the active
+  /// one.
   Uri authenticateCoverArtUri(Uri uri) {
     final id = uri.queryParameters['id'];
     if (id == null || id.isEmpty) return uri;
@@ -610,7 +620,13 @@ class SubsonicApiClient {
       id: id,
       size: int.tryParse(uri.queryParameters['size'] ?? ''),
     );
-    if (uri.origin != signed.origin || uri.path != signed.path) return uri;
+    final isOwn = (serverUrls ?? [_dio.options.baseUrl]).any((url) {
+      final base = Uri.parse(_normalizeBaseUrl(url));
+      return uri.origin == base.origin &&
+          uri.path ==
+              '${base.path}/rest/getCoverArt.view'.replaceAll('//', '/');
+    });
+    if (!isOwn) return uri;
     return signed.replace(
       queryParameters: {
         ...credentialFreeUri(uri).queryParametersAll,
@@ -872,6 +888,11 @@ class SubsonicApiClient {
       final failedData = err.response?.data;
       if (failedData != null) {
         attempt?.observe(utf8.encode(jsonEncode(failedData)).length);
+      }
+      if (err.type == DioExceptionType.connectionError ||
+          err.type == DioExceptionType.connectionTimeout ||
+          err.error is HandshakeException) {
+        onTransportFailure?.call();
       }
       if (nested is SubsonicSyncLimitException) throw nested;
       if (scope?.stopped case final SubsonicSyncLimitException stopped) {

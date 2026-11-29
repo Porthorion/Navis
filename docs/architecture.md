@@ -526,6 +526,41 @@ conservatively metered. A real `none`/empty connectivity result still resolves
 to offline. A first resolved interface can still replace the initial client;
 the reachability replacement check handles that startup transition.
 
+**Switching between home and outside addresses.** With a second address the
+controller checks the addresses, not the client: `probeServerAddress` (no
+retry, 2 s/3 s home, 5 s/8 s outside, each capped by its receive window so a
+black-holed host costs at most 3 s) through `serverAddressProbeProvider`.
+Probes start together and the most preferred answer wins (home first, outside
+first on cellular without VPN, where only outside is tried before home).
+While online only the active address is probed; if it fails the other is
+tried at once (failover ignores the dwell, no `checking`/offline, no notice).
+While not online (startup, quick retry, 30 s retries) both race. Back to home
+from outside is voluntary: it needs a due home re-check (a sticky flag set by
+`retryNow`, i.e. connectivity changes, resume, banner Retry, saving an address;
+by the 5-minute timer; or by the 15 s follow-up after a connectivity change),
+a non-cellular-only link, and `serverAddressDwellProvider` (2 min) since the
+last switch. The 5-minute timer runs only while outside is active, only
+foreground or while playing, and survives with no widget listeners. The
+controller writes the role, then reads `subsonicApiProvider` so the client has
+moved, and only then publishes `online` (playback recovery keys on its fresh
+`lastCheckedAt`). A probe result is dropped when the session or the probed
+address changed meanwhile (a new check is queued). `onTransportFailure` of the
+active client triggers one check per 5 s (second address only), only while
+online, and then races both addresses (the active one preferred inside the
+dwell). A single address keeps the original ping-based path unchanged.
+
+A LAN address may be someone else's network, so the primary address (`url`)
+defines the server: its unauthenticated envelope's `type`, `serverVersion` and
+`openSubsonic` are stored as `serverFingerprint` inside the server row's
+`capabilities` JSON (no schema column) and refreshed on every successful probe
+of the primary address. The other address gets credentials only when its
+unauthenticated envelope equals that fingerprint on all three fields; a
+mismatch, or no stored fingerprint, makes it unreachable for the check (the
+safe direction: stay on or fall back to the primary). Known limits: a
+same-type, same-version server on a foreign network, and a deliberate
+spoofer, still pass; a server upgraded while only the second address is
+reachable is refused until the primary has been seen again.
+
 Streaming is gated by `canStreamProvider` (`resolveCanStream`), not by `networkTypeProvider` alone:
 a song may stream when the device reads connected or the server's last probe
 was online, so a stale platform `none` cannot refuse songs the server can
@@ -729,14 +764,52 @@ a re-sign-in through the second address keeps the retained `url`, and a
 candidate with two addresses replaces only the non-identity one. The second
 address cannot carry user-info and must differ from the first
 (`ServerConfigRepository.updateAlternateAddress`, `_matchRetained`).
-`SubsonicApiClient.identityUrl` keeps `connectionIdentity` stable when a later
-phase switches the base URL between the two addresses. Only keep-data
+`SubsonicApiClient.identityUrl` keeps `connectionIdentity` stable when the base
+URL switches between the two addresses.
+
+`ServerAddressRole` (`internal`/`external`), `addressOrder` (home
+first; outside first on cellular without a VPN; a remote `http` address is
+skipped under legacy auth) and `urlFor` (`features/auth/domain/server_address.dart`)
+are pure. `activeServerAddressProvider` holds the active role as runtime state,
+seeded to the primary address (`primaryRole`, the one signed in with) when the
+session, username or either address changes (`serverSessionKeyProvider`; never
+on network flips, a password or API-version edit), so credentials never reach
+an unprobed LAN address; only `use` moves it (the reachability controller,
+below); `subsonicApiProvider` watches it and the
+reduced `serverTransportConfigProvider`, builds the client on `urlFor`, and
+returns no client when legacy auth would go to a remote `http` address. It must
+not watch the reachability controller (`pingServerProvider` watches it).
+`SubsonicApiClient.authenticateCoverArtUri` rebases a cover URL minted on either
+address (`serverUrls`) onto the active one, and the system media-session art
+fetch runs through it. `onTransportFailure` fires only for connection errors,
+connect timeouts and TLS handshake failures. `probeServerAddress`
+(`features/auth/data/server_address_probe.dart`) is a one-shot probe with no
+retry: an unauthenticated `ping.view` must return a `subsonic-response`
+envelope (of the expected server `type`, when known) before credentials are
+sent; HTML, a foreign envelope, an auth error or any transport error mean "not
+this address". The headless Android worker resolves its base URL with
+`resolveReachableServerUrl` (internal 2 s/3 s, outside 5 s/8 s windows; no
+mid-run failover). Only keep-data
 logout, wipe logout and `clear()` delete the stored password. Reading the
 active server while no row is authenticated returns nothing and leaves the
 password alone, because sign-in stores the password before it marks the row
 authenticated. An earlier read path deleted it in that gap, so a sign-in after
 a keep-data logout lost its password and the next credential read (for
 example an artist page's targeted sync) signed the user out again.
+
+Schema v121 stores legacy authentication per profile
+(`server_config.use_legacy_auth`, default false): the sign-in probe finds out
+that a server rejects token auth, and `ServerConfigRepository.save` persists
+the result. Before v121 the flag lived only in the saved model, so the active
+server stream (re-emitted after every sync write) dropped it and a legacy-only
+server broke mid-session and after a restart. Every reader (`subsonicApiProvider`,
+the Android worker, reachability and sync fingerprints) now gets it from the
+row. A keep-data sign-out keeps the flag, and re-sign-in always overwrites it
+with a fresh probe; `_matchRetained` ignores it, since a server that changes
+auth mode is still the same profile. Legacy auth is refused over remote plain
+http: `save` throws `SubsonicInsecureLegacyAuthException`, and a stored flag
+never maps onto such a URL (`isInsecureRemoteHttpUrl`). Existing profiles
+migrate to token auth; one re-sign-in fixes a legacy-only server.
 
 Routing derives a compact `SessionRoutePhase`. A newly authenticated profile
 without a usable catalog stays on the full-screen `/initial-sync` rebuild route.
@@ -3712,8 +3785,8 @@ and Subsonic delivery continues independently.
   `coverArtCacheManagerProvider`; a refused URL shows the caller's own
   placeholder. `integrationFeatureForArtworkUri`
   (`features/integrations/domain/integration_artwork.dart`) is the single
-  host-to-feature mapping: the user's server host (`serverHostProvider`) always
-  loads; `dzcdn.net` and `deezer.com` map to `deezer.artistImages`; `last.fm`,
+  host-to-feature mapping: the hosts of both server addresses
+  (`serverHostsProvider`) always load; `dzcdn.net` and `deezer.com` map to `deezer.artistImages`; `last.fm`,
   `lastfm*` and `audioscrobbler.com` to `artwork.serverLinked`;
   `listenbrainz.org` and `coverartarchive.org` to
   `listenbrainz.weeklyPlaylists`; any other host to `artwork.serverLinked`.

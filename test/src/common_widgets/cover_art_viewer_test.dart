@@ -27,7 +27,7 @@ Future<void> _pumpViewerHarness(
         integrationPolicyProvider.overrideWithValue(
           const IntegrationPolicy.denyAll(),
         ),
-        serverHostProvider.overrideWithValue(null),
+        serverHostsProvider.overrideWithValue(const {}),
       ],
       child: MediaQuery(
         data: MediaQueryData(disableAnimations: reduceMotion),

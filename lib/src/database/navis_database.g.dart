@@ -136,6 +136,21 @@ class $ServerConfigTableTable extends ServerConfigTable
     ),
     defaultValue: const Constant(false),
   );
+  static const VerificationMeta _useLegacyAuthMeta = const VerificationMeta(
+    'useLegacyAuth',
+  );
+  @override
+  late final GeneratedColumn<bool> useLegacyAuth = GeneratedColumn<bool>(
+    'use_legacy_auth',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("use_legacy_auth" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -149,6 +164,7 @@ class $ServerConfigTableTable extends ServerConfigTable
     isAuthenticated,
     alternateUrl,
     alternateIsInternal,
+    useLegacyAuth,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -246,6 +262,15 @@ class $ServerConfigTableTable extends ServerConfigTable
         ),
       );
     }
+    if (data.containsKey('use_legacy_auth')) {
+      context.handle(
+        _useLegacyAuthMeta,
+        useLegacyAuth.isAcceptableOrUnknown(
+          data['use_legacy_auth']!,
+          _useLegacyAuthMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -299,6 +324,10 @@ class $ServerConfigTableTable extends ServerConfigTable
         DriftSqlType.bool,
         data['${effectivePrefix}alternate_is_internal'],
       )!,
+      useLegacyAuth: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}use_legacy_auth'],
+      )!,
     );
   }
 
@@ -332,6 +361,10 @@ class ServerConfigTableData extends DataClass
   /// True when [alternateUrl] is the home (internal) address and `url` the
   /// outside one; false for the reverse.
   final bool alternateIsInternal;
+
+  /// True when the server only accepts legacy (`p=enc:`) authentication,
+  /// found by the sign-in probe. Never true for remote plain http.
+  final bool useLegacyAuth;
   const ServerConfigTableData({
     required this.id,
     this.name,
@@ -344,6 +377,7 @@ class ServerConfigTableData extends DataClass
     required this.isAuthenticated,
     this.alternateUrl,
     required this.alternateIsInternal,
+    required this.useLegacyAuth,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -369,6 +403,7 @@ class ServerConfigTableData extends DataClass
       map['alternate_url'] = Variable<String>(alternateUrl);
     }
     map['alternate_is_internal'] = Variable<bool>(alternateIsInternal);
+    map['use_legacy_auth'] = Variable<bool>(useLegacyAuth);
     return map;
   }
 
@@ -393,6 +428,7 @@ class ServerConfigTableData extends DataClass
           ? const Value.absent()
           : Value(alternateUrl),
       alternateIsInternal: Value(alternateIsInternal),
+      useLegacyAuth: Value(useLegacyAuth),
     );
   }
 
@@ -415,6 +451,7 @@ class ServerConfigTableData extends DataClass
       alternateIsInternal: serializer.fromJson<bool>(
         json['alternateIsInternal'],
       ),
+      useLegacyAuth: serializer.fromJson<bool>(json['useLegacyAuth']),
     );
   }
   @override
@@ -432,6 +469,7 @@ class ServerConfigTableData extends DataClass
       'isAuthenticated': serializer.toJson<bool>(isAuthenticated),
       'alternateUrl': serializer.toJson<String?>(alternateUrl),
       'alternateIsInternal': serializer.toJson<bool>(alternateIsInternal),
+      'useLegacyAuth': serializer.toJson<bool>(useLegacyAuth),
     };
   }
 
@@ -447,6 +485,7 @@ class ServerConfigTableData extends DataClass
     bool? isAuthenticated,
     Value<String?> alternateUrl = const Value.absent(),
     bool? alternateIsInternal,
+    bool? useLegacyAuth,
   }) => ServerConfigTableData(
     id: id ?? this.id,
     name: name.present ? name.value : this.name,
@@ -461,6 +500,7 @@ class ServerConfigTableData extends DataClass
     isAuthenticated: isAuthenticated ?? this.isAuthenticated,
     alternateUrl: alternateUrl.present ? alternateUrl.value : this.alternateUrl,
     alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
+    useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
   );
   ServerConfigTableData copyWithCompanion(ServerConfigTableCompanion data) {
     return ServerConfigTableData(
@@ -489,6 +529,9 @@ class ServerConfigTableData extends DataClass
       alternateIsInternal: data.alternateIsInternal.present
           ? data.alternateIsInternal.value
           : this.alternateIsInternal,
+      useLegacyAuth: data.useLegacyAuth.present
+          ? data.useLegacyAuth.value
+          : this.useLegacyAuth,
     );
   }
 
@@ -505,7 +548,8 @@ class ServerConfigTableData extends DataClass
           ..write('lastFullSynced: $lastFullSynced, ')
           ..write('isAuthenticated: $isAuthenticated, ')
           ..write('alternateUrl: $alternateUrl, ')
-          ..write('alternateIsInternal: $alternateIsInternal')
+          ..write('alternateIsInternal: $alternateIsInternal, ')
+          ..write('useLegacyAuth: $useLegacyAuth')
           ..write(')'))
         .toString();
   }
@@ -523,6 +567,7 @@ class ServerConfigTableData extends DataClass
     isAuthenticated,
     alternateUrl,
     alternateIsInternal,
+    useLegacyAuth,
   );
   @override
   bool operator ==(Object other) =>
@@ -538,7 +583,8 @@ class ServerConfigTableData extends DataClass
           other.lastFullSynced == this.lastFullSynced &&
           other.isAuthenticated == this.isAuthenticated &&
           other.alternateUrl == this.alternateUrl &&
-          other.alternateIsInternal == this.alternateIsInternal);
+          other.alternateIsInternal == this.alternateIsInternal &&
+          other.useLegacyAuth == this.useLegacyAuth);
 }
 
 class ServerConfigTableCompanion
@@ -554,6 +600,7 @@ class ServerConfigTableCompanion
   final Value<bool> isAuthenticated;
   final Value<String?> alternateUrl;
   final Value<bool> alternateIsInternal;
+  final Value<bool> useLegacyAuth;
   const ServerConfigTableCompanion({
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -566,6 +613,7 @@ class ServerConfigTableCompanion
     this.isAuthenticated = const Value.absent(),
     this.alternateUrl = const Value.absent(),
     this.alternateIsInternal = const Value.absent(),
+    this.useLegacyAuth = const Value.absent(),
   });
   ServerConfigTableCompanion.insert({
     this.id = const Value.absent(),
@@ -579,6 +627,7 @@ class ServerConfigTableCompanion
     this.isAuthenticated = const Value.absent(),
     this.alternateUrl = const Value.absent(),
     this.alternateIsInternal = const Value.absent(),
+    this.useLegacyAuth = const Value.absent(),
   }) : url = Value(url),
        username = Value(username),
        apiVersion = Value(apiVersion);
@@ -594,6 +643,7 @@ class ServerConfigTableCompanion
     Expression<bool>? isAuthenticated,
     Expression<String>? alternateUrl,
     Expression<bool>? alternateIsInternal,
+    Expression<bool>? useLegacyAuth,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -608,6 +658,7 @@ class ServerConfigTableCompanion
       if (alternateUrl != null) 'alternate_url': alternateUrl,
       if (alternateIsInternal != null)
         'alternate_is_internal': alternateIsInternal,
+      if (useLegacyAuth != null) 'use_legacy_auth': useLegacyAuth,
     });
   }
 
@@ -623,6 +674,7 @@ class ServerConfigTableCompanion
     Value<bool>? isAuthenticated,
     Value<String?>? alternateUrl,
     Value<bool>? alternateIsInternal,
+    Value<bool>? useLegacyAuth,
   }) {
     return ServerConfigTableCompanion(
       id: id ?? this.id,
@@ -636,6 +688,7 @@ class ServerConfigTableCompanion
       isAuthenticated: isAuthenticated ?? this.isAuthenticated,
       alternateUrl: alternateUrl ?? this.alternateUrl,
       alternateIsInternal: alternateIsInternal ?? this.alternateIsInternal,
+      useLegacyAuth: useLegacyAuth ?? this.useLegacyAuth,
     );
   }
 
@@ -675,6 +728,9 @@ class ServerConfigTableCompanion
     if (alternateIsInternal.present) {
       map['alternate_is_internal'] = Variable<bool>(alternateIsInternal.value);
     }
+    if (useLegacyAuth.present) {
+      map['use_legacy_auth'] = Variable<bool>(useLegacyAuth.value);
+    }
     return map;
   }
 
@@ -691,7 +747,8 @@ class ServerConfigTableCompanion
           ..write('lastFullSynced: $lastFullSynced, ')
           ..write('isAuthenticated: $isAuthenticated, ')
           ..write('alternateUrl: $alternateUrl, ')
-          ..write('alternateIsInternal: $alternateIsInternal')
+          ..write('alternateIsInternal: $alternateIsInternal, ')
+          ..write('useLegacyAuth: $useLegacyAuth')
           ..write(')'))
         .toString();
   }
@@ -36181,6 +36238,7 @@ typedef $$ServerConfigTableTableCreateCompanionBuilder =
       Value<bool> isAuthenticated,
       Value<String?> alternateUrl,
       Value<bool> alternateIsInternal,
+      Value<bool> useLegacyAuth,
     });
 typedef $$ServerConfigTableTableUpdateCompanionBuilder =
     ServerConfigTableCompanion Function({
@@ -36195,6 +36253,7 @@ typedef $$ServerConfigTableTableUpdateCompanionBuilder =
       Value<bool> isAuthenticated,
       Value<String?> alternateUrl,
       Value<bool> alternateIsInternal,
+      Value<bool> useLegacyAuth,
     });
 
 final class $$ServerConfigTableTableReferences
@@ -36498,6 +36557,11 @@ class $$ServerConfigTableTableFilterComposer
 
   ColumnFilters<bool> get alternateIsInternal => $composableBuilder(
     column: $table.alternateIsInternal,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get useLegacyAuth => $composableBuilder(
+    column: $table.useLegacyAuth,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -36813,6 +36877,11 @@ class $$ServerConfigTableTableOrderingComposer
     column: $table.alternateIsInternal,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<bool> get useLegacyAuth => $composableBuilder(
+    column: $table.useLegacyAuth,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$ServerConfigTableTableAnnotationComposer
@@ -36868,6 +36937,11 @@ class $$ServerConfigTableTableAnnotationComposer
 
   GeneratedColumn<bool> get alternateIsInternal => $composableBuilder(
     column: $table.alternateIsInternal,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get useLegacyAuth => $composableBuilder(
+    column: $table.useLegacyAuth,
     builder: (column) => column,
   );
 
@@ -37179,6 +37253,7 @@ class $$ServerConfigTableTableTableManager
                 Value<bool> isAuthenticated = const Value.absent(),
                 Value<String?> alternateUrl = const Value.absent(),
                 Value<bool> alternateIsInternal = const Value.absent(),
+                Value<bool> useLegacyAuth = const Value.absent(),
               }) => ServerConfigTableCompanion(
                 id: id,
                 name: name,
@@ -37191,6 +37266,7 @@ class $$ServerConfigTableTableTableManager
                 isAuthenticated: isAuthenticated,
                 alternateUrl: alternateUrl,
                 alternateIsInternal: alternateIsInternal,
+                useLegacyAuth: useLegacyAuth,
               ),
           createCompanionCallback:
               ({
@@ -37205,6 +37281,7 @@ class $$ServerConfigTableTableTableManager
                 Value<bool> isAuthenticated = const Value.absent(),
                 Value<String?> alternateUrl = const Value.absent(),
                 Value<bool> alternateIsInternal = const Value.absent(),
+                Value<bool> useLegacyAuth = const Value.absent(),
               }) => ServerConfigTableCompanion.insert(
                 id: id,
                 name: name,
@@ -37217,6 +37294,7 @@ class $$ServerConfigTableTableTableManager
                 isAuthenticated: isAuthenticated,
                 alternateUrl: alternateUrl,
                 alternateIsInternal: alternateIsInternal,
+                useLegacyAuth: useLegacyAuth,
               ),
           withReferenceMapper: (p0) => p0
               .map(

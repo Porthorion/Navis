@@ -1070,6 +1070,101 @@ void main() {
       },
     );
 
+    test(
+      'cover URIs minted on the other address rebase onto the active one',
+      () {
+        final client = SubsonicApiClient(
+          baseUrl: 'http://192.168.1.20:4533',
+          identityUrl: 'https://music.example.com/navidrome',
+          serverUrls: const [
+            'https://music.example.com/navidrome',
+            'http://192.168.1.20:4533',
+            'http://192.168.1.20:4534',
+          ],
+          authConfig: const SubsonicAuthConfig(
+            username: 'alice',
+            password: 'secret',
+            apiVersion: '1.16.1',
+          ),
+          dio: Dio(BaseOptions(baseUrl: 'http://192.168.1.20:4533')),
+          enableLogging: false,
+        );
+        // Old host with a base path that only that address has.
+        final rebased = client.authenticateCoverArtUri(
+          Uri.parse(
+            'https://music.example.com/navidrome/rest/getCoverArt.view'
+            '?id=7&size=300&u=old&t=stale&s=x',
+          ),
+        );
+        expect(rebased.origin, 'http://192.168.1.20:4533');
+        expect(rebased.path, '/rest/getCoverArt.view');
+        expect(rebased.queryParameters['id'], '7');
+        expect(rebased.queryParameters['size'], '300');
+        expect(rebased.queryParameters['t'], isNot('stale'));
+        // Same host, different port is its own server entry.
+        expect(
+          client
+              .authenticateCoverArtUri(
+                Uri.parse(
+                  'http://192.168.1.20:4534/rest/getCoverArt.view?id=7',
+                ),
+              )
+              .origin,
+          'http://192.168.1.20:4533',
+        );
+        // A port that is not a server address, a third party and a wrong
+        // endpoint stay untouched.
+        for (final url in [
+          'http://192.168.1.20:9999/rest/getCoverArt.view?id=7',
+          'https://cdn.example.net/rest/getCoverArt.view?id=7',
+          'https://music.example.com/rest/getCoverArt.view?id=7',
+          'https://music.example.com/navidrome/rest/stream.view?id=7',
+        ]) {
+          final other = Uri.parse(url);
+          expect(client.authenticateCoverArtUri(other), other);
+        }
+      },
+    );
+
+    test('onTransportFailure fires for connection errors only', () async {
+      var failures = 0;
+      SubsonicApiClient clientFor(Dio dio) => SubsonicApiClient(
+        baseUrl: 'https://example.com',
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        dio: dio,
+        enableLogging: false,
+        onTransportFailure: () => failures++,
+      );
+      Dio failing(DioExceptionType type, {int? status}) =>
+          Dio(BaseOptions(baseUrl: 'https://example.com'))
+            ..httpClientAdapter = _ThrowingAdapter(type, status: status);
+
+      for (final type in [
+        DioExceptionType.connectionError,
+        DioExceptionType.connectionTimeout,
+      ]) {
+        await expectLater(
+          clientFor(failing(type)).getArtists(),
+          throwsA(isA<SubsonicConnectionException>()),
+        );
+      }
+      expect(failures, 2);
+      await expectLater(
+        clientFor(failing(DioExceptionType.receiveTimeout)).getArtists(),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+      await expectLater(
+        clientFor(failing(DioExceptionType.badResponse, status: 500))
+            .getArtists(),
+        throwsA(isA<SubsonicGenericException>()),
+      );
+      expect(failures, 2);
+    });
+
     test('builds media urls without fetching', () {
       final client = createClient(
         dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
@@ -1187,4 +1282,27 @@ void main() {
       expect(calls, 1);
     });
   });
+}
+
+class _ThrowingAdapter implements HttpClientAdapter {
+  _ThrowingAdapter(this.type, {this.status});
+
+  final DioExceptionType type;
+  final int? status;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  Future<ResponseBody> fetch(
+    RequestOptions options,
+    Stream<List<int>>? requestStream,
+    Future<void>? cancelFuture,
+  ) async => throw DioException(
+    requestOptions: options,
+    type: type,
+    response: status == null
+        ? null
+        : Response<Object?>(requestOptions: options, statusCode: status),
+  );
 }

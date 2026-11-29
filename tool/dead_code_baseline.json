@@ -14,24 +14,6 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/auth/domain/server_config.dart",
-      "name": "ServerConfigModel.externalUrl",
-      "reason": "Consumed by #847 phases P2 to P4 (address resolution, settings, login)."
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/auth/domain/server_config.dart",
-      "name": "ServerConfigModel.internalUrl",
-      "reason": "Consumed by #847 phases P2 to P4 (address resolution, settings, login)."
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/auth/domain/server_config.dart",
-      "name": "ServerConfigModel.serverUrls",
-      "reason": "Consumed by #847 phases P2 to P4 (address resolution, settings, login)."
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/auth/presentation/server_url_validation.dart",
       "name": "looksInternal",
       "reason": "Consumed by #847 phases P2 to P4 (address resolution, settings, login)."

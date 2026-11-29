@@ -38,7 +38,7 @@ void main() {
       ),
       readCacheManager: () => cache,
       readPolicy: () => policy,
-      readServerHost: () => 'music.test',
+      readServerHosts: () => {'music.test'},
     );
   });
 

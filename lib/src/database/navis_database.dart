@@ -239,7 +239,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 120;
+  static const currentSchemaVersion = 121;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -420,6 +420,7 @@ class NavisDatabase extends _$NavisDatabase {
       from117To118,
       from118To119,
       from119To120,
+      from120To121,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -597,6 +598,19 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         serverConfigTable,
         serverConfigTable.alternateIsInternal,
+      );
+    }
+  }
+
+  /// Legacy authentication (`server_config.use_legacy_auth`) is stored with
+  /// the profile, so a legacy-only server keeps working after a sync update
+  /// or a restart. Existing profiles start on token auth, as they ran; one
+  /// re-sign-in re-probes it.
+  Future<void> from120To121(Migrator migrator) async {
+    if (!await _columnExists('server_config', 'use_legacy_auth')) {
+      await migrator.addColumn(
+        serverConfigTable,
+        serverConfigTable.useLegacyAuth,
       );
     }
   }
