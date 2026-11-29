@@ -18,10 +18,13 @@ void main() {
     () {
       // Cleartext http server addresses work on Android/iOS only because the
       // loopback proxy hides them from ExoPlayer/AVPlayer (#847, option A).
-      final mobile = playerRequestPolicy(desktop: false);
+      // Assert what the real builder hands the AudioPlayer, not the policy.
+      final mobile = NavisAudioHandler.buildBaseAudioPlayer(desktop: false);
+      addTearDown(mobile.dispose);
       expect(mobile.useProxyForRequestHeaders, isTrue);
       expect(mobile.userAgent, AppConstants.userAgent);
-      final desktop = playerRequestPolicy(desktop: true);
+      final desktop = NavisAudioHandler.buildBaseAudioPlayer(desktop: true);
+      addTearDown(desktop.dispose);
       expect(desktop.useProxyForRequestHeaders, isFalse);
       expect(desktop.userAgent, 'Navis Desktop');
     },

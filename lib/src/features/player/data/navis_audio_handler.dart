@@ -1063,21 +1063,35 @@ class NavisAudioHandler extends BaseAudioHandler
   String get _playbackUserAgent =>
       playerRequestPolicy(desktop: _isDesktopRuntime).userAgent;
 
-  AudioPlayer _buildBaseAudioPlayer({AudioPipeline? audioPipeline}) {
+  AudioPlayer _buildBaseAudioPlayer({AudioPipeline? audioPipeline}) =>
+      buildBaseAudioPlayer(
+        desktop: _isDesktopRuntime,
+        audioPipeline: audioPipeline,
+        equalizerConfiguration: _equalizerPipelineEnabled
+            ? _equalizerMessage(_desiredEqualizer)
+            : null,
+      );
+
+  /// The real player builder, static so tests can inspect what the
+  /// [AudioPlayer] receives.
+  @visibleForTesting
+  static AudioPlayer buildBaseAudioPlayer({
+    required bool desktop,
+    AudioPipeline? audioPipeline,
+    EqualizerConfigurationMessage? equalizerConfiguration,
+  }) {
     // Desktop hands URLs straight to libmpv (no local proxy, so lavf's cache://
     // protocol gets the original HTTPS stream). Mobile must keep the request
     // header proxy: it makes every http(s) source (including directStream,
     // offset seeks and radio) reach ExoPlayer/AVPlayer only as 127.0.0.1, which
     // is why cleartext http server addresses work despite Android's
     // network_security_config (#847). See docs/architecture.md.
-    final policy = playerRequestPolicy(desktop: _isDesktopRuntime);
+    final policy = playerRequestPolicy(desktop: desktop);
     return AudioPlayer(
       handleInterruptions: false,
       audioLoadConfiguration: androidLoadConfiguration,
       audioPipeline: audioPipeline,
-      equalizerConfiguration: _equalizerPipelineEnabled
-          ? _equalizerMessage(_desiredEqualizer)
-          : null,
+      equalizerConfiguration: equalizerConfiguration,
       userAgent: policy.userAgent,
       useProxyForRequestHeaders: policy.useProxyForRequestHeaders,
     );

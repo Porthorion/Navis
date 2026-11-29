@@ -502,3 +502,7 @@ requests and responses still fail, the `.part` and `.mime` are deleted and the
 state resets in a `finally`. `close()` never throws (a failure is swallowed so
 disposal goes on); the handler also guards each writer's close and a late queue
 load closes the sources it resolved after disposal began.
+
+`AudioPlayer.userAgent` and `AudioPlayer.useProxyForRequestHeaders` are
+read-only getters exposing the constructor values, so Navis tests can assert
+the request identity of the players it builds (#847).
