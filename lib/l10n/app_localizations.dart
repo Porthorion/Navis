@@ -220,6 +220,108 @@ abstract class AppLocalizations {
   /// **'The second address must differ from the first.'**
   String get loginAlternateSameAsPrimary;
 
+  /// No description provided for @loginAddOutsideAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Also reachable from outside your home? Add an outside address'**
+  String get loginAddOutsideAddress;
+
+  /// No description provided for @loginAddHomeAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Have a faster address at home? Add a home address'**
+  String get loginAddHomeAddress;
+
+  /// No description provided for @loginSecondAddressTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Second address'**
+  String get loginSecondAddressTitle;
+
+  /// No description provided for @loginSecondAddressLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Second address URL'**
+  String get loginSecondAddressLabel;
+
+  /// No description provided for @loginSecondAddressRoleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'This is my'**
+  String get loginSecondAddressRoleLabel;
+
+  /// No description provided for @loginRoleHome.
+  ///
+  /// In en, this message translates to:
+  /// **'Home network'**
+  String get loginRoleHome;
+
+  /// No description provided for @loginRoleOutside.
+  ///
+  /// In en, this message translates to:
+  /// **'Outside address'**
+  String get loginRoleOutside;
+
+  /// No description provided for @loginSecondAddressHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis uses your home address when it can and switches by itself.'**
+  String get loginSecondAddressHelp;
+
+  /// No description provided for @loginSecondAddressAuthRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'This address did not accept your username and password.'**
+  String get loginSecondAddressAuthRejected;
+
+  /// No description provided for @loginSecondAddressDifferentServer.
+  ///
+  /// In en, this message translates to:
+  /// **'This address answers as a different server.'**
+  String get loginSecondAddressDifferentServer;
+
+  /// No description provided for @serverSettingsAddressInUse.
+  ///
+  /// In en, this message translates to:
+  /// **'In use'**
+  String get serverSettingsAddressInUse;
+
+  /// No description provided for @serverSettingsAddressReachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Reachable'**
+  String get serverSettingsAddressReachable;
+
+  /// No description provided for @serverSettingsAddressNotReachable.
+  ///
+  /// In en, this message translates to:
+  /// **'Not reachable from here'**
+  String get serverSettingsAddressNotReachable;
+
+  /// No description provided for @serverSettingsAddressSignInFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Sign-in failed'**
+  String get serverSettingsAddressSignInFailed;
+
+  /// No description provided for @serverSettingsAddSecondAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Add a home or outside address'**
+  String get serverSettingsAddSecondAddress;
+
+  /// No description provided for @serverSettingsEditSecondAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit second address'**
+  String get serverSettingsEditSecondAddress;
+
+  /// No description provided for @serverSettingsFirstAddressNote.
+  ///
+  /// In en, this message translates to:
+  /// **'To change this address, sign out and sign in again.'**
+  String get serverSettingsFirstAddressNote;
+
   /// No description provided for @loginInsecureHttpWarning.
   ///
   /// In en, this message translates to:

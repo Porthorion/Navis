@@ -6,7 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -26,6 +29,8 @@ class _FakeServerConnectionService extends ServerConnectionService {
     capabilities: ServerCapabilities(),
   );
   int callCount = 0;
+  Map<String, AddressProbeStatus> outcomes = {};
+  final checks = <({String url, ServerFingerprint? expected})>[];
 
   @override
   Future<ServerConnectionProbeResult> probe({
@@ -36,7 +41,31 @@ class _FakeServerConnectionService extends ServerConnectionService {
     callCount++;
     return result;
   }
+
+  @override
+  Future<AddressProbeOutcome> checkAddress({
+    required String url,
+    required String username,
+    required String password,
+    required String apiVersion,
+    required bool useLegacyAuth,
+    required ServerAddressRole role,
+    ServerFingerprint? expected,
+  }) async {
+    checks.add((url: url, expected: expected));
+    final status = outcomes[url] ?? AddressProbeStatus.ok;
+    return (
+      status: status,
+      fingerprint: status == AddressProbeStatus.ok ? _fingerprint : null,
+    );
+  }
 }
+
+const _fingerprint = (
+  type: 'navidrome',
+  serverVersion: '0.55.0',
+  openSubsonic: true,
+);
 
 class _FakeSignOutService implements SignOutService {
   @override
@@ -89,6 +118,23 @@ class _TestServerConfigNotifier extends ServerConfigNotifier {
   }
 
   ServerConfigModel? savedConfigSnapshot() => _savedConfig;
+
+  /// The last second-address write: `(url, isInternal, fingerprint)`.
+  ({String? url, bool isInternal, ServerFingerprint? fingerprint})? edit;
+
+  @override
+  Future<void> updateAlternateAddress(
+    String? url, {
+    required bool isInternal,
+    ServerFingerprint? fingerprint,
+  }) async {
+    edit = (url: url, isInternal: isInternal, fingerprint: fingerprint);
+    _initial = _initial?.copyWith(
+      alternateUrl: url,
+      alternateIsInternal: url != null && isInternal,
+    );
+    state = AsyncData(_initial);
+  }
 }
 
 void main() {
@@ -309,6 +355,209 @@ void main() {
     expect(find.byType(CircularProgressIndicator), findsNothing);
     expect(find.text('Signing out…'), findsNothing);
     await tester.pumpAndSettle(const Duration(seconds: 10));
+  });
+
+  group('second address', () {
+    const twoAddresses = ServerConfigModel(
+      name: 'example.com',
+      url: 'https://music.example.com',
+      alternateUrl: 'http://192.168.1.20:4533',
+      alternateIsInternal: true,
+      username: 'alice',
+      password: 'secret',
+      apiVersion: '1.16.1',
+    );
+
+    Future<
+      ({_TestServerConfigNotifier notifier, _FakeServerConnectionService svc})
+    >
+    pumpAddresses(
+      WidgetTester tester,
+      ServerConfigModel config, {
+      Map<String, AddressProbeStatus> outcomes = const {},
+    }) async {
+      final notifier = _TestServerConfigNotifier(config);
+      final service = _FakeServerConnectionService()..outcomes = outcomes;
+      await tester.pumpWidget(
+        _buildTestApp(
+          configNotifier: notifier,
+          connectionService: service,
+          signOutService: _FakeSignOutService(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return (notifier: notifier, svc: service);
+    }
+
+    testWidgets('shows both addresses and marks the one in use', (
+      tester,
+    ) async {
+      await pumpAddresses(tester, twoAddresses);
+      expect(find.textContaining('Home network'), findsOneWidget);
+      expect(find.textContaining('Outside address'), findsOneWidget);
+      expect(find.text('http://192.168.1.20:4533'), findsOneWidget);
+      expect(find.text('https://music.example.com'), findsOneWidget);
+      expect(find.text('Edit second address'), findsOneWidget);
+      // The active address seeds to the identity (outside) address.
+      expect(find.text('In use'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.ancestor(
+            of: find.text('In use'),
+            matching: find.byType(Row),
+          ),
+          matching: find.text('https://music.example.com'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a single address offers to add a second one', (tester) async {
+      await pumpAddresses(tester, initialConfig);
+      expect(find.text('In use'), findsNothing);
+      expect(find.text('Add a home or outside address'), findsOneWidget);
+      expect(find.text('Edit second address'), findsNothing);
+    });
+
+    testWidgets('test connection labels every address', (tester) async {
+      await pumpAddresses(
+        tester,
+        twoAddresses,
+        outcomes: {
+          'http://192.168.1.20:4533': AddressProbeStatus.unreachable,
+          'https://music.example.com': AddressProbeStatus.authFailed,
+        },
+      );
+      await tester.ensureVisible(find.text('Test Connection'));
+      await tester.tap(find.text('Test Connection'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not reachable from here'), findsOneWidget);
+      expect(find.text('Sign-in failed'), findsOneWidget);
+      expect(find.text('Reachable'), findsNothing);
+    });
+
+    testWidgets('adding verifies against the first address and saves', (
+      tester,
+    ) async {
+      final h = await pumpAddresses(tester, initialConfig);
+      await tester.ensureVisible(find.text('Add a home or outside address'));
+      await tester.tap(find.text('Add a home or outside address'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('To change this address, sign out and sign in again.'),
+        findsOneWidget,
+      );
+      expect(find.byType(SegmentedButton<bool>), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('secondAddressField')),
+        'http://192.168.1.20:4533',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+
+      // First address identifies itself, the second must match it.
+      expect(h.svc.checks.first.url, 'https://example.com');
+      expect(h.svc.checks.last, (
+        url: 'http://192.168.1.20:4533',
+        expected: _fingerprint,
+      ));
+      // The first address is public, so the new one is the home network.
+      expect(h.notifier.edit?.url, 'http://192.168.1.20:4533');
+      expect(h.notifier.edit?.isInternal, isTrue);
+      expect(h.notifier.edit?.fingerprint, _fingerprint);
+      expect(find.text('Edit second address'), findsOneWidget);
+    });
+
+    testWidgets('an unreachable second address is saved silently', (
+      tester,
+    ) async {
+      final h = await pumpAddresses(
+        tester,
+        initialConfig,
+        outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.unreachable},
+      );
+      await tester.ensureVisible(find.text('Add a home or outside address'));
+      await tester.tap(find.text('Add a home or outside address'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('secondAddressField')),
+        'http://192.168.1.20:4533',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(h.notifier.edit?.url, 'http://192.168.1.20:4533');
+    });
+
+    testWidgets('a rejected second address stays in the dialog with an error', (
+      tester,
+    ) async {
+      final h = await pumpAddresses(
+        tester,
+        initialConfig,
+        outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.authFailed},
+      );
+      await tester.ensureVisible(find.text('Add a home or outside address'));
+      await tester.tap(find.text('Add a home or outside address'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey<String>('secondAddressField')),
+        'http://192.168.1.20:4533',
+      );
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(h.notifier.edit, isNull);
+      expect(
+        find.text('This address did not accept your username and password.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('the dialog validates the second address', (tester) async {
+      final h = await pumpAddresses(tester, initialConfig);
+      await tester.ensureVisible(find.text('Add a home or outside address'));
+      await tester.tap(find.text('Add a home or outside address'));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey<String>('secondAddressField'));
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.text('Server URL is required.'), findsOneWidget);
+      await tester.enterText(field, 'https://example.com/');
+      await tester.tap(find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('The second address must differ from the first.'),
+        findsOneWidget,
+      );
+      expect(h.notifier.edit, isNull);
+    });
+
+    testWidgets('removing the second address clears it', (tester) async {
+      final h = await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Remove'));
+      await tester.pumpAndSettle();
+      expect(h.notifier.edit?.url, isNull);
+      expect(find.text('Add a home or outside address'), findsOneWidget);
+      expect(find.text('In use'), findsNothing);
+    });
+
+    testWidgets('the address rows fit at 200% text scale', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(400, 800);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      await pumpAddresses(tester, twoAddresses);
+      await tester.ensureVisible(find.text('Edit second address'));
+      await tester.tap(find.text('Edit second address'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('sign out dialog presents both options', (tester) async {

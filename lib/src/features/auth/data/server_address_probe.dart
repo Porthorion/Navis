@@ -10,6 +10,31 @@ import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:uuid/uuid.dart';
 
+/// Why an address did or did not answer a [checkServerAddress] probe.
+enum AddressProbeStatus {
+  ok,
+
+  /// No connection, a timeout, a non-Subsonic body or any other failure.
+  unreachable,
+
+  /// The server answered and refused the credentials.
+  authFailed,
+
+  /// Legacy auth (password in the query) was refused for a remote http address.
+  insecureLegacy,
+
+  /// A Subsonic envelope that is not the one expected.
+  differentServer,
+}
+
+typedef AddressProbeOutcome = ({
+  AddressProbeStatus status,
+  ServerFingerprint? fingerprint,
+});
+
+/// Subsonic error codes for wrong credentials or an unsupported auth method.
+const _authErrorCodes = {40, 41, 42, 44};
+
 /// Asks the Subsonic server of [url] to answer [auth] within the given
 /// windows: its [ServerFingerprint] when it does, null when it does not. One
 /// throwaway attempt: no retry, no logging, no usage metering.
@@ -28,9 +53,32 @@ Future<ServerFingerprint?> probeServerAddress(
   required Duration receive,
   ServerFingerprint? expected,
 }) async {
+  final outcome = await checkServerAddress(
+    url,
+    auth,
+    connect: connect,
+    receive: receive,
+    expected: expected,
+  );
+  return outcome.status == AddressProbeStatus.ok ? outcome.fingerprint : null;
+}
+
+/// [probeServerAddress] with the reason, for screens that tell the user why an
+/// address was not accepted.
+Future<AddressProbeOutcome> checkServerAddress(
+  String url,
+  SubsonicAuthConfig auth, {
+  required Duration connect,
+  required Duration receive,
+  ServerFingerprint? expected,
+}) async {
+  const unreachable = (
+    status: AddressProbeStatus.unreachable,
+    fingerprint: null,
+  );
   if (auth.authType == SubsonicAuthType.legacyPassword &&
       isInsecureRemoteHttpUrl(url)) {
-    return null;
+    return (status: AddressProbeStatus.insecureLegacy, fingerprint: null);
   }
   final dio = Dio(
     BaseOptions(
@@ -63,16 +111,25 @@ Future<ServerFingerprint?> probeServerAddress(
       'c': auth.client ?? subsonicClientName,
       'f': 'json',
     });
-    if (envelope == null) return null;
+    if (envelope == null) return unreachable;
     final fingerprint = serverFingerprintFromEnvelope(envelope);
-    if (expected != null && fingerprint != expected) return null;
+    if (expected != null && fingerprint != expected) {
+      return (status: AddressProbeStatus.differentServer, fingerprint: null);
+    }
     final authenticated = await ping(
       buildSubsonicAuthQuery(auth, const Uuid()),
     );
-    return authenticated?['status'] == 'ok' ? fingerprint : null;
+    if (authenticated?['status'] == 'ok') {
+      return (status: AddressProbeStatus.ok, fingerprint: fingerprint);
+    }
+    final error = authenticated?['error'];
+    final code = error is Map ? error['code'] : null;
+    return _authErrorCodes.contains(code)
+        ? (status: AddressProbeStatus.authFailed, fingerprint: null)
+        : unreachable;
   } on Object {
     // Timeouts, refused connections, TLS failures and non-JSON bodies.
-    return null;
+    return unreachable;
   } finally {
     dio.close(force: true);
   }

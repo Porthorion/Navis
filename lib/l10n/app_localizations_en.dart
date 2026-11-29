@@ -75,6 +75,63 @@ class AppLocalizationsEn extends AppLocalizations {
       'The second address must differ from the first.';
 
   @override
+  String get loginAddOutsideAddress =>
+      'Also reachable from outside your home? Add an outside address';
+
+  @override
+  String get loginAddHomeAddress =>
+      'Have a faster address at home? Add a home address';
+
+  @override
+  String get loginSecondAddressTitle => 'Second address';
+
+  @override
+  String get loginSecondAddressLabel => 'Second address URL';
+
+  @override
+  String get loginSecondAddressRoleLabel => 'This is my';
+
+  @override
+  String get loginRoleHome => 'Home network';
+
+  @override
+  String get loginRoleOutside => 'Outside address';
+
+  @override
+  String get loginSecondAddressHelp =>
+      'Navis uses your home address when it can and switches by itself.';
+
+  @override
+  String get loginSecondAddressAuthRejected =>
+      'This address did not accept your username and password.';
+
+  @override
+  String get loginSecondAddressDifferentServer =>
+      'This address answers as a different server.';
+
+  @override
+  String get serverSettingsAddressInUse => 'In use';
+
+  @override
+  String get serverSettingsAddressReachable => 'Reachable';
+
+  @override
+  String get serverSettingsAddressNotReachable => 'Not reachable from here';
+
+  @override
+  String get serverSettingsAddressSignInFailed => 'Sign-in failed';
+
+  @override
+  String get serverSettingsAddSecondAddress => 'Add a home or outside address';
+
+  @override
+  String get serverSettingsEditSecondAddress => 'Edit second address';
+
+  @override
+  String get serverSettingsFirstAddressNote =>
+      'To change this address, sign out and sign in again.';
+
+  @override
   String get loginInsecureHttpWarning =>
       'HTTP does not encrypt traffic. Use HTTPS when possible.';
 

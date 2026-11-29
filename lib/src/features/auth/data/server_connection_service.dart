@@ -3,6 +3,9 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 
 class ServerConnectionProbeResult {
@@ -32,6 +35,19 @@ abstract class ServerConnectionService {
     required String url,
     required String username,
     required String password,
+  });
+
+  /// One short check of a single address: reachable, refused, or another
+  /// server. Used for the second address, which must never receive credentials
+  /// before it matched [expected].
+  Future<AddressProbeOutcome> checkAddress({
+    required String url,
+    required String username,
+    required String password,
+    required String apiVersion,
+    required bool useLegacyAuth,
+    required ServerAddressRole role,
+    ServerFingerprint? expected,
   });
 }
 
@@ -67,6 +83,33 @@ class SubsonicServerConnectionService extends ServerConnectionService {
       );
       return fallback.copyWith(useLegacyAuth: true);
     }
+  }
+
+  @override
+  Future<AddressProbeOutcome> checkAddress({
+    required String url,
+    required String username,
+    required String password,
+    required String apiVersion,
+    required bool useLegacyAuth,
+    required ServerAddressRole role,
+    ServerFingerprint? expected,
+  }) {
+    final window = probeTimeoutsFor(role);
+    return checkServerAddress(
+      url,
+      SubsonicAuthConfig(
+        username: username,
+        password: password,
+        apiVersion: apiVersion,
+        authType: useLegacyAuth
+            ? SubsonicAuthType.legacyPassword
+            : SubsonicAuthType.token,
+      ),
+      connect: window.connect,
+      receive: window.receive,
+      expected: expected,
+    );
   }
 
   Future<ServerConnectionProbeResult> _probeWithAuthType({

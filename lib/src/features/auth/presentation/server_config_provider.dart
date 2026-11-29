@@ -6,6 +6,7 @@ import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -104,11 +105,18 @@ class ServerConfigNotifier extends AsyncNotifier<ServerConfigModel?> {
     }
   }
 
+  /// Sets, replaces or (null) removes the second address. The config change
+  /// makes the reachability controller re-check. [fingerprint] is what the
+  /// first address just identified itself as.
   Future<void> updateAlternateAddress(
     String? url, {
     required bool isInternal,
+    ServerFingerprint? fingerprint,
   }) async {
     final repository = ref.read(serverConfigRepositoryProvider);
+    if (fingerprint != null) {
+      await repository.saveServerFingerprint(fingerprint);
+    }
     await repository.updateAlternateAddress(url, isInternal: isInternal);
     await refresh();
   }
