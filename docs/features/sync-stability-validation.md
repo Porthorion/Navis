@@ -80,4 +80,4 @@ Completion requires focused tests, a clean Linux isolated-profile rerun, an
 opened Home progress/failure screenshot, a clean restart, and an interactive
 Windows isolated-profile run that exercises normal sync, Repair Library, cache
 fault/maintenance, and restart. All runtime scenarios are recorded above.
-Record each command/artifact location in `docs/project/progress.md`.
+Record each command/artifact location in the PR.

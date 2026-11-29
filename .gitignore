@@ -173,3 +173,4 @@ __pycache__/
 
 # libmpv build output (tool/libmpv)
 /out/
+ops/

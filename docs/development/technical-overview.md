@@ -32,6 +32,7 @@ Released target baselines:
   gradually for internal testing.
 - Gradual speed and independent pitch controls with reusable local presets (pitch on Android, iOS (equalizer tap) and desktop media-kit; unavailable on the debug AVFoundation macOS backend)
 - Gapless/background playback and lock-screen controls
+- Optional second server address (home network or outside) with automatic switching (1.5.3): the home address is used on Wi-Fi when reachable, credentials go to the second address only after it answers as the same server, and Server settings show the address in use and edit only the second address (see `architecture.md`)
 - Queue management, portable Subsonic server mix, Last.fm Same Vibes, balanced Instant Radio, and smart queue behaviors
 - Synced/unsynced lyrics with full-screen now playing
 - Offline cache plus permanent download modes
@@ -46,12 +47,13 @@ Released target baselines:
 - Android: media session and notification metadata are handled through
   `audio_service`; Android Auto projects the phone app's Liked, Recent,
   Playlists, and Library destinations plus search, downloads, queue
-  resume, and transport controls over a validated media browser connection.
+  resume, and transport controls (including shuffle and repeat buttons) over a validated
+  media browser connection.
 - Linux: desktop now-playing and media-key integration use the app-owned
   MPRIS bridge over `dbus`.
 - Windows: system media transport controls use Navis’s owned manual-SMTC
   Rust/WinRT adapter with a stable Navis session identity.
-- iOS is verified on the simulator through the authenticated diagnostics API; hardware behaviour is listed in the [iOS testing playbook](../platforms/ios-testing-playbook.md). On macOS, `audio_service`'s Darwin plugin publishes `MPNowPlayingInfoCenter` metadata and handles `MPRemoteCommandCenter` commands; a scripted pass confirmed them, and hardware media keys and AirPods remain a hands-on check in the [macOS testing playbook](../platforms/macos-testing-playbook.md) (see item M1 of the [macOS parity plan](../plans/macOS_Parity_Plan.md)).
+- iOS is verified on the simulator through the authenticated diagnostics API; hardware behaviour is listed in the [iOS testing playbook](../platforms/ios-testing-playbook.md). On macOS, `audio_service`'s Darwin plugin publishes `MPNowPlayingInfoCenter` metadata and handles `MPRemoteCommandCenter` commands; a scripted pass confirmed them, and hardware media keys and AirPods remain a hands-on check in the [macOS testing playbook](../platforms/macos-testing-playbook.md) (open work is in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1)).
 
 ## Tech Stack
 
@@ -76,7 +78,7 @@ validation gates. The build baseline is Flutter 3.47.5 with Dart 3.13.
 
 The October 2026 upgrade moved Navis to the current Flutter hotfix and current
 navigation, artwork, storage, database and Windows components; the
-[dependency audit](../audits/dependency-audit-2026-10-01.md) records what
+dependency audit records what
 was checked and what stays pinned. Remaining `pub outdated` entries are
 blocked by SDK/toolchain or upstream constraints rather than local overrides.
 

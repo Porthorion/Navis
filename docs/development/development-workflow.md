@@ -1715,8 +1715,7 @@ python3 tool/playback_harness.py gate --base github/release/1.5 \
 
 There is no automatic discovery/reuse or fallback rerun on invalid reuse evidence.
 Source identity includes all tracked and nonignored untracked files, including
-tooling/docs; no playback-affecting path is ignored to enable reuse. The only
-exception is `docs/project/progress.md`, where evidence is recorded after the run. Reuse applies
+tooling/docs; no path is ignored to enable reuse. Reuse applies
 only to the attested state. Relevant environment values are hashed, never printed;
 see the coverage map for the stable selection and attestation limits.
 
@@ -1953,7 +1952,7 @@ states.
 
 ### Completion evidence
 
-For runtime-affecting work, the final handoff and any applicable `docs/project/progress.md`
+For runtime-affecting work, the final handoff and any applicable internal progress
 entry must record, without secrets:
 
 - Runtime target and whether an isolated clone or explicitly approved primary

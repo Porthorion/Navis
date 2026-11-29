@@ -1,6 +1,6 @@
 # iOS Testing Playbook
 
-This guide defines how to validate Navis on iOS. Testing is simulator-first; a physical iPhone is used only for what the simulator cannot answer (section 3), and the owner is told beforehand because the phone is borrowed. Scope and item state live in the [iOS parity plan](../plans/iOS_Parity_Plan.md).
+This guide defines how to validate Navis on iOS. Testing is simulator-first; a physical iPhone is used only for what the simulator cannot answer (section 3), and the owner is told beforehand because the phone is borrowed. Open work is in the [1.6 milestone](https://github.com/Porthorion/Navis/milestone/1).
 
 ## 1) Host setup
 
