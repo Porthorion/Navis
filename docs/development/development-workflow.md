@@ -669,6 +669,19 @@ NAVIS_PERF_CREDENTIAL_FILE=build/perf-diagnostics/credentials.json \
   python3 tool/perf_diagnostics.py --label before
 ```
 
+- Home and outside address failover: connect a clone with
+  `POST /v1/session/connect` carrying `alternateUrl` and `alternateIsInternal`,
+  then read `GET /v1/session/server-address` (`hasAlternate`, `activeRole`,
+  `switchCount`, `lastSwitchAt`; no URLs). After taking one address down,
+  `POST /v1/session/server-address/recheck` with `{"dwellOverrideSeconds": 0}`
+  checks home now instead of waiting out the 2 minute dwell:
+
+  ```bash
+  curl -s -H "Authorization: Bearer $TOKEN" localhost:$PORT/v1/session/server-address
+  curl -s -X POST -H "Authorization: Bearer $TOKEN" -d '{"dwellOverrideSeconds":0}' \
+    localhost:$PORT/v1/session/server-address/recheck
+  ```
+
 - The credential file is a mode-600 JSON object with `url`, `username`, and
   `password`. Keep it under the ignored `build/` tree. The password is written
   only to the clone's mode-600 credential file and sent only to

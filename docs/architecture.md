@@ -745,6 +745,19 @@ reported API version. Only Subsonic code 41 (token authentication unsupported)
 permits a legacy retry. That retry is blocked for non-loopback HTTP servers and
 asks the user to connect over HTTPS; code 40 never sends a reversible password.
 
+**Cleartext `http` server addresses.** Android's `network_security_config.xml`
+permits cleartext only for `127.0.0.1`/`localhost`, and iOS ATS likewise; Navis
+changes neither (#847, decision A). That is enough because only native code is
+governed. API calls, downloads and cover art go through Dart's `HttpClient`,
+which neither policy covers. Audio reaches ExoPlayer/AVPlayer only through
+just_audio's Dart loopback proxy: every player is built with
+`useProxyForRequestHeaders` on non-desktop platforms (`playerRequestPolicy` in
+`navis_audio_handler.dart`), so `lockCachedStream`, `directStream`,
+transcode-offset seeks and radio all present a `127.0.0.1` URL to the native
+player. Desktop hands URLs to libmpv directly, with no policy. Making the proxy
+flag `false` on mobile would break every `http` server and station on those
+platforms; a test pins it.
+
 `buildSubsonicAuthQuery` (`lib/src/api/subsonic_auth_interceptor.dart`) is the
 single builder of the `u`/`v`/`c`/`f` and token (`s`, `t`) or legacy (`p`)
 parameters. `SubsonicAuthInterceptor` uses it for API requests and
@@ -1075,6 +1088,14 @@ build its response. The required rebuild screen owns the interactive first-sync
 request; the library controller coalesces
 any overlapping automatic pass. Observing a newly connected session must not
 upgrade it into an interactive Repair Library request.
+
+`GET /v1/session/server-address` reports `hasAlternate`, `activeRole`
+(`internal`, `external`, or `primary` without a second address),
+`switchCount` and `lastSwitchAt` from `ServerReachabilityController`, never an
+address or host. Clone-only `POST /v1/session/server-address/recheck` runs a
+home check now; an integer `dwellOverrideSeconds` replaces the dwell for that
+check only. `POST /v1/session/connect` also takes `alternateUrl` and
+`alternateIsInternal`.
 
 Cache diagnostics expose sanitized `GET /v1/cache/status`, including whether a
 mandatory cache renewal remains pending but never a cache-system version or a
