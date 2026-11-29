@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/domain/server_identity_url.dart';
 
 String normalizeServerUrl(String rawUrl) {
@@ -90,3 +91,16 @@ bool looksInternal(String host) {
   return !h.contains('.') ||
       ['.local', '.lan', '.home.arpa', '.internal'].any(h.endsWith);
 }
+
+/// What to tell the user when a second address was reached and refused; null
+/// for an address that is fine or only unreachable from here (that one is
+/// saved anyway, it may only work at home).
+String? secondAddressRefusal(
+  AddressProbeStatus status,
+  AppLocalizations l10n,
+) => switch (status) {
+  AddressProbeStatus.authFailed => l10n.loginSecondAddressAuthRejected,
+  AddressProbeStatus.insecureLegacy => l10n.loginErrorInsecureLegacyAuth,
+  AddressProbeStatus.differentServer => l10n.loginSecondAddressDifferentServer,
+  AddressProbeStatus.ok || AddressProbeStatus.unreachable => null,
+};

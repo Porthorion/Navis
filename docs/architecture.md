@@ -561,6 +561,13 @@ same-type, same-version server on a foreign network, and a deliberate
 spoofer, still pass; a server upgraded while only the second address is
 reachable is refused until the primary has been seen again.
 
+Two more known limits of the sign-in and Settings address flows. If the
+outside address is unreachable at sign-in, it is saved unverified (no
+fingerprint to compare), with the same trust as any typed sign-in URL. Sign-in
+probes the identity (outside) address before the home address, sequentially by
+design, so a slow or unreachable identity delays the home fallback by its
+connect window.
+
 Streaming is gated by `canStreamProvider` (`resolveCanStream`), not by `networkTypeProvider` alone:
 a song may stream when the device reads connected or the server's last probe
 was online, so a stale platform `none` cannot refuse songs the server can

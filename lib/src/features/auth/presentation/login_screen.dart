@@ -10,7 +10,11 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
+import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/data/sign_out_service.dart';
@@ -31,11 +35,22 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   late final TextEditingController _urlController;
   late final TextEditingController _usernameController;
   late final TextEditingController _passwordController;
+  final _secondController = TextEditingController();
   final AppNoticeController _noticeController = AppNoticeController();
 
   bool _isConnecting = false;
   bool _showValidationErrors = false;
   bool _passwordVisible = false;
+  bool _secondOpen = false;
+
+  /// The user's pick for the second address; null follows [looksInternal] of
+  /// the first address. True = the second address is the home network.
+  bool? _secondIsHomePick;
+  String? _secondError;
+
+  bool get _secondIsHome =>
+      _secondIsHomePick ??
+      !looksInternal(parseServerUrl(_urlController.text)?.host ?? '');
 
   bool get _isBusy => _isConnecting;
   ProviderSubscription<AsyncValue<ServerConfigModel?>>?
@@ -75,6 +90,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _urlController.dispose();
     _usernameController.dispose();
     _passwordController.dispose();
+    _secondController.dispose();
     _noticeController.dispose();
     super.dispose();
   }
@@ -110,28 +126,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           enabled: !_isBusy,
           validator: (value) => validateServerUrl(value, l10n),
         ),
-        if (isInsecureHttpUrl(_urlController.text.trim())) ...<Widget>[
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Icon(
-                Icons.warning_amber_rounded,
-                size: 16,
-                color: theme.colorScheme.error,
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  l10n.loginInsecureHttpWarning,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.error,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ],
+        InsecureHttpWarning(_urlController.text),
+        ..._secondAddressSection(l10n, theme, bottomInset),
       ],
     );
 
@@ -433,6 +429,102 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     return null;
   }
 
+  List<Widget> _secondAddressSection(
+    AppLocalizations l10n,
+    ThemeData theme,
+    double bottomInset,
+  ) {
+    if (!_secondOpen) {
+      if (validateServerUrl(_urlController.text, l10n) != null) {
+        return const <Widget>[];
+      }
+      final firstIsHome = looksInternal(
+        parseServerUrl(_urlController.text)!.host,
+      );
+      return <Widget>[
+        const SizedBox(height: 4),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: _isBusy
+                ? null
+                : () => setState(() => _secondOpen = true),
+            icon: const Icon(Icons.add_circle_outline),
+            label: Text(
+              firstIsHome
+                  ? l10n.loginAddOutsideAddress
+                  : l10n.loginAddHomeAddress,
+            ),
+          ),
+        ),
+      ];
+    }
+    return <Widget>[
+      const SizedBox(height: 16),
+      Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              l10n.loginSecondAddressTitle,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(0, 48)),
+            onPressed: _isBusy
+                ? null
+                : () => setState(() {
+                    _secondOpen = false;
+                    _secondController.clear();
+                    _secondError = null;
+                  }),
+            child: Semantics(
+              label: l10n.loginRemoveSecondAddress,
+              excludeSemantics: true,
+              child: Text(l10n.commonRemove),
+            ),
+          ),
+        ],
+      ),
+      Text(l10n.loginSecondAddressRoleLabel, style: theme.textTheme.bodySmall),
+      const SizedBox(height: 8),
+      SegmentedButton<bool>(
+        style: SegmentedButton.styleFrom(minimumSize: const Size(0, 48)),
+        segments: <ButtonSegment<bool>>[
+          ButtonSegment<bool>(value: true, label: Text(l10n.loginRoleHome)),
+          ButtonSegment<bool>(value: false, label: Text(l10n.loginRoleOutside)),
+        ],
+        selected: <bool>{_secondIsHome},
+        onSelectionChanged: _isBusy
+            ? null
+            : (picked) => setState(() => _secondIsHomePick = picked.first),
+      ),
+      const SizedBox(height: 12),
+      TextFormField(
+        key: const ValueKey<String>('secondAddressField'),
+        controller: _secondController,
+        decoration: InputDecoration(
+          labelText: l10n.loginSecondAddressLabel,
+          prefixIcon: const Icon(Icons.dns_outlined),
+          errorText: _secondError,
+          errorMaxLines: 3,
+        ),
+        keyboardType: TextInputType.url,
+        textInputAction: TextInputAction.next,
+        scrollPadding: EdgeInsets.only(bottom: bottomInset + 20),
+        enabled: !_isBusy,
+        onChanged: (_) => setState(() => _secondError = null),
+        validator: (value) => value == null || value.trim().isEmpty
+            ? l10n.loginValidationServerUrlRequired
+            : validateAlternateServerUrl(value, _urlController.text, l10n),
+      ),
+      InsecureHttpWarning(_secondController.text),
+      const SizedBox(height: 8),
+      Text(l10n.loginSecondAddressHelp, style: theme.textTheme.bodySmall),
+    ];
+  }
+
   Future<void> _connect() async {
     if (_isBusy) {
       return;
@@ -442,31 +534,96 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return;
     }
 
-    setState(() => _isConnecting = true);
+    setState(() {
+      _isConnecting = true;
+      _secondError = null;
+    });
     try {
-      final result = await ref
-          .read(serverConnectionServiceProvider)
-          .probe(
-            url: _normalizedUrl,
-            username: _usernameController.text.trim(),
-            password: _passwordController.text,
-          );
-      final url = _normalizedUrl;
+      final service = ref.read(serverConnectionServiceProvider);
       final username = _usernameController.text.trim();
       final password = _passwordController.text;
+      final first = _normalizedUrl;
+      final second = _secondOpen
+          ? normalizeServerUrl(_secondController.text)
+          : null;
+      // The outside address is the stable identity; the home address is the
+      // second one (LAN addresses change).
+      final identity = second == null || _secondIsHome ? first : second;
+      final home = second == null ? null : (_secondIsHome ? second : first);
+      // The swap may turn the first field into the home address, which the
+      // second field's rule (no credentials in the URL) must cover too.
+      if (home != null && parseServerUrl(home)!.userInfo.isNotEmpty) {
+        setState(() => _secondError = l10n.loginAlternateUserInfo);
+        return;
+      }
 
-      final uri = Uri.parse(url);
-      final host = uri.host;
-      final name = host.isEmpty ? null : host;
-
-      final config = ServerConfigModel(
-        name: name,
-        url: url,
+      var signedInUrl = identity;
+      ServerConnectionProbeResult result;
+      try {
+        result = await service.probe(
+          url: identity,
+          username: username,
+          password: password,
+        );
+      } on SubsonicConnectionException {
+        // Away from the outside address: the home address can still sign in.
+        if (home == null) rethrow;
+        signedInUrl = home;
+        result = await service.probe(
+          url: home,
+          username: username,
+          password: password,
+        );
+      }
+      // What the address that answered says it is: a second address must
+      // match it before it ever receives the credentials.
+      final signedInCheck = await service.checkAddress(
+        url: signedInUrl,
         username: username,
         password: password,
         apiVersion: result.apiVersion,
         useLegacyAuth: result.useLegacyAuth,
-        capabilitiesJson: jsonEncode(result.capabilities.toJson()),
+        role: signedInUrl == home
+            ? ServerAddressRole.internal
+            : ServerAddressRole.external,
+      );
+      final shown = signedInCheck.status == AddressProbeStatus.ok
+          ? signedInCheck.fingerprint
+          : null;
+      final fingerprint = shown != null && canIdentifyServer(shown)
+          ? shown
+          : null;
+      if (home != null && signedInUrl == identity && fingerprint != null) {
+        final homeCheck = await service.checkAddress(
+          url: home,
+          username: username,
+          password: password,
+          apiVersion: result.apiVersion,
+          useLegacyAuth: result.useLegacyAuth,
+          role: ServerAddressRole.internal,
+          expected: fingerprint,
+        );
+        final blocked = secondAddressRefusal(homeCheck.status, l10n);
+        if (blocked != null) {
+          if (mounted) setState(() => _secondError = blocked);
+          return;
+        }
+      }
+
+      final host = Uri.parse(identity).host;
+      final capabilities = jsonEncode(result.capabilities.toJson());
+      final config = ServerConfigModel(
+        name: host.isEmpty ? null : host,
+        url: identity,
+        alternateUrl: home,
+        alternateIsInternal: home != null,
+        username: username,
+        password: password,
+        apiVersion: result.apiVersion,
+        useLegacyAuth: result.useLegacyAuth,
+        capabilitiesJson: fingerprint == null
+            ? capabilities
+            : withStoredServerFingerprint(capabilities, fingerprint),
       );
       final repository = ref.read(serverConfigRepositoryProvider);
       // The retained row must be compared after a sign-out in flight, which
@@ -546,6 +703,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       CredentialWriteException() => l10n.loginErrorCredentialSave,
       _ => l10n.loginErrorUnknown,
     };
+  }
+}
+
+/// The red "HTTP does not encrypt traffic" line under a server address field;
+/// nothing for an https or unparsable address.
+class InsecureHttpWarning extends StatelessWidget {
+  const new(this.url, {super.key});
+
+  final String url;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!isInsecureHttpUrl(url.trim())) return const SizedBox.shrink();
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Icon(
+            Icons.warning_amber_rounded,
+            size: 16,
+            color: theme.colorScheme.error,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              AppLocalizations.of(context)!.loginInsecureHttpWarning,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.error,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }
 

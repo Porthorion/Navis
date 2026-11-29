@@ -54,6 +54,9 @@ import 'package:dio/dio.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -4726,4 +4729,15 @@ class _RecordingConnectionService extends ServerConnectionService {
       capabilities: ServerCapabilities(),
     );
   }
+
+  @override
+  Future<AddressProbeOutcome> checkAddress({
+    required String url,
+    required String username,
+    required String password,
+    required String apiVersion,
+    required bool useLegacyAuth,
+    required ServerAddressRole role,
+    ServerFingerprint? expected,
+  }) => throw UnimplementedError();
 }

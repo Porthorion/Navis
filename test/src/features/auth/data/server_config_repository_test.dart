@@ -1095,6 +1095,33 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    test('keep-data re-sign-in keeps the stored fingerprint unless a fresh one comes', () async {
+      const stored =
+          '{"serverFingerprint":{"type":"navidrome","serverVersion":"1"}}';
+      ServerConfigModel candidate(String? capabilities) => ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+        capabilitiesJson: capabilities,
+      );
+      await repository.save(candidate(stored));
+      await repository.signOutKeepData();
+      await repository.save(candidate('{"scan":"new"}'));
+      var row = await database.serverDao.getActiveServer();
+      expect(row!.capabilities, contains('"serverVersion":"1"'));
+      expect(row.capabilities, contains('"scan":"new"'));
+
+      await repository.signOutKeepData();
+      await repository.save(
+        candidate(
+          '{"serverFingerprint":{"type":"navidrome","serverVersion":"2"}}',
+        ),
+      );
+      row = await database.serverDao.getActiveServer();
+      expect(row!.capabilities, contains('"serverVersion":"2"'));
+    }, skip: !sqliteAvailable);
+
     test('different profile requires explicit deletion', () async {
       await repository.save(
         const ServerConfigModel(
