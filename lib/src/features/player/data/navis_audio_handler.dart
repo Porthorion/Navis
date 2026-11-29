@@ -1061,13 +1061,16 @@ class NavisAudioHandler extends BaseAudioHandler
   );
 
   String get _playbackUserAgent =>
-      _isDesktopRuntime ? 'Navis Desktop' : AppConstants.userAgent;
+      playerRequestPolicy(desktop: _isDesktopRuntime).userAgent;
 
   AudioPlayer _buildBaseAudioPlayer({AudioPipeline? audioPipeline}) {
-    // Pass URLs directly to libmpv so lavf's cache:// protocol gets the
-    // original HTTPS stream rather than a local proxy, eliminating the
-    // "[error] lavf: Failed to create file cache" log noise. Subsonic auth
-    // is embedded in URL query params so no custom headers are needed.
+    // Desktop hands URLs straight to libmpv (no local proxy, so lavf's cache://
+    // protocol gets the original HTTPS stream). Mobile must keep the request
+    // header proxy: it makes every http(s) source (including directStream,
+    // offset seeks and radio) reach ExoPlayer/AVPlayer only as 127.0.0.1, which
+    // is why cleartext http server addresses work despite Android's
+    // network_security_config (#847). See docs/architecture.md.
+    final policy = playerRequestPolicy(desktop: _isDesktopRuntime);
     return AudioPlayer(
       handleInterruptions: false,
       audioLoadConfiguration: androidLoadConfiguration,
@@ -1075,8 +1078,8 @@ class NavisAudioHandler extends BaseAudioHandler
       equalizerConfiguration: _equalizerPipelineEnabled
           ? _equalizerMessage(_desiredEqualizer)
           : null,
-      userAgent: _playbackUserAgent,
-      useProxyForRequestHeaders: !_isDesktopRuntime,
+      userAgent: policy.userAgent,
+      useProxyForRequestHeaders: policy.useProxyForRequestHeaders,
     );
   }
 
@@ -4043,3 +4046,14 @@ class NavisAudioHandler extends BaseAudioHandler
     return null;
   }
 }
+
+/// The request identity players are built with. Mobile routes through
+/// just_audio's loopback header proxy (see [NavisAudioHandler]'s player
+/// builder); desktop talks to libmpv directly.
+@visibleForTesting
+({String userAgent, bool useProxyForRequestHeaders}) playerRequestPolicy({
+  required bool desktop,
+}) => (
+  userAgent: desktop ? 'Navis Desktop' : AppConstants.userAgent,
+  useProxyForRequestHeaders: !desktop,
+);
