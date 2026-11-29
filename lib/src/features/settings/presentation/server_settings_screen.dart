@@ -703,31 +703,43 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
         ),
       ],
     );
+    // Back and barrier taps wait for a running save or remove to finish.
+    // ponytail: a drag on the sheet still closes it mid-save (Flutter pops
+    // drags directly); the card's chips then stay stale until re-tested.
     if (!widget.sheet) {
-      return AlertDialog(
-        title: Text(l10n.loginSecondAddressTitle),
-        scrollable: true,
-        content: form,
-        actions: <Widget>[actions],
+      return PopScope(
+        canPop: !_busy,
+        child: AlertDialog(
+          title: Text(l10n.loginSecondAddressTitle),
+          scrollable: true,
+          content: form,
+          actions: <Widget>[actions],
+        ),
       );
     }
-    return SingleChildScrollView(
-      padding: EdgeInsets.fromLTRB(
-        20,
-        0,
-        20,
-        16 + MediaQuery.viewInsetsOf(context).bottom,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[
-          Text(l10n.loginSecondAddressTitle, style: theme.textTheme.titleLarge),
-          const SizedBox(height: 8),
-          form,
-          const SizedBox(height: 16),
-          actions,
-        ],
+    return PopScope(
+      canPop: !_busy,
+      child: SingleChildScrollView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              l10n.loginSecondAddressTitle,
+              style: theme.textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            form,
+            const SizedBox(height: 16),
+            actions,
+          ],
+        ),
       ),
     );
   }

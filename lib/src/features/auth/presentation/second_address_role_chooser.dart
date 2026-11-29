@@ -31,10 +31,14 @@ class SecondAddressRoleChooser extends StatelessWidget {
           materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
           visualDensity: VisualDensity.compact,
         ),
-        // The radio's own padding insets the circle ~7 dp; pull it back so the
-        // circle lines up with the text above and the field below.
+        // The compact radio's own padding insets the circle ~7 dp; pull it
+        // back (toward the start edge) so the circle lines up with the text
+        // above and the field below.
         child: Transform.translate(
-          offset: const Offset(-7, 0),
+          offset: Offset(
+            Directionality.of(context) == TextDirection.rtl ? 7 : -7,
+            0,
+          ),
           child: Column(
             children: <Widget>[
               RadioListTile<bool>(
