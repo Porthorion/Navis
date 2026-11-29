@@ -200,7 +200,13 @@ void main() {
             expected,
           }) async {
             probed.add(url);
-            return (type: 'navidrome', serverVersion: '1', openSubsonic: true);
+            return (
+              type: 'navidrome',
+              serverVersion: '1',
+              openSubsonic: true,
+              version: null,
+              error: null,
+            );
           }),
         ],
       );

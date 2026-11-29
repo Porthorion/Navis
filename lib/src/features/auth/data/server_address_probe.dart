@@ -25,6 +25,9 @@ enum AddressProbeStatus {
 
   /// A Subsonic envelope that is not the one expected.
   differentServer,
+
+  /// Not contacted: the primary address gave no fingerprint to compare with.
+  unverified,
 }
 
 typedef AddressProbeOutcome = ({

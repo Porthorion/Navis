@@ -26,6 +26,8 @@ const ServerFingerprint _fp = (
   type: 'navidrome',
   serverVersion: '0.53.3',
   openSubsonic: true,
+  version: null,
+  error: null,
 );
 
 /// Signed in on the outside address, with the home address as alternate and
@@ -568,6 +570,8 @@ void main() {
       type: 'gonic',
       serverVersion: '0.16.4',
       openSubsonic: true,
+      version: null,
+      error: null,
     );
 
     scenario('a foreign server at the home address gets no credentials', (
@@ -596,6 +600,8 @@ void main() {
           type: _fp.type,
           serverVersion: '9.9.9',
           openSubsonic: true,
+          version: null,
+          error: null,
         )
         ..signIn(_two);
       async.elapse(_second);
@@ -647,6 +653,8 @@ void main() {
         type: 'navidrome',
         serverVersion: '0.54.0',
         openSubsonic: true,
+        version: null,
+        error: null,
       );
       final env = _Env(async)
         ..reachable.addAll({_home, _outside})
@@ -661,6 +669,115 @@ void main() {
       unawaited(env.controller.retryNow());
       async.elapse(const Duration(seconds: 5));
       expect(env.saved, [upgraded]);
+      env.dispose();
+    });
+  });
+
+  group('weak fingerprint (server names nothing)', () {
+    const weak = (
+      type: null,
+      serverVersion: null,
+      openSubsonic: false,
+      version: '1.16.1',
+      error: '40:Missing authentication parameters',
+    );
+    const otherWeak = (
+      type: null,
+      serverVersion: null,
+      openSubsonic: false,
+      version: '1.16.1',
+      error: '40:Another message',
+    );
+    final stored = _two.copyWith(
+      capabilitiesJson: withStoredServerFingerprint(null, weak),
+    );
+
+    _Env bothShow(
+      FakeAsync async,
+      ServerConfigModel config, {
+      NetworkType? net,
+    }) => _Env(async, network: net)
+      ..shows[_home] = weak
+      ..shows[_outside] = weak
+      ..signIn(config);
+
+    scenario('Wi-Fi with a stored weak fingerprint switches to home', (async) {
+      final env = bothShow(async, stored);
+      async.elapse(_second);
+      env.networkChanged();
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.internal);
+      expect(env.expectations[_home], weak);
+      expect(env.credentialed, contains(_home));
+      env.dispose();
+    });
+
+    scenario('cellular never probes home', (async) {
+      final env = bothShow(async, stored, net: NetworkType.cellular);
+      async.elapse(_second);
+      env.networkChanged();
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.external);
+      expect(env.calls, isNot(contains(_home)));
+      env.dispose();
+    });
+
+    scenario('an install without a fingerprint stores it from the primary '
+        'probe, then home is allowed', (async) {
+      final env = bothShow(async, _two.copyWith(capabilitiesJson: null));
+      async.elapse(_second);
+      expect(env.saved, [weak]);
+      expect(env.calls, isNot(contains(_home)));
+      unawaited(env.controller.retryNow());
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.internal);
+      env.dispose();
+    });
+
+    scenario('the second address never vouches for itself', (async) {
+      final env = _Env(async)
+        ..shows[_home] = otherWeak
+        ..shows[_outside] = weak
+        ..delays[_outside] = const Duration(seconds: 1)
+        ..signIn(_two.copyWith(capabilitiesJson: null));
+      async.elapse(const Duration(seconds: 3));
+      expect(env.saved, [weak]);
+      expect(env.calls, isNot(contains(_home)));
+      expect(env.credentialed, isNot(contains(_home)));
+      env.dispose();
+    });
+
+    scenario('weak to identifiable: row rewritten from the primary, home '
+        'refused meanwhile', (async) {
+      final env = _Env(async)
+        ..shows[_home] = weak
+        ..shows[_outside] = _fp
+        ..hang.add(_home)
+        ..signIn(stored);
+      async.elapse(const Duration(seconds: 5));
+      expect(env.saved, [_fp]);
+      env.hang.remove(_home);
+      unawaited(env.controller.retryNow());
+      async.elapse(_second);
+      expect(env.credentialed, isNot(contains(_home)));
+      expect(env.role, ServerAddressRole.external);
+      env.dispose();
+    });
+
+    scenario('identifiable to weak: row rewritten from the primary, home '
+        'refused meanwhile', (async) {
+      final env = _Env(async)
+        ..shows[_home] = _fp
+        ..shows[_outside] = weak
+        ..hang.add(_home)
+        ..signIn(_two);
+      async.elapse(const Duration(seconds: 5));
+      expect(env.saved, [weak]);
+      env.hang.remove(_home);
+      unawaited(env.controller.retryNow());
+      async.elapse(_second);
+      expect(env.credentialed, isNot(contains(_home)));
+      expect(env.role, ServerAddressRole.external);
       env.dispose();
     });
   });
