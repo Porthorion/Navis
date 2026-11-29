@@ -1,11 +1,14 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/server_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_identity_url.dart';
+import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
 
 enum RetainedServerMatch { none, same, different }
@@ -76,6 +79,10 @@ class ServerConfigRepository {
   }
 
   Future<void> save(ServerConfigModel config) async {
+    // Legacy auth sends a reversible password; never over remote plain http.
+    if (config.useLegacyAuth && isInsecureRemoteHttpUrl(config.url)) {
+      throw const SubsonicInsecureLegacyAuthException();
+    }
     final retained = await _serverDao.getRetainedServer();
     // Reject a bad second address before anything is stored.
     _checkedAlternate(config.alternateUrl, config.url);
@@ -125,6 +132,7 @@ class ServerConfigRepository {
             isAuthenticated: const Value(true),
             alternateUrl: Value(alternateUrl),
             alternateIsInternal: Value(alternateIsInternal),
+            useLegacyAuth: Value(config.useLegacyAuth),
           ),
         );
       } else {
@@ -139,6 +147,7 @@ class ServerConfigRepository {
             alternateIsInternal: Value(alternateIsInternal),
             username: Value(config.username.trim()),
             apiVersion: Value(config.apiVersion),
+            useLegacyAuth: Value(config.useLegacyAuth),
             capabilities: Value(
               _mergeCapabilities(
                 retained.capabilities,
@@ -249,6 +258,24 @@ class ServerConfigRepository {
     return _serverDao.updateCapabilities(value);
   }
 
+  /// Records what the primary address identified itself as, inside the
+  /// capabilities JSON (other keys kept), so a second address can be checked
+  /// against it before it receives credentials.
+  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) {
+    return _serverDao.transaction(() async {
+      final row = await _serverDao.getActiveServer();
+      if (row == null) return;
+      await _serverDao.updateRetainedServer(
+        row.id,
+        ServerConfigTableCompanion(
+          capabilities: Value(
+            withStoredServerFingerprint(row.capabilities, fingerprint),
+          ),
+        ),
+      );
+    });
+  }
+
   Future<ServerConfigModel?> _mapRowToModel(ServerConfigTableData? row) async {
     // No signed-in server is not a reason to delete the password: sign-in
     // saves it before marking the row authenticated, so a read landing in
@@ -279,6 +306,9 @@ class ServerConfigRepository {
       username: migratedRow.username,
       password: password,
       apiVersion: migratedRow.apiVersion,
+      useLegacyAuth:
+          migratedRow.useLegacyAuth &&
+          !isInsecureRemoteHttpUrl(migratedRow.url),
       capabilitiesJson: migratedRow.capabilities,
       lastSynced: migratedRow.lastSynced,
       lastFullSyncedAt: migratedRow.lastFullSynced,
@@ -295,6 +325,7 @@ class ServerConfigRepository {
       username: row.username,
       password: '',
       apiVersion: row.apiVersion,
+      useLegacyAuth: row.useLegacyAuth,
       capabilitiesJson: row.capabilities,
       lastSynced: row.lastSynced,
       lastFullSyncedAt: row.lastFullSynced,

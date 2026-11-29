@@ -4,7 +4,8 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 /// null when the image may always load because it comes from the user's own
 /// server.
 ///
-/// [serverHost] is the host of the user's Subsonic server. Everything else is
+/// [serverHosts] are the hosts of the user's Subsonic server (one per
+/// address). Everything else is
 /// mapped by host:
 ///
 /// - `dzcdn.net` and `deezer.com` (and subdomains): Deezer artist images.
@@ -18,12 +19,11 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 /// callers pass `radio.nowPlaying` explicitly (see `ExternalArtworkImage`).
 IntegrationFeature? integrationFeatureForArtworkUri(
   Uri uri, {
-  required String? serverHost,
+  required Set<String> serverHosts,
 }) {
   final host = uri.host.toLowerCase();
   if (host.isEmpty) return null;
-  final server = serverHost?.toLowerCase();
-  if (server != null && server.isNotEmpty && host == server) return null;
+  if (serverHosts.contains(host)) return null;
   if (_matches(host, 'dzcdn.net') || _matches(host, 'deezer.com')) {
     return IntegrationFeature.deezerArtistImages;
   }
@@ -48,10 +48,10 @@ IntegrationFeature? integrationFeatureForArtworkUri(
 bool integrationAllowsArtworkUri(
   IntegrationPolicy policy,
   Uri uri, {
-  required String? serverHost,
+  required Set<String> serverHosts,
   IntegrationFeature? feature,
 }) {
-  final mapped = integrationFeatureForArtworkUri(uri, serverHost: serverHost);
+  final mapped = integrationFeatureForArtworkUri(uri, serverHosts: serverHosts);
   if (mapped == null) return true;
   return policy.isEnabled(feature ?? mapped);
 }
@@ -63,14 +63,14 @@ bool integrationAllowsArtworkFeatureKey(
   IntegrationPolicy policy,
   Uri uri,
   String featureKey, {
-  required String? serverHost,
+  required Set<String> serverHosts,
 }) {
   final feature = IntegrationFeature.tryParse(featureKey);
   if (feature == null) return false;
   return integrationAllowsArtworkUri(
     policy,
     uri,
-    serverHost: serverHost,
+    serverHosts: serverHosts,
     feature: feature,
   );
 }
@@ -81,9 +81,9 @@ bool integrationAllowsArtworkFeatureKey(
 bool integrationAllowsArtworkHost(
   IntegrationPolicy policy,
   Uri uri, {
-  required String? serverHost,
+  required Set<String> serverHosts,
 }) {
-  final mapped = integrationFeatureForArtworkUri(uri, serverHost: serverHost);
+  final mapped = integrationFeatureForArtworkUri(uri, serverHosts: serverHosts);
   if (mapped == null) return true;
   return policy.isServiceEnabled(mapped.service);
 }
@@ -105,14 +105,14 @@ bool isHostedHttpUri(Uri uri) =>
 bool integrationAllowsRadioArtworkUri(
   IntegrationPolicy policy,
   Uri uri, {
-  required String? serverHost,
+  required Set<String> serverHosts,
 }) {
   // Only a hosted http(s) URL is ever fetched or published; a hostless
   // `file:` URI would otherwise pass as the user's own server.
   if (!isHostedHttpUri(uri)) return false;
-  if (integrationFeatureForArtworkUri(uri, serverHost: serverHost) == null) {
+  if (integrationFeatureForArtworkUri(uri, serverHosts: serverHosts) == null) {
     return true;
   }
   return policy.allows(IntegrationFeature.radioNowPlaying) &&
-      integrationAllowsArtworkHost(policy, uri, serverHost: serverHost);
+      integrationAllowsArtworkHost(policy, uri, serverHosts: serverHosts);
 }

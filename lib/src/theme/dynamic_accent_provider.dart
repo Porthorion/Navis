@@ -46,13 +46,13 @@ final playingArtworkSourceProvider = Provider<String?>((ref) {
     }
     // Radio art is an external image: no accent from it while the policy
     // refuses it.
-    final serverHost = ref.watch(serverHostProvider);
+    final serverHosts = ref.watch(serverHostsProvider);
     final allowed = ref.watch(
       integrationPolicyProvider.select(
         (policy) => integrationAllowsArtworkUri(
           policy,
           uri,
-          serverHost: serverHost,
+          serverHosts: serverHosts,
           feature: IntegrationFeature.radioNowPlaying,
         ),
       ),

@@ -208,7 +208,7 @@ void main() {
         ),
         networkTypeProvider.overrideWithValue(NetworkType.wifi),
         integrationPolicyProvider.overrideWithValue(policy),
-        serverHostProvider.overrideWithValue(_serverHost),
+        serverHostsProvider.overrideWithValue({_serverHost}),
         coverArtCacheManagerProvider.overrideWithValue(
           cacheManager ?? _ScriptedCacheManager(),
         ),

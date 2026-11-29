@@ -35,4 +35,9 @@ class ServerConfigTable extends Table {
   /// outside one; false for the reverse.
   BoolColumn get alternateIsInternal =>
       boolean().withDefault(const Constant(false))();
+
+  /// True when the server only accepts legacy (`p=enc:`) authentication,
+  /// found by the sign-in probe. Never true for remote plain http.
+  BoolColumn get useLegacyAuth =>
+      boolean().withDefault(const Constant(false))();
 }

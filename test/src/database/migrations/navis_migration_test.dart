@@ -4041,6 +4041,79 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('120 to 121 legacy auth', () {
+    Future<File> fixture120({bool withRow = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v121_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      if (withRow) {
+        await seed.serverDao.saveServer(
+          ServerConfigTableCompanion.insert(
+            url: 'https://music.example.test',
+            username: 'alice',
+            apiVersion: '1.16.1',
+          ),
+        );
+      } else {
+        await seed.serverDao.getRetainedServer(); // opens (creates) the file
+      }
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute('ALTER TABLE server_config DROP COLUMN use_legacy_auth');
+        raw.execute('PRAGMA user_version = 120');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 121', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(121));
+    });
+
+    test('keeps the profile row and defaults to token auth', () async {
+      final db = createTestDatabase(file: await fixture120());
+      addTearDown(db.close);
+      final row = (await db.serverDao.getRetainedServer())!;
+      expect(row.url, 'https://music.example.test');
+      expect(row.username, 'alice');
+      expect(row.useLegacyAuth, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps a stored flag.
+      await db.serverDao.updateRetainedServer(
+        row.id,
+        const ServerConfigTableCompanion(useLegacyAuth: Value(true)),
+      );
+      await db.from120To121(Migrator(db));
+      expect((await db.serverDao.getRetainedServer())!.useLegacyAuth, isTrue);
+    });
+
+    test('adds the column with its definition', () async {
+      final db = createTestDatabase(file: await fixture120());
+      addTearDown(db.close);
+      final info = {
+        for (final r
+            in await db.customSelect('PRAGMA table_info(server_config)').get())
+          r.read<String>('name'): r,
+      };
+      expect(info['use_legacy_auth']!.read<int>('notnull'), 1);
+      expect(info['use_legacy_auth']!.read<String>('dflt_value'), '0');
+    });
+
+    test('a profile with no server row migrates cleanly', () async {
+      final db = createTestDatabase(file: await fixture120(withRow: false));
+      addTearDown(db.close);
+      expect(await db.serverDao.getRetainedServer(), isNull);
+    });
+  }, skip: !sqliteAvailable);
+
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',
