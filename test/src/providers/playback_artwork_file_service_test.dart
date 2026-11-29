@@ -21,7 +21,7 @@ void main() {
           integrationPolicyProvider.overrideWithValue(
             const IntegrationPolicy(),
           ),
-          serverHostProvider.overrideWithValue('music.example.com'),
+          serverHostsProvider.overrideWithValue({'music.example.com'}),
           integrationCallRecorderProvider.overrideWithValue(
             IntegrationCallRecorder(logCalls: false),
           ),

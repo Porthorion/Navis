@@ -1032,7 +1032,13 @@ class NavisAudioHandler extends BaseAudioHandler
   /// controls and returns the local file, or `null` when there is no cache
   /// on this platform or the download fails.
   Future<String?> cacheSystemArtwork(String coverArtId, Uri artUri) =>
-      _artCache?.getOrFetch(coverArtId, artUri) ?? Future<String?>.value();
+      _artCache?.getOrFetch(coverArtId, _onActiveAddress(artUri)) ??
+      Future<String?>.value();
+
+  /// A cover URI minted on the server's other address, re-signed onto the
+  /// active one; any other URI is returned as is.
+  Uri _onActiveAddress(Uri artUri) =>
+      _readApiClient()?.authenticateCoverArtUri(artUri) ?? artUri;
 
   /// The local file of [coverArtId]'s cover if it is already cached for the
   /// system media controls, without downloading.

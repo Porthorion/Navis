@@ -9,6 +9,8 @@ import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/database/database_location.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -269,16 +271,37 @@ class _HeadlessBackgroundSyncRunner {
         dao: database.networkUsageDao,
         readNetworkType: () => tracker.current.networkType,
       );
-      client = SubsonicApiClient(
-        baseUrl: config.url,
-        authConfig: SubsonicAuthConfig(
-          username: config.username,
-          password: config.password,
-          apiVersion: config.apiVersion,
-          authType: config.useLegacyAuth
-              ? SubsonicAuthType.legacyPassword
-              : SubsonicAuthType.token,
+      final authConfig = SubsonicAuthConfig(
+        username: config.username,
+        password: config.password,
+        apiVersion: config.apiVersion,
+        authType: config.useLegacyAuth
+            ? SubsonicAuthType.legacyPassword
+            : SubsonicAuthType.token,
+      );
+      // With a second address, use the first that answers. ponytail: no
+      // mid-run failover; the next WorkManager run probes again.
+      final baseUrl = await resolveReachableServerUrl(
+        config,
+        networkType: tracker.current.networkType,
+        vpn: (await Connectivity().checkConnectivity()).contains(
+          ConnectivityResult.vpn,
         ),
+        probe: (url, role) {
+          final window = probeTimeoutsFor(role);
+          return probeServerAddress(
+            url,
+            authConfig,
+            connect: window.connect,
+            receive: window.receive,
+          );
+        },
+      );
+      if (baseUrl == null) return await finish('transientFailure', retry: true);
+      client = SubsonicApiClient(
+        baseUrl: baseUrl,
+        identityUrl: config.url,
+        authConfig: authConfig,
         enableLogging: false,
         maxConnectionsPerHost: 4,
         reportNetworkUsage: meter.record,

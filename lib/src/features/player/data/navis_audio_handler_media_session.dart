@@ -92,7 +92,10 @@ extension _NavisMediaSession on NavisAudioHandler {
       '_updateArtCacheFile: requesting art cache for '
       'coverArtId=$coverArtId uri=${artUri.scheme}://${artUri.host}${artUri.path}',
     );
-    final localPath = await _artCache!.getOrFetch(coverArtId, artUri);
+    final localPath = await _artCache!.getOrFetch(
+      coverArtId,
+      _onActiveAddress(artUri),
+    );
     AppLogger.debug('_updateArtCacheFile: result for $coverArtId → $localPath');
     if (localPath == null) return;
 
