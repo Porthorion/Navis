@@ -328,17 +328,17 @@ abstract class AppLocalizations {
   /// **'Edit second address'**
   String get serverSettingsEditSecondAddress;
 
-  /// No description provided for @serverSettingsYourOutsideAddress.
+  /// No description provided for @serverSettingsYourOutsideAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Your outside address: {url}'**
-  String serverSettingsYourOutsideAddress(String url);
+  /// **'Your outside address'**
+  String get serverSettingsYourOutsideAddressLabel;
 
-  /// No description provided for @serverSettingsYourHomeAddress.
+  /// No description provided for @serverSettingsYourHomeAddressLabel.
   ///
   /// In en, this message translates to:
-  /// **'Your home address: {url}'**
-  String serverSettingsYourHomeAddress(String url);
+  /// **'Your home address'**
+  String get serverSettingsYourHomeAddressLabel;
 
   /// No description provided for @serverSettingsFirstAddressNote.
   ///

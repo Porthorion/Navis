@@ -134,14 +134,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get serverSettingsEditSecondAddress => 'Edit second address';
 
   @override
-  String serverSettingsYourOutsideAddress(String url) {
-    return 'Your outside address: $url';
-  }
+  String get serverSettingsYourOutsideAddressLabel => 'Your outside address';
 
   @override
-  String serverSettingsYourHomeAddress(String url) {
-    return 'Your home address: $url';
-  }
+  String get serverSettingsYourHomeAddressLabel => 'Your home address';
 
   @override
   String get serverSettingsFirstAddressNote =>

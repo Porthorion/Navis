@@ -434,7 +434,7 @@ void main() {
         top(find.textContaining('Navis uses your home address')),
         top(find.byKey(const ValueKey<String>('secondAddressRoleHome'))),
         top(find.byKey(const ValueKey<String>('secondAddressField'))),
-        top(find.textContaining('Your outside address:')),
+        top(find.text('Your outside address')),
       ];
       expect(order, [...order]..sort());
     });
@@ -535,10 +535,8 @@ void main() {
       );
       expect(find.byType(RadioListTile<bool>), findsNWidgets(2));
       expect(find.byType(SegmentedButton<bool>), findsNothing);
-      expect(
-        find.text('Your outside address: https://example.com'),
-        findsOneWidget,
-      );
+      expect(find.text('Your outside address'), findsOneWidget);
+      expect(find.text('https://example.com'), findsWidgets);
       expect(find.byIcon(Icons.dns_outlined), findsNothing);
       expect(
         find.text('https://192.168.1.20:4533'),

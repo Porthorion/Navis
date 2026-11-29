@@ -201,6 +201,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                             label:
                                                 l10n.serverSettingsAddressInUse,
                                             icon: Icons.link,
+                                            tonal: true,
                                           ),
                                         if (_addressStatus[role]
                                             case final status?)
@@ -218,7 +219,8 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                                 ? Icons.check_circle_outline
                                                 : Icons.error_outline,
                                             isError:
-                                                status != AddressProbeStatus.ok,
+                                                status ==
+                                                AddressProbeStatus.authFailed,
                                           ),
                                       ],
                                     ),
@@ -246,6 +248,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                   child: TextButton(
                                     style: TextButton.styleFrom(
                                       minimumSize: const Size(0, 48),
+                                      padding: EdgeInsets.zero,
                                     ),
                                     onPressed: _isBusy
                                         ? null
@@ -656,47 +659,56 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
           const SizedBox(height: 16),
           Text(
             _isHome
-                ? l10n.serverSettingsYourOutsideAddress(config.url)
-                : l10n.serverSettingsYourHomeAddress(config.url),
+                ? l10n.serverSettingsYourOutsideAddressLabel
+                : l10n.serverSettingsYourHomeAddressLabel,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          const SizedBox(height: 2),
+          Text(config.url, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 4),
           Text(
             l10n.serverSettingsFirstAddressNote,
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
-          if (config.alternateUrl != null) ...<Widget>[
-            const SizedBox(height: 8),
-            const Divider(),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(0, 48),
-                  foregroundColor: theme.colorScheme.error,
-                ),
-                onPressed: _busy ? null : _remove,
-                child: Semantics(
-                  label: l10n.loginRemoveSecondAddress,
-                  excludeSemantics: true,
-                  child: Text(l10n.commonRemove),
-                ),
-              ),
-            ),
-          ],
         ],
       ),
+    );
+    final actions = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        if (config.alternateUrl != null)
+          TextButton(
+            style: TextButton.styleFrom(
+              minimumSize: const Size(0, 48),
+              padding: const EdgeInsetsDirectional.only(end: 12),
+              foregroundColor: theme.colorScheme.error,
+            ),
+            onPressed: _busy ? null : _remove,
+            child: Semantics(
+              label: l10n.loginRemoveSecondAddress,
+              excludeSemantics: true,
+              child: Text(l10n.commonRemove),
+            ),
+          ),
+        Expanded(
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            spacing: 8,
+            children: <Widget>[cancel, save],
+          ),
+        ),
+      ],
     );
     if (!widget.sheet) {
       return AlertDialog(
         title: Text(l10n.loginSecondAddressTitle),
         scrollable: true,
         content: form,
-        actions: <Widget>[cancel, save],
+        actions: <Widget>[actions],
       );
     }
     return SingleChildScrollView(
@@ -714,10 +726,7 @@ class _SecondAddressFormState extends ConsumerState<_SecondAddressForm> {
           const SizedBox(height: 8),
           form,
           const SizedBox(height: 16),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.end,
-            children: <Widget>[cancel, const SizedBox(width: 8), save],
-          ),
+          actions,
         ],
       ),
     );
@@ -766,22 +775,40 @@ class _ServerInfoRow extends StatelessWidget {
 
 /// Compact status badge: tonal colour plus icon plus text, never colour alone.
 class _AddressStatusChip extends StatelessWidget {
-  const new({required this.label, required this.icon, this.isError = false});
+  const new({
+    required this.label,
+    required this.icon,
+    this.isError = false,
+    this.tonal = false,
+  });
 
   final String label;
   final IconData icon;
+
+  /// Sign-in failed: the only error-coloured chip.
   final bool isError;
+
+  /// "In use": the one chip that stands out. Others are neutral outlines.
+  final bool tonal;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final ink = isError ? cs.onErrorContainer : cs.onSecondaryContainer;
+    final ink = isError
+        ? cs.onErrorContainer
+        : tonal
+        ? cs.onSecondaryContainer
+        : cs.onSurfaceVariant;
     return Chip(
       avatar: Icon(icon, size: 16, color: ink),
       label: Text(label),
       labelStyle: Theme.of(context).textTheme.labelMedium?.copyWith(color: ink),
-      backgroundColor: isError ? cs.errorContainer : cs.secondaryContainer,
-      side: BorderSide.none,
+      backgroundColor: isError
+          ? cs.errorContainer
+          : tonal
+          ? cs.secondaryContainer
+          : Colors.transparent,
+      side: isError || tonal ? BorderSide.none : BorderSide(color: cs.outline),
       visualDensity: VisualDensity.compact,
     );
   }
