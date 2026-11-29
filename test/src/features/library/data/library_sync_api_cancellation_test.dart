@@ -25,6 +25,7 @@ class _Adapter implements HttpClientAdapter {
     'playlists': <String, Object?>{},
   };
   int requestCount = 0;
+  bool failConnection = false;
 
   @override
   Future<ResponseBody> fetch(
@@ -34,6 +35,12 @@ class _Adapter implements HttpClientAdapter {
   ) async {
     requestCount++;
     await beforeResponse?.call();
+    if (failConnection) {
+      // What a retired client does: its adapter refuses new connections.
+      // `unknown` maps to a connection failure without the retry interceptor
+      // replaying the request, so request counts stay exact.
+      throw DioException(requestOptions: options, message: 'adapter closed');
+    }
     return ResponseBody.fromString(
       jsonEncode({'subsonic-response': payload}),
       200,
@@ -45,6 +52,21 @@ class _Adapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+SubsonicApiClient _client(_Adapter adapter) {
+  final client = SubsonicApiClient(
+    baseUrl: 'https://example.com',
+    authConfig: const SubsonicAuthConfig(
+      username: 'fixture',
+      password: 'fixture',
+      apiVersion: '1.16.1',
+    ),
+    dio: Dio()..httpClientAdapter = adapter,
+    enableLogging: false,
+  );
+  addTearDown(client.close);
+  return client;
 }
 
 void main() {
@@ -81,7 +103,7 @@ void main() {
         },
       ),
     );
-    api = SubsonicLibrarySyncApi(client)..beginRun();
+    api = SubsonicLibrarySyncApi(() => client)..beginRun();
   });
 
   test(
@@ -186,5 +208,125 @@ void main() {
     expect(await api.getArtists(), isEmpty);
     expect(adapter.requestCount, 1);
     expect(tokens.single.isCancelled, isFalse);
+  });
+
+  group('live client reader (#872)', () {
+    late _Adapter adapterA;
+    late _Adapter adapterB;
+    late SubsonicApiClient clientA;
+    late SubsonicApiClient clientB;
+    late SubsonicApiClient? live;
+    late SubsonicLibrarySyncApi syncApi;
+
+    setUp(() {
+      adapterA = _Adapter();
+      adapterB = _Adapter();
+      clientA = _client(adapterA);
+      clientB = _client(adapterB);
+      live = clientA;
+      syncApi = SubsonicLibrarySyncApi(() => live)..beginRun();
+    });
+
+    test('each request uses the client that is live when it starts', () async {
+      await syncApi.getArtists();
+      live = clientB;
+      await syncApi.getArtists();
+      expect(adapterA.requestCount, 1);
+      expect(adapterB.requestCount, 1);
+    });
+
+    test('a failure after the client was swapped retries once on the new '
+        'client', () async {
+      adapterA.beforeResponse = () async => live = clientB;
+      adapterA.failConnection = true;
+      expect(await syncApi.getArtists(), isEmpty);
+      expect(adapterA.requestCount, 1);
+      expect(adapterB.requestCount, 1);
+    });
+
+    test('a failure with no swap is not retried', () async {
+      adapterA.failConnection = true;
+      await expectLater(
+        syncApi.getArtists(),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+      expect(adapterA.requestCount, 1);
+      expect(adapterB.requestCount, 0);
+    });
+
+    test(
+      'the retry runs once: a failing new client surfaces the error',
+      () async {
+        adapterA.beforeResponse = () async => live = clientB;
+        adapterA.failConnection = true;
+        adapterB.failConnection = true;
+        await expectLater(
+          syncApi.getArtists(),
+          throwsA(isA<SubsonicConnectionException>()),
+        );
+        expect(adapterB.requestCount, 1);
+      },
+    );
+
+    test('a cancelled run is not retried on the new client', () async {
+      final started = Completer<void>();
+      final release = Completer<void>();
+      adapterA.beforeResponse = () {
+        started.complete();
+        return release.future;
+      };
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      final pending = expectLater(
+        syncApi.getArtists(),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+      await started.future;
+      live = clientB;
+      syncApi.cancelActiveRequests();
+      await pending;
+      expect(adapterB.requestCount, 0);
+    });
+
+    test('disableRetry (the hard getIndexes probe) is never repeated on the '
+        'new client', () async {
+      adapterA.beforeResponse = () async => live = clientB;
+      adapterA.failConnection = true;
+      await expectLater(
+        syncApi.getIndexes(disableRetry: true),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+      expect(adapterA.requestCount, 1);
+      expect(adapterB.requestCount, 0);
+    });
+
+    test('no live client is a transient connection failure', () async {
+      live = null;
+      await expectLater(
+        syncApi.getArtists(),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+    });
+
+    test('cancel still reaches requests on a swapped-in client', () async {
+      live = clientB;
+      final started = Completer<void>();
+      final release = Completer<void>();
+      adapterB.beforeResponse = () {
+        started.complete();
+        return release.future;
+      };
+      addTearDown(() {
+        if (!release.isCompleted) release.complete();
+      });
+      final pending = expectLater(
+        syncApi.getPlaylists(),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+      await started.future;
+      syncApi.cancelActiveRequests();
+      await pending;
+    });
   });
 }

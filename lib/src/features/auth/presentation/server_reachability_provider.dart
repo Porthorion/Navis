@@ -147,7 +147,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       if (!_hasAuthenticatedSession || next.isLoading) {
         return;
       }
-      unawaited(retryNow());
+      // The network type derives from this same event: a check run inside the
+      // notification pass can still read the previous type (cellular drops
+      // home from the probe order). Wait for the derived providers, as the
+      // config-change path does.
+      unawaited(Future<void>.microtask(() => ref.mounted ? retryNow() : null));
       if (_hasAlternate) {
         _armHomeCheck(ref.read(serverAddressHomeFollowUpDelayProvider));
       }
@@ -495,6 +499,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     final stored = storedServerFingerprint(
       ref.read(serverConfigStateProvider).asData?.value?.capabilitiesJson,
     );
+    final results = <ServerAddressRole, bool>{};
     Future<ServerFingerprint?> ask(ServerAddressRole role) {
       if (role != primary && stored == null) return Future.value();
       final window = probeTimeoutsFor(role);
@@ -507,7 +512,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
           )
           // A black hole answers neither connect nor receive timeout.
           .timeout(window.receive)
-          .onError<Object>((_, _) => null);
+          .onError<Object>((_, _) => null)
+          .then((shown) {
+            results[role] = shown != null;
+            return shown;
+          });
     }
 
     Future<(ServerAddressRole, ServerFingerprint)?> firstReachable(
@@ -527,6 +536,15 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
           order.where((role) => !first.contains(role)).toList(),
         );
     final winner = found?.$1;
+    // One line per check settles, on a device, which trigger moved us where.
+    AppLogger.info(
+      'Address check: network=${networkType.name} cellularOnly=$cellularOnly '
+      'active=${active.name} homeDue=$homeDue transportFailed=$transportFailed '
+      'dwellElapsed=$dwellElapsed order=${order.map((r) => r.name).join(',')} '
+      'asked=${first.map((r) => r.name).join(',')} '
+      'results=${results.entries.map((e) => '${e.key.name}:${e.value ? 'ok' : 'miss'}').join(',')} '
+      'winner=${winner?.name ?? 'none'}',
+    );
 
     final current = ref.mounted
         ? ref.read(serverTransportConfigProvider)
@@ -553,6 +571,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _lastSwitchAt = now;
       _switchCount++;
       _lastSwitchReportedAt = now;
+      AppLogger.info('Address switch: ${active.name} -> ${winner.name}');
       // Rebuild the client on the new address now, not at its next reader.
       ref.read(subsonicApiProvider);
     }

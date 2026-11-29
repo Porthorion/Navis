@@ -547,7 +547,20 @@ moved, and only then publishes `online` (playback recovery keys on its fresh
 address changed meanwhile (a new check is queued). `onTransportFailure` of the
 active client triggers one check per 5 s (second address only), only while
 online, and then races both addresses (the active one preferred inside the
-dwell). A single address keeps the original ping-based path unchanged.
+dwell). A single address keeps the original ping-based path unchanged. The
+connectivity listener runs its check in a microtask so `networkTypeProvider`
+(derived from the same event) is current; each check logs one `Address check`
+line (network, flags, per-role result, winner) and each switch one
+`Address switch` line. A manual "Sync now" on outside + Wi-Fi with a home
+address first runs `recheckHome(dwell: zero)`, capped by
+`librarySyncHomeCheckCapProvider` (3 s), then syncs on whatever is active;
+automatic syncs never wait for it.
+
+A switch does not retire a running sync (#872). `librarySyncEngineProvider`
+watches only `connectionIdentity` (a new engine for another server, account or
+credentials), and `SubsonicLibrarySyncApi` reads the live client per request;
+a connection failure after the client was swapped is retried once on the new
+client (never after cancellation). Cancel tokens stay per request.
 
 A LAN address may be someone else's network, so the primary address (`url`)
 defines the server: its unauthenticated envelope's `type`, `serverVersion` and

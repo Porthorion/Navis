@@ -1564,7 +1564,7 @@ void main() {
         ),
       );
       final e = DriftLibrarySyncEngine(
-        api: SubsonicLibrarySyncApi(client),
+        api: SubsonicLibrarySyncApi(() => client),
         database: db,
         serverConfigRepository: repo,
       );
