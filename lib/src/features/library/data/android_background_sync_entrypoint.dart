@@ -12,6 +12,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
@@ -287,14 +288,21 @@ class _HeadlessBackgroundSyncRunner {
         vpn: (await Connectivity().checkConnectivity()).contains(
           ConnectivityResult.vpn,
         ),
-        probe: (url, role) {
+        probe: (url, role) async {
+          // Credentials go to the second address only if it looks like the
+          // server the primary address showed (see probeServerAddress).
+          final stored = storedServerFingerprint(config.capabilitiesJson);
+          final primary = role == primaryRole(config);
+          if (!primary && stored == null) return false;
           final window = probeTimeoutsFor(role);
-          return probeServerAddress(
-            url,
-            authConfig,
-            connect: window.connect,
-            receive: window.receive,
-          );
+          return await probeServerAddress(
+                url,
+                authConfig,
+                connect: window.connect,
+                receive: window.receive,
+                expected: primary ? null : stored,
+              ) !=
+              null;
         },
       );
       if (baseUrl == null) return await finish('transientFailure', retry: true);

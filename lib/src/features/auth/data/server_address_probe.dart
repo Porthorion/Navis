@@ -4,30 +4,33 @@ import 'package:dio/dio.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:uuid/uuid.dart';
 
-/// Whether the Subsonic server of [url] answers [auth] within the given
-/// windows. One throwaway attempt: no retry, no logging, no usage metering.
+/// Asks the Subsonic server of [url] to answer [auth] within the given
+/// windows: its [ServerFingerprint] when it does, null when it does not. One
+/// throwaway attempt: no retry, no logging, no usage metering.
 ///
 /// A LAN address may belong to someone else's network, so credentials never
 /// go out before an unauthenticated `ping.view` has returned a
-/// `subsonic-response` envelope (of [expectedType], when given). An HTML 200,
-/// a foreign envelope, an auth error or any transport error mean "not this
-/// address", never an authentication failure. Legacy auth is refused for a
-/// remote `http` address without any request.
-Future<bool> probeServerAddress(
+/// `subsonic-response` envelope whose fingerprint equals [expected] (checked
+/// only when given: the primary address is the one that defines it). An HTML
+/// 200, a foreign envelope, an auth error or any transport error mean "not
+/// this address", never an authentication failure. Legacy auth is refused for
+/// a remote `http` address without any request.
+Future<ServerFingerprint?> probeServerAddress(
   String url,
   SubsonicAuthConfig auth, {
   required Duration connect,
   required Duration receive,
-  String? expectedType,
+  ServerFingerprint? expected,
 }) async {
   if (auth.authType == SubsonicAuthType.legacyPassword &&
       isInsecureRemoteHttpUrl(url)) {
-    return false;
+    return null;
   }
   final dio = Dio(
     BaseOptions(
@@ -60,18 +63,16 @@ Future<bool> probeServerAddress(
       'c': auth.client ?? subsonicClientName,
       'f': 'json',
     });
-    if (envelope == null) return false;
-    final type = envelope['type'];
-    if (expectedType != null && type != null && type != expectedType) {
-      return false;
-    }
+    if (envelope == null) return null;
+    final fingerprint = serverFingerprintFromEnvelope(envelope);
+    if (expected != null && fingerprint != expected) return null;
     final authenticated = await ping(
       buildSubsonicAuthQuery(auth, const Uuid()),
     );
-    return authenticated?['status'] == 'ok';
+    return authenticated?['status'] == 'ok' ? fingerprint : null;
   } on Object {
     // Timeouts, refused connections, TLS failures and non-JSON bodies.
-    return false;
+    return null;
   } finally {
     dio.close(force: true);
   }

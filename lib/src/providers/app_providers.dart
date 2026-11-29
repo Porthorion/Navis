@@ -1507,9 +1507,6 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           : const IntegrationPolicy.denyAll(),
       readServerHosts: () =>
           ref.mounted ? ref.read(serverHostsProvider) : const {},
-      rebaseOnActiveAddress: (uri) => ref.mounted
-          ? ref.read(subsonicApiProvider)?.authenticateCoverArtUri(uri) ?? uri
-          : uri,
     );
     final handler = await initNavisAudioHandler(
       readLocalizations: () =>

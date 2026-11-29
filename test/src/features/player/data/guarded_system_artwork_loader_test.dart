@@ -43,29 +43,6 @@ void main() {
   });
 
   test(
-    'server art minted on the other address is fetched from the active one',
-    () async {
-      final active = GuardedSystemArtworkLoader(
-        readCacheManager: () => cache,
-        readPolicy: () => policy,
-        readServerHosts: () => {'music.test', 'home.test'},
-        rebaseOnActiveAddress: (uri) => uri.replace(host: 'music.test'),
-      );
-      final stale = Uri.parse('https://home.test/rest/getCoverArt.view?id=1');
-      final fresh = stale.replace(host: 'music.test').toString();
-      when(
-        () => cache.getSingleFile(
-          fresh,
-          key: stale.toString(),
-          headers: const <String, String>{},
-        ),
-      ).thenAnswer((_) async => _CacheFile(r'C:\cache\one.jpg'));
-      final item = MediaItem(id: 'song:1', title: 'One', artUri: stale);
-      expect(await active.fetch(item), r'C:\cache\one.jpg');
-    },
-  );
-
-  test(
     'radio shares the widget cache key and dispatch-time feature gate',
     () async {
       final key = coverArtFeatureCacheKey('radio.nowPlaying', uri.toString());

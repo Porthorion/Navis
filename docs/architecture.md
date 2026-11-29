@@ -545,11 +545,21 @@ controller writes the role, then reads `subsonicApiProvider` so the client has
 moved, and only then publishes `online` (playback recovery keys on its fresh
 `lastCheckedAt`). A probe result is dropped when the session or the probed
 address changed meanwhile (a new check is queued). `onTransportFailure` of the
-active client triggers one check per 5 s (second address only). A single
-address keeps the original ping-based path unchanged. Probes send credentials
-only after an unauthenticated `subsonic-response` envelope; the stored
-capabilities hold only OpenSubsonic extensions, so the server `type` is not
-matched yet.
+active client triggers one check per 5 s (second address only), only while
+online, and then races both addresses (the active one preferred inside the
+dwell). A single address keeps the original ping-based path unchanged.
+
+A LAN address may be someone else's network, so the primary address (`url`)
+defines the server: its unauthenticated envelope's `type`, `serverVersion` and
+`openSubsonic` are stored as `serverFingerprint` inside the server row's
+`capabilities` JSON (no schema column) and refreshed on every successful probe
+of the primary address. The other address gets credentials only when its
+unauthenticated envelope equals that fingerprint on all three fields; a
+mismatch, or no stored fingerprint, makes it unreachable for the check (the
+safe direction: stay on or fall back to the primary). Known limits: a
+same-type, same-version server on a foreign network, and a deliberate
+spoofer, still pass; a server upgraded while only the second address is
+reachable is refused until the primary has been seen again.
 
 Streaming is gated by `canStreamProvider` (`resolveCanStream`), not by `networkTypeProvider` alone:
 a song may stream when the device reads connected or the server's last probe

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
@@ -180,34 +181,45 @@ void main() {
     );
   });
 
-  test('the client reports connection failures to the reachability check', () {
-    final probed = <String>[];
-    final database = createTestDatabase();
-    addTearDown(database.close);
-    final container = ProviderContainer(
-      overrides: [
-        navisDatabaseProvider.overrideWithValue(database),
-        networkTypeProvider.overrideWith((ref) => ref.watch(network)),
-        serverConfigStateProvider.overrideWith((ref) => ref.watch(config)),
-        serverAddressProbeProvider.overrideWithValue((
-          url,
-          auth, {
-          required connect,
-          required receive,
-        }) async {
-          probed.add(url);
-          return true;
-        }),
-      ],
-    );
-    addTearDown(container.dispose);
-    container.read(config.notifier).set(_two);
-    container.listen(serverReachabilityControllerProvider, (_, _) {});
-    final client = container.read(subsonicApiProvider)!;
-    expect(client.onTransportFailure, isNotNull);
-    client.onTransportFailure!();
-    expect(probed, isNotEmpty);
-  });
+  test(
+    'the client reports connection failures to the reachability check',
+    () async {
+      final probed = <String>[];
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final container = ProviderContainer(
+        overrides: [
+          navisDatabaseProvider.overrideWithValue(database),
+          networkTypeProvider.overrideWith((ref) => ref.watch(network)),
+          serverConfigStateProvider.overrideWith((ref) => ref.watch(config)),
+          serverAddressProbeProvider.overrideWithValue((
+            url,
+            auth, {
+            required connect,
+            required receive,
+            expected,
+          }) async {
+            probed.add(url);
+            return (type: 'navidrome', serverVersion: '1', openSubsonic: true);
+          }),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.read(config.notifier).set(_two);
+      container.listen(serverReachabilityControllerProvider, (_, _) {});
+      final client = container.read(subsonicApiProvider)!;
+      expect(client.onTransportFailure, isNotNull);
+      // Failures only start a check once the server counted as online.
+      while (container.read(serverReachabilityControllerProvider).status !=
+          ServerReachabilityStatus.online) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      probed.clear();
+      container.read(subsonicApiProvider)!.onTransportFailure!();
+      expect(probed, isNotEmpty);
+    },
+  );
 
   test('legacy auth is refused on an active remote http address', () {
     final container = containerFor(_two.copyWith(useLegacyAuth: true));

@@ -7,21 +7,24 @@ import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 
 typedef PingServer = Future<String> Function();
 
-typedef ServerAddressProbe = Future<bool> Function(
+typedef ServerAddressProbe = Future<ServerFingerprint?> Function(
   String url,
   SubsonicAuthConfig auth, {
   required Duration connect,
   required Duration receive,
+  ServerFingerprint? expected,
 });
 
 final serverAddressProbeProvider = Provider<ServerAddressProbe>(
@@ -82,6 +85,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   // Set by every trigger that asks "is home back?"; consumed when a check
   // evaluates it, so a trigger that joins a running check is not lost.
   bool _homeRecheckDue = false;
+  // A request failed to connect: the next check races both addresses.
+  bool _transportFailed = false;
   DateTime? _lastSwitchAt;
   DateTime? _lastTransportCheckAt;
   String? _addressFingerprint;
@@ -139,15 +144,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       }
       unawaited(retryNow());
       if (_hasAlternate) {
-        _homeFollowUp?.cancel();
-        _homeFollowUp = Timer(
-          ref.read(serverAddressHomeFollowUpDelayProvider),
-          () {
-            _homeFollowUp = null;
-            _homeRecheckDue = true;
-            unawaited(_checkReachability());
-          },
-        );
+        _armHomeCheck(ref.read(serverAddressHomeFollowUpDelayProvider));
       }
     });
 
@@ -168,6 +165,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _sessionFingerprint = null;
       _addressFingerprint = null;
       _homeRecheckDue = false;
+      _transportFailed = false;
       _lastSwitchAt = null;
       _cancelTimers();
       state = const ServerReachabilityState(
@@ -184,6 +182,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       if (_addressFingerprint != addresses) {
         _addressFingerprint = addresses;
         _homeRecheckDue = true;
+        // The role reseeds to the primary address: the last switch is moot.
+        _lastSwitchAt = null;
         unawaited(
           Future<void>.microtask(() {
             _syncHomeTimer();
@@ -197,6 +197,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _addressFingerprint = addresses;
     _lastSwitchAt = null;
     _homeRecheckDue = false;
+    _transportFailed = false;
     _hasAuthenticatedSession = true;
     _hasUnconfirmedFailure = false;
     _sessionFingerprint = fingerprint;
@@ -231,12 +232,21 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   /// mean the network changed under us, so check now (joining a running
   /// check); a burst of failures counts once per [_transportFailureWindow].
   /// A single address has nothing to switch to: no extra check.
+  ///
+  /// Only while online: when nothing answers, the 30 s retry is the check, and
+  /// every failing request must not burn the retry banner's limit.
   void onTransportFailure() {
-    if (!ref.mounted || !_hasAuthenticatedSession || !_hasAlternate) return;
+    if (!ref.mounted ||
+        !_hasAuthenticatedSession ||
+        !_hasAlternate ||
+        state.status != ServerReachabilityStatus.online) {
+      return;
+    }
     final now = ref.read(serverAddressClockProvider)();
     final last = _lastTransportCheckAt;
     if (last != null && now.difference(last) < _transportFailureWindow) return;
     _lastTransportCheckAt = now;
+    _transportFailed = true;
     unawaited(_inFlightCheck ?? _checkReachability());
   }
 
@@ -307,7 +317,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
         _scheduleQuickRetryTimer();
         return;
       }
-      final now = DateTime.now();
+      final now = ref.read(serverAddressClockProvider)();
       if (state.status != ServerReachabilityStatus.offline &&
           !_hasUnconfirmedFailure) {
         _hasUnconfirmedFailure = true;
@@ -333,8 +343,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _isChecking = false;
       _inFlightCheck = null;
       check.complete();
-      // A home re-check requested while this check ran has not been served.
-      if (_homeRecheckDue && _hasAlternate) _pendingCheck = true;
+      // A home re-check (or transport failure) reported while this check ran has
+      // not been served.
+      if ((_homeRecheckDue || _transportFailed) && _hasAlternate) {
+        _pendingCheck = true;
+      }
       if (_pendingCheck && ref.mounted) {
         _pendingCheck = false;
         unawaited(_checkReachability());
@@ -344,7 +357,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
 
   void _publishOnline() {
     _hasUnconfirmedFailure = false;
-    final now = DateTime.now();
+    final now = ref.read(serverAddressClockProvider)();
     state = state.copyWith(
       status: ServerReachabilityStatus.online,
       lastCheckedAt: now,
@@ -392,29 +405,46 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     final active = ref.read(activeServerAddressProvider);
     final networkType = ref.read(networkTypeProvider);
     final cellularOnly = _isCellularOnly;
-    final order = addressOrder(config, networkType, vpn: !cellularOnly);
+    // Cellular-only links cannot reach home: it is never probed there.
+    final order = [
+      for (final role in addressOrder(config, networkType, vpn: !cellularOnly))
+        if (!cellularOnly || role != ServerAddressRole.internal) role,
+    ];
     final homeDue = _homeRecheckDue;
     _homeRecheckDue = false;
+    final transportFailed = _transportFailed;
+    _transportFailed = false;
     final now = ref.read(serverAddressClockProvider)();
     final lastSwitch = _lastSwitchAt;
+    final dwell = ref.read(serverAddressDwellProvider);
     final dwellElapsed =
-        lastSwitch == null ||
-        now.difference(lastSwitch) >= ref.read(serverAddressDwellProvider);
+        lastSwitch == null || now.difference(lastSwitch) >= dwell;
 
     // Which addresses to ask first (all at once, best answer wins). A trigger
     // that says "the network may have changed" (homeDue) also races the
     // other address while home is active: resuming after leaving home must
     // not wait out home's window and then the outside probe, one after the
-    // other, inside the 5 s reconcile budget.
+    // other, inside the 5 s reconcile budget. A failed request does the same,
+    // but inside the dwell the active address stays preferred.
     final List<ServerAddressRole> first;
-    if (cellularOnly) {
-      first = [order.first];
-    } else if (state.status != ServerReachabilityStatus.online ||
+    if (state.status != ServerReachabilityStatus.online ||
         !order.contains(active) ||
-        (homeDue && (active == ServerAddressRole.internal || dwellElapsed))) {
+        (homeDue && (active == ServerAddressRole.internal || dwellElapsed)) ||
+        (transportFailed && dwellElapsed)) {
       first = order;
+    } else if (transportFailed) {
+      first = [active, ...order.where((role) => role != active)];
     } else {
       first = [active];
+    }
+    if (homeDue &&
+        active != ServerAddressRole.internal &&
+        order.contains(ServerAddressRole.internal) &&
+        !dwellElapsed) {
+      // The dwell keeps us outside for now; look again when it has passed.
+      if (_homeFollowUp == null) {
+        _armHomeCheck(dwell - now.difference(lastSwitch));
+      }
     }
 
     final urls = {for (final role in order) role: urlFor(config, role)};
@@ -427,35 +457,45 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
           : SubsonicAuthType.token,
     );
     final probe = ref.read(serverAddressProbeProvider);
-    Future<ServerAddressRole?> firstReachable(
+    // The primary address defines the server; another address gets the
+    // credentials only if it shows the same fingerprint, and never when none
+    // is stored (see probeServerAddress).
+    final primary = primaryRole(config);
+    final stored = storedServerFingerprint(
+      ref.read(serverConfigStateProvider).asData?.value?.capabilitiesJson,
+    );
+    Future<ServerFingerprint?> ask(ServerAddressRole role) {
+      if (role != primary && stored == null) return Future.value();
+      final window = probeTimeoutsFor(role);
+      return probe(
+            urls[role]!,
+            auth,
+            connect: window.connect,
+            receive: window.receive,
+            expected: role == primary ? null : stored,
+          )
+          // A black hole answers neither connect nor receive timeout.
+          .timeout(window.receive)
+          .onError<Object>((_, _) => null);
+    }
+
+    Future<(ServerAddressRole, ServerFingerprint)?> firstReachable(
       List<ServerAddressRole> roles,
     ) async {
-      final answers = {
-        for (final role in roles)
-          role: () {
-            final window = probeTimeoutsFor(role);
-            return probe(
-                  urls[role]!,
-                  auth,
-                  connect: window.connect,
-                  receive: window.receive,
-                )
-                // A black hole answers neither connect nor receive timeout.
-                .timeout(window.receive)
-                .onError<Object>((_, _) => false);
-          }(),
-      };
+      final answers = {for (final role in roles) role: ask(role)};
       for (final role in roles) {
-        if (await answers[role]!) return role;
+        final shown = await answers[role];
+        if (shown != null) return (role, shown);
       }
       return null;
     }
 
-    final winner =
+    final found =
         await firstReachable(first) ??
         await firstReachable(
           order.where((role) => !first.contains(role)).toList(),
         );
+    final winner = found?.$1;
 
     final current = ref.mounted
         ? ref.read(serverTransportConfigProvider)
@@ -472,6 +512,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     if (winner == null) {
       throw const SubsonicConnectionException('No server address answered.');
     }
+    if (winner == primary &&
+        canIdentifyServer(found!.$2) &&
+        found.$2 != stored) {
+      unawaited(_rememberFingerprint(found.$2));
+    }
     if (winner != active) {
       ref.read(activeServerAddressProvider.notifier).use(winner);
       _lastSwitchAt = now;
@@ -479,6 +524,27 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       ref.read(subsonicApiProvider);
     }
     return true;
+  }
+
+  Future<void> _rememberFingerprint(ServerFingerprint fingerprint) async {
+    final repository = ref.read(serverConfigRepositoryProvider);
+    try {
+      await repository.saveServerFingerprint(fingerprint);
+    } on Object {
+      // Not stored: the home address stays refused until the next contact.
+      AppLogger.warning('Could not store the server fingerprint.');
+    }
+  }
+
+  /// One more home check after [delay]: a connectivity change (the LAN route
+  /// may not be ready at the event) or the end of the dwell.
+  void _armHomeCheck(Duration delay) {
+    _homeFollowUp?.cancel();
+    _homeFollowUp = Timer(delay, () {
+      _homeFollowUp = null;
+      _homeRecheckDue = true;
+      unawaited(_checkReachability());
+    });
   }
 
   /// While outside is active and home exists, look for home periodically.

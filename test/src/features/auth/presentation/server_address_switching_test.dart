@@ -7,11 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
@@ -19,20 +22,51 @@ const _home = 'http://192.168.1.20:4533';
 const _outside = 'https://music.example.com';
 const _homeMoved = 'http://192.168.1.99:4533';
 
-/// Signed in on the outside address, with the home address as alternate.
-const _two = ServerConfigModel(
+const ServerFingerprint _fp = (
+  type: 'navidrome',
+  serverVersion: '0.53.3',
+  openSubsonic: true,
+);
+
+/// Signed in on the outside address, with the home address as alternate and
+/// the fingerprint the outside address showed at sign-in.
+final _two = ServerConfigModel(
   url: _outside,
   alternateUrl: _home,
   alternateIsInternal: true,
   username: 'alice',
   password: 'secret',
   apiVersion: '1.16.1',
+  capabilitiesJson: withStoredServerFingerprint(null, _fp),
 );
 
 class _Config extends Notifier<AsyncValue<ServerConfigModel?>> {
   @override
   AsyncValue<ServerConfigModel?> build() => const AsyncData(null);
   void set(ServerConfigModel? value) => state = AsyncData(value);
+}
+
+/// Keeps what the controller saves, as the config stream would.
+class _Repository extends Fake implements ServerConfigRepository {
+  _Repository(this.env);
+  final _Env env;
+
+  @override
+  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) async {
+    env.saved.add(fingerprint);
+    final config = env.container.read(_configProvider).asData?.value;
+    if (config == null) return;
+    env.container
+        .read(_configProvider.notifier)
+        .set(
+          config.copyWith(
+            capabilitiesJson: withStoredServerFingerprint(
+              config.capabilitiesJson,
+              fingerprint,
+            ),
+          ),
+        );
+  }
 }
 
 class _Network extends Notifier<NetworkType> {
@@ -80,16 +114,26 @@ class _Env {
           pings++;
           return '1.16.1';
         }),
+        serverConfigRepositoryProvider.overrideWithValue(_Repository(this)),
         serverAddressProbeProvider.overrideWithValue((
           url,
           auth, {
           required connect,
           required receive,
+          expected,
         }) async {
           calls.add(url);
-          if (hang.contains(url)) return Completer<bool>().future;
+          expectations[url] = expected;
+          // Decided when the request goes out, like a real network.
+          final shown = shows[url] ?? (reachable.contains(url) ? _fp : null);
+          if (hang.contains(url)) return Completer<ServerFingerprint?>().future;
           await Future<void>.delayed(delays[url] ?? Duration.zero);
-          return reachable.contains(url);
+          if (shown == null || (expected != null && shown != expected)) {
+            return null;
+          }
+          // Past the envelope check: the real probe would send credentials.
+          credentialed.add(url);
+          return shown;
         }),
         serverAddressClockProvider.overrideWithValue(async.getClock(start).now),
       ],
@@ -104,7 +148,7 @@ class _Env {
         onlineBaseUrls.add(_origin(container.read(subsonicApiProvider)!));
       }
     });
-    container.listen(activeServerAddressProvider, (_, _) {});
+    container.listen(activeServerAddressProvider, (_, next) => roles.add(next));
     container.listen(subsonicApiProvider, (_, _) {});
     async.flushMicrotasks();
   }
@@ -114,6 +158,12 @@ class _Env {
   late final ProviderSubscription<ServerReachabilityState> statusSub;
   final connectivity = <StreamController<List<ConnectivityResult>>>[];
   final reachable = <String>{};
+  // An address answering with another fingerprint than _fp.
+  final shows = <String, ServerFingerprint>{};
+  final expectations = <String, ServerFingerprint?>{};
+  final credentialed = <String>[];
+  final saved = <ServerFingerprint>[];
+  final roles = <ServerAddressRole>[];
   final hang = <String>{};
   final delays = <String, Duration>{};
   final calls = <String>[];
@@ -510,6 +560,288 @@ void main() {
     env.setConfig(null);
     async.elapse(const Duration(minutes: 1));
     expect(async.pendingTimers, isEmpty);
+    env.dispose();
+  });
+
+  group('server verification', () {
+    const foreign = (
+      type: 'gonic',
+      serverVersion: '0.16.4',
+      openSubsonic: true,
+    );
+
+    scenario('a foreign server at the home address gets no credentials', (
+      async,
+    ) {
+      final env = _Env(async)
+        ..reachable.add(_outside)
+        ..shows[_home] = foreign
+        ..signIn(_two);
+      async.elapse(_second);
+      unawaited(env.controller.retryNow());
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.external);
+      expect(env.state.status, ServerReachabilityStatus.online);
+      expect(env.expectations[_home], _fp, reason: 'checked against sign-in');
+      expect(env.credentialed, isNot(contains(_home)));
+      env.dispose();
+    });
+
+    scenario('a same-type server with another version gets no credentials', (
+      async,
+    ) {
+      final env = _Env(async)
+        ..reachable.add(_outside)
+        ..shows[_home] = (
+          type: _fp.type,
+          serverVersion: '9.9.9',
+          openSubsonic: true,
+        )
+        ..signIn(_two);
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.external);
+      expect(env.credentialed, isNot(contains(_home)));
+      env.dispose();
+    });
+
+    scenario('a matching fingerprint switches to home', (async) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two);
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.internal);
+      expect(env.credentialed, contains(_home));
+      env.dispose();
+    });
+
+    scenario('without a stored fingerprint the home address is refused', (
+      async,
+    ) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two.copyWith(capabilitiesJson: null));
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.external);
+      expect(env.calls, isNot(contains(_home)));
+      env.dispose();
+    });
+
+    scenario('contact with the primary address stores the fingerprint, and '
+        'home is then allowed', (async) {
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two.copyWith(capabilitiesJson: null));
+      async.elapse(_second);
+      expect(env.saved, [_fp]);
+      expect(env.role, ServerAddressRole.external);
+      unawaited(env.controller.retryNow());
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.internal);
+      env.dispose();
+    });
+
+    scenario('a changed fingerprint on the primary address is refreshed', (
+      async,
+    ) {
+      const upgraded = (
+        type: 'navidrome',
+        serverVersion: '0.54.0',
+        openSubsonic: true,
+      );
+      final env = _Env(async)
+        ..reachable.addAll({_home, _outside})
+        ..signIn(_two);
+      async.elapse(_second);
+      expect(env.role, ServerAddressRole.internal);
+      env.saved.clear();
+      // The server was upgraded while we were away: home still shows the old
+      // version until the primary address has been seen again.
+      env.shows[_outside] = upgraded;
+      env.hang.add(_home);
+      unawaited(env.controller.retryNow());
+      async.elapse(const Duration(seconds: 5));
+      expect(env.saved, [upgraded]);
+      env.dispose();
+    });
+  });
+
+  scenario('a transport failure while offline starts no check', (async) {
+    final env = _Env(async)..signIn(_two);
+    async.elapse(const Duration(seconds: 4));
+    expect(env.state.status, ServerReachabilityStatus.offline);
+    final failures = env.state.consecutiveFailureCount;
+    env.calls.clear();
+    for (var i = 0; i < 3; i++) {
+      env.controller.onTransportFailure();
+      async.elapse(const Duration(seconds: 6));
+    }
+    expect(env.calls, isEmpty);
+    expect(env.state.consecutiveFailureCount, failures);
+    env.dispose();
+  });
+
+  scenario('a transport failure races both addresses', (async) {
+    final env = _Env(async)
+      ..reachable.addAll({_home, _outside})
+      ..signIn(_two);
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.internal);
+    env.hang.add(_home);
+    env.delays[_outside] = const Duration(milliseconds: 2500);
+    env.controller.onTransportFailure();
+    async.elapse(const Duration(seconds: 4));
+    expect(env.role, ServerAddressRole.external);
+    expect(env.state.status, ServerReachabilityStatus.online);
+    env.dispose();
+  });
+
+  scenario('a transport failure inside the dwell keeps a working active '
+      'address', (async) {
+    final env = _Env(async)
+      ..reachable.add(_outside)
+      ..signIn(_two);
+    async.elapse(_second);
+    env.reachable.add(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.internal);
+    env.reachable.remove(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    // Home is back, outside still works: a stray failure is no reason to move.
+    env.reachable.add(_home);
+    async.elapse(const Duration(seconds: 10));
+    env.controller.onTransportFailure();
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external, reason: 'inside the dwell');
+    env.dispose();
+  });
+
+  scenario('failures inside the window are one check, later ones another', (
+    async,
+  ) {
+    final env = _Env(async)
+      ..reachable.add(_outside)
+      ..signIn(_two);
+    async.elapse(_second);
+    env.calls.clear();
+    env.controller.onTransportFailure();
+    async.elapse(_second);
+    env.controller.onTransportFailure();
+    async.elapse(_second);
+    expect(env.calls.where((url) => url == _outside), hasLength(1));
+    async.elapse(const Duration(seconds: 4));
+    env.controller.onTransportFailure();
+    async.elapse(_second);
+    expect(env.calls.where((url) => url == _outside), hasLength(2));
+    env.dispose();
+  });
+
+  scenario('a home return blocked by the dwell happens when the dwell ends', (
+    async,
+  ) {
+    final env = _Env(async)
+      ..reachable.add(_outside)
+      ..signIn(_two);
+    async.elapse(_second);
+    env.reachable.add(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    env.reachable.remove(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    env.reachable.add(_home);
+    env.networkChanged();
+    async.elapse(const Duration(seconds: 30));
+    expect(env.role, ServerAddressRole.external, reason: 'inside the dwell');
+    // No further trigger: the dwell's end re-arms the check.
+    async.elapse(const Duration(minutes: 2));
+    expect(env.role, ServerAddressRole.internal);
+    env.dispose();
+  });
+
+  scenario('an address edit forgets the last switch', (async) {
+    final env = _Env(async)
+      ..reachable.addAll({_home, _outside})
+      ..signIn(_two);
+    async.elapse(_second);
+    env.reachable.remove(_home);
+    unawaited(env.controller.retryNow());
+    async.elapse(_second);
+    expect(env.role, ServerAddressRole.external);
+    env.reachable.add(_homeMoved);
+    env.setConfig(_two.copyWith(alternateUrl: _homeMoved));
+    async.elapse(_second);
+    expect(
+      env.role,
+      ServerAddressRole.internal,
+      reason:
+          'no dwell for a new '
+          'address',
+    );
+    env.dispose();
+  });
+
+  scenario('a cellular-only check never probes home, even when outside '
+      'fails', (async) {
+    final env = _Env(async, network: NetworkType.cellular)
+      ..reachable.add(_home)
+      ..signIn(_two);
+    async.elapse(const Duration(seconds: 40));
+    expect(env.calls, isNot(contains(_home)));
+    expect(env.state.status, ServerReachabilityStatus.offline);
+    env.dispose();
+  });
+
+  scenario('online is stamped with the injected clock', (async) {
+    final env = _Env(async)
+      ..reachable.add(_outside)
+      ..delays[_outside] = _second
+      ..signIn(_two);
+    async.elapse(const Duration(seconds: 2));
+    expect(env.state.lastOnlineAt, DateTime(2026, 11, 29, 0, 0, 1));
+    env.dispose();
+  });
+
+  scenario('a username change mid-probe writes no role for the old session', (
+    async,
+  ) {
+    final env = _Env(async)
+      ..reachable.addAll({_home, _outside})
+      ..delays[_home] = _second
+      ..signIn(_two);
+    async.elapse(const Duration(milliseconds: 500));
+    env.roles.clear();
+    env.reachable.remove(_home);
+    env.setConfig(_two.copyWith(username: 'bob'));
+    async.elapse(const Duration(seconds: 5));
+    expect(env.roles, isNot(contains(ServerAddressRole.internal)));
+    expect(env.role, ServerAddressRole.external);
+    env.dispose();
+  });
+
+  scenario('the periodic home check waits for a visible or playing app', (
+    async,
+  ) {
+    final env = _Env(async)
+      ..reachable.add(_outside)
+      ..signIn(_two);
+    async.elapse(_second);
+    env.container
+        .read(librarySyncForegroundProvider.notifier)
+        .setForeground(false);
+    env.reachable.add(_home);
+    env.calls.clear();
+    async.elapse(const Duration(minutes: 5));
+    expect(env.calls, isNot(contains(_home)));
+    expect(env.role, ServerAddressRole.external);
+    env.container
+        .read(librarySyncForegroundProvider.notifier)
+        .setForeground(true);
+    async.elapse(const Duration(minutes: 5));
+    expect(env.role, ServerAddressRole.internal);
     env.dispose();
   });
 }

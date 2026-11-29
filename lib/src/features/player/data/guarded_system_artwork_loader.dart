@@ -12,17 +12,12 @@ class GuardedSystemArtworkLoader {
     required this._readPolicy,
     required this._readServerHosts,
     this.artworkRecorder,
-    this.rebaseOnActiveAddress,
   });
 
   final BaseCacheManager Function() _readCacheManager;
   final IntegrationPolicy Function() _readPolicy;
   final Set<String> Function() _readServerHosts;
   final ArtworkCallRecorder? artworkRecorder;
-
-  /// Moves a server cover URI minted on the other address onto the active
-  /// one; any other URI comes back unchanged.
-  final Uri Function(Uri uri)? rebaseOnActiveAddress;
 
   bool _isRadio(MediaItem item) =>
       item.extras?['isRadio'] == true || item.id.startsWith('radio:');
@@ -54,13 +49,10 @@ class GuardedSystemArtworkLoader {
     if (!(artworkRecorder?.checkAllowed(uri, allowed: allowed) ?? allowed)) {
       return null;
     }
-    final url = uri.toString();
-    // The cache key stays on the queued URI, so a host switch does not
-    // duplicate the file; only the download moves to the active address.
-    final fetchUrl = (rebaseOnActiveAddress?.call(uri) ?? uri).toString();
+    final url = item.artUri!.toString();
     final feature = _isRadio(item) ? IntegrationFeature.radioNowPlaying : null;
     final file = await _readCacheManager().getSingleFile(
-      fetchUrl,
+      url,
       key: feature == null ? url : coverArtFeatureCacheKey(feature.key, url),
       headers: feature == null
           ? const <String, String>{}
