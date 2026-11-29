@@ -2,14 +2,51 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
+import 'package:navis/src/features/auth/data/server_address_probe.dart';
+import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/run_outside_widget_build.dart';
 
 typedef PingServer = Future<String> Function();
+
+typedef ServerAddressProbe = Future<bool> Function(
+  String url,
+  SubsonicAuthConfig auth, {
+  required Duration connect,
+  required Duration receive,
+});
+
+final serverAddressProbeProvider = Provider<ServerAddressProbe>(
+  (_) => probeServerAddress,
+);
+final serverAddressDwellProvider = Provider<Duration>(
+  (_) => const Duration(minutes: 2),
+);
+final serverAddressClockProvider = Provider<DateTime Function()>(
+  (_) => DateTime.now,
+);
+
+/// How often a session on the outside address looks for home again.
+final serverAddressHomeRecheckIntervalProvider = Provider<Duration>(
+  (_) => const Duration(minutes: 5),
+);
+
+/// One more home check after a connectivity change: the LAN route may not be
+/// ready when the event fires.
+final serverAddressHomeFollowUpDelayProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 15),
+);
+
+/// A burst of failing requests is one reachability check per this window.
+const _transportFailureWindow = Duration(seconds: 5);
 
 final reachabilityRetryIntervalProvider = Provider<Duration>((ref) {
   return const Duration(seconds: 30);
@@ -39,7 +76,15 @@ final serverReachabilityControllerProvider =
 class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   final _configGate = DeferredListenerGate();
   Timer? _retryTimer;
+  Timer? _homeTimer;
+  Timer? _homeFollowUp;
   bool _isChecking = false;
+  // Set by every trigger that asks "is home back?"; consumed when a check
+  // evaluates it, so a trigger that joins a running check is not lost.
+  bool _homeRecheckDue = false;
+  DateTime? _lastSwitchAt;
+  DateTime? _lastTransportCheckAt;
+  String? _addressFingerprint;
   bool _pendingCheck = false;
   bool _hasUnconfirmedFailure = false;
   Future<void>? _inFlightCheck;
@@ -48,13 +93,16 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
 
   @override
   ServerReachabilityState build() {
-    ref.onDispose(_cancelRetryTimer);
+    ref.onDispose(_cancelTimers);
 
     final configState = ref.read(serverConfigStateProvider).asData?.value;
     _hasAuthenticatedSession = configState != null;
     _sessionFingerprint = configState == null
         ? null
         : _toSessionFingerprint(configState);
+    _addressFingerprint = configState == null
+        ? null
+        : _toAddressFingerprint(configState);
 
     if (_hasAuthenticatedSession) {
       unawaited(Future<void>.microtask(_checkReachability));
@@ -90,6 +138,17 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
         return;
       }
       unawaited(retryNow());
+      if (_hasAlternate) {
+        _homeFollowUp?.cancel();
+        _homeFollowUp = Timer(
+          ref.read(serverAddressHomeFollowUpDelayProvider),
+          () {
+            _homeFollowUp = null;
+            _homeRecheckDue = true;
+            unawaited(_checkReachability());
+          },
+        );
+      }
     });
 
     return const ServerReachabilityState(
@@ -107,7 +166,10 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _hasAuthenticatedSession = false;
       _hasUnconfirmedFailure = false;
       _sessionFingerprint = null;
-      _cancelRetryTimer();
+      _addressFingerprint = null;
+      _homeRecheckDue = false;
+      _lastSwitchAt = null;
+      _cancelTimers();
       state = const ServerReachabilityState(
         status: ServerReachabilityStatus.checking,
       );
@@ -115,21 +177,44 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     }
 
     final fingerprint = _toSessionFingerprint(config);
+    final addresses = _toAddressFingerprint(config);
     if (_sessionFingerprint == fingerprint) {
+      // Saving a second address (or editing it) changes no sign-in detail but
+      // must be probed now.
+      if (_addressFingerprint != addresses) {
+        _addressFingerprint = addresses;
+        _homeRecheckDue = true;
+        unawaited(
+          Future<void>.microtask(() {
+            _syncHomeTimer();
+            return retryNow();
+          }),
+        );
+      }
       return;
     }
 
+    _addressFingerprint = addresses;
+    _lastSwitchAt = null;
+    _homeRecheckDue = false;
     _hasAuthenticatedSession = true;
     _hasUnconfirmedFailure = false;
     _sessionFingerprint = fingerprint;
-    _cancelRetryTimer();
+    _cancelTimers();
     state = state.copyWith(
       status: ServerReachabilityStatus.checking,
       consecutiveFailureCount: 0,
       showRetryBanner: true,
       clearErrorMessage: true,
     );
-    unawaited(_checkReachability());
+    // The transport config and the active address are derived providers that
+    // follow this listener in the same notification pass; with a second
+    // address on either side of the change, check once they have caught up.
+    if (_hasAlternate || config.alternateUrl != null) {
+      unawaited(Future<void>.microtask(_checkReachability));
+    } else {
+      unawaited(_checkReachability());
+    }
   }
 
   /// Checks the server now, for example from the offline banner's Retry.
@@ -138,8 +223,25 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   /// ping. The status stays as it is until the check finishes, so the
   /// offline banner stays up while it runs.
   Future<void> retryNow() {
+    if (_hasAlternate) _homeRecheckDue = true;
     return _inFlightCheck ?? _checkReachability();
   }
+
+  /// The active client failed to connect. With a second address that may
+  /// mean the network changed under us, so check now (joining a running
+  /// check); a burst of failures counts once per [_transportFailureWindow].
+  /// A single address has nothing to switch to: no extra check.
+  void onTransportFailure() {
+    if (!ref.mounted || !_hasAuthenticatedSession || !_hasAlternate) return;
+    final now = ref.read(serverAddressClockProvider)();
+    final last = _lastTransportCheckAt;
+    if (last != null && now.difference(last) < _transportFailureWindow) return;
+    _lastTransportCheckAt = now;
+    unawaited(_inFlightCheck ?? _checkReachability());
+  }
+
+  bool get _hasAlternate =>
+      ref.read(serverTransportConfigProvider)?.alternateUrl != null;
 
   Future<void> _checkReachability() async {
     if (!ref.mounted || !_hasAuthenticatedSession) {
@@ -150,11 +252,15 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       return;
     }
 
+    // With a second address the check probes the addresses themselves (a
+    // dead home address must fail in seconds, not through the client's 15 s
+    // connect timeout and retry); the client only follows the chosen role.
+    final alternateConfig = _alternateConfig;
     var ping = ref.read(pingServerProvider);
     if (!_hasAuthenticatedSession) {
       return;
     }
-    if (ping == null) {
+    if (alternateConfig == null && ping == null) {
       // No client for the session yet: nothing has been tried, so this is
       // not "unreachable". The pingServerProvider listener checks once the
       // client exists.
@@ -173,36 +279,30 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     final check = Completer<void>();
     _inFlightCheck = check.future;
     try {
-      try {
-        await ping();
-      } on Object {
-        if (!ref.mounted || sessionFingerprint != _sessionFingerprint) return;
-        final currentPing = ref.read(pingServerProvider);
-        if (ping == currentPing) rethrow;
-        // A retired client's failure says nothing about the current connection.
-        if (currentPing == null) return;
-        ping = currentPing;
-        await ping();
+      if (alternateConfig != null) {
+        if (!await _checkAddresses(alternateConfig, sessionFingerprint)) return;
+      } else {
+        try {
+          await ping!();
+        } on Object {
+          if (!ref.mounted || sessionFingerprint != _sessionFingerprint) return;
+          final currentPing = ref.read(pingServerProvider);
+          if (ping == currentPing) rethrow;
+          // A retired client's failure says nothing about the current connection.
+          if (currentPing == null) return;
+          ping = currentPing;
+          await ping();
+        }
+        if (!ref.mounted || sessionFingerprint != _sessionFingerprint) {
+          return;
+        }
       }
-      if (!ref.mounted || sessionFingerprint != _sessionFingerprint) {
-        return;
-      }
-      _hasUnconfirmedFailure = false;
-      final now = DateTime.now();
-      state = state.copyWith(
-        status: ServerReachabilityStatus.online,
-        lastCheckedAt: now,
-        lastOnlineAt: now,
-        consecutiveFailureCount: 0,
-        showRetryBanner: true,
-        clearErrorMessage: true,
-      );
-      _cancelRetryTimer();
+      _publishOnline();
     } on Object catch (error) {
       if (!ref.mounted || sessionFingerprint != _sessionFingerprint) {
         return;
       }
-      if (ping != ref.read(pingServerProvider)) {
+      if (alternateConfig == null && ping != ref.read(pingServerProvider)) {
         // Bound immediate replacement recovery to one follow-up per check.
         _scheduleQuickRetryTimer();
         return;
@@ -233,6 +333,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _isChecking = false;
       _inFlightCheck = null;
       check.complete();
+      // A home re-check requested while this check ran has not been served.
+      if (_homeRecheckDue && _hasAlternate) _pendingCheck = true;
       if (_pendingCheck && ref.mounted) {
         _pendingCheck = false;
         unawaited(_checkReachability());
@@ -240,8 +342,178 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     }
   }
 
+  void _publishOnline() {
+    _hasUnconfirmedFailure = false;
+    final now = DateTime.now();
+    state = state.copyWith(
+      status: ServerReachabilityStatus.online,
+      lastCheckedAt: now,
+      lastOnlineAt: now,
+      consecutiveFailureCount: 0,
+      showRetryBanner: true,
+      clearErrorMessage: true,
+    );
+    _cancelRetryTimer();
+    // A single-address config (an alternate was just removed) has no home
+    // timer; outside-active with a home address needs one.
+    _syncHomeTimer();
+  }
+
+  /// Cellular without a VPN: the home address cannot answer.
+  bool get _isCellularOnly =>
+      ref.read(networkTypeProvider) == NetworkType.cellular &&
+      !(ref
+              .read(connectivityProvider)
+              .asData
+              ?.value
+              .contains(ConnectivityResult.vpn) ??
+          false);
+
+  /// The transport config, when the session has a second address.
+  ServerConfigModel? get _alternateConfig {
+    final config = ref.read(serverTransportConfigProvider);
+    return config?.alternateUrl == null ? null : config;
+  }
+
+  /// Finds the address to use and, if it is not the active one, switches to
+  /// it before the caller publishes `online` (playback recovery keys on that
+  /// publication and must find the client already on the new address).
+  /// Returns false when the result is stale (session or addresses changed
+  /// while probing; a new check is queued); throws when no address answers.
+  ///
+  /// Probes start together and the most preferred answer wins, so a home
+  /// address that black-holes costs its own window (3 s), not a serial 3 s
+  /// plus the outside probe. Failover is immediate; only the voluntary move
+  /// from outside back to home waits out the dwell.
+  Future<bool> _checkAddresses(
+    ServerConfigModel config,
+    String? sessionFingerprint,
+  ) async {
+    final active = ref.read(activeServerAddressProvider);
+    final networkType = ref.read(networkTypeProvider);
+    final cellularOnly = _isCellularOnly;
+    final order = addressOrder(config, networkType, vpn: !cellularOnly);
+    final homeDue = _homeRecheckDue;
+    _homeRecheckDue = false;
+    final now = ref.read(serverAddressClockProvider)();
+    final lastSwitch = _lastSwitchAt;
+    final dwellElapsed =
+        lastSwitch == null ||
+        now.difference(lastSwitch) >= ref.read(serverAddressDwellProvider);
+
+    // Which addresses to ask first (all at once, best answer wins). A trigger
+    // that says "the network may have changed" (homeDue) also races the
+    // other address while home is active: resuming after leaving home must
+    // not wait out home's window and then the outside probe, one after the
+    // other, inside the 5 s reconcile budget.
+    final List<ServerAddressRole> first;
+    if (cellularOnly) {
+      first = [order.first];
+    } else if (state.status != ServerReachabilityStatus.online ||
+        !order.contains(active) ||
+        (homeDue && (active == ServerAddressRole.internal || dwellElapsed))) {
+      first = order;
+    } else {
+      first = [active];
+    }
+
+    final urls = {for (final role in order) role: urlFor(config, role)};
+    final auth = SubsonicAuthConfig(
+      username: config.username,
+      password: config.password,
+      apiVersion: config.apiVersion,
+      authType: config.useLegacyAuth
+          ? SubsonicAuthType.legacyPassword
+          : SubsonicAuthType.token,
+    );
+    final probe = ref.read(serverAddressProbeProvider);
+    Future<ServerAddressRole?> firstReachable(
+      List<ServerAddressRole> roles,
+    ) async {
+      final answers = {
+        for (final role in roles)
+          role: () {
+            final window = probeTimeoutsFor(role);
+            return probe(
+                  urls[role]!,
+                  auth,
+                  connect: window.connect,
+                  receive: window.receive,
+                )
+                // A black hole answers neither connect nor receive timeout.
+                .timeout(window.receive)
+                .onError<Object>((_, _) => false);
+          }(),
+      };
+      for (final role in roles) {
+        if (await answers[role]!) return role;
+      }
+      return null;
+    }
+
+    final winner =
+        await firstReachable(first) ??
+        await firstReachable(
+          order.where((role) => !first.contains(role)).toList(),
+        );
+
+    final current = ref.mounted
+        ? ref.read(serverTransportConfigProvider)
+        : null;
+    if (!ref.mounted ||
+        sessionFingerprint != _sessionFingerprint ||
+        current == null ||
+        (winner != null && urlFor(current, winner) != urls[winner])) {
+      // The session or an address changed meanwhile: this answer is about a
+      // different server or address. Ask again with the current config.
+      _pendingCheck = true;
+      return false;
+    }
+    if (winner == null) {
+      throw const SubsonicConnectionException('No server address answered.');
+    }
+    if (winner != active) {
+      ref.read(activeServerAddressProvider.notifier).use(winner);
+      _lastSwitchAt = now;
+      // Rebuild the client on the new address now, not at its next reader.
+      ref.read(subsonicApiProvider);
+    }
+    return true;
+  }
+
+  /// While outside is active and home exists, look for home periodically.
+  /// Cellular-only links cannot reach home; a backgrounded app that is not
+  /// playing has nobody to benefit.
+  void _syncHomeTimer() {
+    final wanted =
+        _hasAuthenticatedSession &&
+        _hasAlternate &&
+        ref.read(activeServerAddressProvider) == ServerAddressRole.external;
+    if (!wanted) {
+      _homeTimer?.cancel();
+      _homeTimer = null;
+      return;
+    }
+    _homeTimer ??= Timer.periodic(
+      ref.read(serverAddressHomeRecheckIntervalProvider),
+      (_) {
+        final visible =
+            ref.read(librarySyncForegroundProvider) ||
+            (ref.read(audioHandlerProvider)?.snapshot.defersBackgroundSync ??
+                false);
+        if (_isCellularOnly || !visible) return;
+        _homeRecheckDue = true;
+        unawaited(_checkReachability());
+      },
+    );
+  }
+
   String _toSessionFingerprint(ServerConfigModel config) {
     return '${config.url}|${config.username}|${config.apiVersion}|${config.useLegacyAuth}';
+  }
+
+  String _toAddressFingerprint(ServerConfigModel config) {
+    return '${config.alternateUrl}|${config.alternateIsInternal}';
   }
 
   void _scheduleQuickRetryTimer() {
@@ -266,6 +538,14 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   void _cancelRetryTimer() {
     _retryTimer?.cancel();
     _retryTimer = null;
+  }
+
+  void _cancelTimers() {
+    _cancelRetryTimer();
+    _homeTimer?.cancel();
+    _homeTimer = null;
+    _homeFollowUp?.cancel();
+    _homeFollowUp = null;
   }
 
   bool _shouldShowRetryBanner(int consecutiveFailureCount) {

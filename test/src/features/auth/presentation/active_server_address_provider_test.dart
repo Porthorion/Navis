@@ -153,6 +153,62 @@ void main() {
     },
   );
 
+  test('a verified address survives network flips and credential edits', () {
+    final container = containerFor(_two);
+    container.listen(subsonicApiProvider, (_, _) {});
+    container
+        .read(activeServerAddressProvider.notifier)
+        .use(ServerAddressRole.internal);
+    container.read(network.notifier).set(NetworkType.cellular);
+    container.read(network.notifier).set(NetworkType.wifi);
+    container
+        .read(config.notifier)
+        .set(_two.copyWith(password: 'changed', apiVersion: '1.15.0'));
+    expect(
+      container.read(activeServerAddressProvider),
+      ServerAddressRole.internal,
+    );
+    expect(
+      origin(container.read(subsonicApiProvider)!),
+      'http://192.168.1.20:4533',
+    );
+    // Another account does start over on the signed-in address.
+    container.read(config.notifier).set(_two.copyWith(username: 'bob'));
+    expect(
+      container.read(activeServerAddressProvider),
+      ServerAddressRole.external,
+    );
+  });
+
+  test('the client reports connection failures to the reachability check', () {
+    final probed = <String>[];
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final container = ProviderContainer(
+      overrides: [
+        navisDatabaseProvider.overrideWithValue(database),
+        networkTypeProvider.overrideWith((ref) => ref.watch(network)),
+        serverConfigStateProvider.overrideWith((ref) => ref.watch(config)),
+        serverAddressProbeProvider.overrideWithValue((
+          url,
+          auth, {
+          required connect,
+          required receive,
+        }) async {
+          probed.add(url);
+          return true;
+        }),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(config.notifier).set(_two);
+    container.listen(serverReachabilityControllerProvider, (_, _) {});
+    final client = container.read(subsonicApiProvider)!;
+    expect(client.onTransportFailure, isNotNull);
+    client.onTransportFailure!();
+    expect(probed, isNotEmpty);
+  });
+
   test('legacy auth is refused on an active remote http address', () {
     final container = containerFor(_two.copyWith(useLegacyAuth: true));
     container.listen(subsonicApiProvider, (_, _) {});

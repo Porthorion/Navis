@@ -899,6 +899,16 @@ final subsonicApiProvider = Provider<SubsonicApiClient?>((ref) {
     // A host switch must never change the session identity.
     identityUrl: connection.url,
     serverUrls: connection.serverUrls,
+    // Looked up when it fires, never watched: this provider must not depend
+    // on the controller (pingServerProvider watches this one). Through the
+    // container, because Ref.read refuses a provider that depends on this one.
+    onTransportFailure: () {
+      if (ref.mounted) {
+        ref.container
+            .read(serverReachabilityControllerProvider.notifier)
+            .onTransportFailure();
+      }
+    },
     authConfig: SubsonicAuthConfig(
       username: connection.username,
       password: connection.password,
@@ -1497,6 +1507,9 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
           : const IntegrationPolicy.denyAll(),
       readServerHosts: () =>
           ref.mounted ? ref.read(serverHostsProvider) : const {},
+      rebaseOnActiveAddress: (uri) => ref.mounted
+          ? ref.read(subsonicApiProvider)?.authenticateCoverArtUri(uri) ?? uri
+          : uri,
     );
     final handler = await initNavisAudioHandler(
       readLocalizations: () =>
