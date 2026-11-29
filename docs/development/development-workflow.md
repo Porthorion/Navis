@@ -674,7 +674,9 @@ NAVIS_PERF_CREDENTIAL_FILE=build/perf-diagnostics/credentials.json \
   then read `GET /v1/session/server-address` (`hasAlternate`, `activeRole`,
   `switchCount`, `lastSwitchAt`; no URLs). After taking one address down,
   `POST /v1/session/server-address/recheck` with `{"dwellOverrideSeconds": 0}`
-  checks home now instead of waiting out the 2 minute dwell:
+  checks home now instead of waiting out the 2 minute dwell (0 to 86400; the
+  response follows the check). `switchCount` and `lastSwitchAt` reset on
+  sign-out or a session change but survive an address edit:
 
   ```bash
   curl -s -H "Authorization: Bearer $TOKEN" localhost:$PORT/v1/session/server-address

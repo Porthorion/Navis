@@ -4105,9 +4105,10 @@ class SyncDiagnosticsServer {
   Future<void> _recheckServerAddress(HttpRequest request) async {
     final body = await _readJson(request);
     final seconds = body['dwellOverrideSeconds'];
-    if (seconds != null && (seconds is! int || seconds < 0)) {
+    if (seconds != null &&
+        (seconds is! int || seconds < 0 || seconds > 86400)) {
       await _respond(request, HttpStatus.badRequest, <String, Object?>{
-        'error': 'dwellOverrideSeconds must be a non-negative integer',
+        'error': 'dwellOverrideSeconds must be an integer from 0 to 86400',
       });
       return;
     }

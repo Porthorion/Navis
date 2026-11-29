@@ -174,6 +174,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _lastSwitchAt = null;
       _switchCount = 0;
       _lastSwitchReportedAt = null;
+      _dwellOverride = null;
       _cancelTimers();
       state = const ServerReachabilityState(
         status: ServerReachabilityStatus.checking,
@@ -205,6 +206,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _lastSwitchAt = null;
     _switchCount = 0;
     _lastSwitchReportedAt = null;
+    _dwellOverride = null;
     _homeRecheckDue = false;
     _transportFailed = false;
     _hasAuthenticatedSession = true;
@@ -265,9 +267,16 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
 
   /// Looks for home now (diagnostics). [dwell] replaces the dwell for the next
   /// check only, so a test can move back without waiting it out.
-  Future<void> recheckHome({Duration? dwell}) {
-    _dwellOverride = dwell;
-    return retryNow();
+  Future<void> recheckHome({Duration? dwell}) async {
+    // A check already running was started before this request: wait it (and
+    // any follow-up it queued) out, then run one that starts after the request.
+    while (_inFlightCheck != null) {
+      await _inFlightCheck;
+    }
+    // Without an alternate there is no dwell to override, and an unconsumed
+    // value would apply to a later session's first check.
+    _dwellOverride = _hasAlternate ? dwell : null;
+    await retryNow();
   }
 
   bool get _hasAlternate =>

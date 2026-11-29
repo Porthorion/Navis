@@ -2070,6 +2070,10 @@ void main() {
       'dwellOverrideSeconds': 'soon',
     });
     expect(bad.statusCode, HttpStatus.badRequest);
+    final huge = await fixture.post('/v1/session/server-address/recheck', {
+      'dwellOverrideSeconds': 9223372036854775807,
+    });
+    expect(huge.statusCode, HttpStatus.badRequest);
     expect(reachability.dwells, [null, Duration.zero]);
   });
 
