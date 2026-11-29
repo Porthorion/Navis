@@ -436,7 +436,8 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     _transportFailed = false;
     final now = ref.read(serverAddressClockProvider)();
     final lastSwitch = _lastSwitchAt;
-    final Duration dwell = _dwellOverride ?? ref.read(serverAddressDwellProvider);
+    final Duration dwell =
+        _dwellOverride ?? ref.read(serverAddressDwellProvider);
     _dwellOverride = null;
     final dwellElapsed =
         lastSwitch == null || now.difference(lastSwitch) >= dwell;
