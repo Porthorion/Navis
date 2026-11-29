@@ -21,18 +21,22 @@ const _fingerprintKey = 'serverFingerprint';
 const _maxErrorMessage = 200;
 
 ServerFingerprint serverFingerprintFromEnvelope(Map<Object?, Object?> json) {
-  final type = json['type'];
-  final serverVersion = json['serverVersion'];
-  final named = type is String || serverVersion is String;
+  // An empty name names nothing.
+  final type = _nonEmpty(json['type']);
+  final serverVersion = _nonEmpty(json['serverVersion']);
+  final named = type != null || serverVersion != null;
   final version = json['version'];
   return (
-    type: type is String ? type : null,
-    serverVersion: serverVersion is String ? serverVersion : null,
+    type: type,
+    serverVersion: serverVersion,
     openSubsonic: json['openSubsonic'] == true,
     version: !named && version is String && version.isNotEmpty ? version : null,
     error: named ? null : _foldError(json['error']),
   );
 }
+
+String? _nonEmpty(Object? value) =>
+    value is String && value.isNotEmpty ? value : null;
 
 /// "code:message" of an envelope `error` map, compared exactly; null when the
 /// code or message is unusable (no message, empty, over [_maxErrorMessage]).

@@ -593,9 +593,7 @@ void main() {
       expect(find.text('Not reachable from here'), findsNothing);
     });
 
-    testWidgets('a different server reads as unconfirmed, not unreachable', (
-      tester,
-    ) async {
+    testWidgets('a different server says so, not unreachable', (tester) async {
       await pumpAddresses(
         tester,
         twoAddresses,
@@ -604,10 +602,7 @@ void main() {
         },
       );
       await testConnection(tester);
-      expect(
-        find.text('Could not confirm it is the same server'),
-        findsOneWidget,
-      );
+      expect(find.text('A different server answers here'), findsOneWidget);
       expect(find.text('Not reachable from here'), findsNothing);
     });
 

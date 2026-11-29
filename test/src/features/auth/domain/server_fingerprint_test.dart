@@ -59,6 +59,7 @@ void main() {
     ('long message', _octo(message: 'x' * 201)),
     ('missing message', _octo(message: null)),
     ('no error', {'status': 'ok', 'version': '1.16.1'}),
+    ('empty names', {'status': 'ok', 'type': '', 'serverVersion': ''}),
     (
       'no version',
       {
@@ -74,4 +75,15 @@ void main() {
       );
     });
   }
+
+  test('empty names fall back to the weak fingerprint', () {
+    final fingerprint = serverFingerprintFromEnvelope({
+      ..._octo(),
+      'type': '',
+      'serverVersion': '',
+    });
+    expect(fingerprint.type, isNull);
+    expect(fingerprint.error, isNotNull);
+    expect(canIdentifyServer(fingerprint), isTrue);
+  });
 }

@@ -212,7 +212,8 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                               AddressProbeStatus.authFailed =>
                                                 l10n.serverSettingsAddressSignInFailed,
                                               AddressProbeStatus
-                                                  .differentServer ||
+                                                  .differentServer =>
+                                                l10n.serverSettingsAddressDifferentServer,
                                               AddressProbeStatus.unverified =>
                                                 l10n.serverSettingsAddressUnverified,
                                               _ =>

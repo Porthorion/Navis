@@ -322,6 +322,12 @@ abstract class AppLocalizations {
   /// **'Could not confirm it is the same server'**
   String get serverSettingsAddressUnverified;
 
+  /// No description provided for @serverSettingsAddressDifferentServer.
+  ///
+  /// In en, this message translates to:
+  /// **'A different server answers here'**
+  String get serverSettingsAddressDifferentServer;
+
   /// No description provided for @serverSettingsAddSecondAddress.
   ///
   /// In en, this message translates to:
