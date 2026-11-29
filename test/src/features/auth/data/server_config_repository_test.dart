@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show Value;
@@ -10,6 +11,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 
 import '../../../../helpers/test_database.dart';
 
@@ -442,6 +444,31 @@ void main() {
           expect(config.internalUrl, home);
           expect(config.externalUrl, outside);
           expect(config.serverUrls, [outside, home]);
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test(
+        'the server fingerprint joins the capabilities and keeps other keys',
+        () async {
+          await repository.save(
+            twoAddresses.copyWith(
+              capabilitiesJson: '{"extensions":[],"navis":{"a":"b"}}',
+            ),
+          );
+          const fingerprint = (
+            type: 'navidrome',
+            serverVersion: '0.53.3',
+            openSubsonic: true,
+          );
+
+          await repository.saveServerFingerprint(fingerprint);
+
+          final json =
+              (await database.serverDao.getActiveServer())!.capabilities!;
+          expect(storedServerFingerprint(json), fingerprint);
+          expect(jsonDecode(json), containsPair('navis', {'a': 'b'}));
+          expect(jsonDecode(json), contains('extensions'));
         },
         skip: !sqliteAvailable,
       );

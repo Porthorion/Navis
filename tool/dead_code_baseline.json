@@ -83,12 +83,6 @@
       "path": "pubspec.yaml",
       "name": "navis_android_storage",
       "reason": "deliberate: engine-registered Android SAF playback plugin is called via a method channel"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/auth/presentation/active_server_address_provider.dart",
-      "name": "ActiveServerAddress.use",
-      "reason": "Consumed by #847 phase P2b (the reachability controller moves the active address)."
     }
   ],
   "dependencyUses": [

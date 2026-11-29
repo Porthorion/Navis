@@ -526,6 +526,41 @@ conservatively metered. A real `none`/empty connectivity result still resolves
 to offline. A first resolved interface can still replace the initial client;
 the reachability replacement check handles that startup transition.
 
+**Switching between home and outside addresses.** With a second address the
+controller checks the addresses, not the client: `probeServerAddress` (no
+retry, 2 s/3 s home, 5 s/8 s outside, each capped by its receive window so a
+black-holed host costs at most 3 s) through `serverAddressProbeProvider`.
+Probes start together and the most preferred answer wins (home first, outside
+first on cellular without VPN, where only outside is tried before home).
+While online only the active address is probed; if it fails the other is
+tried at once (failover ignores the dwell, no `checking`/offline, no notice).
+While not online (startup, quick retry, 30 s retries) both race. Back to home
+from outside is voluntary: it needs a due home re-check (a sticky flag set by
+`retryNow`, i.e. connectivity changes, resume, banner Retry, saving an address;
+by the 5-minute timer; or by the 15 s follow-up after a connectivity change),
+a non-cellular-only link, and `serverAddressDwellProvider` (2 min) since the
+last switch. The 5-minute timer runs only while outside is active, only
+foreground or while playing, and survives with no widget listeners. The
+controller writes the role, then reads `subsonicApiProvider` so the client has
+moved, and only then publishes `online` (playback recovery keys on its fresh
+`lastCheckedAt`). A probe result is dropped when the session or the probed
+address changed meanwhile (a new check is queued). `onTransportFailure` of the
+active client triggers one check per 5 s (second address only), only while
+online, and then races both addresses (the active one preferred inside the
+dwell). A single address keeps the original ping-based path unchanged.
+
+A LAN address may be someone else's network, so the primary address (`url`)
+defines the server: its unauthenticated envelope's `type`, `serverVersion` and
+`openSubsonic` are stored as `serverFingerprint` inside the server row's
+`capabilities` JSON (no schema column) and refreshed on every successful probe
+of the primary address. The other address gets credentials only when its
+unauthenticated envelope equals that fingerprint on all three fields; a
+mismatch, or no stored fingerprint, makes it unreachable for the check (the
+safe direction: stay on or fall back to the primary). Known limits: a
+same-type, same-version server on a foreign network, and a deliberate
+spoofer, still pass; a server upgraded while only the second address is
+reachable is refused until the primary has been seen again.
+
 Streaming is gated by `canStreamProvider` (`resolveCanStream`), not by `networkTypeProvider` alone:
 a song may stream when the device reads connected or the server's last probe
 was online, so a stale platform `none` cannot refuse songs the server can
@@ -732,14 +767,15 @@ address cannot carry user-info and must differ from the first
 `SubsonicApiClient.identityUrl` keeps `connectionIdentity` stable when the base
 URL switches between the two addresses.
 
-Address resolution is plumbing only (the switching state machine and UI come
-later). `ServerAddressRole` (`internal`/`external`), `addressOrder` (home
+`ServerAddressRole` (`internal`/`external`), `addressOrder` (home
 first; outside first on cellular without a VPN; a remote `http` address is
 skipped under legacy auth) and `urlFor` (`features/auth/domain/server_address.dart`)
 are pure. `activeServerAddressProvider` holds the active role as runtime state,
 seeded to the primary address (`primaryRole`, the one signed in with) when the
-session or its addresses change, so credentials never reach an unprobed LAN
-address; only `use` moves it (the reachability controller, P2b); `subsonicApiProvider` watches it and the
+session, username or either address changes (`serverSessionKeyProvider`; never
+on network flips, a password or API-version edit), so credentials never reach
+an unprobed LAN address; only `use` moves it (the reachability controller,
+below); `subsonicApiProvider` watches it and the
 reduced `serverTransportConfigProvider`, builds the client on `urlFor`, and
 returns no client when legacy auth would go to a remote `http` address. It must
 not watch the reachability controller (`pingServerProvider` watches it).

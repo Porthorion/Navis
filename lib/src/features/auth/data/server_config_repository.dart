@@ -6,6 +6,7 @@ import 'package:navis/src/database/daos/server_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/domain/server_identity_url.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
@@ -255,6 +256,24 @@ class ServerConfigRepository {
 
   Future<void> updateCapabilitiesJson(String? value) {
     return _serverDao.updateCapabilities(value);
+  }
+
+  /// Records what the primary address identified itself as, inside the
+  /// capabilities JSON (other keys kept), so a second address can be checked
+  /// against it before it receives credentials.
+  Future<void> saveServerFingerprint(ServerFingerprint fingerprint) {
+    return _serverDao.transaction(() async {
+      final row = await _serverDao.getActiveServer();
+      if (row == null) return;
+      await _serverDao.updateRetainedServer(
+        row.id,
+        ServerConfigTableCompanion(
+          capabilities: Value(
+            withStoredServerFingerprint(row.capabilities, fingerprint),
+          ),
+        ),
+      );
+    });
   }
 
   Future<ServerConfigModel?> _mapRowToModel(ServerConfigTableData? row) async {
