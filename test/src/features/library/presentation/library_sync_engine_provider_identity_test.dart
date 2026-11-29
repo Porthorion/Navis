@@ -10,6 +10,7 @@ import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/active_server_address_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -53,9 +54,10 @@ ServerConfigModel _config({
   apiVersion: '1.16.1',
 );
 
-Future<HttpServer> _serve() async {
+Future<HttpServer> _serve([List<String>? hits]) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   server.listen((request) {
+    hits?.add(request.uri.path);
     request.response.headers.contentType = ContentType.json;
     request.response.write(
       jsonEncode({
@@ -168,6 +170,80 @@ void main() {
       expect(await api.getArtists(), isEmpty);
     });
   }
+
+  // Through the provider's own readers (the production wiring): the engine
+  // is built once, and each request must read the live client and network type
+  // from the container, not a value captured when the engine was created.
+  group('provider wiring (#872)', () {
+    late List<String> outsideHits;
+    late List<String> homeHits;
+
+    Future<void> serveBoth() async {
+      outsideHits = [];
+      homeHits = [];
+      final outside = await _serve(outsideHits);
+      final home = await _serve(homeHits);
+      addTearDown(() => outside.close(force: true));
+      addTearDown(() => home.close(force: true));
+      config.set(
+        _config(url: 'http://127.0.0.1:${outside.port}')
+            .copyWith(alternateUrl: 'http://127.0.0.1:${home.port}'),
+      );
+    }
+
+    DriftLibrarySyncEngine executorOf(LibrarySyncEngine? engine) =>
+        (engine! as AdaptiveLibrarySyncCoordinator).driftExecutor!;
+
+    test(
+      'the next request goes to the new address, not the first client',
+      () async {
+        await serveBoth();
+        final engine = container.read(librarySyncEngineProvider);
+        await executorOf(engine).observeServerScan(1);
+        expect(outsideHits, isNotEmpty);
+        expect(homeHits, isEmpty);
+
+        container
+            .read(activeServerAddressProvider.notifier)
+            .use(ServerAddressRole.internal);
+        expect(container.read(librarySyncEngineProvider), same(engine));
+        final outsideBefore = outsideHits.length;
+        await executorOf(engine).observeServerScan(1);
+
+        expect(homeHits, isNotEmpty);
+        expect(outsideHits.length, outsideBefore);
+      },
+    );
+
+    test('the engine reads the container network type at each use', () async {
+      final engine = container.read(librarySyncEngineProvider);
+      expect(executorOf(engine).networkType, NetworkType.wifi);
+      container.read(_networkProvider.notifier).set(NetworkType.cellular);
+      expect(container.read(librarySyncEngineProvider), same(engine));
+      expect(executorOf(engine).networkType, NetworkType.cellular);
+    });
+
+    test('an engine retired by an account change never uses the new '
+        "account's client or network", () async {
+      await serveBoth();
+      final retired = container.read(librarySyncEngineProvider);
+      config.set(
+        container.read(_configProvider).requireValue!.copyWith(username: 'bob'),
+      );
+      final current = container.read(librarySyncEngineProvider);
+      expect(current, isNot(same(retired)));
+      final hitsBefore = outsideHits.length;
+
+      await executorOf(retired).observeServerScan(1);
+
+      expect(outsideHits.length, hitsBefore);
+      expect(homeHits, isEmpty);
+      expect(executorOf(retired).networkType, NetworkType.other);
+      // The new engine, same server, does reach it.
+      await executorOf(current).observeServerScan(1);
+      expect(outsideHits.length, greaterThan(hitsBefore));
+    });
+  });
 
   test('the engine follows the live network type without a rebuild', () {
     // The engine now outlives network changes, so its hydration and metering

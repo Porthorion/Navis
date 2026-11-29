@@ -179,8 +179,10 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
   bool _cancelled = false;
 
   Future<T> _withCancelToken<T>(
-    Future<T> Function(SubsonicApiClient api, CancelToken cancelToken) request,
-  ) async {
+    Future<T> Function(SubsonicApiClient api, CancelToken cancelToken)
+    request, {
+    bool disableRetry = false,
+  }) async {
     // Dio attaches listeners that retain responses until the token is released.
     final cancelToken = CancelToken();
     if (_cancelled) {
@@ -199,7 +201,9 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
         // switch): sync calls are reads, so repeat once on the new client.
         // A cancelled run raises the same exception and must stay cancelled.
         final current = _readClient();
-        if (current == null ||
+        // disableRetry (the hard probe) promises no engine or HTTP retries.
+        if (disableRetry ||
+            current == null ||
             identical(current, api) ||
             _cancelled ||
             cancelToken.isCancelled) {
@@ -341,6 +345,7 @@ class SubsonicLibrarySyncApi implements LibrarySyncApi {
       cancelToken: cancelToken,
       disableRetry: disableRetry,
     ),
+    disableRetry: disableRetry,
   );
 
   @override

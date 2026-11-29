@@ -289,6 +289,18 @@ void main() {
       expect(adapterB.requestCount, 0);
     });
 
+    test('disableRetry (the hard getIndexes probe) is never repeated on the '
+        'new client', () async {
+      adapterA.beforeResponse = () async => live = clientB;
+      adapterA.failConnection = true;
+      await expectLater(
+        syncApi.getIndexes(disableRetry: true),
+        throwsA(isA<SubsonicConnectionException>()),
+      );
+      expect(adapterA.requestCount, 1);
+      expect(adapterB.requestCount, 0);
+    });
+
     test('no live client is a transient connection failure', () async {
       live = null;
       await expectLater(

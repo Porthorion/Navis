@@ -56,6 +56,7 @@ void main() {
     bool withHome = true,
     Future<void> Function()? onRecheck,
     Duration cap = const Duration(milliseconds: 100),
+    Duration cooldown = const Duration(seconds: 30),
   }) async {
     log = [];
     final database = createTestDatabase();
@@ -88,6 +89,7 @@ void main() {
         serverConfigStateProvider.overrideWithValue(AsyncData(config)),
         networkTypeProvider.overrideWithValue(network),
         librarySyncHomeCheckCapProvider.overrideWithValue(cap),
+        librarySyncHomeCheckCooldownProvider.overrideWithValue(cooldown),
         serverReachabilityControllerProvider.overrideWith(() => reachability),
         librarySyncEngineProvider.overrideWithValue(
           StubLibrarySyncEngine((request, {onProgress}) async {
@@ -145,6 +147,54 @@ void main() {
     );
     await syncNow(container);
     expect(log.take(2), ['recheck', 'sync']);
+  });
+
+  int rechecks() => log.where((entry) => entry == 'recheck').length;
+
+  test('a home check that stayed outside is not repeated within the '
+      'cooldown', () async {
+    final container = await build_();
+    await syncNow(container);
+    await syncNow(container);
+    expect(rechecks(), 1);
+    expect(log, contains('sync'));
+  });
+
+  test('after the cooldown the home check runs again', () async {
+    final container = await build_(cooldown: const Duration(milliseconds: 50));
+    await syncNow(container);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await syncNow(container);
+    expect(rechecks(), 2);
+  });
+
+  test('concurrent manual syncs share one home check', () async {
+    final release = Completer<void>();
+    final container = await build_(
+      onRecheck: () => release.future,
+      cap: const Duration(seconds: 5),
+    );
+    final notifier = container.read(librarySyncControllerProvider.notifier);
+    final first = notifier.syncNow();
+    final second = notifier.syncNow();
+    await pumpEventQueue();
+    release.complete();
+    await Future.wait([first, second]);
+    expect(rechecks(), 1);
+  });
+
+  test('disposal while waiting for the home check reports cancelled, not '
+      'idle', () async {
+    final container = await build_(
+      onRecheck: () => Completer<void>().future,
+      cap: const Duration(milliseconds: 100),
+    );
+    final pending = container
+        .read(librarySyncControllerProvider.notifier)
+        .syncNow();
+    await pumpEventQueue();
+    container.dispose();
+    expect((await pending).status, LibrarySyncStatus.cancelled);
   });
 
   test('cellular: home is not probed', () async {

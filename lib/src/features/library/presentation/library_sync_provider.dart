@@ -279,6 +279,14 @@ final librarySyncEngineProvider = Provider<LibrarySyncEngine?>((ref) {
   );
 });
 
+/// What a sync request reports when the controller was disposed or cancelled
+/// before it could start.
+LibrarySyncState _cancelledState() => LibrarySyncState(
+  status: LibrarySyncStatus.cancelled,
+  stage: LibrarySyncStage.completed,
+  completedAt: DateTime.now(),
+);
+
 final librarySyncControllerProvider =
     NotifierProvider<LibrarySyncController, LibrarySyncState>(
       LibrarySyncController.new,
@@ -288,6 +296,13 @@ final librarySyncControllerProvider =
 /// whatever address is active.
 final librarySyncHomeCheckCapProvider = Provider<Duration>(
   (_) => const Duration(seconds: 3),
+);
+
+/// After a manual-sync home check that stayed outside, further manual syncs
+/// skip the check for this long (a person who taps "Sync now" repeatedly on
+/// a network without home must not wait the cap every time).
+final librarySyncHomeCheckCooldownProvider = Provider<Duration>(
+  (_) => const Duration(seconds: 30),
 );
 
 /// Longest a pull to refresh waits for the sync to report running or failed.
@@ -573,7 +588,22 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       ref.read(activeServerAddressProvider) == ServerAddressRole.external &&
       ref.read(networkTypeProvider) == NetworkType.wifi;
 
-  Future<void> _lookForHomeBeforeManualSync() async {
+  Future<void>? _homeCheck;
+  DateTime? _homeMissAt;
+
+  /// Concurrent manual syncs share one check, and a check that stayed outside
+  /// is not repeated within [librarySyncHomeCheckCooldownProvider].
+  Future<void> _lookForHomeBeforeManualSync() {
+    final missAt = _homeMissAt;
+    if (missAt != null &&
+        DateTime.now().difference(missAt) <
+            ref.read(librarySyncHomeCheckCooldownProvider)) {
+      return Future<void>.value();
+    }
+    return _homeCheck ??= _checkHome().whenComplete(() => _homeCheck = null);
+  }
+
+  Future<void> _checkHome() async {
     try {
       await ref
           .read(serverReachabilityControllerProvider.notifier)
@@ -583,6 +613,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       // Timed out or failed: the sync still runs on the active address.
       AppLogger.info('Home check before manual sync did not finish: $error');
     }
+    if (!ref.mounted) return;
+    _homeMissAt =
+        ref.read(activeServerAddressProvider) == ServerAddressRole.external
+        ? DateTime.now()
+        : null;
   }
 
   Future<LibrarySyncState> syncNow({bool allowMeteredBroadOverride = false}) {
@@ -594,7 +629,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // Every other case starts (and registers its catalog sync) synchronously.
     if (!_shouldLookForHomeFirst) return run();
     return _lookForHomeBeforeManualSync().then(
-      (_) => ref.mounted ? run() : LibrarySyncState.idle(),
+      (_) => ref.mounted ? run() : _cancelledState(),
     );
   }
 
@@ -1647,11 +1682,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final generation = _cancellationGeneration;
     Future<LibrarySyncState> startUnlessCancelled() async {
       if (!ref.mounted || generation != _cancellationGeneration) {
-        return LibrarySyncState(
-          status: LibrarySyncStatus.cancelled,
-          stage: LibrarySyncStage.completed,
-          completedAt: DateTime.now(),
-        );
+        return _cancelledState();
       }
       return await start();
     }
@@ -1688,11 +1719,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final generation = _cancellationGeneration;
     Future<LibrarySyncState> startUnlessCancelled() async {
       if (!ref.mounted || generation != _cancellationGeneration) {
-        return LibrarySyncState(
-          status: LibrarySyncStatus.cancelled,
-          stage: LibrarySyncStage.completed,
-          completedAt: DateTime.now(),
-        );
+        return _cancelledState();
       }
       return await start();
     }
