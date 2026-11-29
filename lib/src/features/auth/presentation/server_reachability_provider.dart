@@ -88,6 +88,10 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   // A request failed to connect: the next check races both addresses.
   bool _transportFailed = false;
   DateTime? _lastSwitchAt;
+  // When the phone last joined a network that can reach home (not cellular
+  // only). A switch before it is moot: the dwell guards against flapping on
+  // one network, and this is a new one.
+  DateTime? _networkJoinedAt;
   // Diagnostics only: unlike _lastSwitchAt (the dwell clock, cleared when the
   // addresses change) these survive until the session ends.
   int _switchCount = 0;
@@ -141,7 +145,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     });
 
     ref.listen<AsyncValue<List<ConnectivityResult>>>(connectivityProvider, (
-      _,
+      previous,
       next,
     ) {
       if (!_hasAuthenticatedSession || next.isLoading) {
@@ -151,7 +155,25 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       // notification pass can still read the previous type (cellular drops
       // home from the probe order). Wait for the derived providers, as the
       // config-change path does.
-      unawaited(Future<void>.microtask(() => ref.mounted ? retryNow() : null));
+      // Only a move onto Wi-Fi or ethernet is a new network; an interface
+      // added or dropped beside a LAN link (VPN, mobile) is the same one.
+      bool onLan(AsyncValue<List<ConnectivityResult>>? value) =>
+          value?.asData?.value.any(
+            (r) =>
+                r == ConnectivityResult.wifi ||
+                r == ConnectivityResult.ethernet,
+          ) ??
+          false;
+      final joinedLan = onLan(next) && !onLan(previous);
+      unawaited(
+        Future<void>.microtask(() {
+          if (!ref.mounted) return null;
+          if (joinedLan && !_isCellularOnly) {
+            _networkJoinedAt = ref.read(serverAddressClockProvider)();
+          }
+          return retryNow();
+        }),
+      );
       if (_hasAlternate) {
         _armHomeCheck(ref.read(serverAddressHomeFollowUpDelayProvider));
       }
@@ -176,6 +198,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
       _homeRecheckDue = false;
       _transportFailed = false;
       _lastSwitchAt = null;
+      _networkJoinedAt = null;
       _switchCount = 0;
       _lastSwitchReportedAt = null;
       _dwellOverride = null;
@@ -196,6 +219,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
         _homeRecheckDue = true;
         // The role reseeds to the primary address: the last switch is moot.
         _lastSwitchAt = null;
+        _networkJoinedAt = null;
         unawaited(
           Future<void>.microtask(() {
             _syncHomeTimer();
@@ -208,6 +232,7 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
 
     _addressFingerprint = addresses;
     _lastSwitchAt = null;
+    _networkJoinedAt = null;
     _switchCount = 0;
     _lastSwitchReportedAt = null;
     _dwellOverride = null;
@@ -430,7 +455,9 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
   /// Probes start together and the most preferred answer wins, so a home
   /// address that black-holes costs its own window (3 s), not a serial 3 s
   /// plus the outside probe. Failover is immediate; only the voluntary move
-  /// from outside back to home waits out the dwell.
+  /// from outside back to home waits out the dwell, and joining a new
+  /// (non-cellular) network skips it: the dwell guards against flapping on one
+  /// network.
   Future<bool> _checkAddresses(
     ServerConfigModel config,
     String? sessionFingerprint,
@@ -452,8 +479,11 @@ class ServerReachabilityController extends Notifier<ServerReachabilityState> {
     final Duration dwell =
         _dwellOverride ?? ref.read(serverAddressDwellProvider);
     _dwellOverride = null;
+    final joinedAt = _networkJoinedAt;
     final dwellElapsed =
-        lastSwitch == null || now.difference(lastSwitch) >= dwell;
+        lastSwitch == null ||
+        (joinedAt != null && joinedAt.isAfter(lastSwitch)) ||
+        now.difference(lastSwitch) >= dwell;
 
     // Which addresses to ask first (all at once, best answer wins). A trigger
     // that says "the network may have changed" (homeDue) also races the
