@@ -551,12 +551,16 @@ dwell). A single address keeps the original ping-based path unchanged.
 
 A LAN address may be someone else's network, so the primary address (`url`)
 defines the server: its unauthenticated envelope's `type`, `serverVersion` and
-`openSubsonic` are stored as `serverFingerprint` inside the server row's
+`openSubsonic` (for a server that names neither type nor version, such as
+Octo-Fiesta, its envelope `version` and `error` code and message instead, the
+weak fingerprint; it tells software families apart, not a spoofer) are stored as `serverFingerprint` inside the server row's
 `capabilities` JSON (no schema column) and refreshed on every successful probe
 of the primary address. The other address gets credentials only when its
-unauthenticated envelope equals that fingerprint on all three fields; a
+unauthenticated envelope equals that fingerprint on every field; a
 mismatch, or no stored fingerprint, makes it unreachable for the check (the
-safe direction: stay on or fall back to the primary). Known limits: a
+safe direction: stay on or fall back to the primary). Settings shows the
+second address as "Could not confirm it is the same server" rather than "Not
+reachable" when it was not contacted or showed another identity. Known limits: a
 same-type, same-version server on a foreign network, and a deliberate
 spoofer, still pass; a server upgraded while only the second address is
 reachable is refused until the primary has been seen again.

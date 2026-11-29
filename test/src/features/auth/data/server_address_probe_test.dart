@@ -40,6 +40,8 @@ const ServerFingerprint _fingerprint = (
   type: 'navidrome',
   serverVersion: '0.53.3',
   openSubsonic: true,
+  version: null,
+  error: null,
 );
 
 Map<String, Object?> _ok({
@@ -88,6 +90,73 @@ void main() {
       expect(queries.last['u'], 'alice');
     },
   );
+
+  // Octo-Fiesta: a bare 401 envelope with no type or serverVersion.
+  Map<String, Object?> octo({
+    String version = '1.16.1',
+    String message = 'Missing authentication parameters',
+  }) => {
+    'status': 'failed',
+    'version': version,
+    'error': {'code': 40, 'message': message},
+  };
+
+  Future<(String, List<Map<String, String>>)> serveOcto({
+    Map<String, Object?>? anonymous,
+  }) => _serve((request, authenticated) {
+    request.response.statusCode = authenticated ? 200 : 401;
+    _envelope(
+      request,
+      authenticated
+          ? {'status': 'ok', 'version': '1.16.1'}
+          : anonymous ?? octo(),
+    );
+  });
+
+  test(
+    'a server that names nothing gets an identifying weak fingerprint',
+    () async {
+      final (url, _) = await serveOcto();
+      final shown = await probe(url);
+      expect(shown, isNotNull);
+      expect(canIdentifyServer(shown!), isTrue);
+      expect(shown.error, '40:Missing authentication parameters');
+      expect(shown.version, '1.16.1');
+    },
+  );
+
+  for (final (name, answer) in [
+    ('message', octo(message: 'Something else')),
+    ('version', octo(version: '1.15.0')),
+  ]) {
+    test('a different weak $name gets no credentials', () async {
+      final (home, _) = await serveOcto();
+      final expected = await probe(home);
+      final (url, queries) = await serveOcto(anonymous: answer);
+      expect(await probe(url, expected: expected), isNull);
+      expect(queries, hasLength(1));
+      expect(queries.single.keys, isNot(contains('t')));
+      expect(queries.single.keys, isNot(contains('u')));
+    });
+  }
+
+  test(
+    'an Octo-like address against an identifiable primary is refused',
+    () async {
+      final (url, queries) = await serveOcto();
+      expect(await probe(url, expected: _fingerprint), isNull);
+      expect(queries, hasLength(1));
+    },
+  );
+
+  test('an anonymous ok with no type stays unidentifiable', () async {
+    final (url, _) = await _serve((request, _) {
+      _envelope(request, {'status': 'ok', 'version': '1.16.1'});
+    });
+    final shown = await probe(url);
+    expect(shown, isNotNull);
+    expect(canIdentifyServer(shown!), isFalse);
+  });
 
   test(
     'an HTML 200 (captive portal) is unreachable and gets no credentials',
