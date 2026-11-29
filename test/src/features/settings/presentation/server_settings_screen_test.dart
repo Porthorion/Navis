@@ -33,6 +33,9 @@ class _FakeServerConnectionService extends ServerConnectionService {
   final checks = <({String url, ServerFingerprint? expected})>[];
   final roles = <ServerAddressRole>[];
 
+  /// What an ok address shows; the identifiable [_fingerprint] by default.
+  ServerFingerprint shown = _fingerprint;
+
   /// Shared with the notifier: order of address checks and fingerprint saves.
   final events = <String>[];
 
@@ -62,7 +65,7 @@ class _FakeServerConnectionService extends ServerConnectionService {
     final status = outcomes[url] ?? AddressProbeStatus.ok;
     return (
       status: status,
-      fingerprint: status == AddressProbeStatus.ok ? _fingerprint : null,
+      fingerprint: status == AddressProbeStatus.ok ? shown : null,
     );
   }
 }
@@ -71,6 +74,8 @@ const _fingerprint = (
   type: 'navidrome',
   serverVersion: '0.55.0',
   openSubsonic: true,
+  version: null,
+  error: null,
 );
 
 class _FakeSignOutService implements SignOutService {
@@ -390,9 +395,11 @@ void main() {
       WidgetTester tester,
       ServerConfigModel config, {
       Map<String, AddressProbeStatus> outcomes = const {},
+      ServerFingerprint? shown,
     }) async {
       final notifier = _TestServerConfigNotifier(config);
       final service = _FakeServerConnectionService()..outcomes = outcomes;
+      if (shown != null) service.shown = shown;
       await tester.pumpWidget(
         _buildTestApp(
           configNotifier: notifier,
@@ -517,9 +524,86 @@ void main() {
       await tester.ensureVisible(find.text('Test Connection'));
       await tester.tap(find.text('Test Connection'));
       await tester.pumpAndSettle();
-      expect(find.text('Not reachable from here'), findsOneWidget);
+      // The second address is not contacted without a primary fingerprint.
+      expect(
+        find.text('Could not confirm it is the same server'),
+        findsOneWidget,
+      );
       expect(find.text('Sign-in failed'), findsOneWidget);
       expect(find.text('Reachable'), findsNothing);
+    });
+
+    testWidgets('an unreachable second address reads Not reachable', (
+      tester,
+    ) async {
+      await pumpAddresses(
+        tester,
+        twoAddresses,
+        outcomes: {'http://192.168.1.20:4533': AddressProbeStatus.unreachable},
+      );
+      await tester.ensureVisible(find.text('Test Connection'));
+      await tester.tap(find.text('Test Connection'));
+      await tester.pumpAndSettle();
+      expect(find.text('Not reachable from here'), findsOneWidget);
+      expect(find.text('Reachable'), findsOneWidget);
+    });
+
+    Future<void> testConnection(WidgetTester tester) async {
+      await tester.ensureVisible(find.text('Test Connection'));
+      await tester.tap(find.text('Test Connection'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a weak-fingerprint primary still verifies the second', (
+      tester,
+    ) async {
+      const weak = (
+        type: null,
+        serverVersion: null,
+        openSubsonic: false,
+        version: '1.16.1',
+        error: '40:Missing authentication parameters',
+      );
+      final h = await pumpAddresses(tester, twoAddresses, shown: weak);
+      await testConnection(tester);
+      expect(h.svc.checks.last, (
+        url: 'http://192.168.1.20:4533',
+        expected: weak,
+      ));
+      expect(h.notifier.savedFingerprint, weak);
+      expect(find.text('Reachable'), findsNWidgets(2));
+    });
+
+    testWidgets('an unidentifiable primary leaves the second unverified, not '
+        'unreachable', (tester) async {
+      const nothing = (
+        type: null,
+        serverVersion: null,
+        openSubsonic: false,
+        version: null,
+        error: null,
+      );
+      final h = await pumpAddresses(tester, twoAddresses, shown: nothing);
+      await testConnection(tester);
+      expect(h.svc.checks.map((c) => c.url), ['https://music.example.com']);
+      expect(
+        find.text('Could not confirm it is the same server'),
+        findsOneWidget,
+      );
+      expect(find.text('Not reachable from here'), findsNothing);
+    });
+
+    testWidgets('a different server says so, not unreachable', (tester) async {
+      await pumpAddresses(
+        tester,
+        twoAddresses,
+        outcomes: {
+          'http://192.168.1.20:4533': AddressProbeStatus.differentServer,
+        },
+      );
+      await testConnection(tester);
+      expect(find.text('A different server answers here'), findsOneWidget);
+      expect(find.text('Not reachable from here'), findsNothing);
     });
 
     testWidgets('adding verifies against the first address and saves', (
@@ -696,6 +780,8 @@ void main() {
         type: 'navidrome',
         serverVersion: '0.54.0',
         openSubsonic: true,
+        version: null,
+        error: null,
       ));
       final h = await pumpAddresses(
         tester,

@@ -35,6 +35,8 @@ const _homeFingerprint = (
   type: 'navidrome',
   serverVersion: '0.55.0',
   openSubsonic: true,
+  version: null,
+  error: null,
 );
 
 class _FakeServerConnectionService extends ServerConnectionService {
@@ -60,6 +62,9 @@ class _FakeServerConnectionService extends ServerConnectionService {
   /// Per-url answer of [checkAddress]; an unlisted url answers ok with
   /// [_homeFingerprint].
   final Map<String, AddressProbeStatus> outcomes;
+
+  /// What an ok address shows; [_homeFingerprint] by default.
+  ServerFingerprint shown = _homeFingerprint;
 
   int callCount = 0;
   final probedUrls = <String>[];
@@ -97,7 +102,7 @@ class _FakeServerConnectionService extends ServerConnectionService {
     final status = outcomes[url] ?? AddressProbeStatus.ok;
     return (
       status: status,
-      fingerprint: status == AddressProbeStatus.ok ? _homeFingerprint : null,
+      fingerprint: status == AddressProbeStatus.ok ? shown : null,
     );
   }
 }
@@ -896,6 +901,35 @@ void main() {
       expect(service.checks.last, (
         url: 'http://192.168.1.20:4533',
         expected: _homeFingerprint,
+      ));
+      await _disposeApp(tester);
+    });
+
+    testWidgets('a server that names nothing still stores its weak '
+        'fingerprint', (tester) async {
+      const weak = (
+        type: null,
+        serverVersion: null,
+        openSubsonic: false,
+        version: '1.16.1',
+        error: '40:Missing authentication parameters',
+      );
+      final service = _FakeServerConnectionService()..shown = weak;
+      final notifier = await pumpLogin(tester, service: service);
+      await fill(
+        tester,
+        first: 'https://music.example.com',
+        second: 'http://192.168.1.20:4533',
+      );
+      await tester.tap(find.text('Connect'));
+      await tester.pumpAndSettle();
+
+      final saved = notifier.savedConfigSnapshot()!;
+      expect(saved.alternateUrl, 'http://192.168.1.20:4533');
+      expect(storedServerFingerprint(saved.capabilitiesJson), weak);
+      expect(service.checks.last, (
+        url: 'http://192.168.1.20:4533',
+        expected: weak,
       ));
       await _disposeApp(tester);
     });

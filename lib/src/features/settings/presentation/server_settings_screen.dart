@@ -211,6 +211,11 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                                                 l10n.serverSettingsAddressReachable,
                                               AddressProbeStatus.authFailed =>
                                                 l10n.serverSettingsAddressSignInFailed,
+                                              AddressProbeStatus
+                                                  .differentServer =>
+                                                l10n.serverSettingsAddressDifferentServer,
+                                              AddressProbeStatus.unverified =>
+                                                l10n.serverSettingsAddressUnverified,
                                               _ =>
                                                 l10n.serverSettingsAddressNotReachable,
                                             },
@@ -515,7 +520,7 @@ _checkAddresses(
   AddressProbeOutcome? second;
   if (secondUrl != null) {
     if (fingerprint == null) {
-      second = (status: AddressProbeStatus.unreachable, fingerprint: null);
+      second = (status: AddressProbeStatus.unverified, fingerprint: null);
     } else {
       second = await ask(secondUrl, secondRole, fingerprint);
     }

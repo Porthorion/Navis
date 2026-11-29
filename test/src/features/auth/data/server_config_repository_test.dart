@@ -460,6 +460,8 @@ void main() {
             type: 'navidrome',
             serverVersion: '0.53.3',
             openSubsonic: true,
+            version: null,
+            error: null,
           );
 
           await repository.saveServerFingerprint(fingerprint);
