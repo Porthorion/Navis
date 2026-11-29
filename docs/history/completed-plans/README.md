@@ -3,7 +3,7 @@
 This folder contains implementation plans whose in-repository work
 has been completed and validated. Any remaining platform or upstream checks are
 recorded in the plan's handoff section; plans with unfinished implementation,
-open blockers, or required follow-up work remain in `docs/plans/`.
+open blockers, or required follow-up work stay in the internal `ops/` folder.
 
 ## Completed plans
 
@@ -45,14 +45,4 @@ open blockers, or required follow-up work remain in `docs/plans/`.
 
 ## Plans retained elsewhere
 
-- Active plans live in `docs/plans/` (moved from the root on 2026-10-13).
-- `Remote_Song_Handling_Plan.md` remains active because cold remote playback
-  work and Android runtime validation are still unresolved.
-- `Sync_Improvement_Plan_1-4-0.md` remains active because its validation
-  section and multiple sync findings still require implementation or evidence.
-- `docs/project/development-plan.md` and `docs/project/progress.md` live in
-  `docs/project/` because they are live backlog and progress trackers with open tasks, rather than completed
-  implementation plans.
-- `Fix_Stale_Cache_Plan.md` and `Fix_Stale_Cache_Execution_Plan.md` remain
-  until the execution plan's open acceptance boxes are checked.
-- `Sync_Audit_Remediation_Plan.md` remains active (status: in progress).
+Plans that are still open, hand-offs, progress trackers and dated audits live in a gitignored `ops/` folder outside version control, not in this repository.

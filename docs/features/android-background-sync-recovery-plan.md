@@ -4,7 +4,6 @@
 certification; the build-time kill switch remains available
 **Owner:** Navis library-sync architecture  
 **Last reviewed:** 2026-08-13
-**Related:** [sync-reliability-recovery-plan.md](sync-reliability-recovery-plan.md)
 
 ## Decision
 

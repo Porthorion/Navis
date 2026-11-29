@@ -120,10 +120,8 @@ Schema 1 contains:
   pointers, base artifact hash and retained artifact hashes;
 - candidate identity after execution and terminal status/exit code.
 
-Ignored files are excluded from candidate identity, and so is exactly one tracked
-path, `docs/project/progress.md` (both its content and its index entry): evidence
-is recorded there after the run, which must not invalidate the run. Any other
-docs/tooling edit, and a commit that changes HEAD, still invalidates the evidence. Existing build outputs and
+Ignored files (including the gitignored `ops/` folder, where evidence is recorded
+after the run) are excluded from candidate identity. Any docs/tooling edit, and a commit that changes HEAD, still invalidates the evidence. Existing build outputs and
 local secrets must remain ignored; do not put an evidence output directory into
 tracked source. Environment values are hashed rather than exposed. Evidence and
 logs remain local diagnostic artifacts, not suitable for public upload without

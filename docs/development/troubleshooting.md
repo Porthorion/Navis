@@ -253,6 +253,12 @@ Use this quick matrix to classify failures:
   - disable equalizer/loudness in `/settings/playback` if device effects remain unavailable.
 4. Local cache proxy policy failure:
 - Symptoms: `Cleartext HTTP traffic ... 127.0.0.1 not permitted`.
+- Background: an `http` server address works on Android because only native
+  code is governed by the policy: Dart's `HttpClient` is not, and every audio
+  source (including `directStream`, offset seeks and radio) reaches ExoPlayer
+  through just_audio's loopback proxy (`useProxyForRequestHeaders`, non-desktop).
+  A cleartext error naming a non-loopback host means a source bypassed the
+  proxy; the policy is deliberately not relaxed (#847).
 - Checks:
   - confirm `/Users/khalifaalzarooni/Documents/forgejo_projects/Navis/android/app/src/main/res/xml/network_security_config.xml` allows loopback only (`127.0.0.1`, `localhost`).
   - confirm `/Users/khalifaalzarooni/Documents/forgejo_projects/Navis/android/app/src/main/AndroidManifest.xml` references that network security config.

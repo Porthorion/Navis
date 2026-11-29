@@ -28,7 +28,7 @@ There is no reason to change database schema 80 solely for a package upgrade.
 - Root major-version dry run resolves successfully and would change 84
   dependencies. It changes five direct constraints, listed below; it does not
   demonstrate builds, tests, native compatibility, or UI correctness.
-- [Complete locked Dart/Cargo inventory](../../audits/dependency-upgrades-2026-09-27.md)
+- Complete locked Dart/Cargo inventory (internal audit, 2026-09-27)
   preserves the readable dependency snapshot, including transitive dependencies.
   The raw resolver, SMTC, CargoKit, major dry-run and advisory reports were
   removed during the 2026-10-13 documentation reorganization; their original

@@ -29,8 +29,8 @@ do not make a substantial change from a filename or a single source file.
 
 For a cross-cutting change, make a short plan in the task discussion before
 editing. Do not create a planning artifact for a trivial edit. New implementation
-plans go in `docs/plans/`; completed plans move to `docs/history/completed-plans/`
-after their implementation and required in-repository validation are complete.
+plans, hand-offs and notes live in a gitignored `ops/` folder outside version control,
+not in the public repository.
 
 ### 2. Assess impact and design to existing patterns
 
@@ -234,7 +234,7 @@ ADRs without reliable evidence. Use the template and status rules in
 - [ ] Runtime loop, screenshot inspection, and clean restart were completed when required.
 - [ ] Security and backward compatibility were considered where applicable.
 - [ ] Active documentation and release notes were updated where applicable.
-- [ ] `docs/project/progress.md` records completion evidence and validation gaps. Architecture, progress and decision docs are updated once per PR or release, only for lasting changes, not per commit.
+- [ ] The PR records completion evidence and validation gaps. Architecture and decision docs are updated once per PR or release, only for lasting changes, not per commit.
 - [ ] Removed/deprecated behavior was historically recorded where applicable.
 - [ ] Generated source was regenerated when required.
 - [ ] The complete diff was reviewed; no unrelated changes or secrets remain.

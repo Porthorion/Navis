@@ -27,7 +27,7 @@
 
 ## Why Navis
 
-Navis connects straight to **your own music server**. There's no Navis account, no tracking and no cloud in between. Your library, playlists and artwork are kept on the device, so browsing stays instant, and downloaded music keeps playing when the network doesn't.
+Navis connects straight to **your own music server**, which can have a second address (home network or outside) that Navis switches between by itself. There's no Navis account, no tracking and no cloud in between. Your library, playlists and artwork are kept on the device, so browsing stays instant, and downloaded music keeps playing when the network doesn't.
 
 <table>
 <tr>
@@ -51,7 +51,7 @@ Download albums and playlists to the device, backed by a smart rolling cache. Do
 <td width="50%" valign="top">
 
 ### 🚗 Everywhere you listen
-**Android Auto**, lock-screen and notification controls, Siri on iOS, Windows media controls, Linux MPRIS, desktop keyboard shortcuts and a Mini Player.
+**Android Auto** (with shuffle and repeat buttons), lock-screen and notification controls, Siri on iOS, Windows media controls, Linux MPRIS, desktop keyboard shortcuts and a Mini Player.
 
 ### 📻 Discover more
 Browse by genre, play internet radio stations from your server, and get Personal Radio, Instant Mix, ListenBrainz **Weekly Jams & Exploration**, Deezer new releases and "This Is" playlists, all matched to songs on your server.
@@ -89,14 +89,14 @@ Every online service has its own switch. Turn off *Online services* and Navis on
 | **Android** | [Website](https://navis.porthorion.com) · [GitHub Releases](https://github.com/Porthorion/Navis/releases/latest) | Android 7.0+. One universal APK, or per-architecture APKs |
 | **Windows** | Installer from the [website](https://navis.porthorion.com) or [Releases](https://github.com/Porthorion/Navis/releases/latest) | Windows 10 / 11, x64 |
 | **Linux** | `.deb`, `.rpm`, portable `.tar.gz` or the [per-user install script](#linux-install-script) | x86_64, glibc 2.35+ (Ubuntu 22.04+, Debian 12+, Fedora). AUR coming soon |
-| **macOS** | Notarized DMG (1.5.2) on [GitHub Releases](https://github.com/Porthorion/Navis/releases/latest): open it and drag Navis to Applications; or [build from source](#build-from-source) | macOS 12+, universal (Apple silicon and Intel). [Status](#macos-status) |
+| **macOS** | [Build from source](#build-from-source) for now; a notarized DMG is coming with a later release | macOS 12+, universal (Apple silicon and Intel). [Status](#macos-status) |
 | **iOS** | Unsigned sideload IPA from [navis.porthorion.com](https://navis.porthorion.com); the App Store is coming soon | iOS 16+, iPhone and iPad. [Status](#ios-status) |
 
 Official downloads are served from Porthorion's Cloudflare R2 storage (`downloads.porthorion.com`). Each GitHub release carries identical copies plus a `SHA256SUMS` file, so you can check any download with `sha256sum -c SHA256SUMS`. Navis updates itself from a signed release manifest.
 
 ### macOS status
 
-The macOS build ships as a notarized DMG from 1.5.2 (the Mac App Store is planned for 1.6). It plays and caches like the other desktop builds, with Now Playing and media keys, a Dock menu and a Controls menu, a sign-in saved in the login keychain, and self-update that restores the previous app if the new one does not start. Release builds also have the equalizer and Fast Seeking. Known limits:
+The macOS build is not published as a download yet: build it from source for now, and a notarized DMG is coming with a later release (the Mac App Store is planned for 1.6). It plays and caches like the other desktop builds, with Now Playing and media keys, a Dock menu and a Controls menu, a sign-in saved in the login keychain, and self-update that restores the previous app if the new one does not start. Release builds also have the equalizer and Fast Seeking. Known limits:
 
 - Streaming needs a server that allows TLS 1.2 or lower: the macOS player backend cannot connect to a TLS 1.3-only server (sign-in still works).
 - Now Playing and the media keys only include Navis after it has played audio once in a launch (a macOS rule).
