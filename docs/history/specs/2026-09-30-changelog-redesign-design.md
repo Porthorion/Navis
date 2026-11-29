@@ -169,7 +169,7 @@ Split into focused files; all use `NavisSpace`, `NavisRadius`, `TextTheme` slots
   - `docs/development/agentic-engineering.md` (l.51–53)
   - `docs/project/development-plan.md` rule 24 (l.3082–3097), which also gains how to write `codename`/`iconAsset`/`summary`/`highlights` for x.y.0 releases and `released` dates
 - `docs/architecture.md`: add a short "Changelog" subsection (data model, major rule, Home discovery range, screen layouts, generator import).
-- `docs/audits/ux-ui-audit-2026-09-30.md`: add a "Changelog redesign" follow-up section like the You Might Like one.
+- Internal UX/UI audit (2026-09-30): add a "Changelog redesign" follow-up section like the You Might Like one.
 - `docs/history/removed-features.md`: record removal of the unused What's New dialog.
 - Add a 1.4.0 `ChangelogEntry` (improvement) describing the redesigned changelog and Home card.
 

@@ -1,7 +1,7 @@
 # Navis documentation map
 
-This directory separates current operating documentation from plans, audits,
-and historical evidence. Current implementation and tests take precedence if a
+This directory separates current operating documentation from
+historical evidence. Current implementation and tests take precedence if a
 document conflicts with code. Do not treat roadmap or audit records as current
 product contracts.
 

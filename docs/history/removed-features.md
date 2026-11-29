@@ -64,7 +64,7 @@ could not represent a repeated track. Schema v76 replaces this with ordered
 positions `(playlist_id, sort_order)`. Migration preserves each legacy membership
 and normalizes its position; identity remapping preserves every occurrence.
 This removes the accidental uniqueness restriction, not playlist functionality.
-See `docs/architecture.md` and `Sync_Improvement_Plan_1-4-0.md` (F27).
+See `docs/architecture.md` and the internal 1.4.0 sync improvement plan (F27).
 
 
 ## 2026-09-21 — Blocking full-screen navigation for ordinary Repair Library
@@ -78,7 +78,7 @@ Cancel, and cancellation clears the session consent. The blocking rebuild
 screen remains only for flows where no usable catalog exists — initial login,
 destructive cache reset, cache upgrade, and playback recovery. See
 `docs/architecture.md` (Sync Flow → Repair sessions) and
-`Fix_Stale_Cache_Plan.md` (Phase B).
+the internal stale-cache fix plan (Phase B).
 
 ## Fixed album grid column density (2026-09-28)
 
