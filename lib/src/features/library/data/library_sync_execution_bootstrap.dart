@@ -15,12 +15,13 @@ class LibrarySyncExecutionBootstrap {
   const new _();
 
   static AdaptiveLibrarySyncCoordinator createCoordinator({
-    required SubsonicApiClient client,
+    required SubsonicApiClient? Function() readClient,
     required NavisDatabase database,
     required ServerConfigRepository serverConfigRepository,
     required SyncNetworkPolicy Function() readSyncNetworkPolicy,
     required Duration staleAfter,
     required NetworkType initialNetworkType,
+    NetworkType Function()? readNetworkType,
     required bool Function() readHasActivePlayback,
     required bool Function() readIsForeground,
     int? Function()? readMeteredResponseBudgetBytes,
@@ -36,10 +37,11 @@ class LibrarySyncExecutionBootstrap {
     Duration? executionLeaseHeartbeatInterval,
   }) {
     final executor = DriftLibrarySyncEngine(
-      api: SubsonicLibrarySyncApi(client),
+      api: SubsonicLibrarySyncApi(readClient),
       database: database,
       serverConfigRepository: serverConfigRepository,
       networkType: initialNetworkType,
+      readNetworkType: readNetworkType,
       readSyncNetworkPolicy: readSyncNetworkPolicy,
       readMeteredResponseBudgetBytes: readMeteredResponseBudgetBytes,
       onBeforeSongIdentityRemap: onBeforeSongIdentityRemap,

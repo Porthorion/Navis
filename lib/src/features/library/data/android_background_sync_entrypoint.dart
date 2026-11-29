@@ -315,7 +315,7 @@ class _HeadlessBackgroundSyncRunner {
         reportNetworkUsage: meter.record,
       );
       final coordinator = LibrarySyncExecutionBootstrap.createCoordinator(
-        client: client,
+        readClient: () => client,
         database: database,
         serverConfigRepository: repository,
         initialNetworkType: tracker.current.networkType,
