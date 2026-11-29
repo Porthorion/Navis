@@ -102,5 +102,7 @@ String? secondAddressRefusal(
   AddressProbeStatus.authFailed => l10n.loginSecondAddressAuthRejected,
   AddressProbeStatus.insecureLegacy => l10n.loginErrorInsecureLegacyAuth,
   AddressProbeStatus.differentServer => l10n.loginSecondAddressDifferentServer,
-  AddressProbeStatus.ok || AddressProbeStatus.unreachable => null,
+  AddressProbeStatus.ok ||
+  AddressProbeStatus.unreachable ||
+  AddressProbeStatus.unverified => null,
 };

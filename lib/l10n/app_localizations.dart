@@ -316,6 +316,12 @@ abstract class AppLocalizations {
   /// **'Sign-in failed'**
   String get serverSettingsAddressSignInFailed;
 
+  /// No description provided for @serverSettingsAddressUnverified.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not confirm it is the same server'**
+  String get serverSettingsAddressUnverified;
+
   /// No description provided for @serverSettingsAddSecondAddress.
   ///
   /// In en, this message translates to:

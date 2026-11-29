@@ -36,6 +36,7 @@
   "serverSettingsAddressReachable": "Reachable",
   "serverSettingsAddressNotReachable": "Not reachable from here",
   "serverSettingsAddressSignInFailed": "Sign-in failed",
+  "serverSettingsAddressUnverified": "Could not confirm it is the same server",
   "serverSettingsAddSecondAddress": "Add a home or outside address",
   "serverSettingsEditSecondAddress": "Edit second address",
   "serverSettingsYourOutsideAddressLabel": "Your outside address",

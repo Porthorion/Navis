@@ -128,6 +128,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get serverSettingsAddressSignInFailed => 'Sign-in failed';
 
   @override
+  String get serverSettingsAddressUnverified =>
+      'Could not confirm it is the same server';
+
+  @override
   String get serverSettingsAddSecondAddress => 'Add a home or outside address';
 
   @override

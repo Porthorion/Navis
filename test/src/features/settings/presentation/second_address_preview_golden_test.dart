@@ -48,6 +48,8 @@ class _Service extends ServerConnectionService {
             type: 'navidrome',
             serverVersion: '0.55.0',
             openSubsonic: true,
+            version: null,
+            error: null,
           ),
         );
 }
