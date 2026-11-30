@@ -833,6 +833,7 @@ class SyncDiagnosticsServer {
           final body = await _readJson(request);
           final size = body['gridArtworkSize'];
           final autoAdvance = body['homeRecommendationsAutoAdvance'];
+          final interval = body['homeRecommendationsIntervalSeconds'];
           final artists = body['showArtistsPage'];
           final radio = body['showRadioPage'];
           final genres = body['showGenresPage'];
@@ -997,6 +998,7 @@ class SyncDiagnosticsServer {
                   'density',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
+                  'homeRecommendationsIntervalSeconds',
                   'showArtistsPage',
                   'showRadioPage',
                   'showGenresPage',
@@ -1008,6 +1010,8 @@ class SyncDiagnosticsServer {
               (size != null &&
                   !const ['auto', 'small', 'medium', 'large'].contains(size)) ||
               (autoAdvance != null && autoAdvance is! bool) ||
+              (interval != null &&
+                  !recommendationIntervalChoices.contains(interval)) ||
               (artists != null && artists is! bool) ||
               (radio != null && radio is! bool) ||
               (genres != null && genres is! bool) ||
@@ -1110,6 +1114,9 @@ class SyncDiagnosticsServer {
               enabled: autoAdvance,
             );
           }
+          if (interval is int) {
+            await dao.updateHomeRecommendationsIntervalSeconds(interval);
+          }
           if (artists is bool) {
             await dao.updateShowArtistsPage(enabled: artists);
           }
@@ -1169,6 +1176,9 @@ class SyncDiagnosticsServer {
           'showGenresPage': settings?.showGenresPage ?? true,
           'homeRecommendationsAutoAdvance':
               settings?.homeRecommendationsAutoAdvance ?? false,
+          'homeRecommendationsIntervalSeconds':
+              settings?.homeRecommendationsIntervalSeconds ??
+              defaultRecommendationIntervalSeconds,
           'coverArtShape': settings?.coverArtShape ?? 'square',
           'nowPlayingArtShape': settings?.nowPlayingArtShape ?? 'rounded',
           'nowPlayingBackground': NowPlayingBackground.parse(

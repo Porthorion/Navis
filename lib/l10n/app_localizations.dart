@@ -9081,6 +9081,18 @@ abstract class AppLocalizations {
   /// **'Move through You Might Like automatically. You can always swipe manually.'**
   String get appearanceRecommendationsAutoAdvanceSub;
 
+  /// No description provided for @appearanceRecommendationsInterval.
+  ///
+  /// In en, this message translates to:
+  /// **'Advance Every'**
+  String get appearanceRecommendationsInterval;
+
+  /// No description provided for @appearanceRecommendationsIntervalSeconds.
+  ///
+  /// In en, this message translates to:
+  /// **'{seconds}s'**
+  String appearanceRecommendationsIntervalSeconds(int seconds);
+
   /// No description provided for @contentShelfPrevious.
   ///
   /// In en, this message translates to:

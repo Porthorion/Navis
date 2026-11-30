@@ -550,6 +550,8 @@ void main() {
       for (final body in [
         <String, Object?>{'gridArtworkSize': 'five'},
         <String, Object?>{'homeRecommendationsAutoAdvance': 'true'},
+        <String, Object?>{'homeRecommendationsIntervalSeconds': 7},
+        <String, Object?>{'homeRecommendationsIntervalSeconds': '8'},
         <String, Object?>{'unknown': true},
         <String, Object?>{},
         // Cover art has no circle option in Appearance.
@@ -563,6 +565,7 @@ void main() {
       final changed = await fixture.post('/v1/presentation/appearance', {
         'gridArtworkSize': 'small',
         'homeRecommendationsAutoAdvance': true,
+        'homeRecommendationsIntervalSeconds': 12,
         'coverArtShape': 'rounded',
         'nowPlayingArtShape': 'circle',
         'artistCardShape': 'square',
@@ -571,6 +574,7 @@ void main() {
       expect(changed.body, {
         'gridArtworkSize': 'small',
         'homeRecommendationsAutoAdvance': true,
+        'homeRecommendationsIntervalSeconds': 12,
         'showArtistsPage': true,
         'showRadioPage': true,
         'showGenresPage': true,
@@ -610,6 +614,7 @@ void main() {
           .getSettings();
       expect(persisted!.gridArtworkSize, 'small');
       expect(persisted.homeRecommendationsAutoAdvance, isTrue);
+      expect(persisted.homeRecommendationsIntervalSeconds, 12);
       expect(persisted.coverArtShape, 'rounded');
       expect(persisted.nowPlayingArtShape, 'circle');
       expect(persisted.artistCardShape, 'square');

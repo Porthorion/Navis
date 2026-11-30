@@ -219,6 +219,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'Choose how fast You Might Like moves on by itself: every 3, 5, 8 or '
+        '12 seconds, under Settings > Interface > Automatically Advance '
+        'Recommendations',
+        type: ChangelogEntryType.newFeature,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Settings are reorganised into clearer groups, with a new Desktop '
         'page and the Playback page split into sections',
         type: ChangelogEntryType.improvement,
