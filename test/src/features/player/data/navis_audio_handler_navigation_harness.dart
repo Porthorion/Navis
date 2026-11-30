@@ -704,6 +704,10 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
 }
 
 class ControllableAudioPlayer extends Fake implements AudioPlayer {
+  @override
+  ({bool running, int? port}) get debugProxyState =>
+      (running: false, port: null);
+
   final StreamController<int?> indexEvents = StreamController<int?>.broadcast();
   final playbackEvents = StreamController<PlaybackEvent>.broadcast();
   final discontinuityEvents =

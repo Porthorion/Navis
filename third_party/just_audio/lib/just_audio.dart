@@ -1021,6 +1021,33 @@ class AudioPlayer {
   @visibleForTesting
   bool get debugHasSequenceListeners => _sequenceSubject.hasListener;
 
+  // Navis (#527): diagnostics-only proxy fault hooks; callers are gated in
+  // the app (clone-mode diagnostics builds), nothing else uses them.
+  @visibleForTesting
+  ({bool running, int? port}) get debugProxyState => (
+        running: _proxy._running,
+        port: _proxy._running ? _proxy._boundPort : null
+      );
+
+  // Navis (#527): starts the loopback proxy without loading a source.
+  @visibleForTesting
+  Future<void> debugEnsureProxyRunning() async {
+    await _proxy.ensureRunning();
+  }
+
+  // Navis (#527): force-closes the proxy's server socket. Silent (default)
+  // leaves `_running` true, like a socket the OS reclaimed unseen; `notified`
+  // also clears it so the normal rebind path can run.
+  @visibleForTesting
+  Future<void> debugKillProxy({bool notified = false}) async {
+    if (!_proxy._running) return;
+    // Cancelling the listener closes the server without firing onDone, which
+    // would otherwise clear `_running` and defeat the silent variant.
+    await _proxy._subscription?.cancel();
+    await _proxy._server.close(force: true);
+    if (notified) _proxy._running = false;
+  }
+
   void _registerAudioSource(AudioSource source) {
     _audioSources[source._id] = source;
   }
@@ -2702,6 +2729,9 @@ class AndroidExtractorOptions {
 class _ProxyHttpServer {
   late HttpServer _server;
   bool _running = false;
+  StreamSubscription<HttpRequest>? _subscription; // Navis (#527)
+  int?
+      _boundPort; // Navis (#527): survives a closed socket, unlike _server.port
   final _streamSockets = <Socket>{};
 
   /// Maps request keys to [_ProxyHandler]s.
@@ -2760,7 +2790,8 @@ class _ProxyHttpServer {
   Future<dynamic> start() async {
     _running = true;
     _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    _server.listen((request) async {
+    _boundPort = _server.port;
+    _subscription = _server.listen((request) async {
       if (request.method == 'GET') {
         final uriPath = _requestKey(request.uri);
         final handler = _handlerMap[uriPath];
