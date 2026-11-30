@@ -2258,6 +2258,7 @@ void main() {
       bool allowed = true,
       Set<String> hold = const <String>{},
       Set<String> failFirst = const <String>{},
+      Duration cooldown = const Duration(seconds: 30),
       Future<void> Function(NavisDatabase)? seed,
       int startIndex = 0,
       Future<void> Function(NavisAudioHandler)? beforePlay,
@@ -2319,6 +2320,7 @@ void main() {
         readApiClient: () => api,
         nextSongPrefetchAllowed: allowed,
         readNextSongPrefetchAllowed: () => gate.first,
+        lockCacheFailureCooldown: cooldown,
         seed: seed,
       );
       addTearDown(() async {
@@ -2476,7 +2478,11 @@ void main() {
     test('a warm that failed is retried after the retry delay', () async {
       sidecarChainRetryDelay = const Duration(milliseconds: 150);
       addTearDown(() => sidecarChainRetryDelay = const Duration(seconds: 30));
-      final s = await serveQueue(3, failFirst: {'song-1'});
+      final s = await serveQueue(
+        3,
+        failFirst: {'song-1'},
+        cooldown: const Duration(milliseconds: 100),
+      );
       s.player.simulateProgress = true;
       s.player.emitPlayerEvent();
       await until(() => s.requests.contains('song-1'));
@@ -2624,6 +2630,7 @@ void main() {
       Set<String> silent = const <String>{},
       Set<String> failFirst = const <String>{},
       Set<String> cutFirst = const <String>{},
+      Duration cooldown = const Duration(seconds: 30),
       List<String>? ids,
       int startIndex = 0,
       RollingCacheSidecarDownloader? downloader,
@@ -2721,6 +2728,7 @@ void main() {
         readApiClient: () => api,
         nextSongPrefetchAllowed: allowed,
         readNextSongPrefetchAllowed: () => gate.first,
+        lockCacheFailureCooldown: cooldown,
         seed: (database) async {
           for (final id in cached) {
             final file = File('${directory.path}/$id.mp3')
@@ -2944,7 +2952,11 @@ void main() {
     test('a failed warm backs off, then retries', () async {
       sidecarChainRetryDelay = const Duration(milliseconds: 900);
       addTearDown(() => sidecarChainRetryDelay = const Duration(seconds: 30));
-      final s = await serveQueue(3, failFirst: {'song-1'});
+      final s = await serveQueue(
+        3,
+        failFirst: {'song-1'},
+        cooldown: const Duration(milliseconds: 100),
+      );
       ticks(s.player);
       await playCurrent(s.player);
       await until(() => s.requests.contains('song-1'));

@@ -1038,9 +1038,11 @@ void main() {
       Set<String> localIds = const {'song-0'},
       Set<String> gated = const {'song-1'},
       Set<String>? hungLoadSongs,
+      Set<String> failIds = const {},
       PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
     }) => setUpHandler(
       hungLoadSongs: hungLoadSongs,
+      failIds: failIds,
       prefetch: prefetch,
       crossfade: crossfade,
       readCrossfade: readCrossfade,
@@ -1175,6 +1177,28 @@ void main() {
       );
       await until(() => fetched(id) == 1, reason: 'player fetch of $id');
     }
+
+    test('navigating to a failing cold song asks the origin once through its '
+        'writer (#670)', () async {
+      await setUpAndroid(prefetch: false, gated: {}, failIds: {'song-2'});
+      await handler.playFromIndex(2);
+      await settleQueue(handler);
+      await quiet();
+      expect(
+        records('remoteWarm').where((e) => e['outcome'] == 'error'),
+        isNotEmpty,
+        reason: 'the warm ends in error',
+      );
+      // ExoPlayer's seek request and its 500 retries reach the same writer.
+      // The fake player never calls request() itself, so these two stand in
+      // for them; the one origin hit is the warm's whole-file fetch. Recovery's
+      // direct retry is not fetched by the fake player, so it is not counted.
+      final writer = handler.debugRegisteredLockCacheSource('song-2')!;
+      for (var i = 0; i < 2; i++) {
+        await writer.request(0).then<void>((_) {}, onError: (Object _) {});
+      }
+      expect(fetched('song-2'), 1);
+    });
 
     test('Android: the initial play of a cold remote song is one origin '
         'request and waits for its headers (#653)', () async {
