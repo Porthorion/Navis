@@ -284,7 +284,7 @@ class MediaKitPlayer extends AudioPlayerPlatform {
 
   /// Whether this libmpv has `alimiter` (probed once, idle, before any load)
   /// and no write of it has been rejected since. Until then, and on a build
-  /// without it (Windows and macOS for now), a boost never gets a limiter.
+  /// without it (a system or older bundled libmpv), a boost never gets a limiter.
   bool get limiterSupported => _limiterOk;
   bool _limiterOk = false;
 

@@ -7,7 +7,7 @@ Upstream downloads media-kit's libmpv-darwin-build v0.6.0 (mpv 0.36, FFmpeg
 equalizer needs and whose Mbed TLS cannot read the macOS trust store.
 
 - `macos/fetch_libmpv.sh` pins `LIBMPV`, `LIBMPV_URL` and `LIBMPV_SHA256`
-  (`libmpv-macos-universal-lgpl-20261104.tar.gz`, built by
+  (`libmpv-macos-universal-lgpl-20261130.tar.gz`, built by
   `tool/libmpv/build_macos_lgpl.sh`). The podspec runs it on every
   `pod install` and raises if it fails. CocoaPods only re-evaluates the
   podspec on `pod install`, so after changing the pin (or the archive named by
