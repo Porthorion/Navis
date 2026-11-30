@@ -231,13 +231,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
-        'Android Auto now has shuffle and repeat buttons',
+        'Android Auto and the Android 13+ media notification now have '
+        'shuffle and repeat buttons',
         type: ChangelogEntryType.newFeature,
         platforms: {ChangelogPlatform.android},
       ),
       ChangelogEntry(
-        'Signing in with legacy authentication is now kept after a restart, '
-        'so servers that need it keep working',
+        'Signing in with legacy authentication is now kept after a restart. '
+        'If your server needs it, sign in once more after updating',
         type: ChangelogEntryType.fix,
       ),
     ],
