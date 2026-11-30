@@ -34,6 +34,7 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
     required this.child,
     this.textAcrossCover = false,
     this.drawsSurface = true,
+    this.artworkFailedKey,
     super.key,
   });
 
@@ -55,6 +56,12 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
   /// the background behind this one: no surface, tint or artwork is painted,
   /// but the artwork scope still tells the content which colours to use.
   final bool drawsSurface;
+
+  /// Shared between the shell backdrop and the pane in compact wide: a layer
+  /// that draws the artwork reports the key of a cover that failed to load,
+  /// and every layer listening adds it to its failed set. The pane draws no
+  /// artwork when handed off, so it learns of a failure only through this.
+  final ValueNotifier<String?>? artworkFailedKey;
   final Widget child;
 
   @override
@@ -73,6 +80,37 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
   String? _artworkBackdropKey;
   ImageProvider<Object>? _artworkBackdropImage;
   final Set<String> _failedArtworkBackdropKeys = <String>{};
+
+  void _adoptSharedFailure() {
+    final key = widget.artworkFailedKey?.value;
+    if (key != null && _failedArtworkBackdropKeys.add(key) && mounted) {
+      setState(() {});
+    }
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.artworkFailedKey?.addListener(_adoptSharedFailure);
+    final key = widget.artworkFailedKey?.value;
+    if (key != null) _failedArtworkBackdropKeys.add(key);
+  }
+
+  @override
+  void didUpdateWidget(NowPlayingBackdrop oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.artworkFailedKey != widget.artworkFailedKey) {
+      oldWidget.artworkFailedKey?.removeListener(_adoptSharedFailure);
+      widget.artworkFailedKey?.addListener(_adoptSharedFailure);
+      _adoptSharedFailure();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.artworkFailedKey?.removeListener(_adoptSharedFailure);
+    super.dispose();
+  }
 
   /// Decodes the cached standard 600 px cover at a thumbnail width.
   ImageProvider<Object>? _artworkBackdropFor({
@@ -198,6 +236,7 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
                     if (!mounted || key != _artworkBackdropKey) return;
                     if (!available && _failedArtworkBackdropKeys.add(key)) {
                       setState(() {});
+                      widget.artworkFailedKey?.value = key;
                     }
                   },
                   colorStyle: colorStyle,

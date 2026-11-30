@@ -241,6 +241,11 @@ const List<ChangelogVersion> changelogs = [
         'If your server needs it, sign in once more after updating',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'On wide screens, Now Playing text stays readable when a cover fails '
+        'to load',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
