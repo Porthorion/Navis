@@ -2102,7 +2102,16 @@ extension _NavisRecovery on NavisAudioHandler {
           !_ownsRemoteRecovery(songId) ||
           _isLoading ||
           _pendingSeek != null ||
-          !_remotePlaybackStillFailed) {
+          !_remotePlaybackStillFailed ||
+          // #670: the origin answered and the player is still loading or
+          // buffering from that writer: a rebuild would cancel what the join
+          // waited for. The re-armed stall watchdog is the backstop (the join
+          // marker is one-shot, so the next stall gets the direct retry); only
+          // an idle player is rebuilt. A seek during the join (non-zero
+          // position) keeps its direct-stream rebuild.
+          (joinedAnswered &&
+              (latest.position ?? _player.position) == Duration.zero &&
+              _player.processingState != ProcessingState.idle)) {
         if (latest != null &&
             latest.requested &&
             _ownsRemoteRecovery(songId) &&
@@ -2139,7 +2148,18 @@ extension _NavisRecovery on NavisAudioHandler {
       if (!_disposeHandlerStarted) _syncRemotePlaybackStallWatchdog();
     }
     final position = pending.position ?? _player.position;
+    // A writer in failure cooldown fails without a request on the proxy path;
+    // the direct retry would bypass that and hit the origin again (ExoPlayer
+    // retries a 5xx itself).
+    final skipDirectRetry = _currentWriterInCooldown(songId);
+    if (skipDirectRetry) {
+      _transportTrace.record(
+        'recovery',
+        () => <String, Object?>{'decision': 'skipInCooldown', 'songId': songId},
+      );
+    }
     await _retryRemotePlayback(
+      skipDirectRetry: skipDirectRetry,
       currentIndex: currentIndex,
       songId: songId,
       position: position,
@@ -2198,6 +2218,17 @@ extension _NavisRecovery on NavisAudioHandler {
     );
   }
 
+  /// Whether the player's current row is [songId]'s lock-cache writer and it
+  /// is in failure cooldown. False for any other source.
+  bool _currentWriterInCooldown(String songId) {
+    final index = _player.currentIndex;
+    final sequence = _player.sequence;
+    if (index == null || index < 0 || index >= sequence.length) return false;
+    final row = sequence[index];
+    return navisNativeSourceSongId(row) == songId &&
+        (_lockCacheSourceOf(row)?.inFailureCooldown ?? false);
+  }
+
   bool _joinStillWanted(String songId) =>
       _ownsRemoteRecovery(songId) && !_isLoading && _pendingSeek == null;
 
@@ -2214,6 +2245,9 @@ extension _NavisRecovery on NavisAudioHandler {
     // answered) instead of a direct stream. It does not spend the song's
     // retry: the join marker bounds it, and the next failure is the retry.
     bool preferLockCaching = false,
+    // #670: the song's writer is in failure cooldown; the direct URL would
+    // hit the origin again, so go straight to the skip.
+    bool skipDirectRetry = false,
   }) async {
     _remotePlaybackRecoveryInProgress = true;
     int? failureSeekRevision;
@@ -2226,6 +2260,7 @@ extension _NavisRecovery on NavisAudioHandler {
     final lockCacheRetry = preferLockCaching && !alreadyRetried;
     final isRetry =
         !atEnd &&
+        !skipDirectRetry &&
         (lockCacheRetry ||
             navisShouldRetryRemotePlayback(alreadyRetried: alreadyRetried));
     if (isRetry) {
