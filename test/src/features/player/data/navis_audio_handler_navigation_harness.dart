@@ -1893,6 +1893,7 @@ createHandler(
   bool fastSeeking = true,
   RollingCacheSidecarDownloader? sidecarDownloader,
   bool crossfadeAllowStreaming = true,
+  bool Function()? readCrossfadeAllowStreaming,
   bool nextSongPrefetchAllowed = true,
   bool Function()? readNextSongPrefetchAllowed,
   PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
@@ -2058,7 +2059,8 @@ createHandler(
       nextSongPrefetchAllowed:
           readNextSongPrefetchAllowed?.call() ?? nextSongPrefetchAllowed,
       crossfadeEnabled: readCrossfade?.call() ?? crossfade,
-      crossfadeAllowStreaming: crossfadeAllowStreaming,
+      crossfadeAllowStreaming:
+          readCrossfadeAllowStreaming?.call() ?? crossfadeAllowStreaming,
       crossfadeDurationSeconds: 5,
       crossfadeType: readCrossfadeType?.call() ?? crossfadeType,
       replayGainMode: readReplayGainMode?.call() ?? replayGainMode,
