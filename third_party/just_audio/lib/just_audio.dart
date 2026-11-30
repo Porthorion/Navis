@@ -3815,6 +3815,7 @@ class LockCachingAudioSource extends StreamAudioSource {
     this.connectionTimeout = const Duration(seconds: 15),
     this.headerTimeout = const Duration(seconds: 15),
     this.bodyProgressTimeout = const Duration(seconds: 30),
+    this.failureCooldown = const Duration(seconds: 30),
     this.continuationUri,
     this.onOggSplice,
     dynamic tag,
@@ -3826,6 +3827,19 @@ class LockCachingAudioSource extends StreamAudioSource {
   final Duration connectionTimeout;
   final Duration headerTimeout;
   final Duration bodyProgressTimeout;
+
+  /// Navis (#670): after the origin answered the whole-file fetch with an HTTP
+  /// error, [request] and [prefetch] fail with it for this long without
+  /// contacting the origin. ExoPlayer retries a 500 for as long as it plays.
+  /// A 4xx is remembered at once; a 5xx only when it is the second HTTP-error
+  /// answer in a row, so one transient 5xx heals by the next request.
+  // ponytail: fixed window; add a user-command reset if a recovered song stays dead.
+  final Duration failureCooldown;
+  _OriginHttpStatusError? _lastHttpFailure;
+  // Monotonic: a wall-clock step must not stretch or cut the cooldown.
+  final Stopwatch _clock = Stopwatch()..start();
+  Duration? _failedAt;
+  int _httpErrorStreak = 0;
 
   /// Navis: opt-in splice of a cut Ogg/Opus transcode. When the unknown-length
   /// `OggS` body is cut, this builds the request that restarts the transcode
@@ -3992,6 +4006,7 @@ class LockCachingAudioSource extends StreamAudioSource {
   /// unregistered; the startup orphan sweep removes it. Safe to call twice.
   Future<void> close() async {
     _closed = true;
+    _forgetHttpFailure();
     try {
       await cancelDownload();
       await _finishing;
@@ -4000,6 +4015,21 @@ class LockCachingAudioSource extends StreamAudioSource {
       // requests; a failed finish leaves a partial file for the orphan sweep.
       // Catching here only keeps the error from escaping unhandled.
     }
+  }
+
+  /// Navis (#670): fails like the origin did, without a request, while the
+  /// last whole-file fetch's HTTP error is younger than [failureCooldown].
+  void _throwIfInCooldown() {
+    final failure = _lastHttpFailure;
+    final at = _failedAt;
+    if (failure == null || at == null || _response != null) return;
+    if (_clock.elapsed - at < failureCooldown) throw failure;
+    _lastHttpFailure = null;
+  }
+
+  void _forgetHttpFailure() {
+    _lastHttpFailure = null;
+    _httpErrorStreak = 0;
   }
 
   void _throwIfClosed() {
@@ -4024,6 +4054,7 @@ class LockCachingAudioSource extends StreamAudioSource {
     }
     await _cancelRangeFetches();
     _response = null;
+    _forgetHttpFailure();
     final cacheFile = await this.cacheFile;
     if (await cacheFile.exists()) {
       await cacheFile.delete();
@@ -4114,8 +4145,12 @@ class LockCachingAudioSource extends StreamAudioSource {
       httpClient.close(force: true);
       _abortDownload = null;
       _downloading = false;
+      if (response.statusCode >= 400) {
+        throw _OriginHttpStatusError(response.statusCode);
+      }
       throw Exception('HTTP Status Error: ${response.statusCode}');
     }
+    _forgetHttpFailure();
     (await _partialCacheFile).createSync(recursive: true);
     // TODO: Should close sink after done, but it throws an error.
     final sink = (await _partialCacheFile).openWrite();
@@ -4566,6 +4601,7 @@ class LockCachingAudioSource extends StreamAudioSource {
     // Navis: the caller left while we waited; do not start a download for it.
     if (gone) throw StateError('Range request cancelled');
     _throwIfClosed();
+    _throwIfInCooldown();
     _discardFinishedFetch();
     final byteRangeRequest = _StreamingByteRangeRequest(start, end);
     cancelled?.then((_) async {
@@ -4592,6 +4628,7 @@ class LockCachingAudioSource extends StreamAudioSource {
     }
     if ((await cacheFile).existsSync()) return;
     _throwIfClosed();
+    _throwIfInCooldown();
     _discardFinishedFetch();
     await _startFetch();
   }
@@ -4618,6 +4655,13 @@ class LockCachingAudioSource extends StreamAudioSource {
         _fetch().catchError((dynamic error, StackTrace? stackTrace) async {
       // So that we can restart later
       _response = null;
+      if (error is _OriginHttpStatusError) {
+        _httpErrorStreak++;
+        if (error.statusCode < 500 || _httpErrorStreak >= 2) {
+          _lastHttpFailure = error;
+          _failedAt = _clock.elapsed;
+        }
+      }
       // Cancel any pending request
       for (final req in _requests) {
         req.fail(error, stackTrace);
@@ -4630,6 +4674,15 @@ class LockCachingAudioSource extends StreamAudioSource {
     response.ignore();
     return response;
   }
+}
+
+/// Navis (#670): the origin's HTTP error status for the whole-file fetch. The
+/// text matches the plain `Exception` it replaces.
+class _OriginHttpStatusError implements Exception {
+  _OriginHttpStatusError(this.statusCode);
+  final int statusCode;
+  @override
+  String toString() => 'Exception: HTTP Status Error: $statusCode';
 }
 
 // One owner per beyond-cache request: cancellation never touches another probe.
