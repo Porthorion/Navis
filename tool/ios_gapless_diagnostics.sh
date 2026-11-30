@@ -709,7 +709,7 @@ actions = []
 for spec in sys.argv[5:]:
     when, method, path, body = spec.split(":", 3)
     actions.append((when, method, path, json.loads(body) if body else None))
-keys = ("processedFrames", "boostRequestedDb", "boostAppliedDb", "boostGuarded", "boostClipSamples", "levelDeltaDb", "sampleRate",
+keys = ("processedFrames", "boostRequestedDb", "boostAppliedDb", "boostGuarded", "boostClipSamples", "limitedFrames", "levelDeltaDb", "sampleRate",
         "transitionGapsMs", "tapPrepareCount", "flushCount")
 out = open(sys.argv[3], "w")
 t0 = time.monotonic()
@@ -790,7 +790,8 @@ run_boost() {
   fi
   step jump && boost_run jump again off '["fixture-song-16","fixture-song-17"]' 30 "fixture-song-17@3000:POST:/v1/playback/queue-index:{\"index\":0}"
   step seekback && boost_run seekback seekback off '["fixture-song-16","fixture-song-17"]' 22 "fixture-song-16@10500:POST:/v1/playback/seek:{\"positionMs\":2000}"
-  # Positive control for the counter: a 0.5 FS sine boosted 10 dB (a wrong peak tag) clips on 56 % of its samples.
+  # Positive control for the limiter: a 0.5 FS sine boosted 10 dB (a wrong peak tag) would clip on 56 % of
+  # its samples; the tap's limiter must hold it (limitedFrames grows, boostClipSamples stays 0).
   step clip && boost_run clip clip off '["fixture-song-21","fixture-song-16"]' 17
   step preamp && boost_run preamp preamp off '["fixture-song-16","fixture-song-17"]' 14 "fixture-song-16@3000:POST:/v1/playback/replay-gain:{\"mode\":\"track\",\"loudness\":\"custom\",\"preamp\":6}"
   rg_mode track 0
@@ -838,6 +839,14 @@ start_fixture 'navis-gapless-fixture' --scenario downloads --song-count 21 \
   --song-gain fixture-song-19=10:0.0316 --song-gain fixture-song-20=-3:0.98 \
   --song-tone fixture-song-21=440:44100:12:0.5 --song-gain fixture-song-21=10:0.0316
 sign_in main
+# "When the queue ends: start again" (default on) loads every queue on Repeat
+# All, which wraps the timed queues inside their sample windows; the loop
+# phase sets repeat itself.
+stop_app
+command -v sqlite3 >/dev/null || fail "sqlite3 is required"
+sqlite3 "$PROFILE_DB" "UPDATE app_settings SET queue_end_start_again = 0"
+launch_app main-queue-end-off
+wait_for /v1/session/status 'v.get("phase") == "ready"' "$OUTPUT_ROOT/main-relaunch-ready.json" 300
 snap "$OUTPUT_ROOT/equalizer-initial.json"
 for phase in $PHASES; do
   case "$phase" in

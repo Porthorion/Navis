@@ -2724,8 +2724,10 @@ queue Q H Q Q48 H is sampled every 250 ms with the EQ off, so any boost leaking 
 full scale and shows in `boostClipSamples`; also ReplayGain off, per-song level with the EQ at
 -12 dB, skip, seek, play next 2 s before the end, a loop-all wrap, a jump back to a finished song and
 a seek back out of the guard window (Q must return to 10 dB), a pre-amp change, and a positive
-control for the counter (song 21, a 0.5 full-scale sine wrongly tagged like Q, must count about
-54 % of its samples); `BOOST_ON_RUNS` repeats the
+control for the limiter (song 21, a 0.5 full-scale sine wrongly tagged like Q, would clip about
+54 % of its samples: `limitedFrames` must cover at least 45 % of its frames and `boostClipSamples`
+stay 0); the clone turns "When the queue ends: start again" off so timed queues end instead of
+wrapping; `BOOST_ON_RUNS` repeats the
 boost-on queue; assertions in `tool/ios_boost_check.py`). The transport trace in
 `GET /v1/playback/status` (`songCurrent` event times) is an independent check of
 the song-change timing; the first song change includes the player start
