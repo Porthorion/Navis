@@ -1687,6 +1687,26 @@ void main() {
       expect(handler.snapshot.currentSongId, 'song-1');
     });
 
+    test('a join answered while the player stays loading is not repeated: '
+        'the next stall gets the direct-stream retry (#670)', () async {
+      await setUpAndroid(prefetch: false, gated: {'song-1'});
+      await coldAdvance();
+      player.state = ProcessingState.loading;
+      final loads = player.setAudioSourcesCounts.length;
+      final first = handler.debugRecoverCurrentSong();
+      await joined();
+      gates['song-1']!.complete();
+      await first;
+      await settleQueue(handler);
+      expect(player.setAudioSourcesCounts, hasLength(loads));
+      await handler.debugRecoverCurrentSong();
+      await settleQueue(handler);
+      expect(decisions('joinColdWriter'), hasLength(1));
+      expect(decisions('skipPastFailedSong'), isEmpty);
+      expect(currentKind(), 'directStream');
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
     test('an answered join on a player that went idle rebuilds once '
         '(#670)', () async {
       await setUpAndroid(prefetch: false, gated: {'song-1'});
