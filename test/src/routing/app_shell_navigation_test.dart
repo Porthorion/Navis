@@ -6378,10 +6378,19 @@ void main() {
     final container = _createContainerWithDatabase(
       overrides: _authenticatedShellOverrides(),
     );
-    final history = container.read(navisDatabaseProvider).historyDao;
+    final database = container.read(navisDatabaseProvider);
+    final base = DateTime(2026);
     await tester.runAsync(() async {
       for (var i = 0; i < 20; i++) {
-        await history.saveSearchQuery('query $i');
+        await database
+            .into(database.recentSearchesTable)
+            .insert(
+              RecentSearchesTableCompanion.insert(
+                query: 'query $i',
+                // Distinct even at drift's one-second DateTime resolution.
+                searchedAt: base.add(Duration(minutes: i)),
+              ),
+            );
       }
     });
     await tester.pumpWidget(
@@ -6402,7 +6411,8 @@ void main() {
       () => Future<void>.delayed(const Duration(milliseconds: 100)),
     );
     await tester.pumpAndSettle();
-    final list = find.text('query 1');
+    // query 19 has the newest searchedAt, so it is always the first tile.
+    final list = find.text('query 19');
     expect(list, findsOneWidget);
     final scrollable = find
         .ancestor(of: list, matching: find.byType(Scrollable))

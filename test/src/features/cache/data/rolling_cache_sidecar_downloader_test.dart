@@ -98,8 +98,12 @@ void main() {
     () async {
       final client = _MockHttpClient();
       final open = Completer<HttpClientRequest>();
+      final requested = Completer<void>();
       registerFallbackValue(Uri());
-      when(() => client.getUrl(any())).thenAnswer((_) => open.future);
+      when(() => client.getUrl(any())).thenAnswer((_) {
+        requested.complete();
+        return open.future;
+      });
       final downloader = RollingCacheSidecarDownloader(
         httpClientFactory: () => client,
       );
@@ -115,7 +119,7 @@ void main() {
         onTerminated: () {},
       );
       unawaited(start(p.join(tempDir.path, 'a-q1.audio')));
-      await pumpEventQueue();
+      await requested.future;
       expect(downloader.activeSongId, 'a');
 
       await start(done.path);
