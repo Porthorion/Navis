@@ -237,6 +237,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'A song that is slow to start on mobile data no longer stalls and is '
+        'requested again from your server; Navis waits for the first answer',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Settings are reorganised into clearer groups, with a new Desktop '
         'page and the Playback page split into sections',
         type: ChangelogEntryType.improvement,

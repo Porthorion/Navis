@@ -1190,6 +1190,8 @@ extension _NavisRecovery on NavisAudioHandler {
     Duration? transcodeOffset,
     bool fastSeekBridge = false,
     MediaItem? departedItem,
+    // #670: reuse the running lock-cache writer rather than a direct stream.
+    bool preferLockCaching = false,
   }) async {
     if (transcodeOffset == null && preparedStart == null) {
       seekRequest?.path = 'original';
@@ -1363,7 +1365,7 @@ extension _NavisRecovery on NavisAudioHandler {
             generation: queueGeneration,
             token: queueToken,
             initialPosition: position,
-            preferLockCaching: false,
+            preferLockCaching: preferLockCaching,
             transcodeOffset: transcodeOffset,
             fastSeekBridge: fastSeekBridge,
             // A departed song must be restored before a newer seek can use it.
@@ -1799,10 +1801,13 @@ extension _NavisRecovery on NavisAudioHandler {
       _seekFailureBlocksRecovery = false;
       _seekFailurePosition = null;
     }
+    // A recovery in progress owns the stall (including a join of the cold
+    // writer, #670): a timer armed meanwhile would only log a second stall.
     if (_isLoading ||
         _pendingLogicalQueueSongIds != null ||
         _pendingSeek != null ||
         _seekFailureBlocksRecovery ||
+        _remotePlaybackRecoveryInProgress ||
         _queueItems.isEmpty) {
       _cancelRemotePlaybackStallWatchdog();
       return;
@@ -2061,16 +2066,28 @@ extension _NavisRecovery on NavisAudioHandler {
       bool requested,
     })
     pending;
+    var joinedAnswered = false;
     try {
-      var online = false;
-      try {
-        online = (await reconcileNetwork?.call())?.serverReachable ?? true;
-      } on Object {
-        AppLogger.startup(
-          StartupEvent.streamRecovery,
-          outcome: StartupOutcome.unavailable,
-        );
+      Future<bool> reachable() async {
+        try {
+          return (await reconcileNetwork?.call())?.serverReachable ?? true;
+        } on Object {
+          AppLogger.startup(
+            StartupEvent.streamRecovery,
+            outcome: StartupOutcome.unavailable,
+          );
+          return false;
+        }
       }
+
+      var online = await reachable();
+      if (online) {
+        final joined = await _joinColdWriter(songId);
+        joinedAnswered = joined == 'answered';
+        // The wait outlasted the check above: look at the network again.
+        if (joined != null && !joinedAnswered) online = await reachable();
+      }
+      // Also covers the wait: a disposal during it ends here.
       if (_disposeHandlerStarted) return;
       final latest = _pendingRemoteRecovery;
       // A song change, transport command or load replaced the request, or the
@@ -2112,13 +2129,60 @@ extension _NavisRecovery on NavisAudioHandler {
     } finally {
       _remotePlaybackRecoveryInProgress = false;
     }
+    final position = pending.position ?? _player.position;
     await _retryRemotePlayback(
       currentIndex: currentIndex,
       songId: songId,
-      position: pending.position ?? _player.position,
+      position: position,
       autoPlay: pending.autoPlay,
       transportGeneration: pending.generation,
       reason: reason,
+      // Decided after the wait: a seek during it makes the rebuild a plain
+      // direct stream at that position.
+      preferLockCaching: joinedAnswered && position == Duration.zero,
+    );
+  }
+
+  /// #670: a cold lock-cached song whose origin has not answered yet (nothing
+  /// received, headers pending) is waited for through its own writer, never
+  /// rebuilt as a direct stream: that would be a second origin request, and
+  /// the origin (Octo-Fiesta) fetches the song again for it. Null when there
+  /// is nothing to join. Otherwise the [_warmRemoteStream] outcome; only
+  /// `answered` lets the rebuild reuse the writer. One join per song and
+  /// transport intent, so a writer that answers and stalls again gets the
+  /// direct-stream retry.
+  Future<String?> _joinColdWriter(String songId) async {
+    if (_currentSourceKind != PlaybackSourceKind.lockCachedStream.name) {
+      return null;
+    }
+    final index = _player.currentIndex;
+    final sequence = _player.sequence;
+    if (index == null || index < 0 || index >= sequence.length) return null;
+    final row = sequence[index];
+    final writer = _lockCacheSourceOf(row);
+    final joinKey = 'join:$_transportGeneration:$songId';
+    if (writer == null ||
+        navisNativeSourceSongId(row) != songId ||
+        !writer.isDownloading ||
+        writer.downloadedBytes != 0 ||
+        (_pendingRemoteRecovery?.position ?? _player.position) !=
+            Duration.zero ||
+        !_remotePlaybackRecoveryAttempts.add(joinKey)) {
+      return null;
+    }
+    _transportTrace.record(
+      'recovery',
+      () => <String, Object?>{'decision': 'joinColdWriter', 'songId': songId},
+    );
+    return _warmRemoteStream(
+      writer.uri,
+      songId: songId,
+      trigger: 'recovery',
+      lockCacheSource: writer,
+      // The same predicate as the check that follows the wait. Not a captured
+      // generation: a Play during the wait would abort the join.
+      stillWanted: () =>
+          _ownsRemoteRecovery(songId) && !_isLoading && _pendingSeek == null,
     );
   }
 
@@ -2131,6 +2195,10 @@ extension _NavisRecovery on NavisAudioHandler {
     required String reason,
     MediaItem? departedItem,
     Future<void>? pausing,
+    // #670: rebuild around the running lock-cache writer (its headers have
+    // answered) instead of a direct stream. It does not spend the song's
+    // retry: the join marker bounds it, and the next failure is the retry.
+    bool preferLockCaching = false,
   }) async {
     _remotePlaybackRecoveryInProgress = true;
     int? failureSeekRevision;
@@ -2139,13 +2207,14 @@ extension _NavisRecovery on NavisAudioHandler {
       departedItem ?? _currentMediaItem,
     );
     final atEnd = duration > Duration.zero && position >= duration;
+    final alreadyRetried = _remotePlaybackRecoveryAttempts.contains(attemptKey);
+    final lockCacheRetry = preferLockCaching && !alreadyRetried;
     final isRetry =
         !atEnd &&
-        navisShouldRetryRemotePlayback(
-          alreadyRetried: _remotePlaybackRecoveryAttempts.contains(attemptKey),
-        );
+        (lockCacheRetry ||
+            navisShouldRetryRemotePlayback(alreadyRetried: alreadyRetried));
     if (isRetry) {
-      _remotePlaybackRecoveryAttempts.add(attemptKey);
+      if (!lockCacheRetry) _remotePlaybackRecoveryAttempts.add(attemptKey);
       _playedSinceFailover = Duration.zero;
     }
     _anomalies.event('recovery', {
@@ -2255,6 +2324,7 @@ extension _NavisRecovery on NavisAudioHandler {
                   token: recoveryToken,
                   transportGeneration: transportGeneration,
                   seekRequest: request,
+                  preferLockCaching: lockCacheRetry,
                 );
               }
               if (!rebuilt &&

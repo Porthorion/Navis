@@ -6558,14 +6558,25 @@ and next. Disposal closes every lock-cache writer it can reach (registered,
 held by a deck or finished and evicted) with `LockCachingAudioSource.close()`: a
 terminal cancel that also stops a fetch still starting, makes later requests fail
 and waits for a download already finishing to publish its file, within the 2 s
-disposal bound (#720). Known
-remaining duplicate origin requests for a slow remote song: a writer that was
+disposal bound (#720). Recovery
+joins a cold writer rather than duplicating it (#670): when the 12 s stall
+watchdog, a player error or a user command recovers a lock-cached song whose
+writer is downloading with nothing received yet, at position zero,
+`_joinColdWriter` waits on that writer through `_warmRemoteStream` (trigger
+`recovery`, trace `joinColdWriter`, bounded by `remoteLoad`) instead of
+rebuilding the song as a direct stream, which would be a second origin request.
+Once the origin answered, a song still failing is rebuilt with
+`preferLockCaching`, reusing the running writer; that rebuild does not spend
+the song's retry, and one join per song and transport intent means a second
+stall gets the direct-stream retry. A join that ends in `error`, `timeout` or
+`superseded` falls through to the unchanged recovery, and the stall watchdog
+stays cancelled while a recovery is in progress. Known remaining duplicate
+origin requests for a slow remote song: a writer that was
 never flagged (its row fell back to a clone) has its range fetches cancelled once when
 the other deck removes or rebuilds it (a flagged writer is kept by
-`_cancelRemovedStreamRequests`, which honours the retain flag), recovery
-rebuilds as a direct stream when the 12 s stall watchdog fires during a slow
-first answer, and a range fetch beyond the cache carries the 60 s header
-deadline too. A writer remembers an origin HTTP error on the whole-file fetch (never a
+`_cancelRemovedStreamRequests`, which honours the retain flag), a stall on a
+song that already received bytes still rebuilds as a direct stream, and a range
+fetch beyond the cache carries the 60 s header deadline too. A writer remembers an origin HTTP error on the whole-file fetch (never a
 cancel, timeout or socket error) for `failureCooldown` (30 s, monotonic clock):
 a 4xx at once, a 5xx only as the second HTTP-error answer in a row, so one
 transient 5xx heals silently and a dead origin costs two hits. `request` and
