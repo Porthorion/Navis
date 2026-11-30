@@ -6216,7 +6216,9 @@ registry or else the writer the player holds for that cache path, `_heldLockCach
 so it never becomes a second writer; a request that arrives while a download is finishing
 is answered from the completed file; the cross-fade deck follows the same rule:
 a cache file has one writer across both decks and the registry, a writer stays on the
-deck that built it and the inactive deck never receives one, so `_inactiveDeckSource`,
+deck that built it (a cellular prewarm can replace that deck's list; a flagged writer then
+lives on only as its followers' leader, and it is never moved to the other deck) and the
+inactive deck never receives one, so `_inactiveDeckSource`,
 used by `_loadInactiveDeck` and the mirrored inserts, gives the parked deck a
 `LockCacheFollowerSource` of the writer the active deck holds for the same song, else a
 plain clone. After a swap the playing deck therefore reads the other deck's writer through
@@ -6554,8 +6556,7 @@ held by a deck or finished and evicted) with `LockCachingAudioSource.close()`: a
 terminal cancel that also stops a fetch still starting, makes later requests fail
 and waits for a download already finishing to publish its file, within the 2 s
 disposal bound (#720). Known
-remaining duplicate origin requests for a slow remote song: the local-only
-(cellular) cross-fade deck still clones remote neighbours (#672), a writer that was
+remaining duplicate origin requests for a slow remote song: the a writer that was
 never flagged (its row fell back to a clone) has its range fetches cancelled once when
 the other deck removes or rebuilds it (a flagged writer is kept by
 `_cancelRemovedStreamRequests`, which honours the retain flag), recovery
@@ -7484,8 +7485,9 @@ runtime setting keeps the user's crossfade intent and passes
 the existing source resolver with streaming forbidden: permanent download →
 completed rolling cache → refusal. The inactive deck holds only that local
 song during the overlap, so remote neighbours cannot be prefetched by the
-second player. At handoff it inserts/appends the rest of the queue using the
-existing prepared-source cloning path, preserving the incoming position and
+second player. At handoff it inserts/appends the rest of the queue using
+`_inactiveDeckSource` (followers of the outgoing deck's writers, else plain clones,
+#672), preserving the incoming position and
 occurrence. One shared load deadline bounds the entire handoff preparation,
 including row lookup, source resolution and native queue edits. Failure restores
 the outgoing deck, and token checks reject late preparation results. A remote

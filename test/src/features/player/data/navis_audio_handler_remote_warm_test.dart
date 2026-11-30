@@ -131,6 +131,8 @@ void main() {
     int startIndex = 0,
     PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
     bool Function()? readCrossfade,
+    bool crossfadeAllowStreaming = true,
+    bool Function()? readCrossfadeAllowStreaming,
     bool startAgain = false,
   }) async {
     final previousHttp = HttpOverrides.current;
@@ -227,6 +229,8 @@ void main() {
       timeouts: timeouts,
       crossfade: crossfade,
       readCrossfade: readCrossfade,
+      crossfadeAllowStreaming: crossfadeAllowStreaming,
+      readCrossfadeAllowStreaming: readCrossfadeAllowStreaming,
       replayGainInPipeline: replayGainInPipeline,
       readReplayGainMode: () => replayGainMode,
       replayGainUntaggedDb: -6,
@@ -1029,6 +1033,9 @@ void main() {
       bool crossfade = false,
       bool positionStreams = false,
       bool Function()? readCrossfade,
+      bool crossfadeAllowStreaming = true,
+      bool Function()? readCrossfadeAllowStreaming,
+      Set<String> localIds = const {'song-0'},
       Set<String> gated = const {'song-1'},
       Set<String>? hungLoadSongs,
       PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
@@ -1037,20 +1044,25 @@ void main() {
       prefetch: prefetch,
       crossfade: crossfade,
       readCrossfade: readCrossfade,
+      crossfadeAllowStreaming: crossfadeAllowStreaming,
+      readCrossfadeAllowStreaming: readCrossfadeAllowStreaming,
       positionStreams: positionStreams,
       desktop: false,
       gated: gated,
       wrapResolver: wrapResolver,
-      localIds: {'song-0'},
+      localIds: localIds,
       cacheSongs: true,
       uncached: {
-        'song-1',
-        'song-2',
-        'song-3',
-        'song-4',
-        'song-5',
-        'song-6',
-        'song-7',
+        for (final id in [
+          'song-1',
+          'song-2',
+          'song-3',
+          'song-4',
+          'song-5',
+          'song-6',
+          'song-7',
+        ])
+          if (!localIds.contains(id)) id,
       },
     );
 
@@ -1571,6 +1583,116 @@ void main() {
         expectLockCacheStart('song-4');
       },
     );
+
+    // #672: the cellular (local-only) hand-over fills the incoming deck from
+    // the outgoing deck's writers, never with plain direct streams.
+    Future<void> setUpLocalOnly(
+      Set<String> localIds, {
+      bool Function()? wifi,
+    }) => setUpAndroid(
+      prefetch: false,
+      crossfade: true,
+      gated: {},
+      localIds: localIds,
+      crossfadeAllowStreaming: false,
+      readCrossfadeAllowStreaming: wifi,
+    );
+
+    test('Android local-only crossfade: the hand-over fills the incoming deck '
+        'with followers of the outgoing deck\'s writers (#672)', () async {
+      await setUpLocalOnly({'song-0', 'song-1'});
+      final before = handler.debugActivePlayer;
+      final writers = [for (final source in before.sequence) writerOf(source)];
+      await swap();
+      expect(fade(handler)['activeDeckSources'], {
+        'writer': 0,
+        'follower': ids.length - 2,
+        'copy': 0,
+        'other': 2,
+      });
+      final parked = handler.debugInactiveDeck!;
+      for (var i = 2; i < ids.length; i++) {
+        final row = handler.debugActivePlayer.sequence[i];
+        expect(row, isA<LockCacheFollowerSource>(), reason: ids[i]);
+        expect(writerOf(row), same(writers[i]), reason: ids[i]);
+        expect(writerOf(parked.sequence[i]), same(writers[i]));
+        expect(writers[i]!.retainDownloadForFollowers, isTrue);
+      }
+      expectOneWriterPerSong();
+    });
+
+    test('Android local-only crossfade: Next after one swap is a lock-cache '
+        'start with one fetch (#672)', () async {
+      await setUpLocalOnly({'song-0', 'song-1'});
+      await swap();
+      await handler.skipToNext();
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expectLockCacheStart('song-2');
+    });
+
+    test('Android local-only crossfade: two swaps keep one writer per song '
+        '(#672)', () async {
+      await setUpLocalOnly({'song-0', 'song-1', 'song-2'});
+      final writers = [
+        for (final source in handler.debugActivePlayer.sequence)
+          writerOf(source),
+      ];
+      await swap();
+      await swap();
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expectOneWriterPerSong();
+      for (var i = 3; i < ids.length; i++) {
+        final row = handler.debugActivePlayer.sequence[i];
+        expect(row, isA<LockCacheFollowerSource>(), reason: ids[i]);
+        expect(writerOf(row), same(writers[i]), reason: ids[i]);
+      }
+    });
+
+    test('Android crossfade: Wi-Fi after two local-only swaps still reads '
+        'writers (#672)', () async {
+      var wifi = false;
+      await setUpLocalOnly({'song-0', 'song-1', 'song-2'}, wifi: () => wifi);
+      await swap();
+      await swap();
+      wifi = true;
+      await swap();
+      final sources = fade(handler)['activeDeckSources']! as Map;
+      expect(sources['copy'], 0);
+      for (var i = 4; i < ids.length; i++) {
+        expect(
+          writerOf(handler.debugActivePlayer.sequence[i]),
+          isNotNull,
+          reason: ids[i],
+        );
+      }
+      await handler.skipToNext();
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-4');
+      expectLockCacheStart('song-4');
+    });
+
+    test('Android local-only crossfade: crossfade turned off after two swaps '
+        'keeps Next a lock-cache start (#672)', () async {
+      var crossfadeOn = true;
+      await setUpAndroid(
+        prefetch: false,
+        crossfade: true,
+        gated: {},
+        localIds: {'song-0', 'song-1', 'song-2'},
+        crossfadeAllowStreaming: false,
+        readCrossfade: () => crossfadeOn,
+      );
+      await swap();
+      await swap();
+      crossfadeOn = false;
+      await handler.applyRuntimeSettings();
+      await settleQueue(handler);
+      await handler.skipToNext();
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-3');
+      expectLockCacheStart('song-3');
+    });
 
     Future<List<SongsTableData>> externalSongs(List<String> songIds) async => [
       for (final row in await database.libraryDao.getSongsByIds(songIds))
