@@ -127,6 +127,8 @@ PLAYLIST_DELAY = 0.0
 DEAD_SONGS = set()
 # Seconds stream and download wait before sending headers.
 STREAM_FIRST_BYTE_DELAY = 0.0
+# Log every stream and download hit, not only dead songs (--log-media).
+LOG_MEDIA = False
 # Extra songs of the fixture album (downloads scenario), by id.
 EXTRA_SONGS = {}
 # Songs of albums whose song list is fixed (genres scenario), by album id.
@@ -463,7 +465,7 @@ def _log_request(endpoint, query):
     if not REQUEST_LOG or endpoint == "getCoverArt":
         return
     media = endpoint in {"stream", "download"}
-    if media and query.get("id", [""])[0] not in DEAD_SONGS:
+    if media and not LOG_MEDIA and query.get("id", [""])[0] not in DEAD_SONGS:
         return
     keep = {key: query[key] for key in ("type", "size", "offset", "songCount", "songOffset", "query") if key in query}
     if media:
@@ -801,6 +803,11 @@ def main():
         help="Seconds stream and download wait before sending headers.",
     )
     parser.add_argument(
+        "--log-media",
+        action="store_true",
+        help="Write every stream and download hit (with its song id) to --request-log.",
+    )
+    parser.add_argument(
         "--playlists",
         type=int,
         default=0,
@@ -850,13 +857,14 @@ def main():
     args = parser.parse_args()
     global ANNOTATION_LOG, RESCAN_ENABLED, PHASE_FILE, REQUEST_LOG
     global RESCAN_ALBUM_COUNT, AUDIO
-    global PLAYLIST_COUNT, PLAYLIST_DELAY, DEAD_SONGS, STREAM_FIRST_BYTE_DELAY
+    global PLAYLIST_COUNT, PLAYLIST_DELAY, DEAD_SONGS, STREAM_FIRST_BYTE_DELAY, LOG_MEDIA
     ANNOTATION_LOG = args.annotation_log
     REQUEST_LOG = os.path.realpath(args.request_log) if args.request_log else ""
     PLAYLIST_COUNT = max(0, args.playlists)
     PLAYLIST_DELAY = max(0.0, args.playlist_delay)
     DEAD_SONGS = set(args.dead_song)
     STREAM_FIRST_BYTE_DELAY = max(0.0, args.stream_first_byte_delay)
+    LOG_MEDIA = args.log_media
     FAILURE_FLAG = os.path.realpath(args.failure_flag)
     PARTIAL_ALBUM_FLAG = (
         os.path.realpath(args.partial_album_flag)

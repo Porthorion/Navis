@@ -134,6 +134,15 @@ class FixtureOptionsTest(unittest.TestCase):
         self.assertEqual([(row["endpoint"], row["query"]["id"]) for row in media],
                          [("stream", "fixture-song"), ("download", "fixture-song")])
 
+    def test_log_media_records_every_stream_hit(self):
+        server = self.start("--log-media")
+        for song in ("fixture-song", "fixture-song", "fixture-other-song"):
+            with server.get("stream", id=song) as response:
+                response.read()
+        logged = [json.loads(line) for line in server.request_log.read_text().splitlines()]
+        self.assertEqual([row["query"]["id"] for row in logged if row["endpoint"] == "stream"],
+                         ["fixture-song", "fixture-song", "fixture-other-song"])
+
     def test_stream_first_byte_delay_is_honoured(self):
         server = self.start("--stream-first-byte-delay", "0.3")
         started = time.monotonic()
