@@ -787,7 +787,15 @@ def main():
         "--media-seconds",
         type=float,
         default=0.0,
-        help="Seconds each audio stream or download takes.",
+        help="Seconds each audio stream or download takes in total; equal to the "
+        "served audio's length (4 s by default, 90 s in rescan, the --song-tone "
+        "SECONDS) gives a real-time body.",
+    )
+    parser.add_argument(
+        "--external-songs",
+        action="store_true",
+        help="Flag every song, album and the artist with isExternal, as a "
+        "server with a remote catalogue (Octo-Fiesta) does.",
     )
     parser.add_argument(
         "--dead-song",
@@ -857,6 +865,8 @@ def main():
     args = parser.parse_args()
     if args.playlists and args.scenario == "rescan":
         parser.error("--playlists is not supported with --scenario rescan")
+    if args.external_songs and args.scenario == "rescan":
+        parser.error("--external-songs is not supported with --scenario rescan")
     global ANNOTATION_LOG, RESCAN_ENABLED, PHASE_FILE, REQUEST_LOG
     global RESCAN_ALBUM_COUNT, AUDIO
     global PLAYLIST_COUNT, PLAYLIST_DELAY, DEAD_SONGS, STREAM_FIRST_BYTE_DELAY, LOG_MEDIA
@@ -916,6 +926,20 @@ def main():
         if not PARTIAL_ALBUM_FLAG:
             parser.error("--partial-album-flag is required for partial-album")
         _configure_partial_album_fixture()
+    if args.external_songs:
+        # Every catalog song is a snapshot built from SONG, so tag the base
+        # dict and the snapshots already taken by the scenario setup.
+        songs = [
+            SONG,
+            *EXTRA_SONGS.values(),
+            *(row for rows in ALBUM_SONGS.values() for row in rows),
+        ]
+        for song in songs:
+            song["isExternal"] = True
+        # Albums and the artist too: a remote catalogue's tracks live in
+        # external albums, which the app syncs differently from canonical ones.
+        for item in [ARTIST, ALBUM, *ARTIST_ALBUMS, *ALL_ALBUMS]:
+            item["isExternal"] = True
     server = ThreadingHTTPServer((args.bind, 0), Handler)
     os.makedirs(os.path.dirname(os.path.realpath(args.handshake)), exist_ok=True)
     with open(args.handshake, "w", encoding="utf-8") as output:
