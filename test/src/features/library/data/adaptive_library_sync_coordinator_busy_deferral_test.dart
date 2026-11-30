@@ -331,6 +331,8 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 5));
     }
     expect(faults.acquires, greaterThanOrEqualTo(5), reason: 'retry never ran');
+    // Let the retry's acquire settle before checking it changed nothing.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
 
     expect((await workRow()).status, 'running');
     expect(
