@@ -35,6 +35,8 @@
 #   --forgejo                  Also publish a Forgejo release (only for the 1.5.0 bridge)
 #   --github                   Publish GitHub (automatic for stable releases)
 #   --no-github                Emergency opt-out: GitHub-source users miss this release
+#   --allow-missing-apple      Publish a stable GitHub release whose staged bundle
+#                              lacks the macOS/iOS assets (refused by default)
 #   --allow-existing-version   Rebuild or retry a version whose release tag already exists
 #
 # Examples:
@@ -92,6 +94,7 @@ IOS_UPLOAD=false
 UPDATE_CHANNEL="stable"
 FORCE_PRERELEASE=false
 ALLOW_EXISTING_VERSION=false
+ALLOW_MISSING_APPLE=false
 PUBLISH_FORGEJO=false
 PUBLISH_GITHUB=false
 NO_GITHUB=false
@@ -124,20 +127,21 @@ for arg in "$@"; do
     --channel=*) UPDATE_CHANNEL="${arg#--channel=}"; CHANNEL_EXPLICIT=true ;;
     --prerelease) FORCE_PRERELEASE=true ;;
     --allow-existing-version) ALLOW_EXISTING_VERSION=true ;;
+    --allow-missing-apple) ALLOW_MISSING_APPLE=true ;;
     --forgejo) PUBLISH_FORGEJO=true ;;
     --github) PUBLISH_GITHUB=true ;;
     --no-github) NO_GITHUB=true ;;
     v*.*) VERSION="${arg}" ;;
     *)
       echo "Unknown argument: ${arg}"
-      echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=<zip|exe>] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--forgejo] [--github | --no-github]"
+      echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=<zip|exe>] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--allow-missing-apple] [--forgejo] [--github | --no-github]"
       exit 1
       ;;
   esac
 done
 
 if [[ -z "${VERSION}" ]]; then
-  echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=<zip|exe>] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--forgejo] [--github | --no-github]"
+  echo "Usage: ./tool/release.sh <version> [--build-only | --publish-from=<dist/tag>] [--skip-checks] [--ipa] [--targets=<csv>] [--all-platforms] [--linux-package=<bundle|deb|rpm|all>] [--windows-package=<zip|exe>] [--linux-ssh=<user@host>] [--windows-ssh=<user@host>] [--linux-remote-dir=<path>] [--windows-remote-dir=<path>] [--macos-notarize] [--no-macos-dmg] [--ios-upload] [--channel=<stable|dev>] [--prerelease] [--allow-existing-version] [--allow-missing-apple] [--forgejo] [--github | --no-github]"
   echo "  e.g. ./tool/release.sh v0.3.0 --targets=android,macos"
   exit 1
 fi
@@ -335,6 +339,9 @@ if [[ "${NO_GITHUB}" == true && "${BUILD_ONLY}" == false ]]; then
   echo 'WARNING: --no-github: GITHUB-SOURCE USERS WILL NOT SEE THIS RELEASE.' >&2
 fi
 if [[ "${PUBLISH_GITHUB}" == true && "${BUILD_ONLY}" == false ]]; then
+  if [[ "${PUBLISH_FROM_SET}" == true && "${ALLOW_MISSING_APPLE}" != true ]]; then
+    release_dist_require_apple_assets
+  fi
   navis_github_preflight "${VERSION}" "${ALLOW_EXISTING_VERSION}"
 fi
 

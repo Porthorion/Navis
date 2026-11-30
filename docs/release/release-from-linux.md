@@ -321,6 +321,19 @@ to a tag that `release.sh` already published from this host. Pass every artifact
 tag, including the macOS zip, to a single `r2_publish.sh publish` call. See
 [release-macos.md](release-macos.md) and [release-r2.md](release-r2.md).
 
+### One release for all platforms
+
+GitHub releases are immutable and the Apple assets need a Mac, so assemble the
+whole release before publishing. Build `navis-<tag>-macos.zip`,
+`navis-<tag>-macos.dmg` and `navis-<tag>-ios-sideload.ipa` on the Mac, copy them
+into the Linux `dist/<tag>/`, append their names to `assets.txt`, and regenerate
+`SHA256SUMS` over `assets.txt`, `release.json`, `release-notes.md` and every
+listed asset. On release day one
+`./tool/release.sh <tag> --publish-from=dist/<tag> --skip-checks` then sends the
+same complete asset set to R2 and GitHub. A stable GitHub publish refuses a
+bundle missing any Apple asset and names it; `--allow-missing-apple` is the
+explicit exception.
+
 ---
 
 ## Dev Channel Releases
