@@ -4017,6 +4017,16 @@ class LockCachingAudioSource extends StreamAudioSource {
     }
   }
 
+  /// Navis (#670): whether [request] would fail from the remembered HTTP error
+  /// right now. Read-only: unlike [_throwIfInCooldown] it forgets nothing.
+  bool get inFailureCooldown {
+    final at = _failedAt;
+    return _lastHttpFailure != null &&
+        at != null &&
+        _response == null &&
+        _clock.elapsed - at < failureCooldown;
+  }
+
   /// Navis (#670): fails like the origin did, without a request, while the
   /// last whole-file fetch's HTTP error is younger than [failureCooldown].
   void _throwIfInCooldown() {

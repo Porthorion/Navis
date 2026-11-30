@@ -145,6 +145,7 @@ void main() {
     bool Function()? readCrossfadeAllowStreaming,
     bool startAgain = false,
     Future<NetworkReconciliation> Function()? reconcileNetwork,
+    Duration lockCacheFailureCooldown = const Duration(seconds: 30),
   }) async {
     final previousHttp = HttpOverrides.current;
     HttpOverrides.global = null;
@@ -240,6 +241,7 @@ void main() {
           : <ControllableAudioPlayer>[],
       readApiClient: () => api,
       reconcileNetwork: reconcileNetwork,
+      lockCacheFailureCooldown: lockCacheFailureCooldown,
       readNextSongPrefetchAllowed: () => prefetchAllowed,
       // Unset means Android on its direct-stream path: the host platform would
       // make these tests desktop, which does no warm (#681).
@@ -1068,9 +1070,11 @@ void main() {
       PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       Future<NetworkReconciliation> Function()? reconcileNetwork,
+      Duration lockCacheFailureCooldown = const Duration(seconds: 30),
       bool? ios,
     }) => setUpHandler(
       ios: ios,
+      lockCacheFailureCooldown: lockCacheFailureCooldown,
       timeouts: timeouts,
       reconcileNetwork: reconcileNetwork,
       hungLoadSongs: hungLoadSongs,
@@ -1657,6 +1661,71 @@ void main() {
       expect(handler.snapshot.currentSongId, 'song-1');
     });
 
+    // #670 Phase C2: an answered join rebuilds only when the player is idle.
+    test('an answered join on a player that is still loading does not '
+        'rebuild (#670)', () async {
+      await setUpAndroid(prefetch: false, gated: {'song-1'});
+      final writer = await coldAdvance();
+      player.state = ProcessingState.loading;
+      final before = rowOf('song-1');
+      final loads = player.setAudioSourcesCounts.length;
+      final recovery = handler.debugRecoverCurrentSong();
+      await joined();
+      gates['song-1']!.complete();
+      // After the join's 100 ms poll sees the answer: the check that follows
+      // finds the player still loading.
+      Timer(const Duration(milliseconds: 250), () {
+        player.state = ProcessingState.ready;
+      });
+      await recovery;
+      await settleQueue(handler);
+      expect(player.setAudioSourcesCounts, hasLength(loads));
+      expect(rowOf('song-1'), same(before));
+      expect(writerOf(rowOf('song-1')), same(writer));
+      expect(fetched('song-1'), 1);
+      expect(decisions('skipPastFailedSong'), isEmpty);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('an answered join on a player that went idle rebuilds once '
+        '(#670)', () async {
+      await setUpAndroid(prefetch: false, gated: {'song-1'});
+      final writer = await coldAdvance();
+      final loads = player.setAudioSourcesCounts.length;
+      final recovery = handler.debugRecoverCurrentSong();
+      await joined();
+      player.state = ProcessingState.idle;
+      gates['song-1']!.complete();
+      await recovery;
+      await settleQueue(handler);
+      expect(player.setAudioSourcesCounts, hasLength(loads + 1));
+      expect(currentKind(), 'lockCachedStream');
+      expect(writerOf(rowOf('song-1')), same(writer));
+      expect(fetched('song-1'), 1);
+    });
+
+    // #670 Phase C3: a loading player is silent; pausing it waits for the load.
+    test('a queue rebuild on a loading player does not pause it (#670)',
+        () async {
+      await setUpAndroid(prefetch: false, gated: {'song-1'});
+      await coldAdvance();
+      player.state = ProcessingState.loading;
+      player.pauseGate = Completer<void>();
+      addTearDown(() {
+        if (!(player.pauseGate?.isCompleted ?? true)) {
+          player.pauseGate!.complete();
+        }
+      });
+      await handler.replaceQueueWithData(
+        queueRows,
+        startIndex: 2,
+        expandMatchFlows: false,
+      );
+      await settleQueue(handler);
+      expect(decisions('playerOperationTimedOut'), isEmpty);
+      expect(player.pauseGate, isNotNull, reason: 'pause was never called');
+    });
+
     test('iOS: a stall while the origin has not answered joins the writer '
         '(#670)', () async {
       await setUpAndroid(prefetch: false, gated: {'song-1'}, ios: true);
@@ -1854,6 +1923,62 @@ void main() {
       expect(decisions('recoverRemoteSong'), isNotEmpty);
       expect(decisions('joinColdWriter'), isEmpty);
       expect(fetched('song-1'), 2, reason: 'the cooldown stays on loopback');
+    });
+
+    // #670 Phase C1: a song whose writer is in failure cooldown is skipped,
+    // never retried as a direct stream (ExoPlayer would hit the origin again).
+    Future<LockCachingAudioSource> cooledAdvance() async {
+      final writer = handler.debugRegisteredLockCacheSource('song-1')!;
+      for (var i = 0; i < 2; i++) {
+        await writer.request(0).then<void>((_) {}, onError: (Object _) {});
+      }
+      expect(fetched('song-1'), 2);
+      player.simulateProgress = false;
+      player.finishCurrentTrack(endPosition: Duration.zero);
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(currentKind(), 'lockCachedStream');
+      player
+        ..simulatedPosition = Duration.zero
+        ..state = ProcessingState.buffering;
+      return writer;
+    }
+
+    test('a failed song whose writer is in cooldown is skipped, no '
+        'direct-stream retry (#670)', () async {
+      await setUpAndroid(prefetch: false, gated: {}, failIds: {'song-1'});
+      final writer = await cooledAdvance();
+      expect(writer.inFailureCooldown, isTrue);
+      await handler.debugRecoverCurrentSong();
+      await settleQueue(handler);
+      expect(decisions('skipInCooldown'), hasLength(1));
+      expect(decisions('skipPastFailedSong'), hasLength(1));
+      expect(
+        records('sourceResolved').where(
+          (e) => e['songId'] == 'song-1' && e['sourceKind'] == 'directStream',
+        ),
+        isEmpty,
+      );
+      expect(fetched('song-1'), 2);
+      expect(handler.snapshot.currentSongId, 'song-2');
+    });
+
+    test('a failed song whose cooldown expired still gets the direct-stream '
+        'retry (#670)', () async {
+      await setUpAndroid(
+        prefetch: false,
+        gated: {},
+        failIds: {'song-1'},
+        lockCacheFailureCooldown: const Duration(milliseconds: 200),
+      );
+      final writer = await cooledAdvance();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(writer.inFailureCooldown, isFalse);
+      await handler.debugRecoverCurrentSong();
+      await settleQueue(handler);
+      expect(decisions('skipInCooldown'), isEmpty);
+      expect(currentKind(), 'directStream');
+      expect(handler.snapshot.currentSongId, 'song-1');
     });
 
     test('the stall watchdog does not re-arm during the join (#670)', () async {

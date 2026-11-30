@@ -1469,16 +1469,25 @@ extension _NavisQueueLoading on NavisAudioHandler {
       throw OperationCancelledException();
     }
     _cancelCrossfade();
+    // #670: a loading or idle deck is silent, and just_audio's pause waits for
+    // the load: it would time out and the recovery would cancel the writer the
+    // load is reading. Buffering may still hold an audible position: pause it.
+    bool audible(AudioPlayer deck) => switch (deck.processingState) {
+      ProcessingState.loading || ProcessingState.idle => false,
+      _ => true,
+    };
     try {
-      await _runTimedPlayerOperation(
-        generation: generation,
-        operation: 'replace queue phase 1 pause',
-        action: _player.pause,
-        songId: startSong.id,
-        timeout: _playerControlTimeout,
-      );
+      if (audible(_player)) {
+        await _runTimedPlayerOperation(
+          generation: generation,
+          operation: 'replace queue phase 1 pause',
+          action: _player.pause,
+          songId: startSong.id,
+          timeout: _playerControlTimeout,
+        );
+      }
       final deck = _crossfadePlayer;
-      if (deck != null) {
+      if (deck != null && audible(deck)) {
         await _runTimedPlayerOperation(
           generation: generation,
           operation: 'replace queue phase 1 pause deck',
