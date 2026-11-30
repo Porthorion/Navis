@@ -158,9 +158,13 @@ class FixtureOptionsTest(unittest.TestCase):
     def test_external_songs_flags_every_downloads_catalog_song(self):
         server = self.start("--scenario", "downloads", "--song-count", "8",
                             "--external-songs")
-        songs = self.payload(server, "getAlbum", id="fixture-album")["album"]["song"]
-        self.assertEqual(8, len(songs))
-        self.assertEqual({True}, {song.get("isExternal") for song in songs})
+        album = self.payload(server, "getAlbum", id="fixture-album")["album"]
+        self.assertEqual(8, len(album["song"]))
+        self.assertEqual({True}, {song.get("isExternal") for song in album["song"]})
+        self.assertTrue(album.get("isExternal"))
+        artist = self.payload(server, "getArtist", id="fixture-artist")["artist"]
+        self.assertTrue(artist.get("isExternal"))
+        self.assertEqual({True}, {a.get("isExternal") for a in artist["album"]})
 
     def test_external_songs_is_off_by_default(self):
         server = self.start("--scenario", "downloads", "--song-count", "8")

@@ -788,13 +788,14 @@ def main():
         type=float,
         default=0.0,
         help="Seconds each audio stream or download takes in total; equal to the "
-        "track's duration (4 s unless --song-tone changes it) gives a real-time body.",
+        "served audio's length (4 s by default, 90 s in rescan, the --song-tone "
+        "SECONDS) gives a real-time body.",
     )
     parser.add_argument(
         "--external-songs",
         action="store_true",
-        help="Flag every song in the generated catalog with isExternal, as a "
-        "server with a remote catalogue does.",
+        help="Flag every song, album and the artist with isExternal, as a "
+        "server with a remote catalogue (Octo-Fiesta) does.",
     )
     parser.add_argument(
         "--dead-song",
@@ -933,6 +934,10 @@ def main():
         ]
         for song in songs:
             song["isExternal"] = True
+        # Albums and the artist too: a remote catalogue's tracks live in
+        # external albums, which the app syncs differently from canonical ones.
+        for item in [ARTIST, ALBUM, *ARTIST_ALBUMS, *ALL_ALBUMS]:
+            item["isExternal"] = True
     server = ThreadingHTTPServer((args.bind, 0), Handler)
     os.makedirs(os.path.dirname(os.path.realpath(args.handshake)), exist_ok=True)
     with open(args.handshake, "w", encoding="utf-8") as output:
