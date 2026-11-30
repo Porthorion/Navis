@@ -1691,6 +1691,9 @@ void main() {
         'the next stall gets the direct-stream retry (#670)', () async {
       await setUpAndroid(prefetch: false, gated: {'song-1'});
       await coldAdvance();
+      // A real stall: the fake player must not recover by itself on a slow
+      // machine (that is the "plays again" path, not a second stall).
+      player.simulateProgress = false;
       player.state = ProcessingState.loading;
       final loads = player.setAudioSourcesCounts.length;
       final first = handler.debugRecoverCurrentSong();
@@ -1699,6 +1702,7 @@ void main() {
       await first;
       await settleQueue(handler);
       expect(player.setAudioSourcesCounts, hasLength(loads));
+      player.state = ProcessingState.loading;
       await handler.debugRecoverCurrentSong();
       await settleQueue(handler);
       expect(decisions('joinColdWriter'), hasLength(1));
