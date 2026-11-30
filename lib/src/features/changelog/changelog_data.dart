@@ -223,6 +223,24 @@ const List<ChangelogVersion> changelogs = [
         'page and the Playback page split into sections',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Give your server a second address, one for home and one for outside: '
+        'add it at sign-in or in Settings > Server Information. Navis uses '
+        'the home address whenever it can reach it and switches by itself '
+        'when you leave or join your home Wi-Fi, even during a sync',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Android Auto and the Android 13+ media notification now have '
+        'shuffle and repeat buttons',
+        type: ChangelogEntryType.newFeature,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        'Signing in with legacy authentication is now kept after a restart. '
+        'If your server needs it, sign in once more after updating',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
