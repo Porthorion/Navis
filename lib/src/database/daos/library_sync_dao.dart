@@ -139,6 +139,10 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
 
   /// Starts an attempt, or returns null when the request already finished (a
   /// sharing engine completed it first): a terminal request is never reopened.
+  ///
+  /// The caller must hold the execution lease: starting an attempt marks every
+  /// other running attempt of the request recovered, because only the lease
+  /// holder runs a request.
   Future<LibrarySyncRunAttemptTableData?> beginSyncRunAttempt({
     required int requestId,
     required bool androidWorker,
@@ -159,6 +163,16 @@ class LibrarySyncDao extends DatabaseAccessor<NavisDatabase>
                 ),
               );
       if (changed == 0) return null;
+      await (update(librarySyncRunAttemptTable)..where(
+            (table) =>
+                table.requestId.equals(requestId) &
+                table.status.equals(_attemptRunning),
+          ))
+          .write(
+            const LibrarySyncRunAttemptTableCompanion(
+              status: Value(_attemptRecovered),
+            ),
+          );
       final id = await into(librarySyncRunAttemptTable).insert(
         LibrarySyncRunAttemptTableCompanion.insert(
           requestId: requestId,

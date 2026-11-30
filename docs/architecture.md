@@ -338,6 +338,8 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   dispatch. History records the contract version and target-derived intent;
   the legacy grant, priority, target identifier, and resumption columns remain
   neutral. Consent is never restored from a history row or durable work.
+  Starting an attempt marks any other running attempt of that request
+  recovered, because only the lease holder runs a request.
   Terminal history retains only enums, aggregate counts, and timestamps for
   90 days; a target key is cleared on completion,
   so neither diagnostics nor Settings history retains IDs, titles, URLs,
@@ -447,7 +449,11 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   (`LibrarySyncState.needsBusyRetry`), so the controller arms the same quick
   retry; a real lease conflict keeps the lease-expiry schedule. A lease release
   that hits a lock timeout is retried in the background (2, 5, 10 s) by owner
-  token, so the retry is not blocked by our own stale lease.
+  token, so the retry is not blocked by our own stale lease. Once an attempt has
+  begun, any error that escapes it closes the request and attempt as `failed`
+  (`databaseBusy` for a lock timeout, `unknownFailure` otherwise) after the lease
+  is released; the caller still gets the busy deferral, and a close that times
+  out is retried with the same lease-release delays.
 - All transactional writes go through Drift's `transaction`, including DAO
   calls routed by `NavisDaoTransactions` to `attachedDatabase.transaction`.
   Drift >= 2.35.1 (#3867) hands a nested transaction's or savepoint's table

@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' hide isNull;
+import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -22,6 +22,34 @@ class _LockFaults extends QueryInterceptor {
   bool failFirstRunRequestInsert = false;
   int acquires = 0;
   int releases = 0;
+
+  /// One-shot faults that only fire once the run attempt row exists (or from
+  /// the start when [armed] is set), so a test pins the failure to the
+  /// bookkeeping after `beginSyncRunAttempt`. [hits] counts the faults that
+  /// really fired, so a test cannot pass because its statement never ran.
+  final _afterAttempt = <({bool insert, String sql, String? arg})>[];
+  bool armed = false;
+  int hits = 0;
+
+  void failNextInsert(String sql) =>
+      _afterAttempt.add((insert: true, sql: sql, arg: null));
+
+  void failNextUpdate(String sql, {String? arg}) =>
+      _afterAttempt.add((insert: false, sql: sql, arg: arg));
+
+  void _maybeFail(bool insert, String statement, List<Object?> args) {
+    if (!armed) return;
+    final index = _afterAttempt.indexWhere(
+      (rule) =>
+          rule.insert == insert &&
+          statement.contains(rule.sql) &&
+          (rule.arg == null || args.contains(rule.arg)),
+    );
+    if (index < 0) return;
+    _afterAttempt.removeAt(index);
+    hits++;
+    _fail();
+  }
 
   Never _fail() => throw SqliteException(
     extendedResultCode: 5,
@@ -65,7 +93,19 @@ class _LockFaults extends QueryInterceptor {
       failFirstRunRequestInsert = false;
       _fail();
     }
+    _maybeFail(true, statement, args);
+    if (statement.contains('library_sync_run_attempt')) armed = true;
     return executor.runInsert(statement, args);
+  }
+
+  @override
+  Future<int> runUpdate(
+    QueryExecutor executor,
+    String statement,
+    List<Object?> args,
+  ) {
+    _maybeFail(false, statement, args);
+    return executor.runUpdate(statement, args);
   }
 }
 
@@ -161,6 +201,98 @@ void main() {
       skip: !sqliteAvailable,
     );
   }
+
+  Future<List<LibrarySyncRunRequestTableData>> openRequests() =>
+      (database.select(
+        database.librarySyncRunRequestTable,
+      )..where((row) => row.status.equals(1))).get();
+
+  Future<void> expectRunClosedAsBusyFailure() async {
+    expect(await openRequests(), isEmpty);
+    final attempts = await database
+        .select(database.librarySyncRunAttemptTable)
+        .get();
+    expect(attempts, hasLength(1));
+    expect(attempts.single.status, 2);
+    expect(attempts.single.completedAt, isNotNull);
+    final history = await database.librarySyncDao.getRecentSyncRunHistory(1);
+    expect(
+      history.where(
+        (run) =>
+            run.outcome == SyncRunOutcomeKind.failed &&
+            run.reason == SyncSafeReason.databaseBusy,
+      ),
+      hasLength(1),
+    );
+  }
+
+  test(
+    'a lock timeout marking the work running closes the run as failed',
+    () async {
+      faults.failNextUpdate('library_sync_work', arg: 'running');
+
+      expectBusyDeferral(await coordinator.requestSync(repair));
+
+      expect(faults.hits, 1);
+      await expectRunClosedAsBusyFailure();
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test(
+    'a lock timeout in the post-run state write closes the run as failed',
+    () async {
+      faults.failNextInsert('library_sync_state');
+
+      expectBusyDeferral(await coordinator.requestSync(repair));
+
+      expect(faults.hits, 1);
+      await expectRunClosedAsBusyFailure();
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('a close that times out is retried in the background', () async {
+    faults
+      ..failNextUpdate('library_sync_work', arg: 'running')
+      ..failNextInsert('library_sync_run_outcome');
+
+    expectBusyDeferral(await coordinator.requestSync(repair));
+    expect(faults.hits, 2);
+
+    for (var i = 0; i < 100; i++) {
+      if ((await openRequests()).isEmpty) break;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    await expectRunClosedAsBusyFailure();
+  }, skip: !sqliteAvailable);
+
+  test(
+    'a lock timeout beginning the attempt stays a plain busy deferral',
+    () async {
+      faults
+        ..armed = true
+        ..failNextUpdate('library_sync_run_request');
+
+      expectBusyDeferral(await coordinator.requestSync(repair));
+
+      expect(faults.hits, 1);
+      final history = await database.librarySyncDao.getRecentSyncRunHistory(1);
+      expect(
+        history.where((run) => run.outcome == SyncRunOutcomeKind.failed),
+        isEmpty,
+      );
+      expect(
+        await database.select(database.librarySyncRunAttemptTable).get(),
+        isEmpty,
+      );
+
+      // The queued request survives and the next same-key request runs it.
+      final next = await coordinator.requestSync(repair);
+      expect(next.status, LibrarySyncStatus.succeeded);
+    },
+    skip: !sqliteAvailable,
+  );
 
   test('a real lease conflict is not marked busy', () async {
     expect(
