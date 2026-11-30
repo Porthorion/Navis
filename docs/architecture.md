@@ -3156,7 +3156,10 @@ transparent (`_RailSurface`) follow the sheet's progress (`_playerSheetProgress`
 so collapsing restores the rail colour smoothly. Plain and Flat backgrounds go
 through the same widget, so the rail then shows the matching flat colour. The
 pane (`drawsSurface: false`) paints no backdrop of its own, only the artwork
-scope for text colours, so there is no seam at the rail edge. Portrait and desktop layouts are unchanged.
+scope for text colours, so there is no seam at the rail edge. A cover that
+fails to load is reported through the `artworkFailedKey` notifier the shell owns
+and both backdrops share, so the pane's scope drops to the tinted text colours
+along with the shell layer. Portrait and desktop layouts are unchanged.
 
 `sideStripNav` keeps everything in the bottom-navigation branch (the I27b
 `SafeArea` and `ConsumedRightInset`, the full-width mini player, the player
