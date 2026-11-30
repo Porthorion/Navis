@@ -865,6 +865,8 @@ def main():
     args = parser.parse_args()
     if args.playlists and args.scenario == "rescan":
         parser.error("--playlists is not supported with --scenario rescan")
+    if args.external_songs and args.scenario == "rescan":
+        parser.error("--external-songs is not supported with --scenario rescan")
     global ANNOTATION_LOG, RESCAN_ENABLED, PHASE_FILE, REQUEST_LOG
     global RESCAN_ALBUM_COUNT, AUDIO
     global PLAYLIST_COUNT, PLAYLIST_DELAY, DEAD_SONGS, STREAM_FIRST_BYTE_DELAY, LOG_MEDIA
