@@ -113,7 +113,7 @@ void main() {
         license.text,
         contains(
           'https://downloads.porthorion.com/navis/third-party/'
-          'libmpv-macos-universal-lgpl-20261104/SOURCES.md',
+          'libmpv-macos-universal-lgpl-20261130/SOURCES.md',
         ),
       );
       expect(license.text, contains('SecureTransport'));

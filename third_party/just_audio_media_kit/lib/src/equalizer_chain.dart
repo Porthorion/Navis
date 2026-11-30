@@ -64,7 +64,7 @@ class EqualizerChain {
 
   /// The wrapper form of the filter name: unlike the `lavfi=[...]` graph above,
   /// mpv looks the name up while parsing `af`, so a build without `alimiter`
-  /// (the bundled Windows and macOS libmpv today) rejects it synchronously.
+  /// (a system or older bundled libmpv) rejects it synchronously.
   static const limiterProbeChain = '@navis_probe:lavfi-alimiter';
 
   /// Whether this libmpv has `alimiter`, probed once on an idle player by
