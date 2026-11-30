@@ -2200,6 +2200,49 @@ void main() {
     });
   }
 
+  test('a writer re-attached to another player survives the first player\'s '
+      'dispose (#674)', () async {
+    // ignore: experimental_member_use, reason: the writer shared by two decks.
+    final writer = LockCachingAudioSource(
+      Uri.parse('http://127.0.0.1:9/song'),
+      cacheFile: File(p.join(directory.path, 'reattached.mp3')),
+    );
+    addTearDown(writer.cancelDownload);
+    AudioPlayer create() {
+      final player = AudioPlayer(
+        handleAudioSessionActivation: false,
+        handleInterruptions: false,
+        androidApplyAudioAttributes: false,
+      );
+      addTearDown(player.dispose);
+      return player;
+    }
+
+    // The fixture platform closes the newest player's events on any dispose.
+    final active = create();
+    final parked = create();
+    await parked.setAudioSources([writer]);
+    await active.setAudioSources([writer]);
+    await parked.dispose();
+    await active.stop();
+    await active.load();
+  });
+
+  test('a writer re-attached to another player keeps downloading when the '
+      'first player is disposed (#674)', () async {
+    // The fixture platform closes the newest player's events on any dispose:
+    // f.a is the newest, f.b the one that takes the writer over.
+    final f = await followedWriter(splice: true, retain: false);
+    await f.b.setAudioSources([f.leader]);
+    await f.a.dispose();
+    expect(f.leader.isDownloading, isTrue);
+    f.release.complete();
+    await f.done.future.timeout(const Duration(seconds: 2));
+    expect(f.errors, isEmpty);
+    expect(f.bytes, f.body);
+    expect(f.hits, ['whole']);
+  });
+
   test('a flagged Ogg-splice writer keeps downloading after its player is '
       'disposed (#653)', () async {
     final f = await followedWriter(splice: true, retain: true);

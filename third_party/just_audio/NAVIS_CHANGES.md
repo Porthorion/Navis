@@ -484,6 +484,15 @@ cancel stop registered downloads by song id. Timeout recovery and handler dispos
 clear the flag on every writer before the players are disposed, so no download
 outlives them.
 
+Disposal only disposes sources attached to the disposing player (#674).
+`AudioPlayer.dispose` used to run `_dispose()` on every source it ever registered,
+including a writer another player had since taken over through `_onAttach`; that
+nulled the writer's `_player` (the playing deck's next reload threw at
+`StreamAudioSource._onLoad`) and could cancel its download. It now skips a source
+whose `_player` is not the disposing player. Not covered: the earlier attacher
+still playing a writer that a later attacher is disposed with; Navis never attaches
+a writer to the inactive deck.
+
 Terminal close of a lock-cache writer (#720). `LockCachingAudioSource.close()` sets
 `_closed`, runs `cancelDownload()` and then awaits `_finishing`, the completion
 work (flush, close, publish or delete of the partial file) that `onDone` and
