@@ -525,8 +525,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // A follower's leader is the transport to close.
     final retiredWriter = _lockCacheSourceOf(retiredSource);
     if (retiredWriter != null) await retiredWriter.cancelDownload();
-    // The abandoned player disposes every source it held, which detaches a
-    // reused one from the new player: the reload builds fresh sources.
+    // Disposing the abandoned player leaves a source the new player took over
+    // alone (#674); the reload still builds fresh sources so the retired
+    // downloads above stay cancelled.
     for (final entry in _lockCacheSources.entries.toList()) {
       // A retired source must not take the registry slot back by restarting a
       // download (onDownloadStart); the rebuilt queue builds fresh sources.

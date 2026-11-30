@@ -389,6 +389,78 @@ void main() {
     );
   });
 
+  test('a new attempt supersedes a stale running attempt', () async {
+    final now = DateTime.utc(2026, 8, 26, 10);
+    const plan = SyncExecutionPlan(
+      request: LibrarySyncRequest(
+        origin: SyncRunOrigin.libraryPullToRefresh,
+        intent: SyncRunIntent.manualCatalogCheck,
+        target: LibrarySyncTarget.catalog(),
+        grant: SyncNetworkGrant.none,
+      ),
+      kind: LibrarySyncPlanKind.deltaReconcile,
+      reason: SyncSafeReason.none,
+      budget: SyncExecutionBudget(
+        allowedEndpoints: <SyncEndpoint>{SyncEndpoint.indexes},
+        maxNewestPages: 1,
+        maxAlbumHydrations: 0,
+        maxResponseBytes: null,
+        maxTotalBytes: null,
+        maxConcurrency: 1,
+      ),
+    );
+    const outcome = SyncRunOutcome(
+      kind: SyncRunOutcomeKind.failed,
+      reason: SyncSafeReason.databaseBusy,
+    );
+    final dao = database.librarySyncDao;
+    final queued = await dao.enqueueSyncRun(serverId: 1, plan: plan, now: now);
+    final a = await dao.beginSyncRunAttempt(
+      requestId: queued.id,
+      androidWorker: false,
+      now: now,
+    );
+    final b = await dao.beginSyncRunAttempt(
+      requestId: queued.id,
+      androidWorker: false,
+      now: now.add(const Duration(seconds: 1)),
+    );
+
+    Future<int> status(int attemptId) async => (await (database.select(
+      database.librarySyncRunAttemptTable,
+    )..where((table) => table.id.equals(attemptId))).getSingle()).status;
+    Future<int> requestStatus() async => (await (database.select(
+      database.librarySyncRunRequestTable,
+    )..where((table) => table.id.equals(queued.id))).getSingle()).status;
+
+    expect(await status(a!.id), 1);
+    // The superseded attempt's late close is a no-op.
+    await dao.completeSyncRun(
+      requestId: queued.id,
+      attemptId: a.id,
+      outcome: outcome,
+      now: now.add(const Duration(seconds: 2)),
+    );
+    expect(await requestStatus(), 1);
+    expect(
+      await database.select(database.librarySyncRunOutcomeTable).get(),
+      isEmpty,
+    );
+
+    await dao.completeSyncRun(
+      requestId: queued.id,
+      attemptId: b!.id,
+      outcome: outcome,
+      now: now.add(const Duration(seconds: 3)),
+    );
+    expect(await requestStatus(), 2);
+    expect(await status(b.id), 2);
+    expect(
+      await database.select(database.librarySyncRunOutcomeTable).get(),
+      hasLength(1),
+    );
+  }, skip: !sqliteAvailable);
+
   test('keeps every historical plan index readable', () async {
     const budget = SyncExecutionBudget(
       allowedEndpoints: <SyncEndpoint>{},
