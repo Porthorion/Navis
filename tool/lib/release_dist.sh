@@ -35,7 +35,10 @@ stage_release_dist() {
   if [[ "${PUBLISH_FORGEJO}" == true || ( "${VERSION}" == v1.5.0 && "${UPDATE_CHANNEL}" == stable ) ]]; then
     publish_args+=(--forgejo)
   fi
-  if [[ "${ALLOW_EXISTING_VERSION}" == true ]]; then publish_args+=(--allow-existing-version); fi
+  # A recovery bundle is staged after the tag is pushed, so resuming needs it.
+  if [[ "${ALLOW_EXISTING_VERSION}" == true || "${1:-}" == --recovery ]]; then
+    publish_args+=(--allow-existing-version)
+  fi
   if [[ "${ALLOW_MISSING_APPLE:-false}" == true ]]; then publish_args+=(--allow-missing-apple); fi
   printf '    Release day: '
   printf '%q ' "${publish_args[@]}"

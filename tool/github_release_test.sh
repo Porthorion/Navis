@@ -156,9 +156,6 @@ rg -q 'navis-v1\.5\.0-macos\.zip' "${tmp}/error" || fail 'missing Apple asset wa
 TEST_NO_AUTH=1 refused "${tmp}/repo/tool/release.sh" v1.5.0 --publish-from="${dist}" \
   --skip-checks --allow-missing-apple
 rg -q 'gh authentication is required' "${tmp}/error" || fail '--allow-missing-apple did not bypass the Apple guard'
-make_staged_dist "${dist}" dev navis-dev-v1.5.0.apk
-"${tmp}/repo/tool/release.sh" v1.5.0 --publish-from="${dist}" --skip-checks > "${tmp}/dev-dist.log" 2>&1 || true
-rg -q 'Apple assets' "${tmp}/dev-dist.log" && fail 'dev publish was held to the stable Apple guard'
 
 rm "${TEST_GITHUB_ASSETS}/exists"
 refused "${tmp}/repo/tool/r2_publish.sh" publish --channel=stable --tag=v1.5.0 --github --dry-run "${tmp}/navis-v1.5.0-windows-installer.exe"

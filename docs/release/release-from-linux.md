@@ -333,9 +333,9 @@ listed asset. On release day one
 same complete asset set to R2 and GitHub. A stable GitHub publish refuses a
 bundle missing any Apple asset and names it; `--allow-missing-apple` is the
 explicit exception. A direct build-and-publish run on Linux stops the same way
-after staging its `dist/<tag>-recovery.*` bundle and before R2: add the Mac
-files to that bundle as above and resume with the printed `--publish-from`
-command.
+after pushing the tag and staging its `dist/<tag>-recovery.*` bundle, before R2
+or a GitHub release exist: add the Mac files to that bundle as above and resume
+with the printed `--publish-from` command.
 
 ---
 
