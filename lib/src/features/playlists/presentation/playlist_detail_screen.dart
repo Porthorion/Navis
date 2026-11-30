@@ -93,6 +93,11 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
 
   bool get _canEdit => _editable != null;
 
+  /// The first hydration has not answered within [kDetailHydrationTimeout]
+  /// (a late answer still fills the page, as on the album page).
+  bool _hydrationTimedOut = false;
+  Timer? _hydrationTimeout;
+
   @override
   void initState() {
     super.initState();
@@ -102,6 +107,26 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         () => ref.invalidate(playlistDetailSyncProvider(widget.playlistId)),
       ),
     );
+    _startHydrationTimeout();
+  }
+
+  @override
+  void dispose() {
+    _hydrationTimeout?.cancel();
+    super.dispose();
+  }
+
+  void _startHydrationTimeout() {
+    _hydrationTimeout?.cancel();
+    _hydrationTimeout = Timer(kDetailHydrationTimeout, () {
+      if (mounted) setState(() => _hydrationTimedOut = true);
+    });
+  }
+
+  void _retryHydration() {
+    setState(() => _hydrationTimedOut = false);
+    _startHydrationTimeout();
+    ref.invalidate(playlistDetailSyncProvider(widget.playlistId));
   }
 
   @override
@@ -150,7 +175,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             // playlist keeps what it shows); device playlists have no server.
             final hydrating =
                 songs.isEmpty && !playlist.isLocal && !syncAsync.hasValue;
-            if (hydrating && syncAsync.isLoading) {
+            if (hydrating && syncAsync.isLoading && !_hydrationTimedOut) {
               return _buildContent(
                 context,
                 playlist,
@@ -160,12 +185,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                 downloadedSongIds: downloadedSongIds,
               );
             }
-            if (hydrating && syncAsync.hasError) {
+            if (hydrating && (syncAsync.hasError || _hydrationTimedOut)) {
               return ErrorState(
                 title: l10n.playlistDetailLoadError,
-                onRetry: () => ref.invalidate(
-                  playlistDetailSyncProvider(widget.playlistId),
-                ),
+                onRetry: _retryHydration,
               );
             }
             return _buildContent(
@@ -464,11 +487,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                 child: isLoading
                     // The album page's outline; a shrink-wrapped shimmer list
                     // cannot sit in this sliver (intrinsic-height assert).
-                    ? const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: NavisSpace.md,
+                    ? Semantics(
+                        label: AppLocalizations.of(context)!.commonLoading,
+                        liveRegion: true,
+                        child: const ExcludeSemantics(
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: NavisSpace.md,
+                            ),
+                            child: DetailTrackListOutline(),
+                          ),
                         ),
-                        child: DetailTrackListOutline(),
                       )
                     : filtering && songs.isNotEmpty
                     ? FilterNoResults(
