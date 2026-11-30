@@ -6556,7 +6556,7 @@ held by a deck or finished and evicted) with `LockCachingAudioSource.close()`: a
 terminal cancel that also stops a fetch still starting, makes later requests fail
 and waits for a download already finishing to publish its file, within the 2 s
 disposal bound (#720). Known
-remaining duplicate origin requests for a slow remote song: the a writer that was
+remaining duplicate origin requests for a slow remote song: a writer that was
 never flagged (its row fell back to a clone) has its range fetches cancelled once when
 the other deck removes or rebuilds it (a flagged writer is kept by
 `_cancelRemovedStreamRequests`, which honours the retain flag), recovery
