@@ -704,6 +704,19 @@ void main() {
       expect(hits, 2);
     });
 
+    test('clearCache() resets the 5xx streak', () async {
+      final hits = <int>[];
+      final source = sourceFor(
+        await serveStatus(hits, status: HttpStatus.serviceUnavailable),
+        'reset',
+      );
+      await failureOf(source.request());
+      await source.clearCache();
+      await failureOf(source.request()); // a first 503 again: forgotten
+      await failureOf(source.request());
+      expect(hits, hasLength(3));
+    });
+
     test('after the cooldown the next request asks the origin again', () async {
       final hits = <int>[];
       final source = sourceFor(
