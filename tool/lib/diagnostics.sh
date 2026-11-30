@@ -265,7 +265,7 @@ start_fixture() {
     >>"$FIXTURE_LOG" 2>&1 &
   FIXTURE_PID=$!
   # Pure-Python tone fixtures (21 songs) take ~35 s to generate.
-  local deadline=$((SECONDS + ${FIXTURE_START_WAIT:-120}))
+  local deadline=$((SECONDS + 120))
   while [[ ! -s "$FIXTURE_HANDSHAKE" ]] && (( SECONDS < deadline )); do
     kill -0 "$FIXTURE_PID" >/dev/null 2>&1 ||
       fail "fixture server exited; see $FIXTURE_LOG"

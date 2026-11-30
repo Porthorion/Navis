@@ -2725,7 +2725,7 @@ full scale and shows in `boostClipSamples`; also ReplayGain off, per-song level 
 -12 dB, skip, seek, play next 2 s before the end, a loop-all wrap, a jump back to a finished song and
 a seek back out of the guard window (Q must return to 10 dB), a pre-amp change, and a positive
 control for the limiter (song 21, a 0.5 full-scale sine wrongly tagged like Q, would clip about
-54 % of its samples: `limitedFrames` must cover at least 45 % of its frames and `boostClipSamples`
+56 % of its samples: `limitedFrames` must cover at least 45 % of its frames and `boostClipSamples`
 stay 0); the clone turns "When the queue ends: start again" off so timed queues end instead of
 wrapping; `BOOST_ON_RUNS` repeats the
 boost-on queue; assertions in `tool/ios_boost_check.py`). The transport trace in

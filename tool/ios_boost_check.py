@@ -7,8 +7,9 @@ SAMPLES.jsonl holds one row per 250 ms: the playing song, its position and the
 equalizer's boost fields (see boost_sample in the script). The fixture songs
 are 12 s long: 16, 18 (Q, 44.1 kHz) and 19 (Q48, 48 kHz) are -30 dBFS tagged
 +10 dB with their peak, so they are boosted 10 dB; 17 and 20 (H, 0.98 of full
-scale, tagged -3 dB) are cut and never boosted. Any of Q's boost leaking onto
-H's samples makes them cross full scale and counts in boostClipSamples.
+scale, tagged -3 dB) are cut and not boosted (except at a +6 dB pre-amp, where
+the limiter lets them reach +3 dB). Q's boost leaking onto H shows in H's
+boostAppliedDb; whatever the limiter fails to hold counts in boostClipSamples.
 Exit 1 with the problems on stdout.
 """
 import json
@@ -173,6 +174,9 @@ elif kind == "preamp":
     # H (-3 dB tag) at +6 is raw +3 dB; a pre-amp above Normal arms the limiter (#846), which lets a
     # boost pass the peak ceiling by up to 6 dB, so H plays at no more than +3 dB, limited, unclipped.
     h = of("fixture-song-17")
+    mid_h = [r for r in h if r["positionMs"] >= 500]
+    if mid_h and not 2.9 <= statistics.median(r["boostAppliedDb"] for r in mid_h) <= 3.1:
+        fail("H at %.2f dB, rule: 3" % statistics.median(r["boostAppliedDb"] for r in mid_h))
     if h and max(r["boostAppliedDb"] for r in h) > 3.1:
         fail("H boosted by up to %.2f dB (rule: at most 3)" % max(r["boostAppliedDb"] for r in h))
     if max_clip() != 0:
