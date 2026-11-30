@@ -226,6 +226,12 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'Songs that stream after a crossfade on mobile data are cached again, '
+        'so replaying them no longer downloads them a second time',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
         'Settings are reorganised into clearer groups, with a new Desktop '
         'page and the Playback page split into sections',
         type: ChangelogEntryType.improvement,
