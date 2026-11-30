@@ -705,6 +705,137 @@ static void testLimiterUnarmedOnlyReleases(void) {
     free(x.scratch);
 }
 
+// MARK: song events (#888)
+
+// The AudioPlayer.m wiring in miniature: the helper's flags feed navis_boost_decide, like
+// applyBoostForIndex:, and the target in force is the next decision's previousDb.
+typedef struct {
+    NavisBoostEvents ev;
+    double target;
+} Sim;
+
+static int itemH, itemQ, itemR; // AVPlayerItem stand-ins: only their identity matters
+
+static Sim simLoaded(void) { // H (cut, 0) is playing after a load whose hold has run out
+    Sim s = {0};
+    navis_boost_events_init(&s.ev);
+    uint64_t gen = navis_boost_note_command(&s.ev, NULL);
+    check(navis_boost_note_current_item(&s.ev, &itemH, &gen), "the load's first item keeps the hold");
+    check(navis_boost_hold_expired(&s.ev, gen) && !s.ev.held, "the load's hold runs out");
+    return s;
+}
+
+// A decision for a song with `own` followed by `next`, `remaining` ms left; returns the new target.
+static double simDecide(Sim *s, double own, double next, double remaining) {
+    NavisBoostInput in = input();
+    in.ownDb = own, in.nextDb = next;
+    setRemaining(&in, remaining);
+    in.latched = s->ev.latched, in.held = s->ev.held, in.previousDb = s->target;
+    NavisBoostOutput out = decide(in);
+    s->ev.latched = out.latched;
+    s->target = out.targetDb;
+    return s->target;
+}
+
+// H is cut (0) and about to end; Q is boosted. In H's last 3 s the guard latches at min(0, 10) = 0.
+static void simGuardH(Sim *s) { near(simDecide(s, 0, 10, 2000), 0, 0, "H's tail is guarded at 0"); }
+
+static void testEventsNaturalAdvanceRaisesAtOnce(void) {
+    Sim s = simLoaded();
+    simGuardH(&s);
+    check(s.ev.latched, "the guard latched");
+    uint64_t gen = 0;
+    check(!navis_boost_note_current_item(&s.ev, &itemQ, &gen), "a gapless advance arms no hold");
+    check(!s.ev.held && !s.ev.latched, "nothing is held and the latch is gone");
+    near(simDecide(&s, 10, 10, 100000), 10, 0, "Q gets its own boost at once, not 500 ms later");
+}
+
+static void testEventsSkipStillHolds(void) {
+    Sim s = simLoaded();
+    simGuardH(&s);
+    uint64_t gen = navis_boost_note_command(&s.ev, &itemQ);
+    near(simDecide(&s, 10, 10, 100000), 0, 0, "a skip to Q holds the rise at the old target");
+    uint64_t rearmed = 0;
+    check(navis_boost_note_current_item(&s.ev, &itemQ, &rearmed), "the skip's own item change keeps the hold");
+    check(rearmed != gen && !navis_boost_hold_expired(&s.ev, gen), "and re-arms it: the first timer is stale");
+    near(simDecide(&s, 10, 10, 100000), 0, 0, "still held after the item change");
+    check(navis_boost_hold_expired(&s.ev, rearmed), "the timer fires");
+    near(simDecide(&s, 10, 10, 100000), 10, 0, "then the rise applies");
+}
+
+static void testEventsSeekWithinSongThenNaturalAdvance(void) {
+    Sim s = simLoaded();
+    uint64_t gen = navis_boost_note_command(&s.ev, &itemH); // a seek inside H: no item change follows
+    check(navis_boost_hold_expired(&s.ev, gen), "the seek's hold runs out");
+    simGuardH(&s);
+    uint64_t arm = 0;
+    check(!navis_boost_note_current_item(&s.ev, &itemQ, &arm), "the advance after the seek is natural");
+    near(simDecide(&s, 10, 10, 100000), 10, 0, "Q is not held");
+}
+
+static void testEventsNaturalAdvanceInsideAHold(void) {
+    Sim s = simLoaded();
+    uint64_t gen = navis_boost_note_command(&s.ev, &itemH); // a seek in H, then H ends within 500 ms
+    uint64_t arm = 0;
+    check(!navis_boost_note_current_item(&s.ev, &itemQ, &arm), "an advance in a seek's hold is natural");
+    check(!s.ev.held, "it ends the hold");
+    check(!navis_boost_hold_expired(&s.ev, gen), "the seek's timer is stale, it changes nothing");
+    near(simDecide(&s, 10, 10, 100000), 10, 0, "Q is not held");
+}
+
+static void testEventsLoadHolds(void) {
+    Sim s;
+    navis_boost_events_init(&s.ev);
+    s.target = 0;
+    navis_boost_note_command(&s.ev, NULL);
+    uint64_t gen = 0;
+    check(navis_boost_note_current_item(&s.ev, &itemR, &gen), "the first item after a load, whichever it is, holds");
+    check(s.ev.held, "held");
+    check(navis_boost_hold_expired(&s.ev, gen) && !s.ev.held, "until the timer");
+    check(!navis_boost_note_current_item(&s.ev, &itemQ, &gen), "the next change is natural");
+    check(!navis_boost_note_current_item(&s.ev, &itemQ, &gen), "and the same item again changes nothing");
+}
+
+static void testEventsStaleTimer(void) {
+    Sim s = simLoaded();
+    uint64_t old = navis_boost_note_command(&s.ev, &itemQ);
+    uint64_t arm = 0;
+    check(!navis_boost_note_current_item(&s.ev, &itemR, &arm), "another item than the command's is natural");
+    check(!navis_boost_hold_expired(&s.ev, old), "the command's timer no longer applies");
+    check(!s.ev.held, "and the hold stays over");
+}
+
+static void testEventsSameItemChangesNothing(void) {
+    Sim s = simLoaded();
+    simGuardH(&s);
+    uint64_t gen = 0;
+    check(!navis_boost_note_current_item(&s.ev, &itemH, &gen), "the same item is no event");
+    check(s.ev.latched, "the latch stays");
+}
+
+static void testEventsRepeatOneAndLoopAllWrap(void) {
+    Sim s = simLoaded();
+    uint64_t gen = 0;
+    // repeat-one: the loop copy of the item is a different item with the same boost (own == next)
+    near(simDecide(&s, 5, 5, 2000), 5, 0, "own == next: the guard changes nothing");
+    check(!navis_boost_note_current_item(&s.ev, &itemQ, &gen), "the loop copy is a natural advance");
+    near(simDecide(&s, 5, 5, 100000), 5, 0, "the target is the song's own, held or not");
+    // loop-all wrap: back to an item seen before, with no command
+    check(!navis_boost_note_current_item(&s.ev, &itemH, &gen), "a wrap to the first item is natural");
+    check(!s.ev.held, "not held");
+}
+
+static void testEventsBoostedToUnboosted(void) {
+    for (int command = 0; command < 2; command++) {
+        Sim s = simLoaded();
+        near(simDecide(&s, 10, 0, 100000), 10, 0, "Q is boosted");
+        uint64_t gen = 0;
+        if (command) navis_boost_note_command(&s.ev, &itemH);
+        navis_boost_note_current_item(&s.ev, &itemH, &gen);
+        near(simDecide(&s, 0, 0, 100000), 0, 0, "the drop to an unboosted song applies at once, held or not");
+    }
+}
+
 int main(void) {
     static const Test tests[] = {
         {"decideWindow", testDecideWindow},
@@ -715,6 +846,15 @@ int main(void) {
         {"decideClamps", testDecideClamps},
         {"decideTagDuration", testDecideTagDuration},
         {"decideSeekKeepsTheBoost", testDecideSeekKeepsTheBoost},
+        {"eventsNaturalAdvanceRaisesAtOnce", testEventsNaturalAdvanceRaisesAtOnce},
+        {"eventsSkipStillHolds", testEventsSkipStillHolds},
+        {"eventsSeekWithinSongThenNaturalAdvance", testEventsSeekWithinSongThenNaturalAdvance},
+        {"eventsNaturalAdvanceInsideAHold", testEventsNaturalAdvanceInsideAHold},
+        {"eventsLoadHolds", testEventsLoadHolds},
+        {"eventsStaleTimer", testEventsStaleTimer},
+        {"eventsSameItemChangesNothing", testEventsSameItemChangesNothing},
+        {"eventsRepeatOneAndLoopAllWrap", testEventsRepeatOneAndLoopAllWrap},
+        {"eventsBoostedToUnboosted", testEventsBoostedToUnboosted},
         {"rampReachesTheTargetInTwentyMs", testRampReachesTheTargetInTwentyMs},
         {"rampDownIsClickFreeToo", testRampDownIsClickFreeToo},
         {"rampRetargetMidwayHasNoJump", testRampRetargetMidwayHasNoJump},
@@ -740,6 +880,6 @@ int main(void) {
         {"limiterUnarmedOnlyReleases", testLimiterUnarmedOnlyReleases},
     };
     for (size_t i = 0; i < sizeof tests / sizeof *tests; i++) tests[i].run();
-    puts("Navis Darwin boost: decision table, click-free ramp, clip count, clamps, cut and limiter passed.");
+    puts("Navis Darwin boost: decision table, click-free ramp, clip count, clamps, cut, limiter and song events passed.");
     return 0;
 }

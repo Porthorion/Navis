@@ -2,6 +2,7 @@
 
 #include <float.h>
 #include <math.h>
+#include <string.h>
 
 // MARK: decision
 
@@ -30,6 +31,40 @@ void navis_boost_decide(const NavisBoostInput *in, int windowMs, NavisBoostOutpu
     // Unknown timing guards but does not latch: it lasts only until the item is ready, and a latch
     // taken then would hold the song at min(own, next) for the whole song.
     out->latched = guarded && !unknown;
+}
+
+// MARK: song events
+
+void navis_boost_events_init(NavisBoostEvents *s) { memset(s, 0, sizeof *s); }
+
+uint64_t navis_boost_note_command(NavisBoostEvents *s, const void *destination) {
+    s->latched = false;
+    s->held = true;
+    s->commandPending = true;
+    s->commandItem = destination;
+    return ++s->generation;
+}
+
+bool navis_boost_note_current_item(NavisBoostEvents *s, const void *item, uint64_t *generation) {
+    if (item == s->lastItem) return false;
+    s->lastItem = item;
+    bool commanded = s->commandPending && (!s->commandItem || s->commandItem == item);
+    s->commandPending = false;
+    s->commandItem = NULL;
+    s->latched = false;
+    if (commanded) { // the command's own change: still held, and the hold counts from here
+        *generation = ++s->generation;
+        return true;
+    }
+    s->held = false; // natural: the tap rendered past the old song's end before this change
+    s->generation++; // a pending rise timer is stale
+    return false;
+}
+
+bool navis_boost_hold_expired(NavisBoostEvents *s, uint64_t generation) {
+    if (generation != s->generation) return false;
+    s->held = false;
+    return true;
 }
 
 float navis_boost_linear(double db) {
