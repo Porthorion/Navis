@@ -284,8 +284,11 @@ keeps the `byUri` map (clamped to 0..12 dB; the key is `UriAudioSource.uri`, or 
 own boost, or in the last 3 s of wall-clock time (and for songs shorter than 4 s or of
 unknown length) the lower of its and the next item's (`_player.items[1]`), latched
 until the next song event. A drop applies at once; a rise waits `kBoostRaiseAfterMs`
-(500) after a song event: a `currentItem` change, a seek or skip, `load:` and an
-`enqueueFrom:` that changed the playing item. A 250 ms time observer (installed only
+(500) after a command that moves the song: a seek or skip, `load:` and an
+`enqueueFrom:` that changed the playing item. Commands record their destination item
+(`navis_boost_note_command`); a `currentItem` change that is not the one a pending command
+caused is a natural gapless advance and holds nothing (`navis_boost_note_current_item`,
+#888). The `currentItem` change a command caused keeps the hold and re-arms its timer. A 250 ms time observer (installed only
 while the map has a positive value, removed in `dispose:`), `setSpeed:`,
 `enqueueFrom:` and `setReplayGainBoost` refresh it. `seek:index:` and `load:` store the
 destination's value before `noteEqualizerFlush` (a seek decides from the remaining time at its
@@ -483,6 +486,15 @@ Navis then cancels such a download itself: handler dispose and the keep-window
 cancel stop registered downloads by song id. Timeout recovery and handler dispose
 clear the flag on every writer before the players are disposed, so no download
 outlives them.
+
+Disposal only disposes sources attached to the disposing player (#674).
+`AudioPlayer.dispose` used to run `_dispose()` on every source it ever registered,
+including a writer another player had since taken over through `_onAttach`; that
+nulled the writer's `_player` (the playing deck's next reload threw at
+`StreamAudioSource._onLoad`) and could cancel its download. It now skips a source
+whose `_player` is not the disposing player. Not covered: the earlier attacher
+still playing a writer that a later attacher is disposed with; Navis never attaches
+a writer to the inactive deck.
 
 Terminal close of a lock-cache writer (#720). `LockCachingAudioSource.close()` sets
 `_closed`, runs `cancelDownload()` and then awaits `_finishing`, the completion

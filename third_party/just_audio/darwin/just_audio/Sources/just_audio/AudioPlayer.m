@@ -16,8 +16,9 @@
 
 #define TREADMILL_SIZE 2
 #if TARGET_OS_IOS
-// A ReplayGain boost rise waits this long after the last song event (the desktop
-// replayGainBoostRaiseAfter). The throwaway hold-gate build of the I24 proof sets it to 0.
+// A ReplayGain boost rise waits this long after a command that moves the song (seek, skip, load, queue
+// edit): the tap is flushed before AVPlayer switches items, so old-song blocks may still render. A
+// natural gapless advance has no hold (#888). The I24 hold-gate build sets it to 0.
 static const int64_t kBoostRaiseAfterMs = 500;
 // The tick that moves the boost into and out of the guard window, on the main queue.
 static const int kBoostTickMs = 250;
@@ -83,10 +84,7 @@ static const long long kRestampDriftMs = 50;
     BOOL _boostMapPositive;           // some song has a boost: only then the tick runs
     double _boostTargetDb;            // the target in force, dB
     BOOL _boostReportedGuarded;
-    BOOL _boostLatched;               // the playing song stays guarded until the next song event
-    BOOL _boostHeld;                  // a rise waits (a song event < kBoostRaiseAfterMs ago)
-    uint64_t _boostEvents;            // bumped by every song event: cancels the pending rise
-    __weak AVPlayerItem *_boostItem;  // the item the last song event was for
+    NavisBoostEvents _boost;          // latch, hold and the song-event bookkeeping (#888)
     id _boostObserver;                // the tick
 #endif
 }
@@ -346,11 +344,11 @@ static const long long kRestampDriftMs = 50;
 // MARK: Navis: ReplayGain boost (iOS, I24)
 //
 // AVPlayer.volume stops at 1.0, so a boost is a gain stage in the equalizer's tap, after
-// pitch and EQ. Dart sends the boost of every queued song by URI (the per-file map the
-// desktop player gets). This side owns the timing: it knows the real next item and changes
+// pitch and EQ. Dart sends the boost of every queued song by URI ahead of time.
+// This side owns the timing: it knows the real next item and changes
 // the queue in the same run-loop turn, so a song's samples never get more than its own boost
 // (navis_boost_decide): inside the last 3 s the target is the lower of the two songs', a
-// drop applies at once and a rise waits kBoostRaiseAfterMs after the last song event.
+// drop applies at once and a rise waits kBoostRaiseAfterMs after a command (not after a natural advance).
 
 - (void)setReplayGainBoost:(NSDictionary *)request result:(FlutterResult)result {
 #if TARGET_OS_IOS
@@ -433,7 +431,7 @@ static const long long kRestampDriftMs = 50;
         .ownDb = [self boostOwnDbAtIndex:index],
         .nextDb = nextIndex >= 0 ? [self boostOwnDbAtIndex:nextIndex] : NAN,
         .positionMs = NAN, .playerDurationMs = NAN, .tagDurationMs = NAN, .speed = _speed,
-        .latched = _boostLatched, .held = _boostHeld, .previousDb = _boostTargetDb,
+        .latched = _boost.latched, .held = _boost.held, .previousDb = _boostTargetDb,
     };
     if (index >= 0 && index < (int)_indexedAudioSources.count) {
         IndexedAudioSource *source = _indexedAudioSources[index];
@@ -444,7 +442,7 @@ static const long long kRestampDriftMs = 50;
     }
     NavisBoostOutput out;
     navis_boost_decide(&in, NAVIS_BOOST_GUARD_WINDOW_MS, &out);
-    if (latch) _boostLatched = out.latched;
+    if (latch) _boost.latched = out.latched;
     if (out.targetDb != _boostTargetDb || out.guarded != _boostReportedGuarded) {
         _boostTargetDb = out.targetDb;
         _boostReportedGuarded = out.guarded;
@@ -452,17 +450,13 @@ static const long long kRestampDriftMs = 50;
     }
 }
 
-/// A song event: the song's guard resets and a rise waits. The hold ends on its own timer
-/// unless a newer event replaced it.
-- (void)noteBoostSongEvent {
-    _boostLatched = NO;
-    _boostHeld = YES;
-    uint64_t generation = ++_boostEvents;
+/// Starts the hold's timer for `generation` (navis_boost_note_command / note_current_item). The hold
+/// ends on its own unless a newer event replaced it.
+- (void)armBoostHold:(uint64_t)generation {
     __weak __typeof__(self) weakSelf = self;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kBoostRaiseAfterMs * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
         AudioPlayer *strongSelf = weakSelf;
-        if (!strongSelf || strongSelf->_boostEvents != generation) return;
-        strongSelf->_boostHeld = NO;
+        if (!strongSelf || !navis_boost_hold_expired(&strongSelf->_boost, generation)) return;
         [strongSelf refreshReplayGainBoost];
     });
 }
@@ -499,9 +493,9 @@ static const long long kRestampDriftMs = 50;
 - (void)noteBoostQueueChanged {
 #if TARGET_OS_IOS
     if (!_equalizer || !_player) return;
-    if (_player.currentItem != _boostItem) {
-        _boostItem = _player.currentItem;
-        [self noteBoostSongEvent];
+    uint64_t generation = 0;
+    if (navis_boost_note_current_item(&_boost, (__bridge const void *)_player.currentItem, &generation)) {
+        [self armBoostHold:generation];
     }
     [self refreshReplayGainBoost];
 #endif
@@ -512,8 +506,8 @@ static const long long kRestampDriftMs = 50;
 - (void)noteBoostLoad {
 #if TARGET_OS_IOS
     if (!_equalizer) return;
-    _boostItem = nil;
-    [self noteBoostSongEvent];
+    _boost.lastItem = NULL;
+    [self armBoostHold:navis_boost_note_command(&_boost, NULL)];
     [self applyBoostForIndex:-1 next:-1 position:NAN latch:NO];
 #endif
 }
@@ -524,10 +518,10 @@ static const long long kRestampDriftMs = 50;
 /// unknown, which guards without latching). A position and a known duration (the tag's, if the
 /// player has none yet) let a seek inside the playing song keep its own boost; the hold still keeps
 /// a rise back, and the decision never latches.
-- (void)noteBoostJumpToIndex:(int)destination positionMs:(double)positionMs {
+- (void)noteBoostJumpToIndex:(int)destination item:(AVPlayerItem *)item positionMs:(double)positionMs {
 #if TARGET_OS_IOS
     if (!_equalizer || !_player) return;
-    [self noteBoostSongEvent];
+    [self armBoostHold:navis_boost_note_command(&_boost, (__bridge const void *)item)];
     [self applyBoostForIndex:destination next:[self boostIndexAfter:destination] position:positionMs latch:NO];
 #endif
 }
@@ -536,7 +530,10 @@ static const long long kRestampDriftMs = 50;
 #if TARGET_OS_IOS
     int destination = (newIndex != nil && newIndex != (id)[NSNull null]) ? [newIndex intValue] : _index;
     double seconds = CMTIME_IS_NUMERIC(position) ? CMTimeGetSeconds(position) : NAN;
-    [self noteBoostJumpToIndex:destination positionMs:isfinite(seconds) ? seconds * 1000 : NAN];
+    // A seek inside the playing song moves nowhere: the destination is the item playing now.
+    AVPlayerItem *item = destination == _index ? _player.currentItem
+        : (destination >= 0 && destination < (int)_indexedAudioSources.count ? _indexedAudioSources[destination].playerItem : nil);
+    [self noteBoostJumpToIndex:destination item:item positionMs:isfinite(seconds) ? seconds * 1000 : NAN];
 #endif
 }
 
@@ -957,7 +954,7 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
     BOOL flushedByCommand = _commandFlushed;
     _commandFlushed = NO;
     if (_equalizer && oldItem && newItem && oldItem != newItem && !flushedByCommand) {
-        [self noteBoostJumpToIndex:_index positionMs:NAN];
+        [self noteBoostJumpToIndex:_index item:newItem positionMs:NAN];
         [self noteEqualizerFlush];
     }
 #endif
@@ -1857,7 +1854,7 @@ static UriAudioSource *uriSourceOf(IndexedAudioSource *source) {
 #if TARGET_OS_IOS
     _boostMapPositive = NO;
     [self updateBoostObserver];
-    _boostEvents++; // cancels a pending rise
+    _boost.generation++; // cancels a pending rise
 #endif
     if (_indexedAudioSources) {
         for (int i = 0; i < [_indexedAudioSources count]; i++) {
