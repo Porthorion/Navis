@@ -58,35 +58,37 @@ final homeDeezerStartupDelayProvider = Provider<Duration>(
   (_) => const Duration(seconds: 3),
 );
 
-/// Whether a library sync is running, for [homeDeezerIdleProvider].
-final homeDeezerSyncRunningProvider = Provider<bool>((ref) {
-  try {
-    return ref.watch(
-      librarySyncControllerProvider.select((state) => state.isRunning),
-    );
-  } on Object {
-    return false;
-  }
+/// Whether library catalog work is in flight, for [homeDeezerIdleProvider].
+/// A function, read fresh on every poll: it covers the sync's tail after the
+/// status leaves running, which no watched state would signal.
+final homeDeezerSyncRunningProvider = Provider<bool Function()>((ref) {
+  return () {
+    try {
+      return ref
+              .read(librarySyncControllerProvider.notifier)
+              .hasActiveCatalogSync ||
+          ref.read(librarySyncControllerProvider).isRunning;
+    } on Object {
+      return false;
+    }
+  };
 });
 
-/// Completes once Home is idle: no library sync is running and the startup
-/// delay has passed. Kept for the session, so a pull to refresh or a switch
-/// turned back on does not wait again.
+/// Completes once Home is idle: no library sync was running when a full
+/// startup delay ended. A sync that starts during the delay (or a repair
+/// that Home built before) restarts the wait. Kept for the session, so a
+/// pull to refresh or a switch turned back on does not wait again.
 final homeDeezerIdleProvider = FutureProvider<void>((ref) async {
-  Future<void> syncFinished() async {
-    while (ref.mounted && ref.read(homeDeezerSyncRunningProvider)) {
+  final running = ref.read(homeDeezerSyncRunningProvider);
+  final delay = ref.read(homeDeezerStartupDelayProvider);
+  do {
+    while (ref.mounted && running()) {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
-  }
-
-  await syncFinished();
-  if (!ref.mounted) return;
-  final delay = ref.read(homeDeezerStartupDelayProvider);
-  if (delay > Duration.zero && ref.mounted) {
-    await Future<void>.delayed(delay);
-    // A sync that started during the delay goes first too.
-    await syncFinished();
-  }
+    if (ref.mounted && delay > Duration.zero) {
+      await Future<void>.delayed(delay);
+    }
+  } while (ref.mounted && running());
 });
 
 /// Today, for the New releases window; overridden by tests.
