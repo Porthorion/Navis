@@ -242,6 +242,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
+        'On wide screens, Now Playing text stays readable when a cover fails '
+        'to load',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'A playlist that is still loading from the server now shows a loading '
         'outline instead of "No Tracks" for a few seconds',
         type: ChangelogEntryType.fix,

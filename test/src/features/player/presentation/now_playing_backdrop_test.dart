@@ -1,3 +1,4 @@
+import 'dart:convert' show base64Decode;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -36,6 +37,11 @@ void main() {
     debugSeedNowPlayingTint(
       brightness: Brightness.dark,
       coverArtId: 'cover-1',
+      tint: _tint,
+    );
+    debugSeedNowPlayingTint(
+      brightness: Brightness.dark,
+      coverArtId: 'cover-2',
       tint: _tint,
     );
   });
@@ -112,6 +118,17 @@ void main() {
     return container;
   }
 
+  Future<void> settle(WidgetTester tester) async {
+    await tester.pump();
+    for (var i = 0; i < 2; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 100)),
+      );
+      await tester.pump();
+    }
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
   BoxDecoration decoration(WidgetTester tester) =>
       tester.widget<AnimatedContainer>(find.byKey(_surfaceKey)).decoration!
           as BoxDecoration;
@@ -173,6 +190,124 @@ void main() {
     expect(find.text('bare'), findsOneWidget);
     expect(decoration(tester).gradient, isNotNull);
     expect(tester.takeException(), isNull);
+  });
+
+  // #775: in compact wide the shell's layer draws the backdrop and the pane
+  // (drawsSurface: false) never builds the artwork layer, so it learns of a
+  // failed cover only through the shared key.
+  group('pane behind a shell backdrop', () {
+    final failedKey = ValueNotifier<String?>(null);
+    final coverId = ValueNotifier<String>('cover-1');
+    final good = Uint8List.view(
+      base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwAD'
+        'hgGAWjR9awAAAABJRU5ErkJggg==',
+      ).buffer,
+    );
+    final bad = Uint8List.fromList(<int>[0, 1, 2]);
+
+    tearDownAll(() {
+      failedKey.dispose();
+      coverId.dispose();
+    });
+
+    Future<void> pumpPair(
+      WidgetTester tester, {
+      required Uint8List Function(String id) bytesFor,
+      bool shared = true,
+    }) async {
+      failedKey.value = null;
+      coverId.value = 'cover-1';
+      final container = ProviderContainer(
+        overrides: [
+          nowPlayingBackgroundProvider.overrideWith(
+            (ref) => NowPlayingBackground.artwork,
+          ),
+          coverArtImageSourceProvider.overrideWith(
+            (ref, key) async => MemoryImage(bytesFor(key.$1)),
+          ),
+          backgroundCoverColourFieldProvider.overrideWith(
+            (ref, key) async =>
+                CoverColourField.uniform(const Color(0xFF3F7F6F)),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildDarkTheme(
+              const Color(0xFF3F7F6F),
+              style: NavisColorStyle.pastel,
+            ),
+            home: ValueListenableBuilder<String>(
+              valueListenable: coverId,
+              builder: (context, id, _) {
+                Widget backdrop({required bool shell}) => NowPlayingBackdrop(
+                  drawsSurface: shell,
+                  artworkFailedKey: shared ? failedKey : null,
+                  hasActivePlayback: true,
+                  coverArtId: id,
+                  coverArtRevision: 0,
+                  artUrl: null,
+                  child: shell
+                      ? const SizedBox.expand()
+                      : Builder(
+                          builder: (context) => Text(
+                            NowPlayingArtworkLayerScope.of(context)
+                                ? 'scoped'
+                                : 'bare',
+                            textDirection: TextDirection.ltr,
+                          ),
+                        ),
+                );
+                return Stack(
+                  children: [
+                    Positioned.fill(child: backdrop(shell: true)),
+                    backdrop(shell: false),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await settle(tester);
+    }
+
+    testWidgets('a cover that fails flips the pane to the tinted look', (
+      tester,
+    ) async {
+      await pumpPair(tester, bytesFor: (_) => bad);
+      expect(find.byKey(_artworkKey), findsNothing);
+      expect(find.text('bare'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('without the shared key the pane keeps the artwork look', (
+      tester,
+    ) async {
+      await pumpPair(tester, bytesFor: (_) => bad, shared: false);
+      expect(find.text('scoped'), findsOneWidget);
+    });
+
+    testWidgets('a cover that loads leaves the pane on the artwork look', (
+      tester,
+    ) async {
+      await pumpPair(tester, bytesFor: (_) => good);
+      expect(find.text('scoped'), findsOneWidget);
+      expect(failedKey.value, isNull);
+    });
+
+    testWidgets('a new cover after a failure starts fresh', (tester) async {
+      await pumpPair(tester, bytesFor: (id) => id == 'cover-1' ? bad : good);
+      expect(find.text('bare'), findsOneWidget);
+
+      coverId.value = 'cover-2';
+      await settle(tester);
+      expect(find.text('scoped'), findsOneWidget);
+    });
   });
 
   testWidgets('background changes retain the unkeyed player body state', (
