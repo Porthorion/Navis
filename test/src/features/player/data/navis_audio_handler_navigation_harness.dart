@@ -1896,6 +1896,7 @@ createHandler(
   bool Function()? readCrossfadeAllowStreaming,
   bool nextSongPrefetchAllowed = true,
   bool Function()? readNextSongPrefetchAllowed,
+  Duration lockCacheFailureCooldown = const Duration(seconds: 30),
   PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
   RollingCacheManager Function(CacheDao)? rollingCache,
   bool positionStreams = false,
@@ -2014,6 +2015,7 @@ createHandler(
     readUsesSidecarRollingCache: () => sidecarStreams,
     readSupportsTranscodeOffset: () => supportsTranscodeOffset,
     transportTrace: transportTrace,
+    lockCacheFailureCooldown: lockCacheFailureCooldown,
   );
   final resolver = wrapResolver?.call(baseResolver) ?? baseResolver;
   NavisAudioHandler buildHandler() => NavisAudioHandler(

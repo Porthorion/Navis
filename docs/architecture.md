@@ -6564,9 +6564,17 @@ never flagged (its row fell back to a clone) has its range fetches cancelled onc
 the other deck removes or rebuilds it (a flagged writer is kept by
 `_cancelRemovedStreamRequests`, which honours the retain flag), recovery
 rebuilds as a direct stream when the 12 s stall watchdog fires during a slow
-first answer, a dead song is retried by the player every few seconds, a warm
-that ends in `error` still seeks, and a range fetch beyond the cache carries the
-60 s header deadline too. Desktop already keeps a single sidecar download.
+first answer, and a range fetch beyond the cache carries the 60 s header
+deadline too. A writer remembers an origin HTTP error on the whole-file fetch (never a
+cancel, timeout or socket error) for `failureCooldown` (30 s, monotonic clock):
+a 4xx at once, a 5xx only as the second HTTP-error answer in a row, so one
+transient 5xx heals silently and a dead origin costs two hits. `request` and
+`prefetch` then fail with it without contacting the origin, after the
+completed-file check, so the player's 500 retries of a dead song and a seek
+after a warm that ended in `error` stay on the loopback (#670). `clearCache`,
+`close` and a successful fetch clear it and the count; `cancelDownload()` does
+not.
+Desktop already keeps a single sidecar download.
 
 While an Android lock-cached song has a live origin range, playback is requested
 and the native forward buffer is under 30 seconds, the whole-file downloads of

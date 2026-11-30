@@ -601,6 +601,193 @@ void main() {
     });
   }
 
+  group('origin HTTP error cooldown (#670)', () {
+    Future<HttpServer> serveStatus(
+      List<int> hits, {
+      int status = HttpStatus.internalServerError,
+    }) async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        hits.add(hits.length);
+        request.response.statusCode = status;
+        await request.response.close();
+      });
+      return server;
+    }
+
+    // ignore: experimental_member_use, reason: tests the Navis additions to the vendored source.
+    LockCachingAudioSource sourceFor(
+      HttpServer server,
+      String name, {
+      Duration cooldown = const Duration(seconds: 30),
+      Duration headerTimeout = const Duration(seconds: 15),
+    }) {
+      // ignore: experimental_member_use, reason: tests the Navis additions to the vendored source.
+      final source = LockCachingAudioSource(
+        Uri.parse('http://127.0.0.1:${server.port}/$name'),
+        cacheFile: File('${directory.path}/$name.mp3'),
+        failureCooldown: cooldown,
+        headerTimeout: headerTimeout,
+      );
+      addTearDown(source.close);
+      return source;
+    }
+
+    // ignore: experimental_member_use, reason: tests the Navis additions to the vendored source.
+    Future<Object?> failureOf(Future<StreamAudioResponse> request) async {
+      try {
+        await request;
+      } on Object catch (error) {
+        return error;
+      }
+      return null;
+    }
+
+    test(
+      'a first 500 is forgotten; the second in a row is remembered',
+      () async {
+        final hits = <int>[];
+        final source = sourceFor(await serveStatus(hits), 'dead');
+        final first = await failureOf(source.request());
+        expect(first.toString(), contains('HTTP Status Error: 500'));
+        final second = await failureOf(source.request());
+        expect(hits, hasLength(2), reason: 'the first 500 was not remembered');
+        final third = await failureOf(source.request());
+        expect(
+          hits,
+          hasLength(2),
+          reason: 'the second 500 starts the cooldown',
+        );
+        expect(third.toString(), second.toString());
+      },
+    );
+
+    test('a 404 is remembered at once', () async {
+      final hits = <int>[];
+      final source = sourceFor(
+        await serveStatus(hits, status: HttpStatus.notFound),
+        'gone',
+      );
+      final first = await failureOf(source.request());
+      final second = await failureOf(source.request());
+      expect(hits, hasLength(1));
+      expect(first.toString(), contains('HTTP Status Error: 404'));
+      expect(second.toString(), first.toString());
+    });
+
+    test('a single 503 followed by a 200 streams with no cooldown', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var hits = 0;
+      final body = List<int>.generate(1024, (i) => i % 251);
+      server.listen((request) async {
+        if (++hits == 1) {
+          request.response.statusCode = HttpStatus.serviceUnavailable;
+        } else {
+          request.response
+            ..contentLength = body.length
+            ..headers.contentType = ContentType('audio', 'mpeg')
+            ..add(body);
+        }
+        await request.response.close();
+      });
+      final source = sourceFor(server, 'blip');
+      expect(
+        (await failureOf(source.request())).toString(),
+        contains('HTTP Status Error: 503'),
+      );
+      final response = await source.request().timeout(
+        const Duration(seconds: 3),
+      );
+      expect(await response.stream.expand((c) => c).toList(), body);
+      expect(hits, 2);
+    });
+
+    test('clearCache() resets the 5xx streak', () async {
+      final hits = <int>[];
+      final source = sourceFor(
+        await serveStatus(hits, status: HttpStatus.serviceUnavailable),
+        'reset',
+      );
+      await failureOf(source.request());
+      await source.clearCache();
+      await failureOf(source.request()); // a first 503 again: forgotten
+      await failureOf(source.request());
+      expect(hits, hasLength(3));
+    });
+
+    test('after the cooldown the next request asks the origin again', () async {
+      final hits = <int>[];
+      final source = sourceFor(
+        await serveStatus(hits),
+        'recover',
+        cooldown: const Duration(milliseconds: 50),
+      );
+      await failureOf(source.request());
+      await failureOf(source.request()); // second 500: remembered
+      expect(hits, hasLength(2));
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await failureOf(source.request());
+      expect(hits, hasLength(3));
+    });
+
+    test('a cancelled download is not remembered', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var hits = 0;
+      server.listen((request) async {
+        hits++; // never answers the first request
+        if (hits > 1) {
+          request.response.statusCode = HttpStatus.internalServerError;
+          await request.response.close();
+        }
+      });
+      final source = sourceFor(server, 'cancelled');
+      final first = failureOf(source.request());
+      await until(() => hits == 1);
+      await source.cancelDownload();
+      await first;
+      await failureOf(source.request());
+      expect(hits, 2);
+    });
+
+    test('a header timeout is not remembered', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var hits = 0;
+      server.listen((request) => hits++); // silent origin
+      final source = sourceFor(
+        server,
+        'silent',
+        headerTimeout: const Duration(milliseconds: 100),
+      );
+      await failureOf(source.request());
+      await failureOf(source.request());
+      expect(hits, 2);
+    });
+
+    test('a completed cache file is served during the cooldown', () async {
+      final hits = <int>[];
+      final source = sourceFor(await serveStatus(hits), 'done');
+      await failureOf(source.request());
+      await failureOf(source.request());
+      File('${directory.path}/done.mp3').writeAsBytesSync([1, 2, 3, 4]);
+      final response = await source.request();
+      expect(await response.stream.expand((c) => c).toList(), [1, 2, 3, 4]);
+      expect(hits, hasLength(2));
+    });
+
+    test('prefetch() honours the cooldown', () async {
+      final hits = <int>[];
+      final source = sourceFor(await serveStatus(hits), 'pre');
+      for (var i = 0; i < 3; i++) {
+        await source.prefetch().then<void>((_) {}, onError: (Object _) {});
+      }
+      expect(hits, hasLength(2));
+    });
+  });
+
   test('a request in the finishing window is served', () async {
     var hung = 0;
     var reached = 0;
