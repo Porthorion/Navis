@@ -98,6 +98,7 @@ else
 fi
 run_step "Windows SQLite asset verification" python3 tool/sqlite3_windows_asset_test.py
 run_step "diagnostics profile preparation" python3 tool/diagnostics_profile_test.py
+run_step "auth lifecycle fixture options" python3 -m unittest tool.auth_lifecycle_fixture_server_test
 run_step "live seek app identity guard" python3 tool/live_seek_stress_test.py
 run_step "ReplayGain analyzer clamp rules" python3 tool/replaygain_boost_analyze_test.py
 run_step "sync scenario preparation" python3 -m unittest tool.dev_sync_scenario_test

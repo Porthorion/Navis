@@ -120,6 +120,15 @@ ALBUM_ERROR_FLAG = ""
 PARTIAL_ALBUM_ID = "fixture-incomplete-album"
 # Seconds each stream or download takes, so concurrent transfers overlap.
 MEDIA_SECONDS = 0.0
+# Playlists getPlaylists returns (--playlists) and the getPlaylist delay.
+PLAYLIST_COUNT = 0
+PLAYLIST_DELAY = 0.0
+# Song ids stream and download answer 500 for (--dead-song).
+DEAD_SONGS = set()
+# Seconds stream and download wait before sending headers.
+STREAM_FIRST_BYTE_DELAY = 0.0
+# Log every stream and download hit, not only dead songs (--log-media).
+LOG_MEDIA = False
 # Extra songs of the fixture album (downloads scenario), by id.
 EXTRA_SONGS = {}
 # Songs of albums whose song list is fixed (genres scenario), by album id.
@@ -411,10 +420,56 @@ def _rescan_library(phase):
     return artists, albums, songs
 
 
+def _library_songs():
+    """Songs the album endpoints serve, for playlist entries."""
+    songs = []
+    for album in ALL_ALBUMS:
+        album_id = album["id"]
+        if album_id in ALBUM_SONGS:
+            songs.extend(ALBUM_SONGS[album_id])
+            continue
+        songs.append(
+            SONG if album_id == ALBUM["id"] else {
+                **SONG,
+                "id": ALBUM_SONG_IDS.get(album_id, f"{album_id}-song"),
+                "albumId": album_id,
+                "album": album["name"],
+            }
+        )
+        if album_id == ALBUM["id"]:
+            songs.extend(EXTRA_SONGS.values())
+    return songs
+
+
+def _playlists():
+    songs = _library_songs()
+    duration = sum(song.get("duration", 0) for song in songs)
+    return [
+        {
+            "id": f"fixture-playlist-{index}",
+            "name": f"Fixture Playlist {index}",
+            "comment": f"Fixture playlist {index}",
+            "owner": "diagnostics",  # the fixture user, so the app treats them as own playlists
+            "public": True,
+            "songCount": len(songs),
+            "duration": duration,
+            "created": "2026-01-01T00:00:00Z",
+            "changed": "2026-01-01T00:00:00Z",
+            "coverArt": "fixture-cover",
+        }
+        for index in range(1, PLAYLIST_COUNT + 1)
+    ]
+
+
 def _log_request(endpoint, query):
-    if not REQUEST_LOG or endpoint in {"stream", "download", "getCoverArt"}:
+    if not REQUEST_LOG or endpoint == "getCoverArt":
+        return
+    media = endpoint in {"stream", "download"}
+    if media and not LOG_MEDIA and query.get("id", [""])[0] not in DEAD_SONGS:
         return
     keep = {key: query[key] for key in ("type", "size", "offset", "songCount", "songOffset", "query") if key in query}
+    if media:
+        keep["id"] = query.get("id", [""])[0]
     with open(REQUEST_LOG, "a", encoding="utf-8") as output:
         output.write(json.dumps({"endpoint": endpoint, "query": keep}) + "\n")
 
@@ -545,7 +600,15 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if endpoint in {"stream", "download"}:
-            self._bytes(SONG_AUDIO.get(query.get("id", [""])[0], AUDIO), "audio/wav")
+            song_id = query.get("id", [""])[0]
+            if song_id in DEAD_SONGS:
+                self.send_response(500)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            if STREAM_FIRST_BYTE_DELAY > 0:
+                time.sleep(STREAM_FIRST_BYTE_DELAY)
+            self._bytes(SONG_AUDIO.get(song_id, AUDIO), "audio/wav")
             return
         if endpoint == "getCoverArt":
             self._bytes(PNG, "image/png")
@@ -617,7 +680,19 @@ class Handler(BaseHTTPRequestHandler):
             self._json(_root(starred2={"artist": [], "album": [], "song": []}))
             return
         if endpoint == "getPlaylists":
-            self._json(_root(playlists={"playlist": []}))
+            self._json(_root(playlists={"playlist": _playlists()}))
+            return
+        if endpoint == "getPlaylist" and PLAYLIST_COUNT > 0:
+            if PLAYLIST_DELAY > 0:
+                time.sleep(PLAYLIST_DELAY)
+            playlist_id = query.get("id", [""])[0]
+            playlist = next(
+                (item for item in _playlists() if item["id"] == playlist_id), None
+            )
+            if playlist is None:
+                self._json(_root(status="failed", error={"code": 70, "message": "Playlist not found"}))
+                return
+            self._json(_root(playlist={**playlist, "entry": _library_songs()}))
             return
         if endpoint == "search3":
             # The sync engine probes its supported empty-query bulk-song path
@@ -715,6 +790,36 @@ def main():
         help="Seconds each audio stream or download takes.",
     )
     parser.add_argument(
+        "--dead-song",
+        action="append",
+        default=[],
+        metavar="SONG_ID",
+        help="Answer stream and download for this song id with HTTP 500 and an empty body.",
+    )
+    parser.add_argument(
+        "--stream-first-byte-delay",
+        type=float,
+        default=0.0,
+        help="Seconds stream and download wait before sending headers.",
+    )
+    parser.add_argument(
+        "--log-media",
+        action="store_true",
+        help="Write every stream and download hit (with its song id) to --request-log.",
+    )
+    parser.add_argument(
+        "--playlists",
+        type=int,
+        default=0,
+        help="Playlists getPlaylists returns (Fixture Playlist 1..N).",
+    )
+    parser.add_argument(
+        "--playlist-delay",
+        type=float,
+        default=0.0,
+        help="Seconds getPlaylist waits before answering.",
+    )
+    parser.add_argument(
         "--omit-existing-artist-album",
         action="store_true",
         help="Return a partial getArtist album list in manual-discovery mode.",
@@ -742,7 +847,7 @@ def main():
     )
     parser.add_argument(
         "--request-log",
-        help="Append one JSON line per non-media request (endpoint and paging).",
+        help="Append one JSON line per non-media request (endpoint and paging); media hits only with --dead-song or --log-media.",
     )
     parser.add_argument("--partial-album-flag")
     parser.add_argument(
@@ -750,10 +855,18 @@ def main():
         help="While this file exists, the incomplete album's detail fails.",
     )
     args = parser.parse_args()
+    if args.playlists and args.scenario == "rescan":
+        parser.error("--playlists is not supported with --scenario rescan")
     global ANNOTATION_LOG, RESCAN_ENABLED, PHASE_FILE, REQUEST_LOG
     global RESCAN_ALBUM_COUNT, AUDIO
+    global PLAYLIST_COUNT, PLAYLIST_DELAY, DEAD_SONGS, STREAM_FIRST_BYTE_DELAY, LOG_MEDIA
     ANNOTATION_LOG = args.annotation_log
     REQUEST_LOG = os.path.realpath(args.request_log) if args.request_log else ""
+    PLAYLIST_COUNT = max(0, args.playlists)
+    PLAYLIST_DELAY = max(0.0, args.playlist_delay)
+    DEAD_SONGS = set(args.dead_song)
+    STREAM_FIRST_BYTE_DELAY = max(0.0, args.stream_first_byte_delay)
+    LOG_MEDIA = args.log_media
     FAILURE_FLAG = os.path.realpath(args.failure_flag)
     PARTIAL_ALBUM_FLAG = (
         os.path.realpath(args.partial_album_flag)
