@@ -766,12 +766,14 @@ extension _NavisMediaSession on NavisAudioHandler {
   double? _replayGainLevelFor(
     MediaItem item, {
     IndexedAudioSource? source,
+    IndexedAudioSource? heard,
     ({List<String?> albumIds, int index})? playOrder,
   }) {
     final decision = _replayGainDecisionFor(
       item,
       freeze: false,
       source: source,
+      heard: heard,
       playOrder: playOrder,
     );
     if (decision == null && _radioStation != null) return null;
@@ -788,16 +790,18 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// [_queueItems] (a replace, an insert, a released tail) passes it, so Smart
   /// reads the right neighbours and the song's start adopts the pair native
   /// holds. Without it the neighbours come from [_queueItems] and are not
-  /// recorded.
+  /// recorded, unless [record] says the source is the entry the queue (or a
+  /// frozen pair) already names for it: the cross-fade deck's target.
   S _withReplayGain<S extends IndexedAudioSource>(
     S source,
     MediaItem? item, {
     ({List<String?> albumIds, int index})? playOrder,
+    bool record = false,
   }) {
     if (replayGainInPipeline && item != null) {
       source.replayGainDb = _replayGainLevelFor(
         item,
-        source: playOrder == null ? null : source,
+        source: playOrder != null || record ? source : null,
         playOrder: playOrder,
       );
     }
@@ -878,10 +882,11 @@ extension _NavisMediaSession on NavisAudioHandler {
       // Per entry, as in [_pushReplayGainLevels]: a song queued twice has two
       // boosts. The heard entry on the main deck freezes the pair recorded
       // for it; an entry the queue does not name that way reads the queue.
-      final heard = identical(player, _player) && i == current;
+      final isCurrent = i == current;
+      final heard = identical(player, _player) && isCurrent;
       final entryOrder =
           albumIds == null ||
-              heard ||
+              isCurrent ||
               _canonicalSongId(_queueItems[i].id) != _canonicalSongId(item.id)
           ? null
           : (albumIds: albumIds, index: i);
@@ -889,7 +894,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           _replayGainDecisionFor(
             item,
             freeze: heard,
-            heard: heard ? sequence[i] : null,
+            heard: isCurrent ? sequence[i] : null,
             playOrder: entryOrder,
           )?.boostDb ??
           0;
@@ -904,12 +909,12 @@ extension _NavisMediaSession on NavisAudioHandler {
     );
   }
 
-  /// The queue's album ids when [player] is the main deck and mirrors the
+  /// The queue's album ids when [player] mirrors the
   /// queue entry for entry, else null.
   List<String?>? _mirroredAlbumIds(
     AudioPlayer player,
     List<IndexedAudioSource> sequence,
-  ) => identical(player, _player) && sequence.length == _queueItems.length
+  ) => sequence.length == _queueItems.length
       ? [for (final item in _queueItems) item.extras?['albumId'] as String?]
       : null;
 
@@ -948,6 +953,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           : _replayGainLevelFor(
               item,
               source: push ? source : null,
+              heard: !identical(player, _player) && i == heard ? source : null,
               playOrder: albumIds == null || i == heard
                   ? null
                   : (albumIds: albumIds, index: i),
@@ -1116,7 +1122,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     // In the pipeline native holds the pair last pushed (or sent with the
     // source): the song's start adopts it, so a queue edit between that push
     // and the start cannot make the display disagree with what plays.
-    if (replayGainInPipeline && freeze && heard != null) {
+    if (replayGainInPipeline && heard != null) {
       neighbours = _pushedSmartNeighbours[heard] ?? neighbours;
     }
     if (source != null) _pushedSmartNeighbours[source] = neighbours;
