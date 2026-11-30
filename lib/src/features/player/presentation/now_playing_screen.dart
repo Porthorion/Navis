@@ -378,6 +378,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.wideEmbeddedMode = false,
     this.compactWideLandscapeMode = false,
     this.sheetProgress,
+    this.artworkFailedKey,
     this.showEmbeddedVolumeBelowActions = false,
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
@@ -393,6 +394,10 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   /// pane paints its own backdrop until this reaches 1, then hands over to the
   /// shell's full-screen layer; null keeps the pane's own backdrop.
   final ValueNotifier<double>? sheetProgress;
+
+  /// Shared with the shell's backdrop (see [NowPlayingBackdrop]), so the pane
+  /// learns of a cover that failed to load while the shell draws the backdrop.
+  final ValueNotifier<String?>? artworkFailedKey;
   final bool showEmbeddedVolumeBelowActions;
   final BackInterceptorSetter? onBackInterceptorChanged;
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
@@ -490,6 +495,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       // behind the rail and pane, so the pane adds none (no seam at the rail
       // edge). While the sheet moves the pane stays opaque.
       drawsSurface: !_shellDrawsBackdrop,
+      artworkFailedKey: widget.artworkFailedKey,
       hasActivePlayback: playback.hasActivePlayback,
       coverArtId: playback.isRadioMode ? null : song?.coverArt,
       coverArtRevision: song?.coverArtRevision ?? 0,

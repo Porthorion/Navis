@@ -127,6 +127,8 @@ class _AppShellState extends ConsumerState<AppShell> {
   static const int _kQueueCoverArtPrefetchSizePx = kCoverArtStandardSize;
   static const int _kQueueCoverArtPrefetchDedupeCap = 320;
   final ValueNotifier<double> _playerSheetProgress = ValueNotifier<double>(0);
+  final ValueNotifier<String?> _nowPlayingArtworkFailedKey =
+      ValueNotifier<String?>(null);
 
   /// Whether the last build used the bottom-navigation layout.
   bool _bottomNavLayoutActive = false;
@@ -222,6 +224,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     _desktopQueueToggleFocusNode.dispose();
     _appNoticeController.dispose();
     _playerSheetProgress.dispose();
+    _nowPlayingArtworkFailedKey.dispose();
     _navExpandRequestNotifier.dispose();
     _librarySectionsFitSidebar.dispose();
     super.dispose();
@@ -1735,6 +1738,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           key: const ValueKey<String>(
                                             'compactWideNowPlayingBackdrop',
                                           ),
+                                          artworkFailedKey:
+                                              _nowPlayingArtworkFailedKey,
                                           hasActivePlayback: showPlayer,
                                           coverArtId: coverArtId,
                                           coverArtRevision:
@@ -2066,6 +2071,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                     useCompactWideLandscape,
                                                                 sheetProgress:
                                                                     _playerSheetProgress,
+                                                                artworkFailedKey:
+                                                                    _nowPlayingArtworkFailedKey,
                                                                 onShowQueue: () =>
                                                                     _compactWideQueueRequestHandler
                                                                         ?.call(),
@@ -2216,6 +2223,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                             useCompactWideLandscape,
                                                                         sheetProgress:
                                                                             _playerSheetProgress,
+                                                                        artworkFailedKey:
+                                                                            _nowPlayingArtworkFailedKey,
                                                                         onShowQueue: () => NavService.showQueue(
                                                                           context,
                                                                           ref,

@@ -9,6 +9,7 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -244,6 +245,16 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
       if (result.status == LibrarySyncStatus.failed &&
           !result.isSilentFailure) {
         throw StateError(result.errorMessage ?? 'Playlist refresh failed.');
+      }
+      // The server did not answer (offline, deferred, cancelled, a silent
+      // lock timeout): with nothing stored, the page cannot call the playlist
+      // empty, so it offers Retry. Stored rows stay shown without an error.
+      // A playlist the server already reported as empty stays "No Tracks".
+      if (detailHydrationFailed(result) &&
+          playlist?.songCount != 0 &&
+          ref.mounted &&
+          (await db.playlistDao.watchPlaylistSongs(playlistId).first).isEmpty) {
+        throw StateError('Playlist could not be loaded from the server.');
       }
     });
 
