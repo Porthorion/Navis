@@ -1929,6 +1929,7 @@ void main() {
 
     // #670 Phase C1: a song whose writer is in failure cooldown is skipped,
     // never retried as a direct stream (ExoPlayer would hit the origin again).
+    // ignore: experimental_member_use, reason: as above.
     Future<LockCachingAudioSource> cooledAdvance() async {
       final writer = handler.debugRegisteredLockCacheSource('song-1')!;
       for (var i = 0; i < 2; i++) {
