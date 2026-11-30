@@ -1949,6 +1949,18 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
         defaultValue: const Constant(false),
       );
+  static const VerificationMeta _homeRecommendationsIntervalSecondsMeta =
+      const VerificationMeta('homeRecommendationsIntervalSeconds');
+  @override
+  late final GeneratedColumn<int> homeRecommendationsIntervalSeconds =
+      GeneratedColumn<int>(
+        'home_recommendations_interval_seconds',
+        aliasedName,
+        false,
+        type: DriftSqlType.int,
+        requiredDuringInsert: false,
+        defaultValue: const Constant(8),
+      );
   static const VerificationMeta _coverArtBorderRadiusMeta =
       const VerificationMeta('coverArtBorderRadius');
   @override
@@ -2517,6 +2529,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     albumGridDensity,
     gridArtworkSize,
     homeRecommendationsAutoAdvance,
+    homeRecommendationsIntervalSeconds,
     coverArtBorderRadius,
     nowPlayingArtBorderRadius,
     coverArtShape,
@@ -3377,6 +3390,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('home_recommendations_interval_seconds')) {
+      context.handle(
+        _homeRecommendationsIntervalSecondsMeta,
+        homeRecommendationsIntervalSeconds.isAcceptableOrUnknown(
+          data['home_recommendations_interval_seconds']!,
+          _homeRecommendationsIntervalSecondsMeta,
+        ),
+      );
+    }
     if (data.containsKey('cover_art_border_radius')) {
       context.handle(
         _coverArtBorderRadiusMeta,
@@ -4090,6 +4112,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}home_recommendations_auto_advance'],
       )!,
+      homeRecommendationsIntervalSeconds: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}home_recommendations_interval_seconds'],
+      )!,
       coverArtBorderRadius: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}cover_art_border_radius'],
@@ -4488,6 +4514,9 @@ class AppSettingsTableData extends DataClass
   final String gridArtworkSize;
   final bool homeRecommendationsAutoAdvance;
 
+  /// Seconds between You Might Like auto-advances: 3, 5, 8 or 12. Default 8.
+  final int homeRecommendationsIntervalSeconds;
+
   /// Border radius (logical px) for cover art in library cards, carousels, etc.
   /// 0 = square, 24 = very rounded. Default 12.
   final double coverArtBorderRadius;
@@ -4715,6 +4744,7 @@ class AppSettingsTableData extends DataClass
     this.albumGridDensity,
     required this.gridArtworkSize,
     required this.homeRecommendationsAutoAdvance,
+    required this.homeRecommendationsIntervalSeconds,
     required this.coverArtBorderRadius,
     required this.nowPlayingArtBorderRadius,
     required this.coverArtShape,
@@ -4904,6 +4934,9 @@ class AppSettingsTableData extends DataClass
     map['grid_artwork_size'] = Variable<String>(gridArtworkSize);
     map['home_recommendations_auto_advance'] = Variable<bool>(
       homeRecommendationsAutoAdvance,
+    );
+    map['home_recommendations_interval_seconds'] = Variable<int>(
+      homeRecommendationsIntervalSeconds,
     );
     map['cover_art_border_radius'] = Variable<double>(coverArtBorderRadius);
     map['now_playing_art_border_radius'] = Variable<double>(
@@ -5110,6 +5143,9 @@ class AppSettingsTableData extends DataClass
           : Value(albumGridDensity),
       gridArtworkSize: Value(gridArtworkSize),
       homeRecommendationsAutoAdvance: Value(homeRecommendationsAutoAdvance),
+      homeRecommendationsIntervalSeconds: Value(
+        homeRecommendationsIntervalSeconds,
+      ),
       coverArtBorderRadius: Value(coverArtBorderRadius),
       nowPlayingArtBorderRadius: Value(nowPlayingArtBorderRadius),
       coverArtShape: Value(coverArtShape),
@@ -5341,6 +5377,9 @@ class AppSettingsTableData extends DataClass
       homeRecommendationsAutoAdvance: serializer.fromJson<bool>(
         json['homeRecommendationsAutoAdvance'],
       ),
+      homeRecommendationsIntervalSeconds: serializer.fromJson<int>(
+        json['homeRecommendationsIntervalSeconds'],
+      ),
       coverArtBorderRadius: serializer.fromJson<double>(
         json['coverArtBorderRadius'],
       ),
@@ -5559,6 +5598,9 @@ class AppSettingsTableData extends DataClass
       'homeRecommendationsAutoAdvance': serializer.toJson<bool>(
         homeRecommendationsAutoAdvance,
       ),
+      'homeRecommendationsIntervalSeconds': serializer.toJson<int>(
+        homeRecommendationsIntervalSeconds,
+      ),
       'coverArtBorderRadius': serializer.toJson<double>(coverArtBorderRadius),
       'nowPlayingArtBorderRadius': serializer.toJson<double>(
         nowPlayingArtBorderRadius,
@@ -5711,6 +5753,7 @@ class AppSettingsTableData extends DataClass
     Value<int?> albumGridDensity = const Value.absent(),
     String? gridArtworkSize,
     bool? homeRecommendationsAutoAdvance,
+    int? homeRecommendationsIntervalSeconds,
     double? coverArtBorderRadius,
     double? nowPlayingArtBorderRadius,
     String? coverArtShape,
@@ -5889,6 +5932,9 @@ class AppSettingsTableData extends DataClass
     gridArtworkSize: gridArtworkSize ?? this.gridArtworkSize,
     homeRecommendationsAutoAdvance:
         homeRecommendationsAutoAdvance ?? this.homeRecommendationsAutoAdvance,
+    homeRecommendationsIntervalSeconds:
+        homeRecommendationsIntervalSeconds ??
+        this.homeRecommendationsIntervalSeconds,
     coverArtBorderRadius: coverArtBorderRadius ?? this.coverArtBorderRadius,
     nowPlayingArtBorderRadius:
         nowPlayingArtBorderRadius ?? this.nowPlayingArtBorderRadius,
@@ -6227,6 +6273,10 @@ class AppSettingsTableData extends DataClass
           data.homeRecommendationsAutoAdvance.present
           ? data.homeRecommendationsAutoAdvance.value
           : this.homeRecommendationsAutoAdvance,
+      homeRecommendationsIntervalSeconds:
+          data.homeRecommendationsIntervalSeconds.present
+          ? data.homeRecommendationsIntervalSeconds.value
+          : this.homeRecommendationsIntervalSeconds,
       coverArtBorderRadius: data.coverArtBorderRadius.present
           ? data.coverArtBorderRadius.value
           : this.coverArtBorderRadius,
@@ -6439,6 +6489,9 @@ class AppSettingsTableData extends DataClass
           ..write(
             'homeRecommendationsAutoAdvance: $homeRecommendationsAutoAdvance, ',
           )
+          ..write(
+            'homeRecommendationsIntervalSeconds: $homeRecommendationsIntervalSeconds, ',
+          )
           ..write('coverArtBorderRadius: $coverArtBorderRadius, ')
           ..write('nowPlayingArtBorderRadius: $nowPlayingArtBorderRadius, ')
           ..write('coverArtShape: $coverArtShape, ')
@@ -6579,6 +6632,7 @@ class AppSettingsTableData extends DataClass
     albumGridDensity,
     gridArtworkSize,
     homeRecommendationsAutoAdvance,
+    homeRecommendationsIntervalSeconds,
     coverArtBorderRadius,
     nowPlayingArtBorderRadius,
     coverArtShape,
@@ -6718,6 +6772,8 @@ class AppSettingsTableData extends DataClass
           other.gridArtworkSize == this.gridArtworkSize &&
           other.homeRecommendationsAutoAdvance ==
               this.homeRecommendationsAutoAdvance &&
+          other.homeRecommendationsIntervalSeconds ==
+              this.homeRecommendationsIntervalSeconds &&
           other.coverArtBorderRadius == this.coverArtBorderRadius &&
           other.nowPlayingArtBorderRadius == this.nowPlayingArtBorderRadius &&
           other.coverArtShape == this.coverArtShape &&
@@ -6855,6 +6911,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<int?> albumGridDensity;
   final Value<String> gridArtworkSize;
   final Value<bool> homeRecommendationsAutoAdvance;
+  final Value<int> homeRecommendationsIntervalSeconds;
   final Value<double> coverArtBorderRadius;
   final Value<double> nowPlayingArtBorderRadius;
   final Value<String> coverArtShape;
@@ -6986,6 +7043,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.albumGridDensity = const Value.absent(),
     this.gridArtworkSize = const Value.absent(),
     this.homeRecommendationsAutoAdvance = const Value.absent(),
+    this.homeRecommendationsIntervalSeconds = const Value.absent(),
     this.coverArtBorderRadius = const Value.absent(),
     this.nowPlayingArtBorderRadius = const Value.absent(),
     this.coverArtShape = const Value.absent(),
@@ -7118,6 +7176,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.albumGridDensity = const Value.absent(),
     this.gridArtworkSize = const Value.absent(),
     this.homeRecommendationsAutoAdvance = const Value.absent(),
+    this.homeRecommendationsIntervalSeconds = const Value.absent(),
     this.coverArtBorderRadius = const Value.absent(),
     this.nowPlayingArtBorderRadius = const Value.absent(),
     this.coverArtShape = const Value.absent(),
@@ -7250,6 +7309,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<int>? albumGridDensity,
     Expression<String>? gridArtworkSize,
     Expression<bool>? homeRecommendationsAutoAdvance,
+    Expression<int>? homeRecommendationsIntervalSeconds,
     Expression<double>? coverArtBorderRadius,
     Expression<double>? nowPlayingArtBorderRadius,
     Expression<String>? coverArtShape,
@@ -7423,6 +7483,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (gridArtworkSize != null) 'grid_artwork_size': gridArtworkSize,
       if (homeRecommendationsAutoAdvance != null)
         'home_recommendations_auto_advance': homeRecommendationsAutoAdvance,
+      if (homeRecommendationsIntervalSeconds != null)
+        'home_recommendations_interval_seconds':
+            homeRecommendationsIntervalSeconds,
       if (coverArtBorderRadius != null)
         'cover_art_border_radius': coverArtBorderRadius,
       if (nowPlayingArtBorderRadius != null)
@@ -7581,6 +7644,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<int?>? albumGridDensity,
     Value<String>? gridArtworkSize,
     Value<bool>? homeRecommendationsAutoAdvance,
+    Value<int>? homeRecommendationsIntervalSeconds,
     Value<double>? coverArtBorderRadius,
     Value<double>? nowPlayingArtBorderRadius,
     Value<String>? coverArtShape,
@@ -7734,6 +7798,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       gridArtworkSize: gridArtworkSize ?? this.gridArtworkSize,
       homeRecommendationsAutoAdvance:
           homeRecommendationsAutoAdvance ?? this.homeRecommendationsAutoAdvance,
+      homeRecommendationsIntervalSeconds:
+          homeRecommendationsIntervalSeconds ??
+          this.homeRecommendationsIntervalSeconds,
       coverArtBorderRadius: coverArtBorderRadius ?? this.coverArtBorderRadius,
       nowPlayingArtBorderRadius:
           nowPlayingArtBorderRadius ?? this.nowPlayingArtBorderRadius,
@@ -8125,6 +8192,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         homeRecommendationsAutoAdvance.value,
       );
     }
+    if (homeRecommendationsIntervalSeconds.present) {
+      map['home_recommendations_interval_seconds'] = Variable<int>(
+        homeRecommendationsIntervalSeconds.value,
+      );
+    }
     if (coverArtBorderRadius.present) {
       map['cover_art_border_radius'] = Variable<double>(
         coverArtBorderRadius.value,
@@ -8376,6 +8448,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('gridArtworkSize: $gridArtworkSize, ')
           ..write(
             'homeRecommendationsAutoAdvance: $homeRecommendationsAutoAdvance, ',
+          )
+          ..write(
+            'homeRecommendationsIntervalSeconds: $homeRecommendationsIntervalSeconds, ',
           )
           ..write('coverArtBorderRadius: $coverArtBorderRadius, ')
           ..write('nowPlayingArtBorderRadius: $nowPlayingArtBorderRadius, ')
@@ -37648,6 +37723,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<int?> albumGridDensity,
       Value<String> gridArtworkSize,
       Value<bool> homeRecommendationsAutoAdvance,
+      Value<int> homeRecommendationsIntervalSeconds,
       Value<double> coverArtBorderRadius,
       Value<double> nowPlayingArtBorderRadius,
       Value<String> coverArtShape,
@@ -37781,6 +37857,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<int?> albumGridDensity,
       Value<String> gridArtworkSize,
       Value<bool> homeRecommendationsAutoAdvance,
+      Value<int> homeRecommendationsIntervalSeconds,
       Value<double> coverArtBorderRadius,
       Value<double> nowPlayingArtBorderRadius,
       Value<String> coverArtShape,
@@ -38294,6 +38371,12 @@ class $$AppSettingsTableTableFilterComposer
     column: $table.homeRecommendationsAutoAdvance,
     builder: (column) => ColumnFilters(column),
   );
+
+  ColumnFilters<int> get homeRecommendationsIntervalSeconds =>
+      $composableBuilder(
+        column: $table.homeRecommendationsIntervalSeconds,
+        builder: (column) => ColumnFilters(column),
+      );
 
   ColumnFilters<double> get coverArtBorderRadius => $composableBuilder(
     column: $table.coverArtBorderRadius,
@@ -38957,6 +39040,12 @@ class $$AppSettingsTableTableOrderingComposer
         builder: (column) => ColumnOrderings(column),
       );
 
+  ColumnOrderings<int> get homeRecommendationsIntervalSeconds =>
+      $composableBuilder(
+        column: $table.homeRecommendationsIntervalSeconds,
+        builder: (column) => ColumnOrderings(column),
+      );
+
   ColumnOrderings<double> get coverArtBorderRadius => $composableBuilder(
     column: $table.coverArtBorderRadius,
     builder: (column) => ColumnOrderings(column),
@@ -39609,6 +39698,12 @@ class $$AppSettingsTableTableAnnotationComposer
         builder: (column) => column,
       );
 
+  GeneratedColumn<int> get homeRecommendationsIntervalSeconds =>
+      $composableBuilder(
+        column: $table.homeRecommendationsIntervalSeconds,
+        builder: (column) => column,
+      );
+
   GeneratedColumn<double> get coverArtBorderRadius => $composableBuilder(
     column: $table.coverArtBorderRadius,
     builder: (column) => column,
@@ -39925,6 +40020,8 @@ class $$AppSettingsTableTableTableManager
                 Value<String> gridArtworkSize = const Value.absent(),
                 Value<bool> homeRecommendationsAutoAdvance =
                     const Value.absent(),
+                Value<int> homeRecommendationsIntervalSeconds =
+                    const Value.absent(),
                 Value<double> coverArtBorderRadius = const Value.absent(),
                 Value<double> nowPlayingArtBorderRadius = const Value.absent(),
                 Value<String> coverArtShape = const Value.absent(),
@@ -40060,6 +40157,8 @@ class $$AppSettingsTableTableTableManager
                 albumGridDensity: albumGridDensity,
                 gridArtworkSize: gridArtworkSize,
                 homeRecommendationsAutoAdvance: homeRecommendationsAutoAdvance,
+                homeRecommendationsIntervalSeconds:
+                    homeRecommendationsIntervalSeconds,
                 coverArtBorderRadius: coverArtBorderRadius,
                 nowPlayingArtBorderRadius: nowPlayingArtBorderRadius,
                 coverArtShape: coverArtShape,
@@ -40194,6 +40293,8 @@ class $$AppSettingsTableTableTableManager
                 Value<int?> albumGridDensity = const Value.absent(),
                 Value<String> gridArtworkSize = const Value.absent(),
                 Value<bool> homeRecommendationsAutoAdvance =
+                    const Value.absent(),
+                Value<int> homeRecommendationsIntervalSeconds =
                     const Value.absent(),
                 Value<double> coverArtBorderRadius = const Value.absent(),
                 Value<double> nowPlayingArtBorderRadius = const Value.absent(),
@@ -40330,6 +40431,8 @@ class $$AppSettingsTableTableTableManager
                 albumGridDensity: albumGridDensity,
                 gridArtworkSize: gridArtworkSize,
                 homeRecommendationsAutoAdvance: homeRecommendationsAutoAdvance,
+                homeRecommendationsIntervalSeconds:
+                    homeRecommendationsIntervalSeconds,
                 coverArtBorderRadius: coverArtBorderRadius,
                 nowPlayingArtBorderRadius: nowPlayingArtBorderRadius,
                 coverArtShape: coverArtShape,

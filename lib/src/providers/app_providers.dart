@@ -3430,6 +3430,17 @@ final homeRecommendationsAutoAdvanceProvider = Provider<bool>((ref) {
   );
 });
 
+final homeRecommendationsIntervalProvider = Provider<int>((ref) {
+  final seconds = ref.watch(
+    appSettingsProvider.select(
+      (settings) => settings.asData?.value.homeRecommendationsIntervalSeconds,
+    ),
+  );
+  return recommendationIntervalChoices.contains(seconds)
+      ? seconds!
+      : defaultRecommendationIntervalSeconds;
+});
+
 /// Shape preset for cover art in library / carousel cards.
 final coverArtShapeProvider = Provider<String>((ref) {
   final settings =

@@ -194,7 +194,8 @@ void main() {
           subsonicApiProvider.overrideWithValue(api),
           homeDeezerStartupDelayProvider.overrideWithValue(Duration.zero),
           homeDeezerSyncRunningProvider.overrideWith(
-            (ref) => ref.watch(_syncFlag),
+            (ref) =>
+                () => ref.read(_syncFlag),
           ),
           librarySyncControllerProvider.overrideWith(
             () => sync ?? _MutableLibrarySyncController(),

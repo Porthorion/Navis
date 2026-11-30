@@ -1646,6 +1646,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     );
   }
 
+  /// Whether catalog work is in flight, including its tail (auxiliary drain
+  /// and post-processing) after the status has left running.
+  bool get hasActiveCatalogSync => _activeCatalogSync != null;
+
   /// Waits for active catalog work and any successor queued while waiting.
   /// Failed earlier runs do not prevent setup from starting its own catalog.
   Future<void> waitForActiveCatalogSync() async {

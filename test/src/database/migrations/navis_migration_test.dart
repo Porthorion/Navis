@@ -4114,6 +4114,64 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('121 to 122 recommendation interval', () {
+    Future<File> fixture121() async {
+      final directory = await Directory.systemTemp.createTemp('navis_v122_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute(
+          'ALTER TABLE app_settings '
+          'DROP COLUMN home_recommendations_interval_seconds',
+        );
+        raw.execute('PRAGMA user_version = 121');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 122', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(122));
+    });
+
+    test('fresh profiles advance every 8 seconds', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!
+            .homeRecommendationsIntervalSeconds,
+        8,
+      );
+    });
+
+    test('adds the column at 8, keeps other values, re-runs safely', () async {
+      final db = createTestDatabase(file: await fixture121());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.homeRecommendationsIntervalSeconds, 8);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps a chosen value.
+      await db.appSettingsDao.updateHomeRecommendationsIntervalSeconds(12);
+      await db.from121To122(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!
+            .homeRecommendationsIntervalSeconds,
+        12,
+      );
+    });
+  }, skip: !sqliteAvailable);
+
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',

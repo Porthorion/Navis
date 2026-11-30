@@ -2797,6 +2797,71 @@ void main() {
   );
 
   testWidgets(
+    'random hero carousel auto-advances at the chosen interval with reduced '
+    'motion',
+    (tester) async {
+      final view = tester.view;
+      view.devicePixelRatio = 1.0;
+      view.physicalSize = const Size(390, 844);
+      addTearDown(() {
+        view.resetPhysicalSize();
+        view.resetDevicePixelRatio();
+      });
+
+      await _pumpRandomSectionHome(
+        tester,
+        database: database,
+        nativeTouch: true,
+        settle: false,
+        overrides: [
+          homeRecommendationsAutoAdvanceProvider.overrideWithValue(true),
+          homeRecommendationsIntervalProvider.overrideWithValue(5),
+        ],
+        randomAlbums: const <HomeRandomShowcaseItem>[
+          HomeRandomShowcaseAlbum(
+            id: 'interval-hero-1',
+            name: 'Hero One',
+            artist: 'Artist One',
+            coverArtId: 'cover-interval-hero-1',
+            source: HomeRandomShowcaseSource.serverRandom,
+          ),
+          HomeRandomShowcaseAlbum(
+            id: 'interval-hero-2',
+            name: 'Hero Two',
+            artist: 'Artist Two',
+            coverArtId: 'cover-interval-hero-2',
+            source: HomeRandomShowcaseSource.serverRandom,
+          ),
+        ],
+      );
+
+      String currentPageKey() {
+        final key =
+            tester
+                    .widget(
+                      find.byWidgetPredicate((widget) {
+                        final key = widget.key;
+                        return key is ValueKey<String> &&
+                            key.value.startsWith(
+                              'home-random-hero-carousel-page-',
+                            );
+                      }),
+                    )
+                    .key!
+                as ValueKey<String>;
+        return key.value;
+      }
+
+      final initialPage = currentPageKey();
+      // The setup pump already used 120 ms of the 5 s.
+      await tester.pump(const Duration(milliseconds: 4700));
+      expect(currentPageKey(), initialPage);
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(currentPageKey(), isNot(initialPage));
+    },
+  );
+
+  testWidgets(
     'random hero carousel does not auto-advance when the setting is off',
     (tester) async {
       final view = tester.view;

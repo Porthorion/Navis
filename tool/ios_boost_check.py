@@ -7,8 +7,9 @@ SAMPLES.jsonl holds one row per 250 ms: the playing song, its position and the
 equalizer's boost fields (see boost_sample in the script). The fixture songs
 are 12 s long: 16, 18 (Q, 44.1 kHz) and 19 (Q48, 48 kHz) are -30 dBFS tagged
 +10 dB with their peak, so they are boosted 10 dB; 17 and 20 (H, 0.98 of full
-scale, tagged -3 dB) are cut and never boosted. Any of Q's boost leaking onto
-H's samples makes them cross full scale and counts in boostClipSamples.
+scale, tagged -3 dB) are cut and not boosted (except at a +6 dB pre-amp, where
+the limiter lets them reach +3 dB). Q's boost leaking onto H shows in H's
+boostAppliedDb; whatever the limiter fails to hold counts in boostClipSamples.
 Exit 1 with the problems on stdout.
 """
 import json
@@ -170,9 +171,14 @@ elif kind == "preamp":
     q = [r for r in of("fixture-song-16") if r["positionMs"] >= 6000 and r["positionMs"] <= 8500]
     if not q or abs(statistics.median(r["boostAppliedDb"] for r in q) - 12) > 0.1:
         fail("Q did not rise to 12 dB after the pre-amp change")
+    # H (-3 dB tag) at +6 is raw +3 dB; a pre-amp above Normal arms the limiter (#846), which lets a
+    # boost pass the peak ceiling by up to 6 dB, so H plays at no more than +3 dB, limited, unclipped.
     h = of("fixture-song-17")
-    if h and max(r["boostAppliedDb"] for r in h) > 0.1:
-        fail("H boosted by up to %.2f dB" % max(r["boostAppliedDb"] for r in h))
+    mid_h = [r for r in h if r["positionMs"] >= 500]
+    if mid_h and not 2.9 <= statistics.median(r["boostAppliedDb"] for r in mid_h) <= 3.1:
+        fail("H at %.2f dB, rule: 3" % statistics.median(r["boostAppliedDb"] for r in mid_h))
+    if h and max(r["boostAppliedDb"] for r in h) > 3.1:
+        fail("H boosted by up to %.2f dB (rule: at most 3)" % max(r["boostAppliedDb"] for r in h))
     if max_clip() != 0:
         fail("boostClipSamples reached %d" % max_clip())
 elif kind in ("again", "seekback"):
@@ -208,18 +214,20 @@ elif kind in ("again", "seekback"):
         fail("boostClipSamples reached %d" % max_clip())
 elif kind == "clip":
     # Positive control: fixture-song-21 is a 0.5 FS sine boosted 10 dB by an (artificially) wrong peak
-    # tag, so |x| > 1 for sin > 0.632 (56 % of the samples) from the hold (0.5 s) to its end. The
-    # counter holds that share of everything the tap processed up to the next song's start.
+    # tag, so without the limiter |x| > 1 on 56 % of its samples. The tap's limiter (#846) guards every
+    # boost, so it must engage on most frames up to the next song's start and leave no clipped sample.
     expect_level("fixture-song-21", 10)
     after = next((r for r in rows if r["songId"] == "fixture-song-16"), None)
     if after is None or not after.get("processedFrames"):
         fail("the song after the control never played")
     else:
-        clips, frames = increase("boostClipSamples", after), increase("processedFrames", after)
-        share = clips / max(frames, 1)
-        print("  clip share %.3f (%d of %d frames), expected about 0.54" % (share, clips, frames))
-        if not 0.45 <= share <= 0.60:
-            fail("clip share %.3f outside 0.45..0.60" % share)
+        limited, frames = increase("limitedFrames", after), increase("processedFrames", after)
+        share = limited / max(frames, 1)
+        print("  limited share %.3f (%d of %d frames), clip samples %d" % (share, limited, frames, max_clip()))
+        if share < 0.45:
+            fail("limited share %.3f under 0.45: the limiter did not hold the boost" % share)
+        if max_clip() != 0:
+            fail("boostClipSamples reached %d past the limiter" % max_clip())
 elif kind == "level":
     pass
 else:

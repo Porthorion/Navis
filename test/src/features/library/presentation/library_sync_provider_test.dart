@@ -537,6 +537,45 @@ void main() {
       },
     );
 
+    test('hasActiveCatalogSync covers the tail after the status leaves '
+        'running', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final entered = Completer<void>();
+      final release = Completer<void>();
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        onProgress?.call(
+          const LibrarySyncState(
+            status: LibrarySyncStatus.running,
+            stage: LibrarySyncStage.fetchingArtists,
+          ),
+        );
+        onProgress?.call(_succeeded);
+        entered.complete();
+        await release.future;
+        return _succeeded;
+      });
+      final container = _container(
+        engine,
+        database: database,
+        reachability: ServerReachabilityStatus.checking,
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      final controller = container.read(librarySyncControllerProvider.notifier);
+      expect(controller.hasActiveCatalogSync, isFalse);
+
+      final repair = controller.repairLibrary();
+      await entered.future;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(container.read(librarySyncControllerProvider).isRunning, isFalse);
+      expect(controller.hasActiveCatalogSync, isTrue);
+      release.complete();
+      await repair;
+      expect(controller.hasActiveCatalogSync, isFalse);
+    });
+
     test('Z1: only repairLibrary(confirmation) carries a held-deletion '
         'confirmation', () async {
       final database = createTestDatabase();

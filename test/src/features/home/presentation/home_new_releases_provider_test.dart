@@ -157,7 +157,8 @@ void main() {
           deezerApiClientProvider.overrideWithValue(deezer),
           homeDeezerStartupDelayProvider.overrideWithValue(startupDelay),
           homeDeezerSyncRunningProvider.overrideWith(
-            (ref) => ref.watch(_syncState).isRunning,
+            (ref) =>
+                () => ref.read(_syncState).isRunning,
           ),
           homeNewReleasesClockProvider.overrideWithValue(
             () => DateTime(2026, 10, 5),

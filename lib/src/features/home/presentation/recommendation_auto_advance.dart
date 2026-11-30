@@ -2,15 +2,31 @@ import 'dart:async';
 
 /// Owns one cancellable deadline; callers supply current visibility eligibility.
 class RecommendationAutoAdvance {
-  new({required this.onAdvance, DateTime Function()? now})
-    : _now = now ?? DateTime.now;
+  new({
+    required this.onAdvance,
+    Duration interval = const Duration(seconds: 8),
+    DateTime Function()? now,
+  }) : _interval = interval,
+       _now = now ?? DateTime.now;
 
   final void Function() onAdvance;
   final DateTime Function() _now;
+  Duration _interval;
   Timer? _timer;
   DateTime? _manualDeadline;
   bool _eligible = false;
   bool _disposed = false;
+
+  /// Restarts a pending timer so the new interval counts from now; the
+  /// 10 s pause after a touch still applies.
+  set interval(Duration value) {
+    if (_disposed || value == _interval) return;
+    _interval = value;
+    if (_timer == null) return;
+    _timer!.cancel();
+    _timer = null;
+    _schedule();
+  }
 
   void setEligible({required bool eligible}) {
     if (_disposed) return;
@@ -33,7 +49,7 @@ class RecommendationAutoAdvance {
 
   void _schedule() {
     if (_disposed || !_eligible || _timer != null) return;
-    var delay = const Duration(seconds: 8);
+    var delay = _interval;
     final remaining = _manualDeadline?.difference(_now());
     if (remaining != null && remaining > delay) delay = remaining;
     _timer = Timer(delay, () {

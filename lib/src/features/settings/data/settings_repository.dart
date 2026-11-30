@@ -76,6 +76,8 @@ class SettingsRepository {
       // Playback adjustments have a dedicated writer; stale screen snapshots
       // must not overwrite the current sound or selected preset.
       homeRecommendationsAutoAdvance: settings.homeRecommendationsAutoAdvance,
+      homeRecommendationsIntervalSeconds:
+          settings.homeRecommendationsIntervalSeconds,
       desktopFocusPlayerModeEnabled: settings.desktopFocusPlayerModeEnabled,
       desktopPlaybackVolume: sanitizeDesktopPlaybackVolume(
         settings.desktopPlaybackVolume,
@@ -464,6 +466,8 @@ class SettingsRepository {
       albumGridDensity: row.albumGridDensity,
       gridArtworkSize: GridArtworkSize.parse(row.gridArtworkSize),
       homeRecommendationsAutoAdvance: row.homeRecommendationsAutoAdvance,
+      homeRecommendationsIntervalSeconds:
+          row.homeRecommendationsIntervalSeconds,
       coverArtShape: row.coverArtShape,
       nowPlayingArtShape: row.nowPlayingArtShape,
       artistCardShape: row.artistCardShape,

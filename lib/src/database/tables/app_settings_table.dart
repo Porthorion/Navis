@@ -322,6 +322,10 @@ class AppSettingsTable extends Table {
   BoolColumn get homeRecommendationsAutoAdvance =>
       boolean().withDefault(const Constant(false))();
 
+  /// Seconds between You Might Like auto-advances: 3, 5, 8 or 12. Default 8.
+  IntColumn get homeRecommendationsIntervalSeconds =>
+      integer().withDefault(const Constant(8))();
+
   /// Border radius (logical px) for cover art in library cards, carousels, etc.
   /// 0 = square, 24 = very rounded. Default 12.
   RealColumn get coverArtBorderRadius =>

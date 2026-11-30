@@ -162,6 +162,7 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     double? replayGainUntaggedDb,
     double? playbackSpeed,
     bool homeRecommendationsAutoAdvance = false,
+    int homeRecommendationsIntervalSeconds = 8,
     bool desktopFocusPlayerModeEnabled = false,
     double desktopPlaybackVolume = defaultDesktopPlaybackVolume,
     double desktopLastAudibleVolume = defaultDesktopPlaybackVolume,
@@ -226,6 +227,9 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             ? const Value.absent()
             : Value(playbackSpeed),
         homeRecommendationsAutoAdvance: Value(homeRecommendationsAutoAdvance),
+        homeRecommendationsIntervalSeconds: Value(
+          homeRecommendationsIntervalSeconds,
+        ),
         desktopFocusPlayerModeEnabled: Value(desktopFocusPlayerModeEnabled),
         desktopPlaybackVolume: Value(desktopPlaybackVolume),
         desktopLastAudibleVolume: Value(desktopLastAudibleVolume),
@@ -1010,6 +1014,15 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     await getSettings();
     await _writeSettings(
       AppSettingsTableCompanion(homeRecommendationsAutoAdvance: Value(enabled)),
+    );
+  }
+
+  Future<void> updateHomeRecommendationsIntervalSeconds(int seconds) async {
+    await getSettings();
+    await _writeSettings(
+      AppSettingsTableCompanion(
+        homeRecommendationsIntervalSeconds: Value(seconds),
+      ),
     );
   }
 
