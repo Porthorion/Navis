@@ -31,6 +31,15 @@ class _LockFaults extends QueryInterceptor {
   bool armed = false;
   int hits = 0;
 
+  /// Fails every outcome insert while set, so an escaped run's close cannot
+  /// land until the test lets it.
+  bool blockOutcomeInserts = false;
+
+  /// Runs once, just before the next lease acquire (the joiner's), and replaces
+  /// the busy error with another one when [failWith] is set.
+  Future<void> Function()? beforeNextAcquire;
+  Object? failWith;
+
   void failNextInsert(String sql) =>
       _afterAttempt.add((insert: true, sql: sql, arg: null));
 
@@ -51,20 +60,21 @@ class _LockFaults extends QueryInterceptor {
     _fail();
   }
 
-  Never _fail() => throw SqliteException(
-    extendedResultCode: 5,
-    message: 'database is locked',
-  );
+  Never _fail() =>
+      throw failWith ??
+          SqliteException(extendedResultCode: 5, message: 'database is locked');
 
   @override
   Future<void> runCustom(
     QueryExecutor executor,
     String statement,
     List<Object?> args,
-  ) {
-    if (statement.contains('INSERT INTO library_sync_execution_lease') &&
-        failAcquires.contains(++acquires)) {
-      _fail();
+  ) async {
+    if (statement.contains('INSERT INTO library_sync_execution_lease')) {
+      final hook = beforeNextAcquire;
+      beforeNextAcquire = null;
+      await hook?.call();
+      if (failAcquires.contains(++acquires)) _fail();
     }
     return executor.runCustom(statement, args);
   }
@@ -91,6 +101,9 @@ class _LockFaults extends QueryInterceptor {
     if (failFirstRunRequestInsert &&
         statement.contains('library_sync_run_request')) {
       failFirstRunRequestInsert = false;
+      _fail();
+    }
+    if (blockOutcomeInserts && statement.contains('library_sync_run_outcome')) {
       _fail();
     }
     _maybeFail(true, statement, args);
@@ -265,6 +278,72 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     }
     await expectRunClosedAsBusyFailure();
+  }, skip: !sqliteAvailable);
+
+  test(
+    'a request joined before the escaped-run close lands gets the busy retry',
+    () async {
+      faults
+        ..failNextUpdate('library_sync_work', arg: 'running')
+        ..blockOutcomeInserts = true;
+      expectBusyDeferral(await coordinator.requestSync(repair));
+      final stuck = await openRequests();
+      expect(stuck, hasLength(1));
+      final escapedAttempt =
+          (await database
+                  .select(database.librarySyncRunAttemptTable)
+                  .getSingle())
+              .id;
+
+      // The joiner enqueues onto the still-running request; the escaped
+      // run's close lands just before the joiner begins its own attempt.
+      faults.beforeNextAcquire = () async {
+        faults.blockOutcomeInserts = false;
+        await database.librarySyncDao.completeSyncRun(
+          requestId: stuck.single.id,
+          attemptId: escapedAttempt,
+          outcome: const SyncRunOutcome(
+            kind: SyncRunOutcomeKind.failed,
+            reason: SyncSafeReason.databaseBusy,
+          ),
+        );
+      };
+      final joined = await coordinator.requestSync(repair);
+
+      expect(joined.runRequestId, anyOf(isNull, stuck.single.id));
+      expectBusyDeferral(joined);
+      // The next request is a fresh one and runs normally.
+      final next = await coordinator.requestSync(repair);
+      expect(next.status, LibrarySyncStatus.succeeded);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test('a non-lock error escaping after the attempt began closes the run as failed', () async {
+    faults
+      ..failWith = StateError('boom')
+      ..failNextInsert('library_sync_state');
+
+    await expectLater(
+      coordinator.requestSync(repair),
+      throwsA(isA<StateError>()),
+    );
+
+    expect(faults.hits, 1);
+    expect(await openRequests(), isEmpty);
+    final attempts = await database
+        .select(database.librarySyncRunAttemptTable)
+        .get();
+    expect(attempts.single.status, 2);
+    final history = await database.librarySyncDao.getRecentSyncRunHistory(1);
+    expect(
+      history.where(
+        (run) =>
+            run.outcome == SyncRunOutcomeKind.failed &&
+            run.reason == SyncSafeReason.unknownFailure,
+      ),
+      hasLength(1),
+    );
   }, skip: !sqliteAvailable);
 
   test(

@@ -881,9 +881,21 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   androidWorker: _isBackgroundExecution,
                   now: startedAt,
                 );
-            // A sharing engine already finished this request: do not run it
-            // again. The deferral is then a no-op for a terminal request.
-            if (durableAttempt == null) return await leaseHeld();
+            if (durableAttempt == null) {
+              // The request is terminal, so do not run it again; the deferral
+              // below is a no-op for it. A sharing engine that completed it
+              // gets a plain deferral. A request an escaped attempt closed as
+              // failed (this caller joined it before that close landed) gets
+              // the quick busy retry instead of losing its run.
+              final history = await _database.librarySyncDao
+                  .getRecentSyncRunHistory(serverId);
+              final closedAsFailed = history.any(
+                (run) =>
+                    run.requestId == durableRunId &&
+                    run.outcome == SyncRunOutcomeKind.failed,
+              );
+              return await leaseHeld(busy: closedAsFailed);
+            }
             activeAttemptId = durableAttempt.id;
             final matchingWork = await _database.librarySyncDao.getWork(
               serverId: serverId,
