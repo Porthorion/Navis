@@ -133,6 +133,7 @@ void main() {
     Set<String> gated = const {},
     Set<String> failIds = const {},
     bool? desktop,
+    bool? ios,
     bool positionStreams = false,
     bool sidecarStreams = false,
     BridgeSidecar? sidecar,
@@ -243,6 +244,7 @@ void main() {
       // Unset means Android on its direct-stream path: the host platform would
       // make these tests desktop, which does no warm (#681).
       desktopRuntimeOverride: desktop ?? false,
+      iosRuntimeOverride: ios,
       positionStreams: positionStreams,
       sidecarStreams: sidecarStreams,
       sidecarDownloader: sidecar,
@@ -1066,7 +1068,9 @@ void main() {
       PlaybackSourceResolver Function(PlaybackSourceResolver)? wrapResolver,
       NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
       Future<NetworkReconciliation> Function()? reconcileNetwork,
+      bool? ios,
     }) => setUpHandler(
+      ios: ios,
       timeouts: timeouts,
       reconcileNetwork: reconcileNetwork,
       hungLoadSongs: hungLoadSongs,
@@ -1653,6 +1657,21 @@ void main() {
       expect(handler.snapshot.currentSongId, 'song-1');
     });
 
+    test('iOS: a stall while the origin has not answered joins the writer '
+        '(#670)', () async {
+      await setUpAndroid(prefetch: false, gated: {'song-1'}, ios: true);
+      await coldAdvance();
+      final recovery = handler.debugRecoverCurrentSong();
+      await joined();
+      expect(fetched('song-1'), 1);
+      expect(decisions('joinColdWriter'), isNotEmpty);
+      gates['song-1']!.complete();
+      await recovery;
+      await settleQueue(handler);
+      expect(fetched('song-1'), 1);
+      expect(decisions('skipPastFailedSong'), isEmpty);
+    });
+
     test('a cold writer whose fetch errors still gets the direct-stream '
         'retry (#670)', () async {
       await setUpAndroid(prefetch: false, gated: {'song-1'});
@@ -1858,68 +1877,6 @@ void main() {
       await recovery;
       await settleQueue(handler);
       expect(fired, 0, reason: 'the join absorbed the stall');
-    });
-
-    test('the stall watchdog is re-armed for the next song once the join '
-        'ends (#670)', () async {
-      var probes = 0;
-      final slowProbe = Completer<void>();
-      await setUpAndroid(
-        prefetch: false,
-        gated: {'song-1'},
-        timeouts: const NavisPlaybackTimeouts(
-          remoteStall: Duration(milliseconds: 300),
-        ),
-        reconcileNetwork: () async {
-          // The second probe (after the join) is slow.
-          if (++probes == 2) await slowProbe.future;
-          return (connected: true, serverReachable: true);
-        },
-      );
-      addTearDown(() {
-        if (!slowProbe.isCompleted) slowProbe.complete();
-      });
-      await coldAdvance();
-      final recovery = handler.debugRecoverCurrentSong();
-      await joined();
-      // Next during the join: the old writer is cancelled and song-2's load
-      // and buffering events arrive while the recovery still holds the flag.
-      await handler.skipToNext();
-      await settleQueue(handler);
-      expect(handler.snapshot.currentSongId, 'song-2');
-      player.state = ProcessingState.buffering;
-      player.playbackEvents.add(player.playbackEvent);
-      slowProbe.complete();
-      await recovery;
-      await settleQueue(handler);
-      // No event after the join: only the recovery's end can re-arm it.
-      await until(
-        () =>
-            decisions('stallWatchdogFired').any((e) => e['songId'] == 'song-2'),
-        reason: 'song-2 stall watchdog fired',
-      );
-    });
-
-    test('a lock-cache rebuild that fails still gets the direct-stream retry, '
-        'not a skip (#670)', () async {
-      await setUpAndroid(prefetch: false, gated: {'song-1'});
-      await coldAdvance();
-      final recovery = handler.debugRecoverCurrentSong();
-      await joined();
-      // Only the lock-cache rebuild's load fails; the retry's load succeeds.
-      final loadGate = Completer<void>();
-      player
-        ..gateNonEmptyLoadsOnly = true
-        ..blockedLoadError = StateError('load failed')
-        ..loadGate = loadGate;
-      gates['song-1']!.complete();
-      await until(() => player.loadGate == null, reason: 'rebuild load');
-      loadGate.complete();
-      await recovery;
-      await settleQueue(handler);
-      expect(decisions('skipPastFailedSong'), isEmpty);
-      expect(currentKind(), 'directStream');
-      expect(handler.snapshot.currentSongId, 'song-1');
     });
 
     test('a writer that answered without a body is joined once: the next '

@@ -6571,8 +6571,7 @@ the song's retry, and one join per song and transport intent means a second
 stall gets the direct-stream retry. A join that ends in `error`, `timeout` or
 `superseded` hands over to the recovery that follows (a second network check
 first, skipped when the request is gone), where the pending-request branch
-decides and may not rebuild at all; a rebuild with `preferLockCaching` that
-fails gets the direct-stream retry once, not a skip. The stall watchdog stays
+decides and may not rebuild at all. The stall watchdog stays
 cancelled while a recovery is in progress and is re-synced when it ends. Known
 remaining duplicate origin requests for a slow remote song: a writer that was
 never flagged (its row fell back to a clone) has its range fetches cancelled once when

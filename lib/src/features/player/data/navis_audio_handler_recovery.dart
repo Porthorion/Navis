@@ -2411,20 +2411,6 @@ extension _NavisRecovery on NavisAudioHandler {
             StartupEvent.streamRecovery,
             outcome: StartupOutcome.failure,
           );
-          if (lockCacheRetry &&
-              _isCurrentTransportIntent(transportGeneration)) {
-            // The lock-cache rebuild failed (e.g. its load timed out): the
-            // song still gets the normal direct-stream retry, not a skip.
-            await _retryRemotePlayback(
-              currentIndex: currentIndex,
-              songId: songId,
-              position: position,
-              autoPlay: autoPlay,
-              transportGeneration: transportGeneration,
-              reason: reason,
-            );
-            return;
-          }
         }
       }
 
