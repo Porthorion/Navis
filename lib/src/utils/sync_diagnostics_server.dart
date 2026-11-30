@@ -1011,7 +1011,8 @@ class SyncDiagnosticsServer {
                   !const ['auto', 'small', 'medium', 'large'].contains(size)) ||
               (autoAdvance != null && autoAdvance is! bool) ||
               (interval != null &&
-                  !recommendationIntervalChoices.contains(interval)) ||
+                  (interval is! int ||
+                      !recommendationIntervalChoices.contains(interval))) ||
               (artists != null && artists is! bool) ||
               (radio != null && radio is! bool) ||
               (genres != null && genres is! bool) ||

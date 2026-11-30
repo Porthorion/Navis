@@ -552,6 +552,7 @@ void main() {
         <String, Object?>{'homeRecommendationsAutoAdvance': 'true'},
         <String, Object?>{'homeRecommendationsIntervalSeconds': 7},
         <String, Object?>{'homeRecommendationsIntervalSeconds': '8'},
+        <String, Object?>{'homeRecommendationsIntervalSeconds': 12.0},
         <String, Object?>{'unknown': true},
         <String, Object?>{},
         // Cover art has no circle option in Appearance.

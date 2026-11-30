@@ -119,15 +119,18 @@ void main() {
     addTearDown(controller.dispose);
     controller.setEligible(eligible: true);
     await tester.pump(const Duration(seconds: 3));
-    controller.interval = const Duration(seconds: 5);
-    await tester.pump(const Duration(milliseconds: 4900));
+    controller.interval = const Duration(seconds: 12);
+    // The old 8 s deadline no longer fires; the new timer runs from t=3 s.
+    await tester.pump(const Duration(seconds: 6));
+    expect(advances, 0);
+    await tester.pump(const Duration(milliseconds: 5900));
     expect(advances, 0);
     await tester.pump(const Duration(milliseconds: 100));
     expect(advances, 1);
     // The same value again does not restart the timer.
-    await tester.pump(const Duration(seconds: 2));
-    controller.interval = const Duration(seconds: 5);
-    await tester.pump(const Duration(milliseconds: 3000));
+    await tester.pump(const Duration(seconds: 4));
+    controller.interval = const Duration(seconds: 12);
+    await tester.pump(const Duration(seconds: 8));
     expect(advances, 2);
     controller.dispose();
   });
