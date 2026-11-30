@@ -176,6 +176,7 @@ class PlaybackSourceResolver {
     bool Function()? readSupportsTranscodeOffset,
     this.transportTrace,
     this.remoteHeaderTimeout = const Duration(seconds: 60),
+    this.lockCacheFailureCooldown = const Duration(seconds: 30),
   }) : _readCachedPlaybackFirst = readCachedPlaybackFirst ?? _readFalse,
        _readPreferAnyCache = readPreferAnyCache ?? _readFalse,
        _readCanStream = readCanStream ?? _readTrue,
@@ -206,6 +207,9 @@ class PlaybackSourceResolver {
   /// outlasts the origin keeps those retries joined to one request. Matches
   /// `NavisPlaybackTimeouts.remoteLoad` by value, not by wiring.
   final Duration remoteHeaderTimeout;
+
+  /// How long a lock-cache writer fails fast after an origin HTTP error (#670).
+  final Duration lockCacheFailureCooldown;
   final bool Function() _readCachedPlaybackFirst;
   final bool Function() _readPreferAnyCache;
   final bool Function() _readCanStream;
@@ -471,6 +475,7 @@ class PlaybackSourceResolver {
       final lockCachingSource = LockCachingAudioSource(
         streamUri,
         cacheFile: cacheFile,
+        failureCooldown: lockCacheFailureCooldown,
         headerTimeout: song.isExternal || isExternalCatalogSource(id: song.id)
             ? remoteHeaderTimeout
             : const Duration(seconds: 15),

@@ -518,3 +518,15 @@ load closes the sources it resolved after disposal began.
 `AudioPlayer.userAgent` and `AudioPlayer.useProxyForRequestHeaders` are
 read-only getters exposing the constructor values, so Navis tests can assert
 the request identity of the players it builds (#847).
+
+Origin error memory of a lock-cache writer (#670). `LockCachingAudioSource` takes
+`failureCooldown` (default 30 s). The whole-file `_fetch()` throws
+`_OriginHttpStatusError` (status >= 400; same `toString()` as the plain
+`Exception` it replaces) and `_startFetch`'s error handler remembers it: a 4xx at
+once, a 5xx only as the second consecutive HTTP-error answer (`_httpErrorStreak`),
+so one transient 5xx is forgotten as before. For the cooldown, measured on a
+per-writer `Stopwatch` (a wall-clock step does not move it), `request()` and
+`prefetch()` throw the remembered error without contacting the origin, after the
+completed-cache-file check. Cancels, closes, header or connection timeouts, socket
+errors and body cuts are never remembered. A successful fetch, `clearCache()` and
+`close()` reset the memory and the count; `cancelDownload()` does not.
