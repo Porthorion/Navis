@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,6 +12,7 @@ import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/library/presentation/detail_load_states.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
@@ -58,6 +61,22 @@ class _RecordingSync extends LibrarySyncController {
     targets.add(target);
     return const LibrarySyncState.idle();
   }
+}
+
+/// Answers every request with [result], as a server that did not respond.
+class _ResultSync extends LibrarySyncController {
+  _ResultSync(this.result);
+
+  final LibrarySyncState result;
+
+  @override
+  LibrarySyncState build() => const LibrarySyncState.idle();
+
+  @override
+  Future<LibrarySyncState> requestTarget(
+    LibrarySyncTarget target, {
+    bool requireFresh = false,
+  }) async => result;
 }
 
 const _twoSongs = <SongsTableData>[
@@ -133,10 +152,274 @@ Future<AppNoticeController> _pumpEditableDetail(
   return notices;
 }
 
+/// Pumps the phone detail screen of a server playlist whose stored rows are
+/// [songs] and whose server hydration is [sync]. Never settles: a loading
+/// view animates forever.
+///
+/// With [result], the real hydration provider runs against a controller that
+/// answers with it, instead of the [sync] override.
+Future<ProviderContainer> _pumpWithSync(
+  WidgetTester tester, {
+  Future<void> Function()? sync,
+  LibrarySyncState? result,
+  List<SongsTableData> songs = const <SongsTableData>[],
+}) async {
+  setAdaptiveTestViewport(tester, const Size(390, 844));
+  final database = createTestDatabase();
+  addTearDown(database.close);
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: withTestDatabase(
+        database,
+        overrides: [
+          playlistByIdProvider(_playlistId)
+              .overrideWith((ref) => Stream.value(_playlist)),
+          playlistSongsProvider(_playlistId)
+              .overrideWith((ref) => Stream.value(songs)),
+          if (result == null)
+            playlistDetailSyncProvider(_playlistId)
+                .overrideWith((ref) => sync!())
+          else
+            librarySyncControllerProvider.overrideWith(
+              () => _ResultSync(result),
+            ),
+          appSettingsProvider.overrideWithValue(
+            const AsyncData(AppSettingsModel.defaults()),
+          ),
+          songDownloadStateProvider.overrideWith(
+            (ref, songId) => SongDownloadState.none,
+          ),
+        ],
+      ),
+      child: MaterialApp(
+        theme: testTheme(),
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: AdaptiveContextScope(
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: false,
+            viewportSize: const Size(390, 844),
+            safePadding: EdgeInsets.zero,
+          ),
+          child: const PlaylistDetailScreen(playlistId: _playlistId),
+        ),
+      ),
+    ),
+  );
+  await tester.pump();
+  await tester.pump();
+  if (result != null) {
+    // The real provider reads the database, which needs real time between
+    // the fake-async steps that continue it.
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+    }
+  }
+  return ProviderScope.containerOf(
+    tester.element(find.byType(PlaylistDetailScreen)),
+  );
+}
+
 void main() {
   setUpAll(() {
     registerFallbackValue(_playlist);
     registerFallbackValue(<String>[]);
+  });
+
+  group('while the server playlist hydrates', () {
+    testWidgets('empty stored rows show loading, not the empty state', (
+      tester,
+    ) async {
+      final sync = Completer<void>();
+      await _pumpWithSync(tester, sync: () => sync.future);
+
+      expect(find.text('No Tracks'), findsNothing);
+      expect(find.byType(DetailTrackListOutline), findsOneWidget);
+
+      // Hydration finishes with nothing: now it is genuinely empty.
+      sync.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('No Tracks'), findsOneWidget);
+      expect(find.byType(DetailTrackListOutline), findsNothing);
+    });
+
+    testWidgets('a loaded empty playlist shows the empty state', (
+      tester,
+    ) async {
+      await _pumpWithSync(tester, sync: () async {});
+      await tester.pumpAndSettle();
+      expect(find.text('No Tracks'), findsOneWidget);
+    });
+
+    testWidgets('a failed hydration with no rows shows the load error', (
+      tester,
+    ) async {
+      await _pumpWithSync(tester, sync: () async => throw StateError('boom'));
+      await tester.pumpAndSettle();
+      expect(find.text('Failed to load playlist'), findsOneWidget);
+      expect(find.text('No Tracks'), findsNothing);
+    });
+
+    testWidgets('a refresh keeps shown rows and the loaded empty state', (
+      tester,
+    ) async {
+      var pending = false;
+      final refresh = Completer<void>();
+      final container = await _pumpWithSync(
+        tester,
+        sync: () => pending ? refresh.future : Future<void>.value(),
+        songs: _twoSongs,
+      );
+      await tester.pumpAndSettle();
+      pending = true;
+      container.invalidate(playlistDetailSyncProvider(_playlistId));
+      await tester.pump();
+      expect(find.text('First song'), findsOneWidget);
+      expect(find.byType(DetailTrackListOutline), findsNothing);
+      refresh.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('refreshing a loaded empty playlist does not flash loading', (
+      tester,
+    ) async {
+      var pending = false;
+      final refresh = Completer<void>();
+      final container = await _pumpWithSync(
+        tester,
+        sync: () => pending ? refresh.future : Future<void>.value(),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('No Tracks'), findsOneWidget);
+      pending = true;
+      container.invalidate(playlistDetailSyncProvider(_playlistId));
+      await tester.pump();
+      expect(find.text('No Tracks'), findsOneWidget);
+      expect(find.byType(DetailTrackListOutline), findsNothing);
+      refresh.complete();
+      await tester.pumpAndSettle();
+    });
+    for (final status in <LibrarySyncStatus>[
+      LibrarySyncStatus.deferred,
+      LibrarySyncStatus.cancelled,
+      LibrarySyncStatus.failed,
+    ]) {
+      testWidgets('a $status result with no rows shows the error and Retry', (
+        tester,
+      ) async {
+        await _pumpWithSync(
+          tester,
+          result: LibrarySyncState(
+            status: status,
+            stage: LibrarySyncStage.completed,
+            // A silent lock timeout is as unanswered as the rest.
+            failureCategory: status == LibrarySyncStatus.failed
+                ? 'databaseBusy'
+                : null,
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Failed to load playlist'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+        expect(find.text('No Tracks'), findsNothing);
+      });
+    }
+
+    testWidgets('a deferred result with stored rows keeps showing them', (
+      tester,
+    ) async {
+      await _pumpWithSync(
+        tester,
+        result: const LibrarySyncState(
+          status: LibrarySyncStatus.deferred,
+          stage: LibrarySyncStage.completed,
+        ),
+        songs: _twoSongs,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('First song'), findsOneWidget);
+      expect(find.text('Failed to load playlist'), findsNothing);
+    });
+
+    testWidgets('a failed hydration with stored rows shows them, no error', (
+      tester,
+    ) async {
+      await _pumpWithSync(
+        tester,
+        sync: () async => throw StateError('boom'),
+        songs: _twoSongs,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('First song'), findsOneWidget);
+      expect(find.text('Failed to load playlist'), findsNothing);
+    });
+
+    testWidgets('Retry hydrates again and shows the answer', (tester) async {
+      var serverUp = false;
+      var calls = 0;
+      await _pumpWithSync(
+        tester,
+        sync: () async {
+          calls++;
+          if (!serverUp) throw StateError('boom');
+        },
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Failed to load playlist'), findsOneWidget);
+      final before = calls;
+      serverUp = true;
+      await tester.tap(find.text('Retry'));
+      await tester.pumpAndSettle();
+      expect(calls, before + 1);
+      expect(find.text('Failed to load playlist'), findsNothing);
+      expect(find.text('No Tracks'), findsOneWidget);
+    });
+
+    testWidgets('no answer within the timeout offers Retry', (tester) async {
+      final sync = Completer<void>();
+      await _pumpWithSync(tester, sync: () => sync.future);
+      expect(find.byType(DetailTrackListOutline), findsOneWidget);
+
+      await tester.pump(kDetailHydrationTimeout);
+      expect(find.text('Failed to load playlist'), findsOneWidget);
+      expect(find.text('Retry'), findsOneWidget);
+      expect(find.byType(DetailTrackListOutline), findsNothing);
+
+      // Retry waits again, with the outline.
+      await tester.tap(find.text('Retry'));
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(DetailTrackListOutline), findsOneWidget);
+      expect(find.text('Failed to load playlist'), findsNothing);
+      sync.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a late answer after the timeout fills the page', (
+      tester,
+    ) async {
+      final sync = Completer<void>();
+      await _pumpWithSync(tester, sync: () => sync.future);
+      await tester.pump(kDetailHydrationTimeout);
+      expect(find.text('Failed to load playlist'), findsOneWidget);
+      sync.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Failed to load playlist'), findsNothing);
+      expect(find.text('No Tracks'), findsOneWidget);
+    });
+
+    testWidgets('the loading outline is announced as a live region', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pumpWithSync(tester, sync: () => Completer<void>().future);
+      final node = tester.getSemantics(find.bySemanticsLabel('Loading…'));
+      expect(node.flagsCollection.isLiveRegion, isTrue);
+      handle.dispose();
+    });
   });
 
   for (final albumQueue in <bool>[true, false]) {

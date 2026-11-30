@@ -246,6 +246,11 @@ const List<ChangelogVersion> changelogs = [
         'to load',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'A playlist that is still loading from the server now shows a loading '
+        'outline instead of "No Tracks" for a few seconds',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),
