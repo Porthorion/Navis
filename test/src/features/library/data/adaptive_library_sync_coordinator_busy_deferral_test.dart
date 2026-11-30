@@ -326,7 +326,11 @@ void main() {
         isTrue,
       );
     };
-    await Future<void>.delayed(const Duration(milliseconds: 150));
+    // The hook's own acquire is ordinal 4, so the retry's acquire is 5.
+    for (var i = 0; i < 400 && faults.acquires < 5; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(faults.acquires, greaterThanOrEqualTo(5), reason: 'retry never ran');
 
     expect((await workRow()).status, 'running');
     expect(
@@ -343,7 +347,8 @@ void main() {
       final f1 = coordinator.requestSync(repair);
       // Join once f1 holds its run lease (acquire 2), so f2 waits on the in-flight
       // run (microtask yields: a timer would let f1 finish first).
-      while (faults.acquires < 2) {
+      for (var i = 0; faults.acquires < 2; i++) {
+        if (i >= 1000) fail('the run never acquired its lease');
         await Future<void>.value();
       }
       final f2 = coordinator.requestSync(repair);

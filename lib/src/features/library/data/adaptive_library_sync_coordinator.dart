@@ -1399,6 +1399,10 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
   /// the lease proves no live owner runs work for this server, so every
   /// `running` row is orphaned (the startup-recovery invariant). Never throws:
   /// the original error must still reach the caller.
+  // ponytail: this acquire (and its retries) may preempt a live androidWorker
+  // lease (foreground-preempts-worker rule in acquireExecutionLease), wasting
+  // that worker's run; restart recovery does the same. A no-preempt acquire
+  // needs new DAO API; add it if worker runs are seen lost to this.
   Future<void> _requeueEscapedWork(int serverId) async {
     Future<void> requeue() async {
       final done = await _withLease<bool>(
