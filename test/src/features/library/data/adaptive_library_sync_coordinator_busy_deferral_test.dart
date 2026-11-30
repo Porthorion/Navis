@@ -315,6 +315,45 @@ void main() {
       // The next request is a fresh one and runs normally.
       final next = await coordinator.requestSync(repair);
       expect(next.status, LibrarySyncStatus.succeeded);
+      // Drain the escaped run's background close retry (two delays, 10 + 20
+      // ms) so it cannot outlive the database.
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+    },
+    skip: !sqliteAvailable,
+  );
+
+  test(
+    'a request joined to a run that failed for another reason is not busy',
+    () async {
+      faults
+        ..failNextUpdate('library_sync_work', arg: 'running')
+        ..blockOutcomeInserts = true;
+      await coordinator.requestSync(repair);
+      final stuck = await openRequests();
+      final escapedAttempt =
+          (await database
+                  .select(database.librarySyncRunAttemptTable)
+                  .getSingle())
+              .id;
+
+      faults.beforeNextAcquire = () async {
+        faults.blockOutcomeInserts = false;
+        await database.librarySyncDao.completeSyncRun(
+          requestId: stuck.single.id,
+          attemptId: escapedAttempt,
+          outcome: const SyncRunOutcome(
+            kind: SyncRunOutcomeKind.failed,
+            reason: SyncSafeReason.unknownFailure,
+          ),
+        );
+      };
+      final joined = await coordinator.requestSync(repair);
+
+      expect(joined.status, LibrarySyncStatus.deferred);
+      expect(joined.planReason, 'leaseHeld');
+      expect(joined.failureCategory, isNull);
+      expect(joined.nextRetryAt, isNull);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
     },
     skip: !sqliteAvailable,
   );

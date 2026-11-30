@@ -883,16 +883,18 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 );
             if (durableAttempt == null) {
               // The request is terminal, so do not run it again; the deferral
-              // below is a no-op for it. A sharing engine that completed it
-              // gets a plain deferral. A request an escaped attempt closed as
-              // failed (this caller joined it before that close landed) gets
-              // the quick busy retry instead of losing its run.
+              // below is a no-op for it. A sharing engine that completed it,
+              // or failed it for a real reason, gets a plain deferral. A
+              // request an escaped attempt closed as a lock timeout (this
+              // caller joined it before that close landed) gets the quick
+              // busy retry instead of losing its run.
               final history = await _database.librarySyncDao
                   .getRecentSyncRunHistory(serverId);
               final closedAsFailed = history.any(
                 (run) =>
                     run.requestId == durableRunId &&
-                    run.outcome == SyncRunOutcomeKind.failed,
+                    run.outcome == SyncRunOutcomeKind.failed &&
+                    run.reason == SyncSafeReason.databaseBusy,
               );
               return await leaseHeld(busy: closedAsFailed);
             }
