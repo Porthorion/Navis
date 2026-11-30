@@ -1619,7 +1619,9 @@ class AudioPlayer {
       }
       _playlist.children.clear();
       for (var s in _audioSources.values) {
-        s._dispose();
+        // Navis: a source re-attached to another player is that player's to
+        // dispose (#674).
+        if (identical(s._player, this)) s._dispose();
       }
       _audioSources.clear();
       _proxy.stop();

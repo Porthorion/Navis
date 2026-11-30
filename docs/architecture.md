@@ -6018,8 +6018,10 @@ Desktop volume follows a parallel local-settings path:
      target is the lower of the two songs' and a guarded song is latched until the next
      song event; a 250 ms observer moves it in and out of the window, only while the
      map has a positive value. A drop applies at once; a rise waits 500 ms after the
-     last song event (a `currentItem` change, a seek or skip, a load, a queue edit that
-     changes the playing item) and a newer event cancels the pending rise. A seek or
+     last command that moves the song (a seek or skip, a load, a queue edit that
+     changes the playing item) and a newer one cancels the pending rise. A natural
+     gapless `currentItem` change holds nothing (`navis_boost_note_current_item`, #888):
+     the tap rendered past the old song's end before it. A seek or
      load stores the destination's value before the flush, and the first block after a
      flush or a new pipeline snaps to the target (no ramp). The render thread reads one
      lock-free atomic gain per block; it does no `pow`, locking or Objective-C. The tap
@@ -6030,8 +6032,8 @@ Desktop volume follows a parallel local-settings path:
      1 dB margin) and gain reduction in `limitedFrames`. Status
      (`replayGainBoost`, and `boostRequestedDb`, `boostAppliedDb`, `boostGuarded`,
      `boostClipSamples` in `/v1/equalizer` `application`) is read back from the tap.
-     A song's head can be under-boosted for about 0.5 s after a join, skip or seek;
-     its tail is never over-boosted. Details are in the I24 ReplayGain boost plan.
+     A song's head can be under-boosted for about 0.5 s after a skip, seek, load or edit,
+     and for the tap's render lead after a gapless join (#896); its tail is never over-boosted. Details are in the I24 ReplayGain boost plan.
    - Fallback: with no stage (Android or iOS after
      `_rebuildPlayerWithoutEqualizer`, so iOS without a tap) nothing is stamped or pushed, boost is
      unsupported and the Dart cut applies through `setVolume` (late by the IPC

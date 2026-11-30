@@ -48,6 +48,31 @@ typedef struct {
 /// once, a rise waits.
 void navis_boost_decide(const NavisBoostInput *in, int windowMs, NavisBoostOutput *out);
 
+/// The song-event bookkeeping behind the hold (#888), main thread. A command (seek, skip, load, queue
+/// edit) flushes the tap before AVPlayer switches items, so the target must stay held while in-flight
+/// old-song blocks can still render. A natural gapless advance has no such block: the tap rendered
+/// past the old song's end before the `currentItem` change, so a rise applies at once.
+typedef struct {
+    bool latched;                // navis_boost_decide's latch: the playing song stays guarded
+    bool held;                   // a rise waits (a command moved the song and its timer has not run out)
+    bool commandPending;         // a command's `currentItem` change has not arrived yet
+    uint64_t generation;         // bumped by every arm and every cancel: a timer for an older one is stale
+    const void *commandItem;     // the item the pending command moves to; NULL: whichever comes next (a load)
+    const void *lastItem;        // the last `currentItem` seen
+} NavisBoostEvents;
+
+void navis_boost_events_init(NavisBoostEvents *s);
+/// A seek, skip, load or queue edit moves the playing song to `destination` (NULL: unknown, whichever
+/// item comes next). Clears the latch, holds, and returns the generation to arm the hold timer with.
+uint64_t navis_boost_note_command(NavisBoostEvents *s, const void *destination);
+/// `currentItem` is now `item`. The change the pending command caused keeps the hold and returns true:
+/// re-arm the timer with `*generation`. Any other change is a natural advance (or an item AVQueuePlayer
+/// skipped): the latch clears, nothing is held, a pending timer is cancelled, and it returns false.
+/// The same item as last time changes nothing.
+bool navis_boost_note_current_item(NavisBoostEvents *s, const void *item, uint64_t *generation);
+/// The hold timer armed with `generation` fired: true when it was still current and the hold is over.
+bool navis_boost_hold_expired(NavisBoostEvents *s, uint64_t generation);
+
 /// The gain a boost of `db` is: never a cut, never beyond 12 dB, NaN is none. Not realtime (pow).
 float navis_boost_linear(double db);
 
