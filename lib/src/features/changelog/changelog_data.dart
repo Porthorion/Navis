@@ -232,6 +232,11 @@ const List<ChangelogVersion> changelogs = [
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
       ChangelogEntry(
+        'A song that fails to load is no longer requested over and over from '
+        'your server while the previous song plays',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Settings are reorganised into clearer groups, with a new Desktop '
         'page and the Playback page split into sections',
         type: ChangelogEntryType.improvement,

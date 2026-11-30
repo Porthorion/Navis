@@ -1178,8 +1178,8 @@ void main() {
       await until(() => fetched(id) == 1, reason: 'player fetch of $id');
     }
 
-    test('navigating to a failing cold song asks the origin once through its '
-        'writer (#670)', () async {
+    test('navigating to a failing cold song stops at two origin hits through '
+        'its writer (#670)', () async {
       await setUpAndroid(prefetch: false, gated: {}, failIds: {'song-2'});
       await handler.playFromIndex(2);
       await settleQueue(handler);
@@ -1190,14 +1190,18 @@ void main() {
         reason: 'the warm ends in error',
       );
       // ExoPlayer's seek request and its 500 retries reach the same writer.
-      // The fake player never calls request() itself, so these two stand in
-      // for them; the one origin hit is the warm's whole-file fetch. Recovery's
-      // direct retry is not fetched by the fake player, so it is not counted.
+      // The fake player never calls request() itself, so these three stand in
+      // for them. A first 500 is not remembered (a transient one must heal), so
+      // the warm is hit 1 and the first request is hit 2, which starts the
+      // cooldown: the later requests stay on the loopback. The origin still
+      // answers 500 here (the real Octo-Fiesta failure), so the test covers
+      // the 5xx rule, not just a 4xx. Recovery's direct retry is not fetched by
+      // the fake player, so it is not counted.
       final writer = handler.debugRegisteredLockCacheSource('song-2')!;
-      for (var i = 0; i < 2; i++) {
+      for (var i = 0; i < 3; i++) {
         await writer.request(0).then<void>((_) {}, onError: (Object _) {});
       }
-      expect(fetched('song-2'), 1);
+      expect(fetched('song-2'), 2);
     });
 
     test('Android: the initial play of a cold remote song is one origin '

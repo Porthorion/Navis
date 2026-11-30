@@ -3831,10 +3831,15 @@ class LockCachingAudioSource extends StreamAudioSource {
   /// Navis (#670): after the origin answered the whole-file fetch with an HTTP
   /// error, [request] and [prefetch] fail with it for this long without
   /// contacting the origin. ExoPlayer retries a 500 for as long as it plays.
+  /// A 4xx is remembered at once; a 5xx only when it is the second HTTP-error
+  /// answer in a row, so one transient 5xx heals by the next request.
   // ponytail: fixed window; add a user-command reset if a recovered song stays dead.
   final Duration failureCooldown;
   _OriginHttpStatusError? _lastHttpFailure;
-  DateTime? _failedAt;
+  // Monotonic: a wall-clock step must not stretch or cut the cooldown.
+  final Stopwatch _clock = Stopwatch()..start();
+  Duration? _failedAt;
+  int _httpErrorStreak = 0;
 
   /// Navis: opt-in splice of a cut Ogg/Opus transcode. When the unknown-length
   /// `OggS` body is cut, this builds the request that restarts the transcode
@@ -4001,7 +4006,7 @@ class LockCachingAudioSource extends StreamAudioSource {
   /// unregistered; the startup orphan sweep removes it. Safe to call twice.
   Future<void> close() async {
     _closed = true;
-    _lastHttpFailure = null;
+    _forgetHttpFailure();
     try {
       await cancelDownload();
       await _finishing;
@@ -4018,8 +4023,13 @@ class LockCachingAudioSource extends StreamAudioSource {
     final failure = _lastHttpFailure;
     final at = _failedAt;
     if (failure == null || at == null || _response != null) return;
-    if (DateTime.now().difference(at) < failureCooldown) throw failure;
+    if (_clock.elapsed - at < failureCooldown) throw failure;
     _lastHttpFailure = null;
+  }
+
+  void _forgetHttpFailure() {
+    _lastHttpFailure = null;
+    _httpErrorStreak = 0;
   }
 
   void _throwIfClosed() {
@@ -4044,7 +4054,7 @@ class LockCachingAudioSource extends StreamAudioSource {
     }
     await _cancelRangeFetches();
     _response = null;
-    _lastHttpFailure = null;
+    _forgetHttpFailure();
     final cacheFile = await this.cacheFile;
     if (await cacheFile.exists()) {
       await cacheFile.delete();
@@ -4140,7 +4150,7 @@ class LockCachingAudioSource extends StreamAudioSource {
       }
       throw Exception('HTTP Status Error: ${response.statusCode}');
     }
-    _lastHttpFailure = null;
+    _forgetHttpFailure();
     (await _partialCacheFile).createSync(recursive: true);
     // TODO: Should close sink after done, but it throws an error.
     final sink = (await _partialCacheFile).openWrite();
@@ -4646,8 +4656,11 @@ class LockCachingAudioSource extends StreamAudioSource {
       // So that we can restart later
       _response = null;
       if (error is _OriginHttpStatusError) {
-        _lastHttpFailure = error;
-        _failedAt = DateTime.now();
+        _httpErrorStreak++;
+        if (error.statusCode < 500 || _httpErrorStreak >= 2) {
+          _lastHttpFailure = error;
+          _failedAt = _clock.elapsed;
+        }
       }
       // Cancel any pending request
       for (final req in _requests) {

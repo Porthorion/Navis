@@ -644,15 +644,64 @@ void main() {
       return null;
     }
 
-    test('a 500 answer is remembered: a second request within the cooldown '
-        'does not reach the origin', () async {
+    test(
+      'a first 500 is forgotten; the second in a row is remembered',
+      () async {
+        final hits = <int>[];
+        final source = sourceFor(await serveStatus(hits), 'dead');
+        final first = await failureOf(source.request());
+        expect(first.toString(), contains('HTTP Status Error: 500'));
+        final second = await failureOf(source.request());
+        expect(hits, hasLength(2), reason: 'the first 500 was not remembered');
+        final third = await failureOf(source.request());
+        expect(
+          hits,
+          hasLength(2),
+          reason: 'the second 500 starts the cooldown',
+        );
+        expect(third.toString(), second.toString());
+      },
+    );
+
+    test('a 404 is remembered at once', () async {
       final hits = <int>[];
-      final source = sourceFor(await serveStatus(hits), 'dead');
+      final source = sourceFor(
+        await serveStatus(hits, status: HttpStatus.notFound),
+        'gone',
+      );
       final first = await failureOf(source.request());
       final second = await failureOf(source.request());
       expect(hits, hasLength(1));
-      expect(first.toString(), contains('HTTP Status Error: 500'));
+      expect(first.toString(), contains('HTTP Status Error: 404'));
       expect(second.toString(), first.toString());
+    });
+
+    test('a single 503 followed by a 200 streams with no cooldown', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var hits = 0;
+      final body = List<int>.generate(1024, (i) => i % 251);
+      server.listen((request) async {
+        if (++hits == 1) {
+          request.response.statusCode = HttpStatus.serviceUnavailable;
+        } else {
+          request.response
+            ..contentLength = body.length
+            ..headers.contentType = ContentType('audio', 'mpeg')
+            ..add(body);
+        }
+        await request.response.close();
+      });
+      final source = sourceFor(server, 'blip');
+      expect(
+        (await failureOf(source.request())).toString(),
+        contains('HTTP Status Error: 503'),
+      );
+      final response = await source.request().timeout(
+        const Duration(seconds: 3),
+      );
+      expect(await response.stream.expand((c) => c).toList(), body);
+      expect(hits, 2);
     });
 
     test('after the cooldown the next request asks the origin again', () async {
@@ -663,9 +712,11 @@ void main() {
         cooldown: const Duration(milliseconds: 50),
       );
       await failureOf(source.request());
+      await failureOf(source.request()); // second 500: remembered
+      expect(hits, hasLength(2));
       await Future<void>.delayed(const Duration(milliseconds: 120));
       await failureOf(source.request());
-      expect(hits, hasLength(2));
+      expect(hits, hasLength(3));
     });
 
     test('a cancelled download is not remembered', () async {
@@ -707,18 +758,20 @@ void main() {
       final hits = <int>[];
       final source = sourceFor(await serveStatus(hits), 'done');
       await failureOf(source.request());
+      await failureOf(source.request());
       File('${directory.path}/done.mp3').writeAsBytesSync([1, 2, 3, 4]);
       final response = await source.request();
       expect(await response.stream.expand((c) => c).toList(), [1, 2, 3, 4]);
-      expect(hits, hasLength(1));
+      expect(hits, hasLength(2));
     });
 
     test('prefetch() honours the cooldown', () async {
       final hits = <int>[];
       final source = sourceFor(await serveStatus(hits), 'pre');
-      await source.prefetch().then<void>((_) {}, onError: (Object _) {});
-      await source.prefetch().then<void>((_) {}, onError: (Object _) {});
-      expect(hits, hasLength(1));
+      for (var i = 0; i < 3; i++) {
+        await source.prefetch().then<void>((_) {}, onError: (Object _) {});
+      }
+      expect(hits, hasLength(2));
     });
   });
 
