@@ -35,8 +35,8 @@
 #   --forgejo                  Also publish a Forgejo release (only for the 1.5.0 bridge)
 #   --github                   Publish GitHub (automatic for stable releases)
 #   --no-github                Emergency opt-out: GitHub-source users miss this release
-#   --allow-missing-apple      Publish a stable GitHub release whose staged bundle
-#                              lacks the macOS/iOS assets (refused by default)
+#   --allow-missing-apple      Publish a stable GitHub release without the macOS/iOS
+#                              assets (refused by default, staged or direct)
 #   --allow-existing-version   Rebuild or retry a version whose release tag already exists
 #
 # Examples:
@@ -511,6 +511,7 @@ cleanup_release_secrets() {
     echo 'ERROR: R2 succeeded but GitHub is not verified. Update sources may be out of sync.' >&2
     printf 'Resume: ' >&2
     printf '%q ' ./tool/release.sh "${VERSION}" "--publish-from=${PUBLISH_FROM}" --allow-existing-version --skip-checks --github >&2
+    [[ "${ALLOW_MISSING_APPLE}" != true ]] || printf '%s ' --allow-missing-apple >&2
     printf '\n' >&2
     [[ "${status}" != 0 ]] || status=1
   fi
@@ -1059,6 +1060,12 @@ fi
 if [[ "${PUBLISH_GITHUB}" == true && "${PUBLISH_FROM_SET}" == false ]]; then
   SOURCE_COMMIT="$(git rev-parse HEAD)"
   stage_release_dist --recovery
+  # A direct Linux run cannot build the Apple assets: stop before R2 and
+  # GitHub; add the Mac files to the recovery bundle and resume with
+  # --publish-from (the v1.5.2 gap).
+  if [[ "${ALLOW_MISSING_APPLE}" != true ]]; then
+    release_dist_require_apple_assets
+  fi
 fi
 
 # ─── Publish to R2 ──────────────────────────────────────────────────────────

@@ -36,6 +36,7 @@ stage_release_dist() {
     publish_args+=(--forgejo)
   fi
   if [[ "${ALLOW_EXISTING_VERSION}" == true ]]; then publish_args+=(--allow-existing-version); fi
+  if [[ "${ALLOW_MISSING_APPLE:-false}" == true ]]; then publish_args+=(--allow-missing-apple); fi
   printf '    Release day: '
   printf '%q ' "${publish_args[@]}"
   printf '\n'
