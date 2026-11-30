@@ -309,7 +309,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     return NavisRefreshIndicator(
       onRefresh: () async {
         ref.invalidate(playlistDetailSyncProvider(widget.playlistId));
-        await ref.read(playlistDetailSyncProvider(widget.playlistId).future);
+        try {
+          await ref.read(playlistDetailSyncProvider(widget.playlistId).future);
+        } on Object {
+          // The page shows the failure from the provider's state; the
+          // refresh gesture only needs to finish.
+        }
       },
       child: CustomScrollView(
         slivers: [

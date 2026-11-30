@@ -249,7 +249,9 @@ final playlistDetailSyncProvider = FutureProvider.autoDispose
       // The server did not answer (offline, deferred, cancelled, a silent
       // lock timeout): with nothing stored, the page cannot call the playlist
       // empty, so it offers Retry. Stored rows stay shown without an error.
+      // A playlist the server already reported as empty stays "No Tracks".
       if (detailHydrationFailed(result) &&
+          playlist?.songCount != 0 &&
           ref.mounted &&
           (await db.playlistDao.watchPlaylistSongs(playlistId).first).isEmpty) {
         throw StateError('Playlist could not be loaded from the server.');
