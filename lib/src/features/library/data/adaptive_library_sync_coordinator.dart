@@ -865,457 +865,526 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       );
     }
 
+    // Outside `_withLease` on purpose: the close must run after the lease is
+    // released and outside the write-fence zone, and must not see (or mask)
+    // the lease-lost path below, which closes the run as deferred itself.
     try {
-      return await _withLease(
-        serverId: serverId,
-        heartbeat: true,
-        unavailable: leaseHeld,
-        action: () async {
-          final durableAttempt = await _database.librarySyncDao
-              .beginSyncRunAttempt(
-                requestId: durableRunId,
-                androidWorker: _isBackgroundExecution,
-                now: startedAt,
-              );
-          // A sharing engine already finished this request: do not run it
-          // again. The deferral is then a no-op for a terminal request.
-          if (durableAttempt == null) return await leaseHeld();
-          activeAttemptId = durableAttempt.id;
-          final matchingWork = await _database.librarySyncDao.getWork(
-            serverId: serverId,
-            kind: plan.kind.name,
-            entityId: targetWorkKey,
-          );
-          final activeWork =
-              matchingWork != null &&
-                  (matchingWork.status == 'queued' ||
-                      matchingWork.status == 'failed') &&
-                  matchingWork.notBefore?.isAfter(startedAt) != true
-              ? matchingWork
-              : null;
-          if (activeWork != null) {
-            await _database.librarySyncDao.markRunning(
-              activeWork.id,
-              now: startedAt,
-            );
-          }
-
-          final scope = SyncRequestScope(
-            allowedEndpoints: {
-              for (final endpoint in executionPlan.budget.allowedEndpoints)
-                ...endpoint.requestNames,
-            },
-            maxRequests: executionPlan.budget.maxRequests,
-            maxNewestPages: executionPlan.budget.maxNewestPages,
-            maxAlbumHydrations: executionPlan.budget.maxAlbumHydrations,
-            maxResponseBytes: executionPlan.budget.maxResponseBytes,
-            maxTotalBytes: executionPlan.budget.maxTotalBytes,
-            maxConcurrency: executionPlan.budget.maxConcurrency,
-            maxDuration: executionPlan.budget.maxDuration,
-            now: _now,
-            canRequest: () => _workAllowed(
-              workClass,
-              _syncPolicy,
-              request,
-              planKind: plan.kind,
-              scanTriggered: executionPlan.scanTriggered,
-            ),
-            onStop: _executor.cancelSync,
-          );
-          final recorder = SyncAttemptRecorder(
-            requestId: durableRunId,
-            attemptId: durableAttempt.id,
-            scope: scope,
-            now: _now,
-            write: (telemetry) => _database.librarySyncDao
-                .writeAttemptTelemetry(durableAttempt.id, telemetry),
-          );
-          try {
-            LibrarySyncState result;
-            var explicitBudgetPartial = false;
-            try {
-              result = await scope.run(
-                () => _executeDelegate(
-                  executionPlan: executionPlan,
-                  priorityAlbumIds: priorityAlbumIds,
-                  onProgress: (progress) {
-                    final correlated = progress.copyWith(
-                      planKind: plan.kind,
-                      planReason: plan.reason,
-                      runRequestId: durableRunId,
-                      runAttemptId: durableAttempt.id,
-                    );
-                    recorder.observe(correlated);
-                    onProgress?.call(correlated);
-                  },
-                ),
-              );
-              final stoppedReason = scope.stopped?.reason;
-              // A user-initiated check can make useful, committed progress
-              // before reaching its deliberately bounded discovery budget. Keep
-              // the remaining work queued, but report that truth as a partial
-              // completion instead of a policy deferral. The latter is reserved
-              // for work that did not receive permission to run (offline,
-              // backgrounded, metered, and so on), and was making an explicit
-              // refresh look like it did nothing.
-              explicitBudgetPartial =
-                  request.intent == SyncRunIntent.manualCatalogCheck &&
-                  _isResumableBudgetStop(stoppedReason);
-              if (stoppedReason != null) {
-                result = result.copyWith(
-                  status: explicitBudgetPartial
-                      ? LibrarySyncStatus.partial
-                      : LibrarySyncStatus.deferred,
-                  failureCategory: stoppedReason,
+      try {
+        return await _withLease(
+          serverId: serverId,
+          heartbeat: true,
+          unavailable: leaseHeld,
+          action: () async {
+            final durableAttempt = await _database.librarySyncDao
+                .beginSyncRunAttempt(
+                  requestId: durableRunId,
+                  androidWorker: _isBackgroundExecution,
+                  now: startedAt,
                 );
-              }
-            } on Object catch (error) {
-              if (activeWork != null && !(await _workIsCompleted(activeWork))) {
-                await _markWorkFailure(
-                  activeWork,
-                  error.runtimeType.toString(),
-                  busy: isDatabaseLockTimeout(error),
-                );
-              }
-              await recorder.fail();
-              await _database.librarySyncDao.completeSyncRun(
-                requestId: durableRunId,
-                attemptId: durableAttempt.id,
-                outcome: SyncRunOutcome(
-                  kind: SyncRunOutcomeKind.failed,
-                  reason: isDatabaseLockTimeout(error)
-                      ? SyncSafeReason.databaseBusy
-                      : SyncSafeReason.unknownFailure,
-                  requestCount: scope.transportObserved
-                      ? scope.requestCount
-                      : scope.logicalRequests.values.fold<int>(
-                          0,
-                          (sum, value) => sum + value,
-                        ),
-                  byteCount: scope.byteCount,
-                ),
-                now: _now(),
+            if (durableAttempt == null) {
+              // The request is terminal, so do not run it again; the deferral
+              // below is a no-op for it. A sharing engine that completed it,
+              // or failed it for a real reason, gets a plain deferral. A
+              // request an escaped attempt closed as a lock timeout (this
+              // caller joined it before that close landed) gets the quick
+              // busy retry instead of losing its run.
+              final history = await _database.librarySyncDao
+                  .getRecentSyncRunHistory(serverId);
+              final closedAsFailed = history.any(
+                (run) =>
+                    run.requestId == durableRunId &&
+                    run.outcome == SyncRunOutcomeKind.failed &&
+                    run.reason == SyncSafeReason.databaseBusy,
               );
-              rethrow;
+              return await leaseHeld(busy: closedAsFailed);
             }
-
-            if (plan.kind == LibrarySyncPlanKind.probe &&
-                result.status == LibrarySyncStatus.succeeded) {
-              await _enqueueProbeFollowUp(
-                serverId: serverId,
-                result: result,
-                now: startedAt,
-              );
-            }
-
-            final runRequests = scope.transportObserved
-                ? scope.requestCount
-                : driftExecutor != null
-                ? scope.logicalRequests.values.fold<int>(
-                    0,
-                    (sum, count) => sum + count,
-                  )
-                : result.apiRequests;
-            final runBytes = scope.byteCount;
-            final cancelled = result.status == LibrarySyncStatus.cancelled;
-            final deferred = result.status == LibrarySyncStatus.deferred;
-            // A scan-triggered promotion that waits for a quiet server did not
-            // check anything: it neither succeeds nor starts the 24 h clock.
-            final scanDeferred =
-                deferred && result.failureCategory == _scanChangedCategory;
-            final hasPending =
-                result.hasBlockingPendingAlbums ||
-                result.remainingVerificationCount > 0;
-            final status = cancelled
-                ? LibrarySyncStatus.cancelled
-                : deferred
-                ? LibrarySyncStatus.deferred
-                : result.status == LibrarySyncStatus.succeeded && hasPending
-                ? LibrarySyncStatus.partial
-                : result.status;
-            final failed = status == LibrarySyncStatus.failed;
-
-            if (activeWork != null && !(await _workIsCompleted(activeWork))) {
-              if (cancelled) {
-                await _database.librarySyncDao.markCancelled(activeWork.id);
-              } else if (deferred || explicitBudgetPartial) {
-                // Preserve checkpoints; return the row to the queue for later.
-                await _database.librarySyncDao.requeue(
-                  activeWork.id,
-                  now: _now(),
-                  notBefore: scanDeferred
-                      ? await _scanDeferralRetryAt(
-                          serverId,
-                          repair:
-                              activeWork.kind ==
-                              LibrarySyncPlanKind.fullRepair.name,
-                        )
-                      : null,
-                );
-              } else if (failed) {
-                await _markWorkFailure(
-                  activeWork,
-                  'sync',
-                  retryAt: result.nextRetryAt,
-                  busy: result.failureCategory == 'databaseBusy',
-                );
-              } else if (status == LibrarySyncStatus.partial &&
-                  !_didCommitCatalogCandidate(plan, result)) {
-                if (result.candidateStatus == 'awaitingDeletionConfirmation') {
-                  await _database.librarySyncDao.markAwaitingConfirmation(
-                    activeWork.id,
-                    now: _now(),
-                  );
-                } else {
-                  await _markWorkFailure(activeWork, 'incompleteSnapshot');
-                }
-              } else {
-                await _database.librarySyncDao.markCompleted(
-                  activeWork.id,
-                  now: _now(),
-                  preserveCheckpoint: true,
-                );
-              }
-            }
-            final pendingCount = await _database.librarySyncDao
-                .countPendingWork(serverId);
-            final persisted = await _database.librarySyncDao.getOrCreateState(
-              serverId,
-            );
-            final completedAt = result.completedAt ?? _now();
-            final catalogUpdated =
-                status == LibrarySyncStatus.succeeded &&
-                !hasPending &&
-                (plan.kind == LibrarySyncPlanKind.deltaReconcile ||
-                    plan.kind == LibrarySyncPlanKind.catalogSnapshot ||
-                    plan.kind == LibrarySyncPlanKind.fullRepair);
-            // A rescan snapshot that stopped short of promotion is neither a
-            // successful check nor evidence that the endpoint recovered.
-            final incompleteScanSnapshot =
-                activeWork != null &&
-                _isScanSnapshotWork(activeWork) &&
-                status == LibrarySyncStatus.partial &&
-                !explicitBudgetPartial &&
-                !_didCommitCatalogCandidate(plan, result) &&
-                result.candidateStatus != 'awaitingDeletionConfirmation';
-            final successfulCheck =
-                (status == LibrarySyncStatus.succeeded ||
-                    status == LibrarySyncStatus.partial) &&
-                !incompleteScanSnapshot;
-            final catalogChecked =
-                successfulCheck &&
-                request.target.kind == LibrarySyncTargetKind.catalog &&
-                (plan.kind == LibrarySyncPlanKind.probe ||
-                    plan.kind == LibrarySyncPlanKind.deltaReconcile ||
-                    plan.kind == LibrarySyncPlanKind.catalogSnapshot ||
-                    plan.kind == LibrarySyncPlanKind.fullRepair ||
-                    plan.kind == LibrarySyncPlanKind.compatibilityAudit);
-            final circuitRelevant =
-                request.target.kind == LibrarySyncTargetKind.catalog &&
-                (failed || successfulCheck);
-            final starredWork = await _database.librarySyncDao.getWork(
+            activeAttemptId = durableAttempt.id;
+            final matchingWork = await _database.librarySyncDao.getWork(
               serverId: serverId,
-              kind: LibrarySyncPlanKind.targetedHydration.name,
-              entityId: librarySyncTargetWorkKey(
-                const LibrarySyncTarget.starred(),
-              ),
+              kind: plan.kind.name,
+              entityId: targetWorkKey,
             );
-            final playlistsWork = await _database.librarySyncDao.getWork(
-              serverId: serverId,
-              kind: LibrarySyncPlanKind.targetedHydration.name,
-              entityId: librarySyncTargetWorkKey(
-                const LibrarySyncTarget.playlistHeaders(),
-              ),
-            );
-            final auxiliaryCompletedAt =
-                starredWork?.status == 'completed' &&
-                    playlistsWork?.status == 'completed'
-                ? (starredWork!.updatedAt.isBefore(playlistsWork!.updatedAt)
-                      ? starredWork.updatedAt
-                      : playlistsWork.updatedAt)
-                : persisted.lastAuxiliarySyncedAt;
-            // Past the quick retries a lock timeout is a real failure again:
-            // the state surfaces it, though the ledger keeps databaseBusy.
-            final busy = failed && result.failureCategory == 'databaseBusy';
-            final busyCapped =
-                busy &&
-                !_isQuickBusyRetry(
-                  circuitRelevant
-                      ? persisted.failureStreak + 1
-                      : (activeWork?.attemptCount ?? 0) + 1,
-                );
-            final nextRetryAt = circuitRelevant && failed
-                ? _failureRetryAt(
-                    persisted.failureStreak + 1,
-                    result.nextRetryAt,
-                    busy: busy,
-                  )
-                : circuitRelevant
-                ? null
-                : persisted.nextEligibleAt;
-            await _database.librarySyncDao.writeState(
-              LibrarySyncStateTableCompanion(
-                serverId: Value(serverId),
-                lastCheckedAt: Value(
-                  catalogChecked ? completedAt : persisted.lastCheckedAt,
-                ),
-                lastCatalogSyncedAt: Value(
-                  catalogUpdated ? completedAt : persisted.lastCatalogSyncedAt,
-                ),
-                lastAuxiliarySyncedAt: Value(auxiliaryCompletedAt),
-                failureStreak: Value(
-                  circuitRelevant
-                      ? failed
-                            ? persisted.failureStreak + 1
-                            : 0
-                      : persisted.failureStreak,
-                ),
-                nextEligibleAt: Value(nextRetryAt),
-                lastPlanKind: Value(plan.kind.name),
-                lastPlanReason: Value(plan.reason),
-                lastRunBytes: Value(runBytes),
-                lastRunRequests: Value(runRequests),
-              ),
-            );
-            await _database.librarySyncDao.pruneCompletedBefore(
-              completedAt.subtract(const Duration(days: 7)),
-            );
-            final finalState = result.copyWith(
-              runRequestId: durableRunId,
-              runAttemptId: durableAttempt.id,
-              status: status,
-              planKind: plan.kind,
-              planReason: plan.reason,
-              pendingWorkCount: pendingCount,
-              lastRunBytes: runBytes,
-              apiRequests: runRequests,
-              apiRetries: scope.transportObserved
-                  ? scope.retryCount
-                  : result.apiRetries,
-              endpointRequests: scope.transportObserved
-                  ? Map<String, int>.unmodifiable(scope.endpointRequests)
-                  : driftExecutor != null
-                  ? Map<String, int>.unmodifiable(scope.logicalRequests)
-                  : result.endpointRequests,
-              lastCheckedAt: catalogChecked
-                  ? completedAt
-                  : persisted.lastCheckedAt,
-              lastCatalogUpdatedAt: catalogUpdated
-                  ? completedAt
-                  : persisted.lastCatalogSyncedAt,
-              lastAuxiliarySyncedAt: auxiliaryCompletedAt,
-              errorMessage: busyCapped ? librarySyncFailureMessage : null,
-              failureCategory: failed
-                  ? (busyCapped ? 'sync' : result.failureCategory ?? 'sync')
-                  : (deferred || explicitBudgetPartial) && !scanDeferred
-                  ? result.failureCategory
-                  : null,
-              clearFailureCategory:
-                  !failed &&
-                  (!deferred && !explicitBudgetPartial || scanDeferred),
-              nextRetryAt: nextRetryAt,
-              clearNextRetryAt: nextRetryAt == null,
-              candidateGeneration:
-                  result.candidateGeneration ?? persisted.candidateGeneration,
-              candidateStatus:
-                  result.candidateStatus ?? persisted.candidateStatus,
-              deletionCandidateCount: persisted.deletionCandidateCount,
-              deletionCandidateFingerprint:
-                  persisted.deletionCandidateFingerprint,
-              carriedForwardEntityCount: result.carriedForwardEntityCount > 0
-                  ? result.carriedForwardEntityCount
-                  : persisted.candidateCarriedForwardCount,
-              lastApplyDurationMs: _didCommitCatalogCandidate(plan, result)
-                  ? persisted.lastApplyDurationMs
-                  : result.lastApplyDurationMs,
-              scanDeferred: scanDeferred,
-              updatesAvailable:
-                  result.updatesAvailable ||
-                  (deferred && !scanDeferred) ||
-                  (result.probeIndexChanged == true) ||
-                  result.probeIndexesUnsupported,
-            );
-            // Deep newest-feed discovery that keeps hitting its window cap is
-            // escalated to broad catalog reconciliation so a large backlog
-            // cannot stay invisible behind the bounded probe window.
-            if (result.status == LibrarySyncStatus.succeeded &&
-                (result.probeDiscoveryDebtStreak ?? 0) >=
-                    discoveryDebtEscalationStreak) {
-              await _enqueueCatalogFollowUp(
-                serverId: serverId,
-                result: result,
+            final activeWork =
+                matchingWork != null &&
+                    (matchingWork.status == 'queued' ||
+                        matchingWork.status == 'failed') &&
+                    matchingWork.notBefore?.isAfter(startedAt) != true
+                ? matchingWork
+                : null;
+            if (activeWork != null) {
+              await _database.librarySyncDao.markRunning(
+                activeWork.id,
                 now: startedAt,
               );
             }
-            await recorder.finish(finalState);
-            final finished = await _finish(
+
+            final scope = SyncRequestScope(
+              allowedEndpoints: {
+                for (final endpoint in executionPlan.budget.allowedEndpoints)
+                  ...endpoint.requestNames,
+              },
+              maxRequests: executionPlan.budget.maxRequests,
+              maxNewestPages: executionPlan.budget.maxNewestPages,
+              maxAlbumHydrations: executionPlan.budget.maxAlbumHydrations,
+              maxResponseBytes: executionPlan.budget.maxResponseBytes,
+              maxTotalBytes: executionPlan.budget.maxTotalBytes,
+              maxConcurrency: executionPlan.budget.maxConcurrency,
+              maxDuration: executionPlan.budget.maxDuration,
+              now: _now,
+              canRequest: () => _workAllowed(
+                workClass,
+                _syncPolicy,
+                request,
+                planKind: plan.kind,
+                scanTriggered: executionPlan.scanTriggered,
+              ),
+              onStop: _executor.cancelSync,
+            );
+            final recorder = SyncAttemptRecorder(
               requestId: durableRunId,
               attemptId: durableAttempt.id,
-              outcome: _typedOutcomeFor(
+              scope: scope,
+              now: _now,
+              write: (telemetry) => _database.librarySyncDao
+                  .writeAttemptTelemetry(durableAttempt.id, telemetry),
+            );
+            try {
+              LibrarySyncState result;
+              var explicitBudgetPartial = false;
+              try {
+                result = await scope.run(
+                  () => _executeDelegate(
+                    executionPlan: executionPlan,
+                    priorityAlbumIds: priorityAlbumIds,
+                    onProgress: (progress) {
+                      final correlated = progress.copyWith(
+                        planKind: plan.kind,
+                        planReason: plan.reason,
+                        runRequestId: durableRunId,
+                        runAttemptId: durableAttempt.id,
+                      );
+                      recorder.observe(correlated);
+                      onProgress?.call(correlated);
+                    },
+                  ),
+                );
+                final stoppedReason = scope.stopped?.reason;
+                // A user-initiated check can make useful, committed progress
+                // before reaching its deliberately bounded discovery budget. Keep
+                // the remaining work queued, but report that truth as a partial
+                // completion instead of a policy deferral. The latter is reserved
+                // for work that did not receive permission to run (offline,
+                // backgrounded, metered, and so on), and was making an explicit
+                // refresh look like it did nothing.
+                explicitBudgetPartial =
+                    request.intent == SyncRunIntent.manualCatalogCheck &&
+                    _isResumableBudgetStop(stoppedReason);
+                if (stoppedReason != null) {
+                  result = result.copyWith(
+                    status: explicitBudgetPartial
+                        ? LibrarySyncStatus.partial
+                        : LibrarySyncStatus.deferred,
+                    failureCategory: stoppedReason,
+                  );
+                }
+              } on Object catch (error) {
+                if (activeWork != null &&
+                    !(await _workIsCompleted(activeWork))) {
+                  await _markWorkFailure(
+                    activeWork,
+                    error.runtimeType.toString(),
+                    busy: isDatabaseLockTimeout(error),
+                  );
+                }
+                await recorder.fail();
+                await _database.librarySyncDao.completeSyncRun(
+                  requestId: durableRunId,
+                  attemptId: durableAttempt.id,
+                  outcome: SyncRunOutcome(
+                    kind: SyncRunOutcomeKind.failed,
+                    reason: isDatabaseLockTimeout(error)
+                        ? SyncSafeReason.databaseBusy
+                        : SyncSafeReason.unknownFailure,
+                    requestCount: scope.transportObserved
+                        ? scope.requestCount
+                        : scope.logicalRequests.values.fold<int>(
+                            0,
+                            (sum, value) => sum + value,
+                          ),
+                    byteCount: scope.byteCount,
+                  ),
+                  now: _now(),
+                );
+                rethrow;
+              }
+
+              if (plan.kind == LibrarySyncPlanKind.probe &&
+                  result.status == LibrarySyncStatus.succeeded) {
+                await _enqueueProbeFollowUp(
+                  serverId: serverId,
+                  result: result,
+                  now: startedAt,
+                );
+              }
+
+              final runRequests = scope.transportObserved
+                  ? scope.requestCount
+                  : driftExecutor != null
+                  ? scope.logicalRequests.values.fold<int>(
+                      0,
+                      (sum, count) => sum + count,
+                    )
+                  : result.apiRequests;
+              final runBytes = scope.byteCount;
+              final cancelled = result.status == LibrarySyncStatus.cancelled;
+              final deferred = result.status == LibrarySyncStatus.deferred;
+              // A scan-triggered promotion that waits for a quiet server did not
+              // check anything: it neither succeeds nor starts the 24 h clock.
+              final scanDeferred =
+                  deferred && result.failureCategory == _scanChangedCategory;
+              final hasPending =
+                  result.hasBlockingPendingAlbums ||
+                  result.remainingVerificationCount > 0;
+              final status = cancelled
+                  ? LibrarySyncStatus.cancelled
+                  : deferred
+                  ? LibrarySyncStatus.deferred
+                  : result.status == LibrarySyncStatus.succeeded && hasPending
+                  ? LibrarySyncStatus.partial
+                  : result.status;
+              final failed = status == LibrarySyncStatus.failed;
+
+              if (activeWork != null && !(await _workIsCompleted(activeWork))) {
+                if (cancelled) {
+                  await _database.librarySyncDao.markCancelled(activeWork.id);
+                } else if (deferred || explicitBudgetPartial) {
+                  // Preserve checkpoints; return the row to the queue for later.
+                  await _database.librarySyncDao.requeue(
+                    activeWork.id,
+                    now: _now(),
+                    notBefore: scanDeferred
+                        ? await _scanDeferralRetryAt(
+                            serverId,
+                            repair:
+                                activeWork.kind ==
+                                LibrarySyncPlanKind.fullRepair.name,
+                          )
+                        : null,
+                  );
+                } else if (failed) {
+                  await _markWorkFailure(
+                    activeWork,
+                    'sync',
+                    retryAt: result.nextRetryAt,
+                    busy: result.failureCategory == 'databaseBusy',
+                  );
+                } else if (status == LibrarySyncStatus.partial &&
+                    !_didCommitCatalogCandidate(plan, result)) {
+                  if (result.candidateStatus ==
+                      'awaitingDeletionConfirmation') {
+                    await _database.librarySyncDao.markAwaitingConfirmation(
+                      activeWork.id,
+                      now: _now(),
+                    );
+                  } else {
+                    await _markWorkFailure(activeWork, 'incompleteSnapshot');
+                  }
+                } else {
+                  await _database.librarySyncDao.markCompleted(
+                    activeWork.id,
+                    now: _now(),
+                    preserveCheckpoint: true,
+                  );
+                }
+              }
+              final pendingCount = await _database.librarySyncDao
+                  .countPendingWork(serverId);
+              final persisted = await _database.librarySyncDao.getOrCreateState(
+                serverId,
+              );
+              final completedAt = result.completedAt ?? _now();
+              final catalogUpdated =
+                  status == LibrarySyncStatus.succeeded &&
+                  !hasPending &&
+                  (plan.kind == LibrarySyncPlanKind.deltaReconcile ||
+                      plan.kind == LibrarySyncPlanKind.catalogSnapshot ||
+                      plan.kind == LibrarySyncPlanKind.fullRepair);
+              // A rescan snapshot that stopped short of promotion is neither a
+              // successful check nor evidence that the endpoint recovered.
+              final incompleteScanSnapshot =
+                  activeWork != null &&
+                  _isScanSnapshotWork(activeWork) &&
+                  status == LibrarySyncStatus.partial &&
+                  !explicitBudgetPartial &&
+                  !_didCommitCatalogCandidate(plan, result) &&
+                  result.candidateStatus != 'awaitingDeletionConfirmation';
+              final successfulCheck =
+                  (status == LibrarySyncStatus.succeeded ||
+                      status == LibrarySyncStatus.partial) &&
+                  !incompleteScanSnapshot;
+              final catalogChecked =
+                  successfulCheck &&
+                  request.target.kind == LibrarySyncTargetKind.catalog &&
+                  (plan.kind == LibrarySyncPlanKind.probe ||
+                      plan.kind == LibrarySyncPlanKind.deltaReconcile ||
+                      plan.kind == LibrarySyncPlanKind.catalogSnapshot ||
+                      plan.kind == LibrarySyncPlanKind.fullRepair ||
+                      plan.kind == LibrarySyncPlanKind.compatibilityAudit);
+              final circuitRelevant =
+                  request.target.kind == LibrarySyncTargetKind.catalog &&
+                  (failed || successfulCheck);
+              final starredWork = await _database.librarySyncDao.getWork(
+                serverId: serverId,
+                kind: LibrarySyncPlanKind.targetedHydration.name,
+                entityId: librarySyncTargetWorkKey(
+                  const LibrarySyncTarget.starred(),
+                ),
+              );
+              final playlistsWork = await _database.librarySyncDao.getWork(
+                serverId: serverId,
+                kind: LibrarySyncPlanKind.targetedHydration.name,
+                entityId: librarySyncTargetWorkKey(
+                  const LibrarySyncTarget.playlistHeaders(),
+                ),
+              );
+              final auxiliaryCompletedAt =
+                  starredWork?.status == 'completed' &&
+                      playlistsWork?.status == 'completed'
+                  ? (starredWork!.updatedAt.isBefore(playlistsWork!.updatedAt)
+                        ? starredWork.updatedAt
+                        : playlistsWork.updatedAt)
+                  : persisted.lastAuxiliarySyncedAt;
+              // Past the quick retries a lock timeout is a real failure again:
+              // the state surfaces it, though the ledger keeps databaseBusy.
+              final busy = failed && result.failureCategory == 'databaseBusy';
+              final busyCapped =
+                  busy &&
+                  !_isQuickBusyRetry(
+                    circuitRelevant
+                        ? persisted.failureStreak + 1
+                        : (activeWork?.attemptCount ?? 0) + 1,
+                  );
+              final nextRetryAt = circuitRelevant && failed
+                  ? _failureRetryAt(
+                      persisted.failureStreak + 1,
+                      result.nextRetryAt,
+                      busy: busy,
+                    )
+                  : circuitRelevant
+                  ? null
+                  : persisted.nextEligibleAt;
+              await _database.librarySyncDao.writeState(
+                LibrarySyncStateTableCompanion(
+                  serverId: Value(serverId),
+                  lastCheckedAt: Value(
+                    catalogChecked ? completedAt : persisted.lastCheckedAt,
+                  ),
+                  lastCatalogSyncedAt: Value(
+                    catalogUpdated
+                        ? completedAt
+                        : persisted.lastCatalogSyncedAt,
+                  ),
+                  lastAuxiliarySyncedAt: Value(auxiliaryCompletedAt),
+                  failureStreak: Value(
+                    circuitRelevant
+                        ? failed
+                              ? persisted.failureStreak + 1
+                              : 0
+                        : persisted.failureStreak,
+                  ),
+                  nextEligibleAt: Value(nextRetryAt),
+                  lastPlanKind: Value(plan.kind.name),
+                  lastPlanReason: Value(plan.reason),
+                  lastRunBytes: Value(runBytes),
+                  lastRunRequests: Value(runRequests),
+                ),
+              );
+              await _database.librarySyncDao.pruneCompletedBefore(
+                completedAt.subtract(const Duration(days: 7)),
+              );
+              final finalState = result.copyWith(
+                runRequestId: durableRunId,
+                runAttemptId: durableAttempt.id,
                 status: status,
-                result: result,
-                requestCount: runRequests,
-                byteCount: runBytes,
-                deferred: deferred,
-              ),
-              now: completedAt,
-              state: finalState,
-            );
-            await _database.librarySyncDao.pruneSyncRunHistoryBefore(
-              completedAt.subtract(const Duration(days: 90)),
-            );
-            await _database.librarySyncDao.pruneAttemptTelemetryBefore(
-              completedAt.subtract(const Duration(days: 7)),
-            );
-            onProgress?.call(finished);
-            return finished;
-          } finally {
-            await recorder.close();
-          }
-        },
-      );
-    } on SyncLeaseLostException {
-      // Capture who holds the execution lease now so certification can
-      // explain the contention instead of only observing a safe rollback.
-      final holder = await _database.librarySyncDao.getExecutionLease(serverId);
-      await _database.librarySyncDao.recordOperationLedgerEntry(
-        serverId: serverId,
-        operation: 'executionLeaseLost',
-        reason: plan.kind.name,
-        details: <String, Object?>{
-          'holder': holder == null
-              ? null
-              : <String, Object?>{
-                  'ownerKind': holder.ownerKind,
-                  'startedAt': holder.startedAt.toUtc().toIso8601String(),
-                  'heartbeatAt': holder.heartbeatAt.toUtc().toIso8601String(),
-                  'expiresAt': holder.expiresAt.toUtc().toIso8601String(),
-                },
-        },
-      );
+                planKind: plan.kind,
+                planReason: plan.reason,
+                pendingWorkCount: pendingCount,
+                lastRunBytes: runBytes,
+                apiRequests: runRequests,
+                apiRetries: scope.transportObserved
+                    ? scope.retryCount
+                    : result.apiRetries,
+                endpointRequests: scope.transportObserved
+                    ? Map<String, int>.unmodifiable(scope.endpointRequests)
+                    : driftExecutor != null
+                    ? Map<String, int>.unmodifiable(scope.logicalRequests)
+                    : result.endpointRequests,
+                lastCheckedAt: catalogChecked
+                    ? completedAt
+                    : persisted.lastCheckedAt,
+                lastCatalogUpdatedAt: catalogUpdated
+                    ? completedAt
+                    : persisted.lastCatalogSyncedAt,
+                lastAuxiliarySyncedAt: auxiliaryCompletedAt,
+                errorMessage: busyCapped ? librarySyncFailureMessage : null,
+                failureCategory: failed
+                    ? (busyCapped ? 'sync' : result.failureCategory ?? 'sync')
+                    : (deferred || explicitBudgetPartial) && !scanDeferred
+                    ? result.failureCategory
+                    : null,
+                clearFailureCategory:
+                    !failed &&
+                    (!deferred && !explicitBudgetPartial || scanDeferred),
+                nextRetryAt: nextRetryAt,
+                clearNextRetryAt: nextRetryAt == null,
+                candidateGeneration:
+                    result.candidateGeneration ?? persisted.candidateGeneration,
+                candidateStatus:
+                    result.candidateStatus ?? persisted.candidateStatus,
+                deletionCandidateCount: persisted.deletionCandidateCount,
+                deletionCandidateFingerprint:
+                    persisted.deletionCandidateFingerprint,
+                carriedForwardEntityCount: result.carriedForwardEntityCount > 0
+                    ? result.carriedForwardEntityCount
+                    : persisted.candidateCarriedForwardCount,
+                lastApplyDurationMs: _didCommitCatalogCandidate(plan, result)
+                    ? persisted.lastApplyDurationMs
+                    : result.lastApplyDurationMs,
+                scanDeferred: scanDeferred,
+                updatesAvailable:
+                    result.updatesAvailable ||
+                    (deferred && !scanDeferred) ||
+                    (result.probeIndexChanged == true) ||
+                    result.probeIndexesUnsupported,
+              );
+              // Deep newest-feed discovery that keeps hitting its window cap is
+              // escalated to broad catalog reconciliation so a large backlog
+              // cannot stay invisible behind the bounded probe window.
+              if (result.status == LibrarySyncStatus.succeeded &&
+                  (result.probeDiscoveryDebtStreak ?? 0) >=
+                      discoveryDebtEscalationStreak) {
+                await _enqueueCatalogFollowUp(
+                  serverId: serverId,
+                  result: result,
+                  now: startedAt,
+                );
+              }
+              await recorder.finish(finalState);
+              final finished = await _finish(
+                requestId: durableRunId,
+                attemptId: durableAttempt.id,
+                outcome: _typedOutcomeFor(
+                  status: status,
+                  result: result,
+                  requestCount: runRequests,
+                  byteCount: runBytes,
+                  deferred: deferred,
+                ),
+                now: completedAt,
+                state: finalState,
+              );
+              await _database.librarySyncDao.pruneSyncRunHistoryBefore(
+                completedAt.subtract(const Duration(days: 90)),
+              );
+              await _database.librarySyncDao.pruneAttemptTelemetryBefore(
+                completedAt.subtract(const Duration(days: 7)),
+              );
+              onProgress?.call(finished);
+              return finished;
+            } finally {
+              await recorder.close();
+            }
+          },
+        );
+      } on SyncLeaseLostException {
+        // Capture who holds the execution lease now so certification can
+        // explain the contention instead of only observing a safe rollback.
+        final holder = await _database.librarySyncDao.getExecutionLease(
+          serverId,
+        );
+        await _database.librarySyncDao.recordOperationLedgerEntry(
+          serverId: serverId,
+          operation: 'executionLeaseLost',
+          reason: plan.kind.name,
+          details: <String, Object?>{
+            'holder': holder == null
+                ? null
+                : <String, Object?>{
+                    'ownerKind': holder.ownerKind,
+                    'startedAt': holder.startedAt.toUtc().toIso8601String(),
+                    'heartbeatAt': holder.heartbeatAt.toUtc().toIso8601String(),
+                    'expiresAt': holder.expiresAt.toUtc().toIso8601String(),
+                  },
+          },
+        );
+        AppLogger.warning(
+          'Sync execution lease lost during ${plan.kind.name}: '
+          '${holder == null ? 'lease row absent' : 'held by ${holder.ownerKind} '
+                    'since ${holder.startedAt.toUtc().toIso8601String()} '
+                    '(expires ${holder.expiresAt.toUtc().toIso8601String()})'}',
+        );
+        return await _finish(
+          requestId: durableRunId,
+          attemptId: activeAttemptId,
+          outcome: const SyncRunOutcome(
+            kind: SyncRunOutcomeKind.deferred,
+            reason: SyncSafeReason.leaseHeld,
+          ),
+          state: LibrarySyncState(
+            runRequestId: durableRunId,
+            runAttemptId: activeAttemptId,
+            status: LibrarySyncStatus.deferred,
+            stage: LibrarySyncStage.completed,
+            completedAt: _now(),
+            planKind: plan.kind,
+            planReason: 'leaseHeld',
+          ),
+        );
+      }
+    } on Object catch (error) {
+      // Once an attempt began, no escaping error may leave its request or
+      // attempt open (a lock timeout after the begin used to). Before that,
+      // a rolled-back begin leaves the request queued for the next caller.
+      final attemptId = activeAttemptId;
+      if (attemptId != null) {
+        await _closeEscapedRun(durableRunId, attemptId, error);
+      }
+      rethrow;
+    }
+  }
+
+  /// Backstop for an error that escaped the attempt after the inner catch
+  /// could (or could not) close it: [LibrarySyncDao.completeSyncRun] is a
+  /// no-op for a run that is already terminal or superseded.
+  Future<void> _closeEscapedRun(
+    int requestId,
+    int attemptId,
+    Object error,
+  ) async {
+    final busy = isDatabaseLockTimeout(error);
+    Future<void> close() => _database.librarySyncDao.completeSyncRun(
+      requestId: requestId,
+      attemptId: attemptId,
+      outcome: SyncRunOutcome(
+        kind: SyncRunOutcomeKind.failed,
+        reason: busy
+            ? SyncSafeReason.databaseBusy
+            : SyncSafeReason.unknownFailure,
+      ),
+      now: _now(),
+    );
+    try {
+      await close();
+    } on Object catch (closeError) {
       AppLogger.warning(
-        'Sync execution lease lost during ${plan.kind.name}: '
-        '${holder == null ? 'lease row absent' : 'held by ${holder.ownerKind} '
-                  'since ${holder.startedAt.toUtc().toIso8601String()} '
-                  '(expires ${holder.expiresAt.toUtc().toIso8601String()})'}',
+        'Could not close the interrupted sync run: '
+        '${closeError.runtimeType}.',
       );
-      return await _finish(
-        requestId: durableRunId,
-        attemptId: activeAttemptId,
-        outcome: const SyncRunOutcome(
-          kind: SyncRunOutcomeKind.deferred,
-          reason: SyncSafeReason.leaseHeld,
-        ),
-        state: LibrarySyncState(
-          runRequestId: durableRunId,
-          runAttemptId: activeAttemptId,
-          status: LibrarySyncStatus.deferred,
-          stage: LibrarySyncStage.completed,
-          completedAt: _now(),
-          planKind: plan.kind,
-          planReason: 'leaseHeld',
-        ),
-      );
+      // The retry is the same close; the next process's recovery is the
+      // final backstop.
+      if (isDatabaseLockTimeout(closeError)) {
+        unawaited(_retryBusyWrite('close the interrupted sync run', close));
+      }
     }
   }
 
@@ -1384,26 +1453,34 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
         // lease would block the quick retry until its TTL: release it in the
         // background (the token match never touches another owner's lease).
         if (!isDatabaseLockTimeout(error)) rethrow;
-        unawaited(_retryLeaseRelease(serverId, ownerToken));
+        unawaited(
+          _retryBusyWrite(
+            'release the sync lease',
+            () => _database.librarySyncDao.releaseExecutionLease(
+              serverId: serverId,
+              ownerToken: ownerToken,
+            ),
+          ),
+        );
       }
     }
   }
 
-  Future<void> _retryLeaseRelease(int serverId, String ownerToken) async {
+  /// Repeats a write that hit a busy writer lock over the lease-release
+  /// delays. Never launch it from inside the write-fence zone.
+  Future<void> _retryBusyWrite(
+    String what,
+    Future<void> Function() write,
+  ) async {
     for (final delay in _leaseReleaseRetryDelays) {
       await Future<void>.delayed(delay);
       try {
-        await _database.librarySyncDao.releaseExecutionLease(
-          serverId: serverId,
-          ownerToken: ownerToken,
-        );
+        await write();
         return;
       } on Object catch (error) {
-        // Still locked, or the database closed under us: the TTL is the
-        // backstop.
-        AppLogger.warning(
-          'Could not release the sync lease yet: ${error.runtimeType}.',
-        );
+        // Still locked, or the database closed under us: the TTL (lease) or
+        // the next recovery (run rows) is the backstop.
+        AppLogger.warning('Could not $what yet: ${error.runtimeType}.');
       }
     }
   }
