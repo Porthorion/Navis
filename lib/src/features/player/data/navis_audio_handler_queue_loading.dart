@@ -1169,8 +1169,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   IndexedAudioSource _inactiveDeckSource(
     _PreparedQueueItem item,
     // ignore: experimental_member_use, reason: as above.
-    Map<String, LockCachingAudioSource> writers,
-  ) {
+    Map<String, LockCachingAudioSource> writers, {
+    bool record = false,
+  }) {
     final path = item.source.cachedFilePath;
     final writer =
         item.source.kind == PlaybackSourceKind.lockCachedStream && path != null
@@ -1185,6 +1186,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
       return _withReplayGain(
         item.source.asClonedAudioSource(tag: item.mediaItem),
         item.mediaItem,
+        record: record,
       );
     }
     // The follower's deck may be disposed or reloaded while this writer's
@@ -1193,6 +1195,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     return _withReplayGain(
       LockCacheFollowerSource(writer, tag: item.mediaItem),
       item.mediaItem,
+      record: record,
     );
   }
 

@@ -836,6 +836,8 @@ void main() {
       List<ControllableAudioPlayer>? decks,
       void Function(NavisDatabase database)? onDatabase,
       bool startAgain = false,
+      bool localOnly = false,
+      bool? ios,
     }) async {
       final directory = await Directory.systemTemp.createTemp('navis-rgs-');
       final (handler, player, database) = await createHandler(
@@ -845,6 +847,10 @@ void main() {
         players: decks,
         replayGainInPipeline: pipeline,
         crossfade: crossfade,
+        crossfadeAllowStreaming: !localOnly,
+        iosRuntimeOverride: ios,
+        desktopRuntimeOverride: ios == null ? null : !ios,
+        sidecarStreams: localOnly,
         replayGainMode: mode,
         readReplayGainMode: readMode,
         readReplayGainUntaggedDb: readUntagged,
@@ -852,6 +858,21 @@ void main() {
         equalizerCapabilities: eq,
         positionStreams: positionStreams,
         seed: (database) async {
+          if (localOnly) {
+            final file = File(p.join(directory.path, 'incoming.mp3'));
+            await file.writeAsBytes([1, 2, 3]);
+            await database.cacheDao.upsertCachedTrack(
+              CachedTracksTableCompanion.insert(
+                songId: 'song-1',
+                filePath: file.path,
+                fileSize: 3,
+                format: 'mp3',
+                cacheType: CacheType.permanent,
+                downloadStatus: DownloadStatus.complete,
+                lastAccessedAt: DateTime.now(),
+              ),
+            );
+          }
           await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
             for (final id in albums.whereType<String>().toSet())
               AlbumsTableCompanion.insert(id: id, name: id),
@@ -1243,6 +1264,158 @@ void main() {
         expect(deck.sourceGains, isNotEmpty);
         expect(deck.sourceGains.every((g) => g.db == -10), isTrue);
       });
+
+      // #576: the cross-fade deck keeps the Smart pair each entry was loaded
+      // with. Songs 0-2 are albums a, b, b: song-1 is album-mode (song-2 shares
+      // its album) until song-2 is removed mid-fade.
+      for (final (name, caps, localOnly, mode, expected) in [
+        (
+          'android',
+          PlaybackAdjustmentCapabilities.android,
+          false,
+          'smart',
+          -4.0,
+        ),
+        ('mpv', PlaybackAdjustmentCapabilities.mediaKit, false, 'smart', -4.0),
+        ('ios', PlaybackAdjustmentCapabilities.ios, false, 'smart', -4.0),
+        (
+          'android local-only',
+          PlaybackAdjustmentCapabilities.android,
+          true,
+          'smart',
+          -4.0,
+        ),
+        (
+          'android track-mode control',
+          PlaybackAdjustmentCapabilities.android,
+          false,
+          'track',
+          -10.0,
+        ),
+      ]) {
+        test(
+          '#576: $name keeps the level the deck was loaded with across a mid-fade edit',
+          () async {
+            final (handler, _) = await smart(
+              ['a', 'b', 'b'],
+              mode: mode,
+              pipeline: true,
+              crossfade: true,
+              caps: caps,
+              localOnly: localOnly,
+            );
+            await handler.replaceQueue(ids(3), expandMatchFlows: false);
+            final incoming =
+                handler.debugInactiveDeck! as ControllableAudioPlayer;
+            handler.debugCheckCrossfadeTrigger(const Duration(seconds: 175));
+            for (
+              var i = 0;
+              i < 800 && !(incoming.playing && incoming.volume > 0);
+              i++
+            ) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            await handler.removeAt(2);
+            await handler.debugCompleteCrossfade();
+            await pumpEventQueue();
+            expect(handler.debugActivePlayer, same(incoming));
+            expect(handler.snapshot.currentSongId, 'song-1');
+            final song = incoming.sequence[incoming.currentIndex!];
+            expect(song.replayGainDb, expected, reason: 'stamp');
+            Map<String, dynamic> shown() =>
+                handler.collectPlaybackDiagnostics()['replayGain']!
+                    as Map<String, dynamic>;
+            expect(shown()['db'], expected, reason: 'display');
+            // A setting change pushes live: the heard entry keeps its pair.
+            final before = incoming.levelMessages.length;
+            await handler.applyRuntimeSettings();
+            await pumpEventQueue();
+            expect(shown()['db'], expected, reason: 'display after live push');
+            final live = incoming.levelMessages
+                .skip(before)
+                .where((m) => m.live && m.bySongId.containsKey('song-1'));
+            expect(live, isNotEmpty);
+            expect(live.last.bySongId['song-1'], expected, reason: 'live push');
+          },
+        );
+      }
+
+      test('#576: iOS hand-over sends the stamped pair\'s boost', () async {
+        final (handler, _) = await smart(
+          ['a', 'b', 'b'],
+          crossfade: true,
+          caps: PlaybackAdjustmentCapabilities.ios,
+          eq: EqCapabilities.available,
+          ios: true,
+          trackGain: -4,
+          albumGain: 2,
+          peak: 0.1,
+        );
+        await handler.replaceQueue(ids(3), expandMatchFlows: false);
+        final incoming = handler.debugInactiveDeck! as ControllableAudioPlayer;
+        handler.debugCheckCrossfadeTrigger(const Duration(seconds: 175));
+        for (
+          var i = 0;
+          i < 800 && !(incoming.playing && incoming.volume > 0);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await handler.removeAt(2);
+        await handler.debugCompleteCrossfade();
+        await pumpEventQueue();
+        expect(incoming.boostMessages.last.currentDb, 2);
+      });
+
+      test(
+        '#576: a reused deck keeps each copy of a song at its own pair',
+        () async {
+          final (handler, _) = await smart(
+            ['a', 'a', 'b', 'c'],
+            pipeline: true,
+            crossfade: true,
+          );
+          // song-1 sits next to its own album at 1 (album gain) and next to
+          // another at 4 (track gain).
+          await handler.replaceQueue([
+            'song-0',
+            'song-1',
+            'song-2',
+            'song-3',
+            'song-1',
+          ], expandMatchFlows: false);
+          Future<ControllableAudioPlayer> fadeToNext() async {
+            final incoming =
+                handler.debugInactiveDeck! as ControllableAudioPlayer;
+            handler.debugCheckCrossfadeTrigger(const Duration(seconds: 175));
+            for (
+              var i = 0;
+              i < 800 && !(incoming.playing && incoming.volume > 0);
+              i++
+            ) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            await handler.debugCompleteCrossfade();
+            await pumpEventQueue();
+            return incoming;
+          }
+
+          for (var i = 0; i < 3; i++) {
+            await fadeToNext();
+          }
+          // Mid-queue the parked deck is the one the last hand-over released.
+          final parked = handler.debugInactiveDeck! as ControllableAudioPlayer;
+          expect(parked.sequence[4].replayGainDb, -10, reason: 'parked stamp');
+          final last = await fadeToNext();
+          expect(handler.snapshot.currentSongId, 'song-1');
+          expect(last.currentIndex, 4);
+          expect(last.sequence[4].replayGainDb, -10, reason: 'stamp');
+          final shown =
+              handler.collectPlaybackDiagnostics()['replayGain']!
+                  as Map<String, dynamic>;
+          expect(shown['db'], -10, reason: 'display');
+        },
+      );
 
       test('off carries 0 dB, not nothing', () async {
         final (handler, player) = await smart(

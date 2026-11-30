@@ -798,7 +798,11 @@ extension _NavisCrossfade on NavisAudioHandler {
       );
       final incoming = _mediaItemForSong(song, source: source);
       await player.setAudioSources([
-        _withReplayGain(source.asClonedAudioSource(tag: incoming), incoming),
+        _withReplayGain(
+          source.asClonedAudioSource(tag: incoming),
+          incoming,
+          record: true,
+        ),
       ], initialIndex: 0);
     } else {
       await _syncInactiveDeckQueueFromActive(player, initialIndex: nextIndex);
@@ -883,8 +887,14 @@ extension _NavisCrossfade on NavisAudioHandler {
     // retain flag); one that holds unflagged writers (after a clone
     // fallback) cancels their range fetches once, see docs/architecture.md.
     final writers = _heldLockCacheWriters();
-    final inactiveSources = prepared
-        .map((entry) => _inactiveDeckSource(entry, writers))
+    final inactiveSources = prepared.indexed
+        .map(
+          (e) => _inactiveDeckSource(
+            e.$2,
+            writers,
+            record: e.$1 == resolvedInitialIndex,
+          ),
+        )
         .toList(growable: false);
     try {
       await player.setAudioSources(
@@ -905,11 +915,12 @@ extension _NavisCrossfade on NavisAudioHandler {
         orderedSongs,
         preferLockCaching: false,
       );
-      final directSources = directPrepared
+      final directSources = directPrepared.indexed
           .map(
-            (entry) => _withReplayGain(
-              entry.source.asClonedAudioSource(tag: entry.mediaItem),
-              entry.mediaItem,
+            (e) => _withReplayGain(
+              e.$2.source.asClonedAudioSource(tag: e.$2.mediaItem),
+              e.$2.mediaItem,
+              record: e.$1 == resolvedInitialIndex,
             ),
           )
           .toList(growable: false);
