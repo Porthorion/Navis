@@ -2155,10 +2155,7 @@ extension _NavisRecovery on NavisAudioHandler {
     if (skipDirectRetry) {
       _transportTrace.record(
         'recovery',
-        () => <String, Object?>{
-          'decision': 'skipInCooldown',
-          'songId': songId,
-        },
+        () => <String, Object?>{'decision': 'skipInCooldown', 'songId': songId},
       );
     }
     await _retryRemotePlayback(

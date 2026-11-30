@@ -1705,26 +1705,28 @@ void main() {
     });
 
     // #670 Phase C3: a loading player is silent; pausing it waits for the load.
-    test('a queue rebuild on a loading player does not pause it (#670)',
-        () async {
-      await setUpAndroid(prefetch: false, gated: {'song-1'});
-      await coldAdvance();
-      player.state = ProcessingState.loading;
-      player.pauseGate = Completer<void>();
-      addTearDown(() {
-        if (!(player.pauseGate?.isCompleted ?? true)) {
-          player.pauseGate!.complete();
-        }
-      });
-      await handler.replaceQueueWithData(
-        queueRows,
-        startIndex: 2,
-        expandMatchFlows: false,
-      );
-      await settleQueue(handler);
-      expect(decisions('playerOperationTimedOut'), isEmpty);
-      expect(player.pauseGate, isNotNull, reason: 'pause was never called');
-    });
+    test(
+      'a queue rebuild on a loading player does not pause it (#670)',
+      () async {
+        await setUpAndroid(prefetch: false, gated: {'song-1'});
+        await coldAdvance();
+        player.state = ProcessingState.loading;
+        player.pauseGate = Completer<void>();
+        addTearDown(() {
+          if (!(player.pauseGate?.isCompleted ?? true)) {
+            player.pauseGate!.complete();
+          }
+        });
+        await handler.replaceQueueWithData(
+          queueRows,
+          startIndex: 2,
+          expandMatchFlows: false,
+        );
+        await settleQueue(handler);
+        expect(decisions('playerOperationTimedOut'), isEmpty);
+        expect(player.pauseGate, isNotNull, reason: 'pause was never called');
+      },
+    );
 
     test('iOS: a stall while the origin has not answered joins the writer '
         '(#670)', () async {
