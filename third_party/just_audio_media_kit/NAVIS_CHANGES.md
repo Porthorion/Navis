@@ -48,7 +48,7 @@ is no player-wide flag. mpv accepts a bad `lavfi=[...]` graph and only drops
 the file at audio init, so the adapter probes once, idle, at `ready()` (before
 any load): `EqualizerChain.probeLimiter` writes `@navis_probe:lavfi-alimiter`
 to `af` and clears it. The wrapper form checks the filter name while parsing,
-so a libmpv without `alimiter` (bundled Windows and macOS until rebuilt)
+so a libmpv without `alimiter` (a system or older bundled build)
 answers false and Loud keeps the peak-capped behaviour; there is no "unknown"
 state (`limiterSupported:` is injectable). A live push that adds the limiter
 (the playing level was <= 0) skips `af-command` and writes `af` alone. A
