@@ -525,15 +525,17 @@ extension _NavisCrossfade on NavisAudioHandler {
           }
           final prepared = await _prepareQueueItems(
             rows,
-            preferLockCaching: false,
+            preferLockCaching: true,
           );
           if (!stillWanted()) return;
+          // Read after the long resolve, while `_player` is still the outgoing
+          // deck: the fill rows become followers of its writers (#672), so the
+          // cache keeps one writer per song. The target row is not inserted.
+          final writers = _heldLockCacheWriters();
           final sources = [
-            for (final item in prepared)
-              _withReplayGain(
-                item.source.asClonedAudioSource(tag: item.mediaItem),
-                item.mediaItem,
-              ),
+            for (var i = 0; i < prepared.length; i++)
+              if (i != handoffTargetIndex)
+                _inactiveDeckSource(prepared[i], writers),
           ];
           if (handoffTargetIndex > 0) {
             await cfPlayer
@@ -543,10 +545,10 @@ extension _NavisCrossfade on NavisAudioHandler {
                 .timeout(_playerControlTimeout);
             if (!stillWanted()) return;
           }
-          if (handoffTargetIndex + 1 < sources.length) {
+          if (handoffTargetIndex + 1 < prepared.length) {
             await cfPlayer
                 .addAudioSources([
-                  for (var i = handoffTargetIndex + 1; i < sources.length; i++)
+                  for (var i = handoffTargetIndex; i < sources.length; i++)
                     sources[i],
                 ])
                 .timeout(_playerControlTimeout);
