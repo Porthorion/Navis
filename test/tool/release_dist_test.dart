@@ -19,6 +19,13 @@ void main() {
     'navis-v1.5.0-linux-x86_64.rpm',
     'navis-v1.5.0-windows-installer.exe',
   ];
+  // Stable GitHub publication requires the macOS and iOS artifacts.
+  const appleAssets = [
+    'navis-v1.5.0-macos.zip',
+    'navis-v1.5.0-macos.dmg',
+    'navis-v1.5.0-ios-sideload.ipa',
+  ];
+  const stagedAssets = [...assets, ...appleAssets];
   const sourceCommit = '1111111111111111111111111111111111111111';
   const buildArgs = [
     'v1.5.0',
@@ -74,9 +81,32 @@ void main() {
     return file.existsSync() ? await file.readAsLines() : [];
   }
 
-  Future<void> build({List<String> extra = const []}) async {
+  // Build outputs on this Linux fixture cannot include the Apple artifacts, so
+  // stage them the way a release bundle built on macOS carries them.
+  Future<void> stageAppleAssets() async {
+    final dist = p.join(fixture.path, 'dist', 'v1.5.0');
+    for (final name in appleAssets) {
+      await write('dist/v1.5.0/$name', 'fixture Apple asset\n');
+    }
+    final listed = File(p.join(dist, 'assets.txt'));
+    await listed.writeAsString(
+      [
+        ...await listed.readAsLines(),
+        ...appleAssets,
+      ].map((name) => '$name\n').join(),
+    );
+    // Mirrors release_dist_checksums in tool/lib/release_dist.sh.
+    final sums = await Process.run('/bin/bash', [
+      '-c',
+      'sha256sum -- assets.txt release.json release-notes.md ${stagedAssets.join(' ')} > SHA256SUMS',
+    ], workingDirectory: dist);
+    expect(sums.exitCode, 0, reason: sums.stderr.toString());
+  }
+
+  Future<void> build({List<String> extra = const [], bool apple = true}) async {
     final result = await run([...buildArgs, ...extra]);
     expect(result.exitCode, 0, reason: '${result.stdout}\n${result.stderr}');
+    if (apple) await stageAppleAssets();
   }
 
   void expectNoReleaseActions(List<String> calls) {
@@ -299,7 +329,7 @@ fi
   );
 
   test('dev bundle cannot be published to GitHub', () async {
-    await build(extra: ['--channel=dev']);
+    await build(extra: ['--channel=dev'], apple: false);
     await write('log', '');
     final result = await run(
       ['v1.5.0', '--publish-from=dist/v1.5.0', '--skip-checks', '--github'],
@@ -394,7 +424,7 @@ fi
       final result = await run(
         buildArgs
             .where((arg) => arg != '--build-only' && arg != '--forgejo')
-            .followedBy(['--allow-existing-version'])
+            .followedBy(['--allow-existing-version', '--allow-missing-apple'])
             .toList(),
         environment: {'ALLOW_PUBLISH_FLOW': 'true', 'GITHUB_PUSH_FAIL': 'true'},
       );
@@ -407,6 +437,7 @@ fi
       final resume = RegExp('Resume: (.+)')
           .firstMatch('${result.stdout}${result.stderr}')!
           .group(1)!;
+      expect(resume, contains('--allow-missing-apple'));
       final retried = await run(
         [],
         command: resume,
@@ -492,11 +523,11 @@ fi
         (line) => line.startsWith('r2:publish'),
       );
       final uploads = calls.where((line) => line.startsWith('curl:'));
-      expect(uploads, hasLength(assets.length + 2));
+      expect(uploads, hasLength(stagedAssets.length + 2));
       final sums = await File(p.join(fixture.path, 'published-sums'))
           .readAsLines();
-      expect(sums, hasLength(assets.length));
-      for (final name in assets) {
+      expect(sums, hasLength(stagedAssets.length));
+      for (final name in stagedAssets) {
         final path = p.join(fixture.path, 'dist', 'v1.5.0', name);
         expect(publish, contains(path));
         expect(
@@ -579,9 +610,9 @@ fi
         (dynamic asset) => (asset as Map<String, dynamic>)['name'],
       ),
       // install.sh is the per-user installer; it is not a signed manifest asset.
-      [...assets, 'SHA256SUMS', 'install.sh', 'manifest.json'],
+      [...stagedAssets, 'SHA256SUMS', 'install.sh', 'manifest.json'],
     );
-    for (final dynamic asset in uploadedAssets.take(assets.length)) {
+    for (final dynamic asset in uploadedAssets.take(stagedAssets.length)) {
       final entry = asset as Map<String, dynamic>;
       expect(
         entry['size'],
@@ -590,6 +621,37 @@ fi
       );
     }
   });
+
+  test(
+    'stable publish-from requires the Apple assets before any release action',
+    () async {
+      await build(apple: false);
+      await write('log', '');
+      final refused = await run(
+        ['v1.5.0', '--publish-from=dist/v1.5.0', '--skip-checks', '--github'],
+        environment: {'ALLOW_PUBLISH_FLOW': 'true'},
+      );
+      expect(refused.exitCode, 1);
+      expect(refused.stderr, contains('requires the Apple assets'));
+      expect(refused.stderr, contains('missing: ${appleAssets.join(' ')}'));
+      expectNoReleaseActions(await log());
+      final allowed = await run(
+        [
+          'v1.5.0',
+          '--publish-from=dist/v1.5.0',
+          '--skip-checks',
+          '--github',
+          '--allow-missing-apple',
+        ],
+        environment: {'ALLOW_PUBLISH_FLOW': 'true'},
+      );
+      expect(
+        allowed.exitCode,
+        0,
+        reason: '${allowed.stdout}\n${allowed.stderr}',
+      );
+    },
+  );
 
   for (final (environment, message) in [
     ({'GITHUB_EXISTS': 'true'}, 'already exists'),
@@ -725,7 +787,7 @@ fi
   });
 
   test('dev bundle retains channel and prerelease metadata', () async {
-    await build(extra: ['--channel=dev']);
+    await build(extra: ['--channel=dev'], apple: false);
     final metadata = jsonDecode(
       await File(p.join(fixture.path, 'dist', 'v1.5.0', 'release.json'))
           .readAsString(),
@@ -776,7 +838,7 @@ fi
   test(
     'publish-from accepts the staged iOS sideload IPA, and only that name',
     () async {
-      await build();
+      await build(apple: false);
       Future<void> stage(String name) async {
         await write('dist/v1.5.0/$name', 'fixture ipa');
         final listed = File(p.join(fixture.path, 'dist/v1.5.0/assets.txt'));
