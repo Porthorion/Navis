@@ -88,14 +88,15 @@ deployment target 12.0) through the vendored
 media-kit's libmpv-darwin-build. It is mpv `eb0ee1031590b3f369a5b783e8aa91eeaaded7e6`
 (`-Dgpl=false`) and FFmpeg `151814650`, the same commits as Linux and Windows,
 with FFmpeg's `volume`, `biquad` and `equalizer` filters for the equalizer,
+`alimiter` for the Loud ReplayGain preset,
 mpv's internal `scaletempo` for tempo and Apple SecureTransport for TLS. The
 framework links only macOS system libraries.
 
-- **Pin**: `libmpv-macos-universal-lgpl-20261104.tar.gz`, SHA-256
-  `088d49672ebd06db2f41059fca0e02dcee94ea1499ff4ef0079890f4e11e9d9d`, is pinned in
+- **Pin**: `libmpv-macos-universal-lgpl-20261130.tar.gz`, SHA-256
+  `69ed210e86934c01690ebe9bb4df3b4e7db9b6489463c432744f1a4c74cca8ad`, is pinned in
   `third_party/media_kit_libs_macos_audio/macos/fetch_libmpv.sh`; `pod install`
   downloads it from
-  `https://downloads.porthorion.com/navis/third-party/libmpv-macos-universal-lgpl-20261104/`,
+  `https://downloads.porthorion.com/navis/third-party/libmpv-macos-universal-lgpl-20261130/`,
   verifies the SHA-256 and fails the build otherwise. There is no upstream
   fallback.
 - **Local build or rebuild**: run `tool/libmpv/build_macos_lgpl.sh` (see
@@ -109,10 +110,10 @@ framework links only macOS system libraries.
   pin, so a stale `Pods` directory cannot keep an old libmpv.
 - **Release operator**: before the first release that pins it (a build without
   the upload cannot fetch libmpv), upload these from
-  `~/Library/Caches/navis-libmpv-build/out/libmpv-macos-universal-lgpl-20261104/`
-  to R2 `navis/third-party/libmpv-macos-universal-lgpl-20261104/` (no flat copy
+  `~/Library/Caches/navis-libmpv-build/out/libmpv-macos-universal-lgpl-20261130/`
+  to R2 `navis/third-party/libmpv-macos-universal-lgpl-20261130/` (no flat copy
   elsewhere):
-  - `libmpv-macos-universal-lgpl-20261104.tar.gz`
+  - `libmpv-macos-universal-lgpl-20261130.tar.gz`
   - `SOURCES.md` and `BUILDINFO.txt`
   - `patches/` (`mpv-macos-coreaudio-channelmap.patch`)
   - the seven source archives from `src/` (`ffmpeg-151814650.tar.gz`,

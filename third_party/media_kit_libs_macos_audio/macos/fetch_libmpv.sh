@@ -11,9 +11,9 @@
 # the archive, its SHA-256 must equal LIBMPV_SHA256 below.
 set -eu
 
-LIBMPV="libmpv-macos-universal-lgpl-20261104.tar.gz"
-LIBMPV_URL="https://downloads.porthorion.com/navis/third-party/libmpv-macos-universal-lgpl-20261104/${LIBMPV}"
-LIBMPV_SHA256="088d49672ebd06db2f41059fca0e02dcee94ea1499ff4ef0079890f4e11e9d9d"
+LIBMPV="libmpv-macos-universal-lgpl-20261130.tar.gz"
+LIBMPV_URL="https://downloads.porthorion.com/navis/third-party/libmpv-macos-universal-lgpl-20261130/${LIBMPV}"
+LIBMPV_SHA256="69ed210e86934c01690ebe9bb4df3b4e7db9b6489463c432744f1a4c74cca8ad"
 
 cd "$(dirname "$0")"
 cache=".cache/${LIBMPV}"

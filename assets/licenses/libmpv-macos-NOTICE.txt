@@ -14,7 +14,7 @@ system certificate store; no TLS library is bundled.
 
 The corresponding source archives, build script, build configuration and
 provenance (SOURCES.md) are available at:
-https://downloads.porthorion.com/navis/third-party/libmpv-macos-universal-lgpl-20261104/SOURCES.md
+https://downloads.porthorion.com/navis/third-party/libmpv-macos-universal-lgpl-20261130/SOURCES.md
 The other files listed in SOURCES.md are in the same folder.
 
 For source assistance, write to Porthorion at support@porthorion.com.
