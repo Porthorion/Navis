@@ -252,6 +252,10 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  Future<LibrarySyncWorkTableData> workRow() => (database.select(
+    database.librarySyncWorkTable,
+  )..where((row) => row.kind.equals('fullRepair'))).getSingle();
+
   test(
     'a lock timeout in the post-run state write closes the run as failed',
     () async {
@@ -261,6 +265,102 @@ void main() {
 
       expect(faults.hits, 1);
       await expectRunClosedAsBusyFailure();
+      // The work row already completed: no requeue cleanup ran (acquire 1 is
+      // recovery, 2 the run).
+      expect((await workRow()).status, 'completed');
+      expect(faults.acquires, 2);
+    },
+    skip: !sqliteAvailable,
+  );
+
+  // Acquire 1 is recovery, 2 the run, 3 the requeue cleanup.
+  test('a lock timeout after markRunning requeues the work row', () async {
+    faults.failNextUpdate('library_sync_work', arg: 'completed');
+
+    expectBusyDeferral(await coordinator.requestSync(repair));
+
+    expect(faults.hits, 1);
+    await expectRunClosedAsBusyFailure();
+    expect((await workRow()).status, 'queued');
+
+    final next = await coordinator.requestSync(repair);
+    expect(next.status, LibrarySyncStatus.succeeded);
+    expect((await workRow()).status, 'completed');
+    expect(await database.librarySyncDao.countPendingWork(1), 0);
+  }, skip: !sqliteAvailable);
+
+  test('a requeue that times out is retried in the background', () async {
+    faults
+      ..failNextUpdate('library_sync_work', arg: 'completed')
+      ..failAcquires.add(3);
+
+    expectBusyDeferral(await coordinator.requestSync(repair));
+    expect(faults.hits, 1);
+
+    for (var i = 0; i < 100; i++) {
+      if ((await workRow()).status == 'queued') break;
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+    }
+    expect((await workRow()).status, 'queued');
+  }, skip: !sqliteAvailable);
+
+  test('the requeue never resets another owner running work', () async {
+    faults
+      ..failNextUpdate('library_sync_work', arg: 'completed')
+      ..failAcquires.add(3);
+
+    expectBusyDeferral(await coordinator.requestSync(repair));
+    // The inline cleanup (acquire 3) timed out; the retry's acquire (4) finds
+    // a foreign lease. Foreground on purpose: a foreground acquire preempts
+    // an androidWorker lease by design, resetting that worker's rows exactly
+    // as any foreground run or startup recovery does.
+    faults.beforeNextAcquire = () async {
+      expect(
+        await database.librarySyncDao.acquireExecutionLease(
+          serverId: 1,
+          ownerToken: 'someone-else',
+          ownerKind: 'foreground',
+          now: now,
+          ttl: const Duration(minutes: 10),
+        ),
+        isTrue,
+      );
+    };
+    // The hook's own acquire is ordinal 4, so the retry's acquire is 5.
+    for (var i = 0; i < 400 && faults.acquires < 5; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+    }
+    expect(faults.acquires, greaterThanOrEqualTo(5), reason: 'retry never ran');
+    // Let the retry's acquire settle before checking it changed nothing.
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+
+    expect((await workRow()).status, 'running');
+    expect(
+      (await database.librarySyncDao.getExecutionLease(1))?.ownerToken,
+      'someone-else',
+    );
+  }, skip: !sqliteAvailable);
+
+  test(
+    'an in-process joiner of an escaped run sees the requeued row',
+    () async {
+      faults.failNextUpdate('library_sync_work', arg: 'completed');
+
+      final f1 = coordinator.requestSync(repair);
+      // Join once f1 holds its run lease (acquire 2), so f2 waits on the in-flight
+      // run (microtask yields: a timer would let f1 finish first).
+      for (var i = 0; faults.acquires < 2; i++) {
+        if (i >= 1000) fail('the run never acquired its lease');
+        await Future<void>.value();
+      }
+      final f2 = coordinator.requestSync(repair);
+      expectBusyDeferral(await f1);
+      expectBusyDeferral(await f2);
+
+      expect((await workRow()).status, 'queued');
+      final next = await coordinator.requestSync(repair);
+      expect(next.status, LibrarySyncStatus.succeeded);
+      expect(await database.librarySyncDao.countPendingWork(1), 0);
     },
     skip: !sqliteAvailable,
   );
