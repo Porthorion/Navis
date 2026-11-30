@@ -155,6 +155,19 @@ class FixtureOptionsTest(unittest.TestCase):
         self.assertEqual(response.status, 200)
         self.assertGreaterEqual(elapsed, 0.3)
 
+    def test_external_songs_flags_every_downloads_catalog_song(self):
+        server = self.start("--scenario", "downloads", "--song-count", "8",
+                            "--external-songs")
+        songs = self.payload(server, "getAlbum", id="fixture-album")["album"]["song"]
+        self.assertEqual(8, len(songs))
+        self.assertEqual({True}, {song.get("isExternal") for song in songs})
+
+    def test_external_songs_is_off_by_default(self):
+        server = self.start("--scenario", "downloads", "--song-count", "8")
+        songs = self.payload(server, "getAlbum", id="fixture-album")["album"]["song"]
+        self.assertEqual(8, len(songs))
+        self.assertEqual({None}, {song.get("isExternal") for song in songs})
+
 
 if __name__ == "__main__":
     unittest.main()

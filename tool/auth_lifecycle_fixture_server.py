@@ -787,7 +787,14 @@ def main():
         "--media-seconds",
         type=float,
         default=0.0,
-        help="Seconds each audio stream or download takes.",
+        help="Seconds each audio stream or download takes in total; equal to the "
+        "track's duration (4 s unless --song-tone changes it) gives a real-time body.",
+    )
+    parser.add_argument(
+        "--external-songs",
+        action="store_true",
+        help="Flag every song in the generated catalog with isExternal, as a "
+        "server with a remote catalogue does.",
     )
     parser.add_argument(
         "--dead-song",
@@ -916,6 +923,16 @@ def main():
         if not PARTIAL_ALBUM_FLAG:
             parser.error("--partial-album-flag is required for partial-album")
         _configure_partial_album_fixture()
+    if args.external_songs:
+        # Every catalog song is a snapshot built from SONG, so tag the base
+        # dict and the snapshots already taken by the scenario setup.
+        songs = [
+            SONG,
+            *EXTRA_SONGS.values(),
+            *(row for rows in ALBUM_SONGS.values() for row in rows),
+        ]
+        for song in songs:
+            song["isExternal"] = True
     server = ThreadingHTTPServer((args.bind, 0), Handler)
     os.makedirs(os.path.dirname(os.path.realpath(args.handshake)), exist_ok=True)
     with open(args.handshake, "w", encoding="utf-8") as output:
