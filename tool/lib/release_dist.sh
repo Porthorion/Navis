@@ -35,7 +35,11 @@ stage_release_dist() {
   if [[ "${PUBLISH_FORGEJO}" == true || ( "${VERSION}" == v1.5.0 && "${UPDATE_CHANNEL}" == stable ) ]]; then
     publish_args+=(--forgejo)
   fi
-  if [[ "${ALLOW_EXISTING_VERSION}" == true ]]; then publish_args+=(--allow-existing-version); fi
+  # A recovery bundle is staged after the tag is pushed, so resuming needs it.
+  if [[ "${ALLOW_EXISTING_VERSION}" == true || "${1:-}" == --recovery ]]; then
+    publish_args+=(--allow-existing-version)
+  fi
+  if [[ "${ALLOW_MISSING_APPLE:-false}" == true ]]; then publish_args+=(--allow-missing-apple); fi
   printf '    Release day: '
   printf '%q ' "${publish_args[@]}"
   printf '\n'
@@ -104,4 +108,18 @@ load_release_dist() {
   }
   RELEASE_BODY="$(cat "${PUBLISH_FROM}/release-notes.md")"
   echo "==> Verified staged bundle (${#ASSET_FILES[@]} assets): ${PUBLISH_FROM}"
+}
+
+# GitHub releases are immutable and the Apple artifacts can only be built on a
+# Mac, so a stable GitHub publish of a staged bundle must carry all three before
+# R2 and GitHub receive anything. Stable assets use the navis- prefix.
+release_dist_require_apple_assets() {
+  local prefix="navis-${VERSION}" suffix missing=()
+  for suffix in macos.zip macos.dmg ios-sideload.ipa; do
+    [[ " ${ASSET_NAMES[*]} " == *" ${prefix}-${suffix} "* ]] || missing+=("${prefix}-${suffix}")
+  done
+  (( ${#missing[@]} == 0 )) && return 0
+  echo "Error: stable GitHub publication requires the Apple assets; missing: ${missing[*]}" >&2
+  echo 'Build them on macOS, add them to the staged dist and regenerate SHA256SUMS, or pass --allow-missing-apple.' >&2
+  return 1
 }

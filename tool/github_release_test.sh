@@ -121,6 +121,42 @@ TEST_NO_REMOTE=1 refused "${tmp}/repo/tool/release.sh" v1.5.0 --targets=linux
 rg -q 'github remote is required' "${tmp}/error" || fail 'stable did not require the github remote'
 TEST_NO_AUTH=1 refused "${tmp}/repo/tool/release.sh" v1.5.0 --targets=linux --no-github
 rg -q 'GITHUB-SOURCE USERS WILL NOT SEE THIS RELEASE' "${tmp}/error" || fail 'escape hatch warning missing'
+
+# A stable GitHub publish of a staged bundle must carry all three Apple assets.
+# shellcheck source=lib/release_dist.sh
+source "${SCRIPT_DIR}/lib/release_dist.sh"
+VERSION=v1.5.0
+ASSET_NAMES=(navis-v1.5.0.apk navis-v1.5.0-macos.zip navis-v1.5.0-macos.dmg navis-v1.5.0-ios-sideload.ipa)
+release_dist_require_apple_assets || fail 'complete Apple asset set was refused'
+ASSET_NAMES=(navis-v1.5.0.apk navis-v1.5.0-macos.dmg navis-v1.5.0-ios-sideload.ipa)
+refused release_dist_require_apple_assets
+rg -q 'navis-v1\.5\.0-macos\.zip' "${tmp}/error" || fail 'missing Apple asset was not named'
+dist="${tmp}/repo/dist/v1.5.0"
+make_staged_dist() {
+  local dir="$1" channel="$2" name
+  shift 2
+  rm -rf "${dir}"
+  mkdir -p "${dir}"
+  printf '%s\n' "$@" > "${dir}/assets.txt"
+  for name in "$@"; do printf '%s\n' "${name}" > "${dir}/${name}"; done
+  printf 'notes\n' > "${dir}/release-notes.md"
+  jq -n --arg channel "${channel}" \
+    '{schema: 1, tag: "v1.5.0", channel: $channel, source_commit: "1111111111111111111111111111111111111111", prerelease: false}' \
+    > "${dir}/release.json"
+  (cd "${dir}" && sha256sum -- assets.txt release.json release-notes.md "$@" > SHA256SUMS)
+}
+make_staged_dist "${dist}" stable navis-v1.5.0.apk \
+  navis-v1.5.0-macos.zip navis-v1.5.0-macos.dmg navis-v1.5.0-ios-sideload.ipa
+TEST_NO_AUTH=1 refused "${tmp}/repo/tool/release.sh" v1.5.0 --publish-from="${dist}" --skip-checks
+rg -q 'gh authentication is required' "${tmp}/error" || fail 'complete Apple bundle did not reach GitHub preflight'
+make_staged_dist "${dist}" stable navis-v1.5.0.apk \
+  navis-v1.5.0-macos.dmg navis-v1.5.0-ios-sideload.ipa
+refused "${tmp}/repo/tool/release.sh" v1.5.0 --publish-from="${dist}" --skip-checks
+rg -q 'navis-v1\.5\.0-macos\.zip' "${tmp}/error" || fail 'missing Apple asset was not named'
+TEST_NO_AUTH=1 refused "${tmp}/repo/tool/release.sh" v1.5.0 --publish-from="${dist}" \
+  --skip-checks --allow-missing-apple
+rg -q 'gh authentication is required' "${tmp}/error" || fail '--allow-missing-apple did not bypass the Apple guard'
+
 rm "${TEST_GITHUB_ASSETS}/exists"
 refused "${tmp}/repo/tool/r2_publish.sh" publish --channel=stable --tag=v1.5.0 --github --dry-run "${tmp}/navis-v1.5.0-windows-installer.exe"
 rg -q 'create the initial GitHub release with release.sh' "${tmp}/error" || fail 'late publication created a tag without release.sh'
