@@ -150,8 +150,11 @@ never gets both. With the EQ pipeline off the cut falls back to `AVPlayer.volume
 `AudioPlayer.m` decides the target on the main thread (`navis_boost_decide`): the
 song's own boost, or in the last 3 s of wall-clock time (and for songs shorter than 4 s
 or of unknown length) the lower of its and the next song's, latched until the next
-song event. A drop applies at once, a rise waits 500 ms after a song event, so a song
-head can be under-boosted for about 0.5 s but its tail is never over-boosted. The
+song event. A drop applies at once, a rise waits 500 ms after a command that moves the
+song (a seek, skip, load or queue edit), so a song head can be under-boosted for about
+0.5 s there, but its tail is never over-boosted. A natural gapless advance has no hold:
+the next song gets its own boost at once (#888; the tap renders about 0.5 s ahead of what is
+heard under one shared target, so the first fraction of a second can still start quiet, #896). The
 target reaches the tap as one atomic gain; a slot snaps to it on its first block and
 on a reset (StartOfStream or a flush), else it ramps. Blocks that pass unchanged (no
 slot, another render thread in the slot) get no boost. After the gain a zero-latency
