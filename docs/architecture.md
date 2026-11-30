@@ -453,7 +453,10 @@ list (header, drag handle) move the sheet even when the list is not at the top.
   begun, any error that escapes it closes the request and attempt as `failed`
   (`databaseBusy` for a lock timeout, `unknownFailure` otherwise) after the lease
   is released; the caller still gets the busy deferral, and a close that times
-  out is retried with the same lease-release delays.
+  out is retried with the same lease-release delays. An escaped run also requeues
+  the work row it left `running`, under a freshly acquired lease after release;
+  a cleanup that is busy or blocked by the lease is retried with the same delays
+  (restart recovery remains the backstop).
 - All transactional writes go through Drift's `transaction`, including DAO
   calls routed by `NavisDaoTransactions` to `attachedDatabase.transaction`.
   Drift >= 2.35.1 (#3867) hands a nested transaction's or savepoint's table

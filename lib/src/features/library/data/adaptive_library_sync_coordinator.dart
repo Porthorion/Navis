@@ -811,6 +811,9 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
     LibrarySyncProgressCallback? onProgress,
   }) async {
     int? activeAttemptId;
+    // True while a claimed work row may still be `running` (after markRunning,
+    // before its post-run transition): an escape in between orphans the row.
+    var workLeftRunning = false;
     final startedAt = _now();
     final livePolicy = _syncPolicy;
     if (!_workAllowed(
@@ -916,6 +919,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                 activeWork.id,
                 now: startedAt,
               );
+              workLeftRunning = true;
             }
 
             final scope = SyncRequestScope(
@@ -996,6 +1000,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                     busy: isDatabaseLockTimeout(error),
                   );
                 }
+                workLeftRunning = false;
                 await recorder.fail();
                 await _database.librarySyncDao.completeSyncRun(
                   requestId: durableRunId,
@@ -1097,6 +1102,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
                   );
                 }
               }
+              workLeftRunning = false;
               final pendingCount = await _database.librarySyncDao
                   .countPendingWork(serverId);
               final persisted = await _database.librarySyncDao.getOrCreateState(
@@ -1349,6 +1355,7 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       if (attemptId != null) {
         await _closeEscapedRun(durableRunId, attemptId, error);
       }
+      if (workLeftRunning) await _requeueEscapedWork(serverId);
       rethrow;
     }
   }
@@ -1385,6 +1392,37 @@ class AdaptiveLibrarySyncCoordinator implements LibrarySyncEngine {
       if (isDatabaseLockTimeout(closeError)) {
         unawaited(_retryBusyWrite('close the interrupted sync run', close));
       }
+    }
+  }
+
+  /// Returns the work row an escaped run left `running` to the queue. Holding
+  /// the lease proves no live owner runs work for this server, so every
+  /// `running` row is orphaned (the startup-recovery invariant). Never throws:
+  /// the original error must still reach the caller.
+  Future<void> _requeueEscapedWork(int serverId) async {
+    Future<void> requeue() async {
+      final done = await _withLease<bool>(
+        serverId: serverId,
+        action: () async {
+          await _database.librarySyncDao.resetInterruptedWork(
+            serverId,
+            now: _now(),
+          );
+          return true;
+        },
+        unavailable: ({required busy}) async => false,
+      );
+      if (!done) throw StateError('sync lease unavailable');
+    }
+
+    try {
+      await requeue();
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Could not requeue the interrupted sync work: ${error.runtimeType}.',
+      );
+      // ponytail: delayed retries only; restart recovery is the backstop.
+      unawaited(_retryBusyWrite('requeue the interrupted sync work', requeue));
     }
   }
 
