@@ -449,7 +449,7 @@ def _playlists():
             "id": f"fixture-playlist-{index}",
             "name": f"Fixture Playlist {index}",
             "comment": f"Fixture playlist {index}",
-            "owner": "fixture-owner",
+            "owner": "diagnostics",  # the fixture user, so the app treats them as own playlists
             "public": True,
             "songCount": len(songs),
             "duration": duration,
@@ -847,7 +847,7 @@ def main():
     )
     parser.add_argument(
         "--request-log",
-        help="Append one JSON line per non-media request (endpoint and paging).",
+        help="Append one JSON line per non-media request (endpoint and paging); media hits only with --dead-song or --log-media.",
     )
     parser.add_argument("--partial-album-flag")
     parser.add_argument(
@@ -855,6 +855,8 @@ def main():
         help="While this file exists, the incomplete album's detail fails.",
     )
     args = parser.parse_args()
+    if args.playlists and args.scenario == "rescan":
+        parser.error("--playlists is not supported with --scenario rescan")
     global ANNOTATION_LOG, RESCAN_ENABLED, PHASE_FILE, REQUEST_LOG
     global RESCAN_ALBUM_COUNT, AUDIO
     global PLAYLIST_COUNT, PLAYLIST_DELAY, DEAD_SONGS, STREAM_FIRST_BYTE_DELAY, LOG_MEDIA

@@ -45,8 +45,11 @@ class FixtureServer:
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
             if self.handshake.exists():
-                self.info = json.loads(self.handshake.read_text(encoding="utf-8"))
-                return
+                try:
+                    self.info = json.loads(self.handshake.read_text(encoding="utf-8"))
+                    return
+                except json.JSONDecodeError:
+                    pass  # caught mid-write; read again
             if self.process.poll() is not None:
                 stderr = self.process.stderr.read().decode(errors="replace")
                 raise AssertionError(f"fixture exited before its handshake: {stderr}")
@@ -100,7 +103,7 @@ class FixtureOptionsTest(unittest.TestCase):
                          ["Fixture Playlist 1", "Fixture Playlist 2"])
         self.assertEqual(playlists[0]["songCount"], 1)
         self.assertEqual(playlists[0]["duration"], 4)
-        self.assertEqual(playlists[0]["owner"], "fixture-owner")
+        self.assertEqual(playlists[0]["owner"], "diagnostics")
         self.assertTrue(playlists[0]["public"])
         self.assertEqual(playlists[0]["created"], "2026-01-01T00:00:00Z")
         self.assertEqual(playlists[0]["changed"], "2026-01-01T00:00:00Z")
