@@ -1340,6 +1340,88 @@ void main() {
         );
       }
 
+      // #576: mid-fade the incoming deck is not main, and a queue edit flips
+      // song-1 from album to track mode; a live push must keep the recorded
+      // pair for its own entry.
+      for (final (name, caps) in [
+        ('android', PlaybackAdjustmentCapabilities.android),
+        ('mpv', PlaybackAdjustmentCapabilities.mediaKit),
+      ]) {
+        test(
+          '#576: $name loop-change push mid-fade keeps the incoming entry',
+          () async {
+            final (handler, outgoing) = await smart(
+              ['a', 'b', 'b'],
+              pipeline: true,
+              crossfade: true,
+              caps: caps,
+            );
+            await handler.replaceQueue(ids(3), expandMatchFlows: false);
+            final incoming =
+                handler.debugInactiveDeck! as ControllableAudioPlayer;
+            handler.debugCheckCrossfadeTrigger(const Duration(seconds: 175));
+            for (
+              var i = 0;
+              i < 800 && !(incoming.playing && incoming.volume > 0);
+              i++
+            ) {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+            }
+            await handler.removeAt(2);
+            expect(handler.debugActivePlayer, isNot(same(incoming)));
+            // A settings push is held back until the hand-over; a loop change
+            // pushes every queued level now, with the incoming deck still not main.
+            final before = incoming.levelMessages.length;
+            outgoing.emitLoopMode(LoopMode.all);
+            await pumpEventQueue();
+            final own = incoming.levelMessages
+                .skip(before)
+                .where((m) => m.bySongId.containsKey('song-1'));
+            expect(own, isNotEmpty);
+            expect(own.map((m) => m.bySongId['song-1']), everyElement(-4.0));
+            await handler.debugCompleteCrossfade();
+          },
+        );
+      }
+
+      test('#576: iOS boost mid-fade keeps the incoming entry\'s pair', () async {
+        final (handler, outgoing) = await smart(
+          ['a', 'b', 'b'],
+          crossfade: true,
+          caps: PlaybackAdjustmentCapabilities.ios,
+          eq: EqCapabilities.available,
+          ios: true,
+          trackGain: -4,
+          albumGain: 2,
+          peak: 0.1,
+        );
+        await handler.replaceQueue(ids(3), expandMatchFlows: false);
+        final incoming = handler.debugInactiveDeck! as ControllableAudioPlayer;
+        handler.debugCheckCrossfadeTrigger(const Duration(seconds: 175));
+        for (
+          var i = 0;
+          i < 800 && !(incoming.playing && incoming.volume > 0);
+          i++
+        ) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await handler.removeAt(2);
+        expect(handler.debugActivePlayer, isNot(same(incoming)));
+        // A settings push is held back until the hand-over; a loop change
+        // pushes every queued level now, with the incoming deck still not main.
+        final before = incoming.boostMessages.length;
+        outgoing.emitLoopMode(LoopMode.all);
+        await pumpEventQueue();
+        final sent = incoming.boostMessages.skip(before);
+        expect(sent, isNotEmpty);
+        expect(sent.map((m) => m.currentDb), everyElement(2));
+        expect(
+          sent.expand((m) => [m.bySongId['song-1']]).whereType<double>(),
+          everyElement(2),
+        );
+        await handler.debugCompleteCrossfade();
+      });
+
       test('#576: iOS hand-over sends the stamped pair\'s boost', () async {
         final (handler, _) = await smart(
           ['a', 'b', 'b'],
