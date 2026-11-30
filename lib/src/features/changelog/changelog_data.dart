@@ -241,6 +241,11 @@ const List<ChangelogVersion> changelogs = [
         'If your server needs it, sign in once more after updating',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'A playlist that is still loading from the server now shows a loading '
+        'outline instead of "No Tracks" for a few seconds',
+        type: ChangelogEntryType.fix,
+      ),
     ],
     specialThanks: ['To Tas for the theming and color suggestions.'],
   ),

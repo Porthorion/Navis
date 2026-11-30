@@ -21,6 +21,8 @@ import 'package:navis/src/common_widgets/type_to_filter.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/navis_refresh_indicator.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
+import 'package:navis/src/features/library/presentation/detail_load_states.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/common_widgets/track_list_tile.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -111,8 +113,9 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final downloadedSongIds = downloadedOnly
         ? ref.watch(downloadedSongIdsProvider).asData?.value ?? const <String>{}
         : const <String>{};
-    // Keep sync alive
-    ref.watch(playlistDetailSyncProvider(widget.playlistId));
+    // Keep sync alive; its first run decides whether empty stored rows mean
+    // "still loading" or "really empty".
+    final syncAsync = ref.watch(playlistDetailSyncProvider(widget.playlistId));
     // A device playlist uploaded to the server: continue on the server copy.
     ref.listen(
       playlistMovedToServerProvider.select((moved) => moved[widget.playlistId]),
@@ -141,13 +144,38 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
         }
 
         return songsAsync.when(
-          data: (songs) => _buildContent(
-            context,
-            playlist,
-            songs,
-            downloadedOnly: downloadedOnly,
-            downloadedSongIds: downloadedSongIds,
-          ),
+          data: (songs) {
+            // The stored rows are empty until the server answers: not "No
+            // Tracks" yet. Only the first run counts (a refresh of a loaded
+            // playlist keeps what it shows); device playlists have no server.
+            final hydrating =
+                songs.isEmpty && !playlist.isLocal && !syncAsync.hasValue;
+            if (hydrating && syncAsync.isLoading) {
+              return _buildContent(
+                context,
+                playlist,
+                songs,
+                isLoading: true,
+                downloadedOnly: downloadedOnly,
+                downloadedSongIds: downloadedSongIds,
+              );
+            }
+            if (hydrating && syncAsync.hasError) {
+              return ErrorState(
+                title: l10n.playlistDetailLoadError,
+                onRetry: () => ref.invalidate(
+                  playlistDetailSyncProvider(widget.playlistId),
+                ),
+              );
+            }
+            return _buildContent(
+              context,
+              playlist,
+              songs,
+              downloadedOnly: downloadedOnly,
+              downloadedSongIds: downloadedSongIds,
+            );
+          },
           loading: () => _buildContent(
             context,
             playlist,
@@ -434,7 +462,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
               sliver: SliverFillRemaining(
                 hasScrollBody: false,
                 child: isLoading
-                    ? const ShimmerListPage(songRows: true)
+                    // The album page's outline; a shrink-wrapped shimmer list
+                    // cannot sit in this sliver (intrinsic-height assert).
+                    ? const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: NavisSpace.md,
+                        ),
+                        child: DetailTrackListOutline(),
+                      )
                     : filtering && songs.isNotEmpty
                     ? FilterNoResults(
                         query: _filterQuery,
