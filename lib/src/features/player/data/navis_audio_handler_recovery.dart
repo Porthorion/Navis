@@ -2084,8 +2084,14 @@ extension _NavisRecovery on NavisAudioHandler {
       if (online) {
         final joined = await _joinColdWriter(songId);
         joinedAnswered = joined == 'answered';
-        // The wait outlasted the check above: look at the network again.
-        if (joined != null && !joinedAnswered) online = await reachable();
+        // The wait outlasted the check above: look at the network again,
+        // unless the request is gone anyway (the check below then returns).
+        if (joined != null &&
+            !joinedAnswered &&
+            !_disposeHandlerStarted &&
+            _joinStillWanted(songId)) {
+          online = await reachable();
+        }
       }
       // Also covers the wait: a disposal during it ends here.
       if (_disposeHandlerStarted) return;
@@ -2128,6 +2134,9 @@ extension _NavisRecovery on NavisAudioHandler {
       _pendingRemoteRecovery = null;
     } finally {
       _remotePlaybackRecoveryInProgress = false;
+      // Events during the recovery found the watchdog cancelled (it is held
+      // off while one runs): nothing else re-arms it for a song still stalled.
+      if (!_disposeHandlerStarted) _syncRemotePlaybackStallWatchdog();
     }
     final position = pending.position ?? _player.position;
     await _retryRemotePlayback(
@@ -2152,7 +2161,8 @@ extension _NavisRecovery on NavisAudioHandler {
   /// transport intent, so a writer that answers and stalls again gets the
   /// direct-stream retry.
   Future<String?> _joinColdWriter(String songId) async {
-    if (_currentSourceKind != PlaybackSourceKind.lockCachedStream.name) {
+    if (_isDesktopRuntime ||
+        _currentSourceKind != PlaybackSourceKind.lockCachedStream.name) {
       return null;
     }
     final index = _player.currentIndex;
@@ -2160,6 +2170,9 @@ extension _NavisRecovery on NavisAudioHandler {
     if (index == null || index < 0 || index >= sequence.length) return null;
     final row = sequence[index];
     final writer = _lockCacheSourceOf(row);
+    // Keyed like the retry marker: a user action (new transport generation)
+    // or an offline pause (which clears the markers) may join once more, so
+    // at most one extra join per user action; a stall alone never loops.
     final joinKey = 'join:$_transportGeneration:$songId';
     if (writer == null ||
         navisNativeSourceSongId(row) != songId ||
@@ -2181,10 +2194,12 @@ extension _NavisRecovery on NavisAudioHandler {
       lockCacheSource: writer,
       // The same predicate as the check that follows the wait. Not a captured
       // generation: a Play during the wait would abort the join.
-      stillWanted: () =>
-          _ownsRemoteRecovery(songId) && !_isLoading && _pendingSeek == null,
+      stillWanted: () => _joinStillWanted(songId),
     );
   }
+
+  bool _joinStillWanted(String songId) =>
+      _ownsRemoteRecovery(songId) && !_isLoading && _pendingSeek == null;
 
   Future<void> _retryRemotePlayback({
     required int currentIndex,
@@ -2396,6 +2411,20 @@ extension _NavisRecovery on NavisAudioHandler {
             StartupEvent.streamRecovery,
             outcome: StartupOutcome.failure,
           );
+          if (lockCacheRetry &&
+              _isCurrentTransportIntent(transportGeneration)) {
+            // The lock-cache rebuild failed (e.g. its load timed out): the
+            // song still gets the normal direct-stream retry, not a skip.
+            await _retryRemotePlayback(
+              currentIndex: currentIndex,
+              songId: songId,
+              position: position,
+              autoPlay: autoPlay,
+              transportGeneration: transportGeneration,
+              reason: reason,
+            );
+            return;
+          }
         }
       }
 
@@ -2423,6 +2452,7 @@ extension _NavisRecovery on NavisAudioHandler {
       });
     } finally {
       _remotePlaybackRecoveryInProgress = false;
+      if (!_disposeHandlerStarted) _syncRemotePlaybackStallWatchdog();
       // A Play during the reload re-armed this song; the reload yielded to it.
       final request = _pendingRemoteRecovery;
       if (!retryScheduled && request != null && _ownsRemoteRecovery(songId)) {

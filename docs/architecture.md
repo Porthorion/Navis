@@ -6569,14 +6569,18 @@ Once the origin answered, a song still failing is rebuilt with
 `preferLockCaching`, reusing the running writer; that rebuild does not spend
 the song's retry, and one join per song and transport intent means a second
 stall gets the direct-stream retry. A join that ends in `error`, `timeout` or
-`superseded` falls through to the unchanged recovery, and the stall watchdog
-stays cancelled while a recovery is in progress. Known remaining duplicate
-origin requests for a slow remote song: a writer that was
+`superseded` hands over to the recovery that follows (a second network check
+first, skipped when the request is gone), where the pending-request branch
+decides and may not rebuild at all; a rebuild with `preferLockCaching` that
+fails gets the direct-stream retry once, not a skip. The stall watchdog stays
+cancelled while a recovery is in progress and is re-synced when it ends. Known
+remaining duplicate origin requests for a slow remote song: a writer that was
 never flagged (its row fell back to a clone) has its range fetches cancelled once when
 the other deck removes or rebuilds it (a flagged writer is kept by
 `_cancelRemovedStreamRequests`, which honours the retain flag), a stall on a
 song that already received bytes still rebuilds as a direct stream, and a range
-fetch beyond the cache carries the 60 s header deadline too. A writer remembers an origin HTTP error on the whole-file fetch (never a
+fetch beyond the cache carries the 60 s header deadline too. A writer remembers
+an origin HTTP error on the whole-file fetch (never a
 cancel, timeout or socket error) for `failureCooldown` (30 s, monotonic clock):
 a 4xx at once, a 5xx only as the second HTTP-error answer in a row, so one
 transient 5xx heals silently and a dead origin costs two hits. `request` and
