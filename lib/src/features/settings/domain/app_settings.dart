@@ -24,6 +24,11 @@ enum ReplayGainLoudness {
       values.firstWhere((preset) => preset.name == value, orElse: () => normal);
 }
 
+/// Seconds between You Might Like auto-advances. Anything else stored (by
+/// hand or an old diagnostics client) reads as the default.
+const recommendationIntervalChoices = <int>[3, 5, 8, 12];
+const defaultRecommendationIntervalSeconds = 8;
+
 double sanitizeDesktopPlaybackVolume(double? value) {
   if (value == null || !value.isFinite) {
     return AppSettingsDao.defaultDesktopPlaybackVolume;
@@ -118,6 +123,8 @@ class AppSettingsModel {
     required this.albumGridDensity,
     this.gridArtworkSize = GridArtworkSize.auto,
     this.homeRecommendationsAutoAdvance = false,
+    this.homeRecommendationsIntervalSeconds =
+        defaultRecommendationIntervalSeconds,
     required this.coverArtShape,
     required this.nowPlayingArtShape,
     required this.artistCardShape,
@@ -227,6 +234,7 @@ class AppSettingsModel {
       albumGridDensity = null,
       gridArtworkSize = GridArtworkSize.auto,
       homeRecommendationsAutoAdvance = false,
+      homeRecommendationsIntervalSeconds = defaultRecommendationIntervalSeconds,
       coverArtShape = 'square',
       nowPlayingArtShape = 'rounded',
       artistCardShape = 'circle',
@@ -367,6 +375,7 @@ class AppSettingsModel {
 
   final GridArtworkSize gridArtworkSize;
   final bool homeRecommendationsAutoAdvance;
+  final int homeRecommendationsIntervalSeconds;
 
   /// Shape preset for cover art in library/carousel cards: 'square', 'rounded', or 'circle'.
   final String coverArtShape;
@@ -553,6 +562,7 @@ class AppSettingsModel {
     int? albumGridDensity,
     GridArtworkSize? gridArtworkSize,
     bool? homeRecommendationsAutoAdvance,
+    int? homeRecommendationsIntervalSeconds,
     String? coverArtShape,
     String? nowPlayingArtShape,
     String? artistCardShape,
@@ -708,6 +718,9 @@ class AppSettingsModel {
       gridArtworkSize: gridArtworkSize ?? this.gridArtworkSize,
       homeRecommendationsAutoAdvance:
           homeRecommendationsAutoAdvance ?? this.homeRecommendationsAutoAdvance,
+      homeRecommendationsIntervalSeconds:
+          homeRecommendationsIntervalSeconds ??
+          this.homeRecommendationsIntervalSeconds,
       coverArtShape: coverArtShape ?? this.coverArtShape,
       nowPlayingArtShape: nowPlayingArtShape ?? this.nowPlayingArtShape,
       artistCardShape: artistCardShape ?? this.artistCardShape,

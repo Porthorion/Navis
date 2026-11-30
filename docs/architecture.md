@@ -3350,6 +3350,8 @@ Schema 81 adds `grid_artwork_size` (`auto`, `small`, `medium`, `large`) and
 legacy `album_grid_density` once: null/invalid → Auto, 1/2 → Large, 3 → Medium,
 4/5 → Small. The legacy column remains for compatibility; current collection
 grids use artwork size. Auto and Medium share the recommended geometry.
+Schema 122 adds `home_recommendations_interval_seconds` (3/5/8/12, default 8),
+the You Might Like auto-advance interval.
 Settings remain installation-local. Targeted updates and full settings drafts
 must preserve both new fields.
 

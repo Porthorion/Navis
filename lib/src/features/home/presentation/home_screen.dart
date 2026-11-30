@@ -3838,6 +3838,11 @@ class _RandomAlbumsHeroCarouselState
         }
       },
     );
+    ref.listenManual(
+      homeRecommendationsIntervalProvider,
+      (_, seconds) => _autoAdvance.interval = Duration(seconds: seconds),
+      fireImmediately: true,
+    );
     WidgetsBinding.instance.addObserver(this);
     _resumed =
         WidgetsBinding.instance.lifecycleState == null ||

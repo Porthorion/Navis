@@ -897,6 +897,24 @@ void main() {
           expect(c.read(homeRecommendationsAutoAdvanceProvider), isTrue),
     ),
     _Control(
+      'Home: recommendation interval',
+      page: _Page.interface,
+      writers: {'updateHomeRecommendationsIntervalSeconds'},
+      columns: {'homeRecommendationsIntervalSeconds'},
+      seed: (db) =>
+          db.appSettingsDao.updateHomeRecommendationsAutoAdvance(enabled: true),
+      act: (t) => tap(
+        t,
+        find.descendant(
+          of: find.byKey(const ValueKey('recommendationsIntervalSelector')),
+          matching: find.text(
+            l10n.appearanceRecommendationsIntervalSeconds(12),
+          ),
+        ),
+      ),
+      effect: (c) => expect(c.read(homeRecommendationsIntervalProvider), 12),
+    ),
+    _Control(
       'Home: hide a section',
       page: _Page.interface,
       writers: {'updateHomeSectionsHidden'},

@@ -17,6 +17,7 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/features/settings/presentation/desktop_navbar_settings.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
@@ -173,6 +174,39 @@ class _InterfaceSettingsScreenState
                                 enabled: value,
                               );
                         },
+                      ),
+                    if (!resolveAdaptiveContextFor(context).desktopRuntime &&
+                        ref.watch(homeRecommendationsAutoAdvanceProvider))
+                      AppearanceChoiceSection(
+                        title: l10n.appearanceRecommendationsInterval,
+                        selector: SegmentedButton<int>(
+                          key: const ValueKey<String>(
+                            'recommendationsIntervalSelector',
+                          ),
+                          showSelectedIcon: false,
+                          expandedInsets: EdgeInsets.zero,
+                          segments: <ButtonSegment<int>>[
+                            for (final seconds in recommendationIntervalChoices)
+                              ButtonSegment<int>(
+                                value: seconds,
+                                label: Text(
+                                  l10n.appearanceRecommendationsIntervalSeconds(
+                                    seconds,
+                                  ),
+                                  maxLines: 1,
+                                ),
+                              ),
+                          ],
+                          selected: <int>{
+                            ref.watch(homeRecommendationsIntervalProvider),
+                          },
+                          onSelectionChanged: (selection) => ref
+                              .read(navisDatabaseProvider)
+                              .appSettingsDao
+                              .updateHomeRecommendationsIntervalSeconds(
+                                selection.first,
+                              ),
+                        ),
                       ),
                     _HomeSectionReorder(
                       order: displayOrder,

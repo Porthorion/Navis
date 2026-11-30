@@ -239,7 +239,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 121;
+  static const currentSchemaVersion = 122;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -421,6 +421,7 @@ class NavisDatabase extends _$NavisDatabase {
       from118To119,
       from119To120,
       from120To121,
+      from121To122,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -611,6 +612,22 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         serverConfigTable,
         serverConfigTable.useLegacyAuth,
+      );
+    }
+  }
+
+  /// You Might Like auto-advance interval
+  /// (`app_settings.home_recommendations_interval_seconds`). One column that
+  /// defaults to 8 s, the previous fixed interval, so nothing changes until a
+  /// user picks another value.
+  Future<void> from121To122(Migrator migrator) async {
+    if (!await _columnExists(
+      'app_settings',
+      'home_recommendations_interval_seconds',
+    )) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.homeRecommendationsIntervalSeconds,
       );
     }
   }

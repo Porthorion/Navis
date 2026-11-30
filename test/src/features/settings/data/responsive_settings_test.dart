@@ -13,6 +13,7 @@ void main() {
     final initial = await repository.getSettings();
     expect(initial.gridArtworkSize, GridArtworkSize.auto);
     expect(initial.homeRecommendationsAutoAdvance, isFalse);
+    expect(initial.homeRecommendationsIntervalSeconds, 8);
     await db.appSettingsDao.updateGridArtworkSize('large');
     await db.appSettingsDao.updateHomeRecommendationsAutoAdvance(enabled: true);
     final written = await repository.getSettings();
@@ -32,7 +33,9 @@ void main() {
       await db.appSettingsDao.updateHomeRecommendationsAutoAdvance(
         enabled: true,
       );
+      await db.appSettingsDao.updateHomeRecommendationsIntervalSeconds(12);
       var saved = await repository.getSettings();
+      expect(saved.homeRecommendationsIntervalSeconds, 12);
       expect(saved.gridArtworkSize, GridArtworkSize.small);
       expect(saved.homeRecommendationsAutoAdvance, isTrue);
       expect(saved.homeDensity, NavisDensity.compact);
@@ -42,6 +45,7 @@ void main() {
       expect(saved.gridArtworkSize, GridArtworkSize.small);
       expect(saved.homeRecommendationsAutoAdvance, isTrue);
       expect(saved.cachedPlaybackFirst, isTrue);
+      expect(saved.homeRecommendationsIntervalSeconds, 12);
       await db.appSettingsDao.updateGridArtworkSize('future-preset');
       expect(
         (await repository.getSettings()).gridArtworkSize,

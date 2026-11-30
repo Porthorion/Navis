@@ -2633,6 +2633,15 @@
   "appearanceArtworkSizeLarge": "Large",
   "appearanceRecommendationsAutoAdvance": "Automatically Advance Recommendations",
   "appearanceRecommendationsAutoAdvanceSub": "Move through You Might Like automatically. You can always swipe manually.",
+  "appearanceRecommendationsInterval": "Advance Every",
+  "appearanceRecommendationsIntervalSeconds": "{seconds}s",
+  "@appearanceRecommendationsIntervalSeconds": {
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
   "contentShelfPrevious": "Previous Items",
   "contentShelfNext": "Next Items",
   "trackColumnTitle": "Title",

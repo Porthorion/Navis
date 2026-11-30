@@ -5707,6 +5707,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Move through You Might Like automatically. You can always swipe manually.';
 
   @override
+  String get appearanceRecommendationsInterval => 'Advance Every';
+
+  @override
+  String appearanceRecommendationsIntervalSeconds(int seconds) {
+    return '${seconds}s';
+  }
+
+  @override
   String get contentShelfPrevious => 'Previous Items';
 
   @override
