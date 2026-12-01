@@ -966,7 +966,8 @@ the tree remains otherwise usable.
 - Current observation endpoints include `GET /v1/health`,
   `GET /v1/sync/status`, `GET /v1/playback/status`,
   `GET /v1/playback/bootstrap/status`, and
-  `GET /v1/diagnostics/report`. Actions use feature-scoped `POST` endpoints;
+  `GET /v1/diagnostics/report`, and `GET /v1/diagnostics/recent-logs` (plain
+  text, the exact Save Recent Logs file). Actions use feature-scoped `POST` endpoints;
   `POST /v1/shutdown` provides clean termination.
 - Presentation automation uses clone-only `GET /v1/presentation/status`,
   `POST /v1/presentation/navigate`, and

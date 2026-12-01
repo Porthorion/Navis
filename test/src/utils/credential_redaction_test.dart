@@ -51,6 +51,16 @@ void main() {
   });
 
   group('redactCredentialQueryParameters', () {
+    test('redacts bare long-named credential parameters in free text', () {
+      const input =
+          'retry apiKey=K123 token=tok9 password=pw9 u=alice t=t1 s=s1 p=p1 id=song-42 menu=keep';
+      expect(
+        redactCredentialQueryParameters(input),
+        'retry apiKey=REDACTED token=REDACTED password=REDACTED u=alice '
+        't=t1 s=s1 p=p1 id=song-42 menu=keep',
+      );
+    });
+
     test('redacts Last.fm api_key in URLs and encoded queries', () {
       for (final separator in ['?', '&amp;', '%3F', '%253F']) {
         final input =
@@ -366,5 +376,109 @@ void main() {
       expect(decoded['at'], '2026-11-13T01:02:03.000Z');
       expect(text, isNot(contains('tok123')));
     });
+  });
+
+  test('redactDiagnosticsText strips params, bearer, API key and host', () {
+    final out = redactDiagnosticsText(
+      'GET https://nas.example.com:4533/rest/stream.view?id=song-42&u=alice'
+      '&t=tok123&s=salt99&p=enc:pw99&v=1.16 Authorization: Bearer abc.def.ghi '
+      "&apiKey=K123 Failed host lookup: 'nas.example.com' nas.example.com:4533",
+      host: 'nas.example.com',
+    );
+    for (final secret in [
+      'alice',
+      'tok123',
+      'salt99',
+      'pw99',
+      'abc.def',
+      'K123',
+      'nas.example.com',
+      '4533',
+    ]) {
+      expect(out, isNot(contains(secret)), reason: secret);
+    }
+    expect(out, contains('song-42'));
+    expect(out, contains('REDACTED'));
+    expect(out, contains('<server>'));
+  });
+
+  test('single-letter names only count after ? or & (t=5s survives)', () {
+    expect(redactCredentialQueryParameters('t=5s u=1 p=2'), 't=5s u=1 p=2');
+    expect(
+      redactCredentialQueryParameters('x?t=5s&u=bob'),
+      'x?t=REDACTED&u=REDACTED',
+    );
+    expect(redactCredentialQueryParameters('apiKey=K1'), 'apiKey=REDACTED');
+  });
+
+  test('quoted values with spaces are redacted whole (YAML, JSON, single, escaped)', () {
+    for (final input in [
+      'password: "hunter 2"',
+      "password: 'hunter 2'",
+      '{"password":"hunter 2"}',
+      r'{\"password\":\"hunter2\"}',
+      r'{\"token\": \"hunter 2\"}',
+      'api_key = "hunter 2" x',
+    ]) {
+      final out = redactCredentialQueryParameters('see $input end');
+      expect(out, isNot(contains('hunter')), reason: input);
+      expect(out, isNot(contains(' 2')), reason: input);
+      expect(out, contains('REDACTED'), reason: input);
+      expect(out, startsWith('see '), reason: input);
+    }
+    // Following keys survive.
+    expect(
+      redactCredentialQueryParameters('{"password":"a b","id":"song-42"}'),
+      '{"password":"REDACTED","id":"song-42"}',
+    );
+    expect(
+      redactCredentialQueryParameters(r'{\"password\":\"a b\",\"id\":1}'),
+      r'{\"password\":\"REDACTED\",\"id\":1}',
+    );
+  });
+
+  test('home directory user names become ~ in diagnostics text', () {
+    expect(
+      redactDiagnosticsText('open /home/alice/Music/a.mp3 failed'),
+      'open ~/Music/a.mp3 failed',
+    );
+    expect(
+      redactDiagnosticsText('FileSystemException: /Users/bob/Library/x'),
+      'FileSystemException: ~/Library/x',
+    );
+    expect(
+      redactDiagnosticsText(r'Cannot write C:\Users\carol\AppData\Local\n'),
+      r'Cannot write C:\Users\~\AppData\Local\n',
+    );
+    expect(
+      redactDiagnosticsText(r'{"path":"c:\\Users\\carol\\Music"}'),
+      r'{"path":"c:\\Users\\~\\Music"}',
+    );
+    expect(
+      redactDiagnosticsText('file:///home/dave/x'),
+      isNot(contains('dave')),
+    );
+    // Unrelated paths stay.
+    for (final keep in [
+      '/home',
+      '/home/',
+      'cd /usr/lib/x',
+      'assets/home/logo.png',
+      'packages/Users/x',
+      '/data/user/0/app/files',
+      'GET <server>/home/page',
+    ]) {
+      expect(redactDiagnosticsText(keep), keep);
+    }
+  });
+
+  test('file names and scope operators are not hosts or IPv6', () {
+    for (final keep in ['at Foo.kt:45', 'track.mp3:123', 'Foo::dead']) {
+      expect(redactServerHost(keep), keep);
+    }
+    expect(
+      redactServerHost(r'dial [fe80::1%eth0]:8080 now'),
+      'dial <server> now',
+    );
   });
 }

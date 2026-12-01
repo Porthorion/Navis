@@ -1,3 +1,4 @@
+import 'package:navis/src/features/settings/data/recent_logs_report.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
@@ -3966,6 +3967,25 @@ class SyncDiagnosticsServer {
           HttpStatus.ok,
           _container.read(integrationCallRecorderProvider).toJson(),
         );
+        return;
+      }
+      if (request.method == 'GET' && path == '/v1/diagnostics/recent-logs') {
+        // Read-only: exactly the text Settings > About > Save Recent Logs
+        // writes, as plain text.
+        final info = await _container.read(packageInfoProvider.future);
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentType = ContentType.text;
+        request.response.write(
+          recentLogsReport(
+            version: info.version,
+            serverUrl: _container
+                .read(serverConfigStateProvider)
+                .asData
+                ?.value
+                ?.url,
+          ),
+        );
+        await request.response.close();
         return;
       }
       if (request.method == 'GET' && path == '/v1/diagnostics/report') {

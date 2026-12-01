@@ -1261,7 +1261,7 @@ abstract class AppLocalizations {
   /// No description provided for @privacyDiagnosticsBody.
   ///
   /// In en, this message translates to:
-  /// **'Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them.'**
+  /// **'Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them. Recent warnings and errors stay in memory on this device until you save them.'**
   String get privacyDiagnosticsBody;
 
   /// No description provided for @privacySummary.
@@ -4736,6 +4736,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Playback trace saved'**
   String get aboutPlaybackTraceSaved;
+
+  /// No description provided for @aboutSaveRecentLogs.
+  ///
+  /// In en, this message translates to:
+  /// **'Save Recent Logs'**
+  String get aboutSaveRecentLogs;
+
+  /// No description provided for @aboutSaveRecentLogsSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Save recent warnings and errors as a text file for a bug report. Server addresses and credentials are removed.'**
+  String get aboutSaveRecentLogsSub;
+
+  /// No description provided for @aboutRecentLogsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Recent logs saved'**
+  String get aboutRecentLogsSaved;
 
   /// No description provided for @commonLoading.
   ///
