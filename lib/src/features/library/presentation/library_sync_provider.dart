@@ -1655,13 +1655,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     SyncRunOrigin repairOrigin = SyncRunOrigin.settingsRepair,
     HeldDeletionConfirmation? confirmation,
   }) async {
+    final priority = forceFull
+        ? 2
+        : force
+        ? 1
+        : 0;
     return await _joinOrQueueCatalogSync(
-      priority: forceFull
-          ? 2
-          : force
-          ? 1
-          : 0,
+      priority: priority,
       start: () => _runSyncOnce(
+        priority: priority,
         force: force,
         tolerateUnavailableEngine: tolerateUnavailableEngine,
         forceFull: forceFull,
@@ -1712,6 +1714,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final generation = _cancellationGeneration;
     Future<LibrarySyncState> startUnlessCancelled() async {
       if (!ref.mounted || generation != _cancellationGeneration) {
+        // A superseded predecessor left the status running for this run.
+        if (ref.mounted && state.isRunning) {
+          state = state.copyWith(
+            status: LibrarySyncStatus.cancelled,
+            stage: LibrarySyncStage.completed,
+            completedAt: DateTime.now(),
+          );
+          unawaited(ref.read(librarySyncNotifierProvider).dismissProgress());
+        }
         return _cancelledState();
       }
       return await start();
@@ -1725,12 +1736,34 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           );
     _activeCatalogSync = task;
     _activeCatalogSyncPriority = priority;
-    return task.whenComplete(() {
-      if (identical(_activeCatalogSync, task)) {
-        _activeCatalogSync = null;
-        _activeCatalogSyncPriority = null;
-      }
-    });
+    // The last run in the chain must leave a final status: runs publish
+    // nothing while a successor is queued, and a throw or early return skips
+    // their own terminal publish (#890).
+    void finish(LibrarySyncStatus status, {bool failed = false}) {
+      if (!identical(_activeCatalogSync, task)) return;
+      _activeCatalogSync = null;
+      _activeCatalogSyncPriority = null;
+      if (!ref.mounted || !state.isRunning) return;
+      state = state.copyWith(
+        status: status,
+        stage: LibrarySyncStage.completed,
+        completedAt: DateTime.now(),
+        failureCategory: failed ? 'sync' : null,
+        errorMessage: failed ? librarySyncFailureMessage : null,
+      );
+      unawaited(ref.read(librarySyncNotifierProvider).dismissProgress());
+    }
+
+    return task.then<LibrarySyncState>(
+      (result) {
+        finish(result.isRunning ? LibrarySyncStatus.skipped : result.status);
+        return result;
+      },
+      onError: (Object error, StackTrace stack) {
+        finish(LibrarySyncStatus.failed, failed: true);
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
   }
 
   /// Target hydration is page-scoped. It may share a durable executor with
@@ -1769,6 +1802,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   }
 
   Future<LibrarySyncState> _runSyncOnce({
+    required int priority,
     required bool force,
     required bool tolerateUnavailableEngine,
     required bool forceFull,
@@ -1779,6 +1813,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final engine = ref.read(librarySyncEngineProvider);
     final notifier = ref.read(librarySyncNotifierProvider);
     final generation = _sessionGeneration;
+    final cancellationGenAtStart = _cancellationGeneration;
     if (engine == null) {
       if (tolerateUnavailableEngine) {
         // Startup/periodic work is not a user-visible failed sync merely
@@ -1931,8 +1966,15 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
             interval,
           )
         : null;
+    // A stronger request queued behind this run publishes the one terminal
+    // state, so the status stays running across the handoff (#890). A cancel
+    // still publishes: nothing queued will run.
+    bool superseded() =>
+        (_activeCatalogSyncPriority ?? -1) > priority &&
+        result.status != LibrarySyncStatus.cancelled &&
+        cancellationGenAtStart == _cancellationGeneration;
     if (preserveFailure) {
-      state = stateBeforeRequest;
+      if (!superseded()) state = stateBeforeRequest;
       // The kept failure stays visible; the deferral still needs its retry.
       final preservedServerId = ref
           .read(serverConfigStateProvider)
@@ -1957,6 +1999,14 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
               .librarySyncDao
               .getOrCreateState(serverId);
     if (!ref.mounted || generation != _sessionGeneration) {
+      return shown;
+    }
+    // Re-evaluated after the await: a request queued meanwhile still counts.
+    if (superseded()) {
+      if (busyRetryAt != null && serverId != null) {
+        _armedBusyRetry = true;
+        _trackSyncStateTask(_armBusyRetry(serverId, busyRetryAt));
+      }
       return shown;
     }
     state = persisted == null
@@ -2046,6 +2096,9 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       // dismissed, or overwrite the next session's state.
       if (generation != _sessionGeneration) return;
       onProgressExternal(progress);
+      // Terminal frames are not published: the caller publishes the result
+      // once the run (and any queued successor) is done.
+      if (progress.status != LibrarySyncStatus.running) return;
       final current = ref.mounted ? state : null;
       throttle.add(
         progress,
