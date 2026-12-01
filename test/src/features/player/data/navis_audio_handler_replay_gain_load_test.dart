@@ -124,6 +124,10 @@ class _NoopScrobbleService extends Fake implements ScrobbleService {
 /// A trimmed copy of the navigation test's `_ControllableAudioPlayer`: just
 /// enough native behaviour for a queue load, and every volume write recorded.
 class _FakePlayer extends Fake implements AudioPlayer {
+  @override
+  ({bool running, int? port}) get debugProxyState =>
+      (running: false, port: null);
+
   final _indices = StreamController<int?>.broadcast();
   final _events = StreamController<PlaybackEvent>.broadcast();
   final _discontinuities = StreamController<PositionDiscontinuity>.broadcast();
