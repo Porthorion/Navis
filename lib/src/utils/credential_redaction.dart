@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:navis/src/utils/app_logger.dart';
+
 /// Query parameters that authenticate a Subsonic or OpenSubsonic request.
 ///
 /// A token and salt pair (`t`, `s`) can be replayed, `p` carries the password,
@@ -139,6 +141,14 @@ String _percentDecoded(String text) {
   return result;
 }
 
+/// [text] with percent-encoding undone, Subsonic credentials and the server
+/// address ([host] and every URI authority) removed: the one redaction path
+/// for the playback trace and the recent logs.
+String redactDiagnosticsText(String text, {String? host}) => redactServerHost(
+  redactCredentialQueryParameters(_percentDecoded(text)),
+  host: host,
+);
+
 /// Encodes [data] as indented JSON after redacting every String leaf with
 /// [redactCredentialQueryParameters] and [redactServerHost], for diagnostics a
 /// user pastes into a bug report. Leaves are redacted before encoding, never
@@ -146,10 +156,7 @@ String _percentDecoded(String text) {
 /// redacted like leaves; a `DateTime` leaf becomes ISO 8601 and any other
 /// non-JSON leaf its redacted `toString`.
 String redactedDiagnosticsJson(Map<String, Object?> data, {String? host}) {
-  String clean(String s) => redactServerHost(
-    redactCredentialQueryParameters(_percentDecoded(s)),
-    host: host,
-  );
+  String clean(String s) => redactDiagnosticsText(s, host: host);
   Object? walk(Object? v) => switch (v) {
     String s => clean(s),
     Map<Object?, Object?> m => {
@@ -194,6 +201,7 @@ bool reportUncaughtErrorRedacted(Object error, StackTrace stackTrace) {
   final text = redactCredentialQueryParameters(
     'Unhandled Exception: $error\n$stackTrace',
   );
+  AppLogger.recordError('Unhandled Exception: $error', null, stackTrace);
   const LineSplitter().convert(text).forEach(print);
   return true;
 }

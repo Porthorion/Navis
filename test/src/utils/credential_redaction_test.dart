@@ -367,4 +367,28 @@ void main() {
       expect(text, isNot(contains('tok123')));
     });
   });
+
+  test('redactDiagnosticsText strips params, bearer, API key and host', () {
+    final out = redactDiagnosticsText(
+      'GET https://nas.example.com:4533/rest/stream.view?id=song-42&u=alice'
+      '&t=tok123&s=salt99&p=enc:pw99&v=1.16 Authorization: Bearer abc.def.ghi '
+      "&apiKey=K123 Failed host lookup: 'nas.example.com' nas.example.com:4533",
+      host: 'nas.example.com',
+    );
+    for (final secret in [
+      'alice',
+      'tok123',
+      'salt99',
+      'pw99',
+      'abc.def',
+      'K123',
+      'nas.example.com',
+      '4533',
+    ]) {
+      expect(out, isNot(contains(secret)), reason: secret);
+    }
+    expect(out, contains('song-42'));
+    expect(out, contains('REDACTED'));
+    expect(out, contains('<server>'));
+  });
 }

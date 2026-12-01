@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:logger/logger.dart';
+import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:navis/src/utils/diagnostics_build_gate.dart';
 import 'package:logging/logging.dart' as package_logging;
 import 'package:navis/src/utils/startup_timeline.dart';
@@ -11,6 +13,11 @@ export 'package:navis/src/utils/startup_timeline.dart'
     show StartupEvent, StartupOutcome, StartupFailure;
 
 /// Minimal application logger used during bootstrap and early infrastructure.
+///
+/// Also keeps the recent warnings, errors and info lines of the UI isolate in
+/// memory, whatever the build mode, for the Save Recent Logs export. Other
+/// isolates (Android's background sync engine, `Isolate.run` helpers) have
+/// their own statics and are not included.
 class AppLogger {
   new _();
 
@@ -42,12 +49,113 @@ class AppLogger {
 
   static Future<String> startupDetails() => _startupTimeline.copyDetails();
 
-  static final Logger _logger = Logger(
+  static Logger _logger = Logger(
     level: _isReleaseMode ? Level.warning : Level.trace,
   );
 
+  /// Test seam: replaces the console logger, e.g. with a drop-everything filter.
+  @visibleForTesting
+  static set debugLogger(Logger logger) => _logger = logger;
+
+  // Warnings and errors have their own ring so the per-request info lines of
+  // sync cannot evict them.
+  static const _warnCapacity = 300;
+  static const _infoCapacity = 200;
+  static const _warnTextCap = 4000;
+  static const _infoTextCap = 500;
+  static const _stackLines = 15;
+
+  static int _seq = 0;
+  static final _warnRing = ListQueue<_LogEntry>();
+  static final _infoRing = ListQueue<_LogEntry>();
+
+  // Every server host seen this session, so a log line from before a server
+  // switch is still redacted at export.
+  static final _sessionHosts = <String>{};
+
+  /// Clears the rings and the session host set.
+  @visibleForTesting
+  static void debugResetRecentLogs() {
+    _seq = 0;
+    _warnRing.clear();
+    _infoRing.clear();
+    _sessionHosts.clear();
+  }
+
+  /// Remembers the host of each of [urls] for export-time redaction.
+  static void noteServerHosts(Iterable<String> urls) {
+    for (final url in urls) {
+      final host = Uri.tryParse(url)?.host.toLowerCase();
+      if (host != null && host.isNotEmpty) _sessionHosts.add(host);
+    }
+  }
+
+  static String _cut(String text, int cap) => text.length <= cap
+      ? text
+      : '${text.substring(0, cap)}… [truncated ${text.length - cap} chars]';
+
+  static void _capture(
+    String level,
+    String message, {
+    Object? error,
+    StackTrace? stackTrace,
+    required bool severe,
+  }) {
+    var text = message;
+    if (error != null) text += ' $error';
+    if (stackTrace != null) {
+      text +=
+          '\n${stackTrace.toString().trimRight().split('\n').take(_stackLines).join('\n')}';
+    }
+    // Redact before cutting, so a cap cannot split a pattern in half.
+    if (severe) {
+      text = redactServerHost(redactCredentialQueryParameters(text));
+    }
+    final ring = severe ? _warnRing : _infoRing;
+    ring.add((
+      seq: _seq++,
+      at: DateTime.now().toUtc(),
+      level: level,
+      text: _cut(text, severe ? _warnTextCap : _infoTextCap),
+    ));
+    if (ring.length > (severe ? _warnCapacity : _infoCapacity)) {
+      ring.removeFirst();
+    }
+  }
+
+  /// [header] and the recent log entries, oldest first, with every entry
+  /// redacted on its own (one malformed `%` must not stop percent-decoding
+  /// for the rest) against [host] and every server host of this session.
+  static String redactedRecentLogs({
+    String? host,
+    required List<String> header,
+  }) {
+    final hosts = {?host?.toLowerCase(), ..._sessionHosts};
+    String clean(String s) {
+      var r = redactDiagnosticsText(s);
+      for (final h in hosts) {
+        r = redactServerHost(r, host: h);
+      }
+      return r;
+    }
+
+    final entries = [..._warnRing, ..._infoRing]
+      ..sort((a, b) => a.seq.compareTo(b.seq));
+    return [
+      for (final line in header) clean(line),
+      '',
+      if (entries.isEmpty)
+        'No warnings or errors recorded since launch.'
+      else
+        for (final e in entries)
+          clean('${e.at.toIso8601String()} [${e.level}] ${e.text}'),
+      '',
+    ].join('\n');
+  }
+
   /// Logs a standard informational message.
   static void info(String message) {
+    _capture('INFO', message, severe: false);
     if (diagnosticsBuildEnabled &&
         const bool.fromEnvironment('NAVIS_SYNC_DIAGNOSTICS') &&
         message.startsWith('Audio bootstrap')) {
@@ -63,6 +171,7 @@ class AppLogger {
   /// Logs a warning message.
   static void warning(String message) {
     debugWarningSink?.call(message);
+    _capture('WARNING', message, severe: true);
     _logger.w(message);
   }
 
@@ -91,8 +200,22 @@ class AppLogger {
     _logger.t(message);
   }
 
+  /// Records an error in the recent logs without printing it, for hooks whose
+  /// own handler already reports it (uncaught errors, `FlutterError.onError`).
+  static void recordError(String message, Object? error, StackTrace? stack) =>
+      _capture('ERROR', message, error: error, stackTrace: stack, severe: true);
+
   /// Logs an error message.
   static void error(String message, [Object? error, StackTrace? stackTrace]) {
+    _capture(
+      'ERROR',
+      message,
+      error: error,
+      stackTrace: stackTrace,
+      severe: true,
+    );
     _logger.e(message, error: error, stackTrace: stackTrace);
   }
 }
+
+typedef _LogEntry = ({int seq, DateTime at, String level, String text});

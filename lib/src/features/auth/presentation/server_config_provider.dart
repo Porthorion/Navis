@@ -151,5 +151,8 @@ final serverConfigProvider =
 final serverConfigStateProvider = Provider<AsyncValue<ServerConfigModel?>>((
   ref,
 ) {
-  return ref.watch(serverConfigProvider);
+  final state = ref.watch(serverConfigProvider);
+  final config = state.asData?.value;
+  if (config != null) AppLogger.noteServerHosts(config.serverUrls);
+  return state;
 });
