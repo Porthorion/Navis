@@ -51,6 +51,16 @@ void main() {
   });
 
   group('redactCredentialQueryParameters', () {
+    test('redacts bare credential parameters in free text', () {
+      const input =
+          'retry apiKey=K123 token=tok9 password=pw9 u=alice t=t1 s=s1 p=p1 id=song-42 menu=keep';
+      expect(
+        redactCredentialQueryParameters(input),
+        'retry apiKey=REDACTED token=REDACTED password=REDACTED u=REDACTED '
+        't=REDACTED s=REDACTED p=REDACTED id=song-42 menu=keep',
+      );
+    });
+
     test('redacts Last.fm api_key in URLs and encoded queries', () {
       for (final separator in ['?', '&amp;', '%3F', '%253F']) {
         final input =

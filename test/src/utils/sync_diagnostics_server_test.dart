@@ -60,6 +60,7 @@ import 'package:navis/src/features/auth/presentation/active_server_address_provi
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/data/server_connection_service.dart';
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
@@ -1853,6 +1854,60 @@ void main() {
         expect(cleared.body[key], {'samples': 0});
       }
       expect(cleared.body['slowFrameSamples'], isEmpty);
+    },
+  );
+
+  test(
+    'recent-logs endpoint returns the redacted text and needs the token',
+    () async {
+      final fixture = await _startFixture(
+        SyncDiagnosticsMode.clone,
+        serverConfig: const ServerConfigModel(
+          id: 1,
+          url: 'https://private.example',
+          username: 'private-user',
+          password: 'private-password',
+          apiVersion: '1.16.1',
+        ),
+      );
+      addTearDown(fixture.close);
+      AppLogger.debugResetRecentLogs();
+      addTearDown(AppLogger.debugResetRecentLogs);
+      AppLogger.warning(
+        'GET https://private.example/rest/ping?u=private-user&t=tok123 failed',
+      );
+      Future<(int, String)> get(String? token) async {
+        final client = HttpClient();
+        try {
+          final request = await client.getUrl(
+            Uri.parse(
+              'http://127.0.0.1:${fixture.port}/v1/diagnostics/recent-logs',
+            ),
+          );
+          if (token != null) {
+            request.headers.set(
+              HttpHeaders.authorizationHeader,
+              'Bearer $token',
+            );
+          }
+          final response = await request.close();
+          return (
+            response.statusCode,
+            await utf8.decoder.bind(response).join(),
+          );
+        } finally {
+          client.close(force: true);
+        }
+      }
+
+      expect((await get(null)).$1, HttpStatus.unauthorized);
+      final (status, text) = await get(fixture.token);
+      expect(status, HttpStatus.ok);
+      expect(text, contains('App version: 1.5.0'));
+      expect(text, contains('/rest/ping?u=REDACTED&t=REDACTED failed'));
+      for (final secret in ['private.example', 'private-user', 'tok123']) {
+        expect(text, isNot(contains(secret)), reason: secret);
+      }
     },
   );
 

@@ -54,10 +54,10 @@ Uri credentialFreeUri(Uri uri) => uri.replace(
 );
 
 /// A credential parameter anywhere in free text, after a literal, HTML-escaped
-/// (`&amp;`), percent-encoded or double percent-encoded `?` or `&`, up to the
-/// next parameter, fragment, whitespace, or quote.
+/// (`&amp;`), percent-encoded or double percent-encoded `?` or `&`, or at a
+/// word boundary (a bare `apiKey=K123` in a log line), up to the next parameter, fragment, whitespace, or quote.
 final _credentialQueryParameter = RegExp(
-  '((?:[?&]|&amp;|%3F|%26|%253F|%2526)'
+  '((?:[?&]|&amp;|%3F|%26|%253F|%2526|\\b)'
   '(?:${_textCredentialQueryParameters.map(RegExp.escape).join('|')})'
   r'''(?:=|%3D|%253D))(?:(?!%26|%2526)[^&#\s"'<>])+''',
   caseSensitive: false,

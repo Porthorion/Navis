@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/player/presentation/mix_diagnostics.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_provider.dart';
+import 'package:navis/src/features/settings/data/recent_logs_report.dart';
 import 'package:navis/src/features/settings/data/update_repository.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:flutter/services.dart';
@@ -519,6 +520,32 @@ class _AboutInformation extends ConsumerWidget {
     }
   }
 
+  Future<void> _saveRecentLogs(BuildContext context, WidgetRef ref) async {
+    final l10n = AppLocalizations.of(context)!;
+    try {
+      final stamp = DateFormat('yyyyMMdd-HHmmss')
+          .format(DateTime.now().toUtc());
+      final text = recentLogsReport(
+        version: version,
+        serverUrl: ref.read(serverConfigStateProvider).asData?.value?.url,
+      );
+      final saved = await FilePicker.saveFile(
+        fileName: 'navis-recent-logs-$stamp.txt',
+        bytes: Uint8List.fromList(utf8.encode(text)),
+        mimeType: 'text/plain',
+      );
+      if (saved == null || !context.mounted) return;
+      showAppNotice(context, message: l10n.aboutRecentLogsSaved);
+    } on Object {
+      if (!context.mounted) return;
+      showAppNotice(
+        context,
+        message: l10n.playbackRecoveryActionFailed,
+        level: AppNoticeLevel.error,
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -555,6 +582,13 @@ class _AboutInformation extends ConsumerWidget {
             onTap: () => unawaited(_savePlaybackTrace(context, ref)),
           ),
         ],
+        ListTile(
+          key: const ValueKey<String>('about-save-recent-logs'),
+          leading: const Icon(Icons.bug_report_outlined),
+          title: Text(l10n.aboutSaveRecentLogs),
+          subtitle: Text(l10n.aboutSaveRecentLogsSub),
+          onTap: () => unawaited(_saveRecentLogs(context, ref)),
+        ),
         ListTile(
           leading: const Icon(Icons.privacy_tip_outlined),
           title: Text(l10n.privacyTitle),

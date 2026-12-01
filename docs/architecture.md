@@ -5184,6 +5184,20 @@ backoff. Starting a mix again also re-arms refills.
 
 ## Startup and resume evidence
 
+`AppLogger` also keeps the recent logs of the UI isolate in memory in every
+build mode, independent of the console filter: a ring of 300 warnings and
+errors and a separate ring of 200 info lines (so sync's per-request info cannot
+evict a warning). Debug and trace are not captured. Entries are capped (4,000
+characters with a 15-line stack for warnings and errors, 500 for info; cut
+marked `… [truncated N chars]`). Warnings and errors are redacted before the
+cap; every entry is redacted again, one at a time, at export by
+`redactDiagnosticsText` against the live server host and every server host seen
+this session. Uncaught errors and `FlutterError.onError` are recorded.
+Settings -> About -> Save Recent Logs writes `navis-recent-logs-<stamp>.txt` on
+every channel with the same file picker as the playback trace;
+`GET /v1/diagnostics/recent-logs` returns the same text. Logs of other isolates
+(Isolate.run helpers, the Android WorkManager engine) are not included.
+
 `AppLogger` writes typed, identity-free startup events to a private app-support
 ring (`startup-timeline.jsonl`, up to 200 events and 32 KB). Native WorkManager
 records entry and terminal outcome, including pre-engine deferrals/failures,
@@ -7363,7 +7377,7 @@ therefore runs the app inside `runWithCredentialRedactedPrint`
 (`lib/src/utils/credential_redaction.dart`). Every `print` in the main isolate,
 including the adapter's, `debugPrint`, and `AppLogger` output, has the values of
 the `u`, `t`, `s`, `p`, and `apiKey` query parameters (literal, HTML-escaped,
-percent-encoded or double percent-encoded) replaced with `REDACTED` before it
+percent-encoded, double percent-encoded, or bare `name=value` in text) replaced with `REDACTED` before it
 reaches stdout or the system journal, in every build mode. Errors nothing
 handled would otherwise be printed by the engine outside the zone, so
 `PlatformDispatcher.instance.onError` is `reportUncaughtErrorRedacted`, which
