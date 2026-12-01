@@ -3103,6 +3103,10 @@ void main() {
       return source is UriAudioSource && source.uri.scheme == 'file';
     }
 
+    bool? likedOf(String id) =>
+        handler.queue.value.firstWhere((i) => i.id == id).extras?['liked']
+            as bool?;
+
     Future<void> onSidecar(String id) =>
         until(() => sidecar.song == id, reason: 'sidecar on $id');
 
@@ -3167,8 +3171,32 @@ void main() {
         expect(fetches, isEmpty);
         expect(player.batchMutationCount, inserts + 1);
         expect(player.sequence.length, 6);
+        expect(likedOf('song-1'), isTrue);
       },
     );
+
+    test('the target entry is replaced while the repair itself is blocked: '
+        'the swap re-finds it by song id', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      probe
+        ..blockedSongId = 'song-1'
+        ..entered = Completer<void>()
+        ..release = Completer<void>();
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await probe.entered!.future;
+      await handler.syncSongLikedState('song-1', liked: true);
+      probe.release!.complete();
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'complete');
+      expect(isFile(1), isTrue);
+      expect(requests, isEmpty);
+      expect(fetches, isEmpty);
+      expect(player.sequence.length, 6);
+      expect(likedOf('song-1'), isTrue);
+    });
 
     test('Next while the chain already warms the target joins it: no '
         'restart, the first poll counts as the first chunk', () async {

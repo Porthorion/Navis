@@ -376,6 +376,7 @@ extension _NavisNavigation on NavisAudioHandler {
                   // during the wait (cover cached, like): swap the live one.
                   final head = _deferredHead.length;
                   final at = _locateQueueTarget(targetId, index + head) - head;
+                  if (at < 0) return false;
                   final live = _queueItems.elementAtOrNull(at);
                   if (live == null || live.id != targetId) return false;
                   final swapped = await _repairOffsetEntry(live, token);

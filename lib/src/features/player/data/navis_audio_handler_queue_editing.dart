@@ -663,18 +663,54 @@ extension _NavisQueueEditing on NavisAudioHandler {
   Future<bool> _repairOffsetEntry(MediaItem item, OperationToken token) async {
     token.checkCancelled();
     if (!_sequenceMatchesQueue(_player)) return false;
+    final expected = _queueItems.indexWhere((entry) => identical(entry, item));
     final rows = await _rowsForDeferredEntries(<_DeferredQueueEntry>[
       _deferredEntryForItem(item),
     ]);
-    final (:prepared, offsets: _) = await _prepareRowsConcurrently(
+    final (prepared: fetched, offsets: _) = await _prepareRowsConcurrently(
       rows,
       token: token,
     );
     token.checkCancelled();
     // Nothing else edits the queue while this edit holds the lane, but an
     // earlier one may have moved, removed or reached the entry: find it
-    // again by identity, with no await before the native calls.
-    final at = _queueItems.indexWhere((entry) => identical(entry, item));
+    // again by identity, with no await before the native calls. A copyWith
+    // (cover cached, like) meanwhile replaced the object, not the song: take
+    // the same song nearest its old place.
+    var at = _queueItems.indexWhere((entry) => identical(entry, item));
+    if (at < 0 && expected >= 0) {
+      for (var d = 0; d < _queueItems.length && at < 0; d++) {
+        for (final i in [expected - d, expected + d]) {
+          if (i >= 0 &&
+              i < _queueItems.length &&
+              _queueItems[i].id == item.id) {
+            at = i;
+            break;
+          }
+        }
+      }
+    }
+    // The fresh item was built from the rows read before the awaits: keep
+    // what the queue learned meanwhile.
+    final live = at >= 0 ? _queueItems[at] : null;
+    final prepared = live == null || identical(live, item) || fetched.isEmpty
+        ? fetched
+        : <_PreparedQueueItem>[
+            _PreparedQueueItem(
+              song: fetched.first.song,
+              source: fetched.first.source,
+              mediaItem: fetched.first.mediaItem.copyWith(
+                extras: <String, Object?>{
+                  ...?fetched.first.mediaItem.extras,
+                  for (final key in const ['liked', 'artCacheFile'])
+                    if (live.extras?.containsKey(key) ?? false)
+                      key: live.extras![key],
+                },
+              ),
+              audioSource: fetched.first.audioSource,
+            ),
+            ...fetched.skip(1),
+          ];
     if (at >= 0 && prepared.isNotEmpty && !_entryHasOffset(at)) {
       // A finished sidecar: only the cached file replaces the stream. Another
       // kind (quality mismatch) is dropped for good, so it cannot loop.
