@@ -201,6 +201,13 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.3',
     entries: [
       ChangelogEntry(
+        'Scrobbles and downloaded-song lyrics and covers now catch up in the '
+        'background on Android: listens queued while you were offline are sent, '
+        'and missing lyrics and covers are filled in, without opening the app',
+        type: ChangelogEntryType.newFeature,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
         'Ask Siri to play a song, album, artist or playlist in Navis',
         type: ChangelogEntryType.newFeature,
         platforms: {ChangelogPlatform.ios},

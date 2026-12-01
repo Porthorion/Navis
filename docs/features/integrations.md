@@ -105,6 +105,11 @@ resolved track metadata so ListenBrainz events can flush after reconnect even
 if the library row changes. A rejected ListenBrainz token disables it until the
 user validates a new one.
 
+Scrobble delivery timing: queued submissions go out while the app runs, and on
+Android also from the background sync worker after a successful sync when the
+app engine is not running (never now-playing rows). Android only; iOS is
+tracked in #927.
+
 Update checks also offer a **Source** choice (Porthorion downloads, the
 default, or GitHub). The host named on the entry follows the choice, and
 switching raises no notice. Updates are verified the same way from either
