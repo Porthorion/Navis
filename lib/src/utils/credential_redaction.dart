@@ -68,7 +68,8 @@ final _credentialQueryParameter = RegExp(
 // Strip user info from URL authorities in logs, including multiple URLs and
 // percent-encoded credentials. Do not consume paths, queries or HTML delimiters.
 final _credentialUserInfo = RegExp(
-  r'''((?:[a-z][a-z0-9+.-]*:)?//)[^/\s?#"'<>]*@''',
+  // The lookbehind keeps the scan linear on long letter runs.
+  r'''((?:(?<![a-z0-9+.-])[a-z][a-z0-9+.-]*:)?//)[^/\s?#"'<>]*@''',
   caseSensitive: false,
 );
 
@@ -80,11 +81,13 @@ final _authorizationCredential = RegExp(
   caseSensitive: false,
 );
 
-// `password: x`, `"token":"x"`, `api_key=x`, `X-Api-Key: x` in JSON, headers
-// and error text; the value runs to a delimiter. Cookie headers run to the end
-// of the line. Also JWT-shaped tokens.
+// `password: x`, `"token":"x"`, `api_key=x`, `X-Api-Key: x` in JSON (also
+// escaped as `\"token\":\"x\"`), headers and error text; a quoted value (spaces
+// allowed) runs to its closing quote, a bare one to a delimiter. Cookie headers
+// run to the end of the line. Also JWT-shaped tokens.
 final _credentialKeyValue = RegExp(
-  r'''(\b(?:password|passwd|pass|token|api[_-]?key|secret|salt)["']?\s*[:=]\s*["']?)[^\s"',;&}<>]+'''
+  r'''(\b(?:password|passwd|pass|token|api[_-]?key|secret|salt)\\?["']?\s*[:=]\s*)'''
+  r'''(?:(\\?"|')(?:(?!\2)[^\r\n])*?\2|(\\?["']?)[^\s"',;&}<>\\]+)'''
   r'''|(\b(?:set-)?cookie["']?\s*[:=]\s*)[^\r\n]+'''
   r'|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*',
   caseSensitive: false,
@@ -98,7 +101,9 @@ String redactCredentialQueryParameters(String text) => text
     .replaceAllMapped(_credentialQueryParameter, (m) => '${m[1]}REDACTED')
     .replaceAllMapped(
       _credentialKeyValue,
-      (m) => '${m[1] ?? m[2] ?? ''}REDACTED',
+      (m) => m[1] == null
+          ? '${m[4] ?? ''}REDACTED'
+          : '${m[1]}${m[2] ?? m[3] ?? ''}REDACTED${m[2] ?? ''}',
     )
     .replaceAllMapped(
       _authorizationCredential,
@@ -124,16 +129,23 @@ final _schemeRelativeAuthority = RegExp(
   r'''(?<![\w:/.])//[^/\s?#"'<>@]*\.[^/\s?#"'<>]*''',
 );
 
+// `Foo.kt:45`, `track.mp3:123` and `file.dart:12` are a file and a line, not a
+// `name.tld:port`.
+const _sourceAndMediaExtensions =
+    'dart|kt|java|swift|cc|cpp|js|ts|mp3|flac|m4a|ogg|opus|wav|aac';
+
 // Addresses: bracketed or bare IPv6 (compressed or full), IPv4 with an
 // optional port, and `name.tld:port`. Over-redacting is fine in a log file;
 // IPv4 needs four octets so `1.5.3` stays, and `.dart:12` stack frames stay.
 final _ipAddress = RegExp(
-  r'\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d+)?'
-  r'|(?<![0-9a-f:])(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){7}'
-  r'|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?::'
-  r'(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?)(?![\w:])'
-  r'|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?!\d)'
-  r'|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+(?!dart:)[a-z][a-z0-9-]*:\d{2,5}(?!\d)',
+  r'\[[0-9a-f:.]*:[0-9a-f:.]*(?:%[\w.-]+)?\](?::\d+)?'
+          r'|(?<![\w:])(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){7}'
+          r'|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?::'
+          r'(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?)(?![\w:])'
+          r'|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?!\d)'
+          r'|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+(?!(?:' +
+      _sourceAndMediaExtensions +
+      r'):)[a-z][a-z0-9-]*:\d{2,5}(?!\d)',
   caseSensitive: false,
 );
 
@@ -186,9 +198,22 @@ final _percentRun = RegExp(r'(?:%[0-9a-fA-F]{2})+');
 /// address ([host] and every URI authority) removed: the one redaction path
 /// for the playback trace and the recent logs.
 String redactDiagnosticsText(String text, {String? host}) => redactServerHost(
-  redactCredentialQueryParameters(_percentDecoded(text)),
+  redactCredentialQueryParameters(_withoutHomeUser(_percentDecoded(text))),
   host: host,
 );
+
+// `/home/<name>`, `/Users/<name>` and `C:\Users\<name>` (also `C:/` and the
+// doubled backslashes of escaped JSON) in a path error. Needs a name segment,
+// so `/home` alone and `assets/home/x` stay.
+final _homeUser = RegExp(
+  r'''(?<![\w.>~-])/(?:home|Users)/[^/\s"'<>:]+'''
+  r'''|(\b[a-z]:(?:\\{1,2}|/)Users(?:\\{1,2}|/))[^\\/\s"'<>:]+''',
+  caseSensitive: false,
+);
+
+/// [text] with the user's name in a home-directory path replaced by `~`.
+String _withoutHomeUser(String text) =>
+    text.replaceAllMapped(_homeUser, (m) => m[1] == null ? '~' : '${m[1]}~');
 
 /// Encodes [data] as indented JSON after redacting every String leaf with
 /// [redactCredentialQueryParameters] and [redactServerHost], for diagnostics a

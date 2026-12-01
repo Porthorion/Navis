@@ -5190,9 +5190,13 @@ errors and a separate ring of 200 info lines (so sync's per-request info cannot
 evict a warning). Debug and trace are not captured. Entries are capped (4,000
 characters with a 15-line stack for warnings and errors, 500 for info; cut
 marked `… [truncated N chars]`). Warnings and errors are redacted before the
-cap; every entry is redacted again, one at a time, at export by
+cap (only the first 2x the cap, so a huge message stays cheap); every entry is redacted again, one at a time, at export by
 `redactDiagnosticsText` against the live server host and every server host seen
-this session. Uncaught errors and `FlutterError.onError` are recorded.
+this session. The same pass replaces the user name in `/home/<name>`,
+`/Users/<name>` and `C:\Users\<name>` paths with `~`. Residual risk: a bare
+host the app never saw as a server URL (a redirect or mDNS name in an error),
+or a free-text user name, can still appear. Uncaught errors and
+`FlutterError.onError` are recorded.
 Settings -> About -> Save Recent Logs writes `navis-recent-logs-<stamp>.txt` on
 every channel with the same file picker as the playback trace;
 `GET /v1/diagnostics/recent-logs` returns the same text. Logs of other isolates

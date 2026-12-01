@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:math';
 
 import 'package:logger/logger.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
@@ -90,9 +91,12 @@ class AppLogger {
     }
   }
 
-  static String _cut(String text, int cap) => text.length <= cap
-      ? text
-      : '${text.substring(0, cap)}… [truncated ${text.length - cap} chars]';
+  static String _cut(String text, int cap, {int dropped = 0}) {
+    final total = text.length + dropped;
+    return total <= cap
+        ? text
+        : '${text.substring(0, min(cap, text.length))}… [truncated ${max(0, total - cap)} chars]';
+  }
 
   static void _capture(
     String level,
@@ -107,8 +111,16 @@ class AppLogger {
       text +=
           '\n${stackTrace.toString().trimRight().split('\n').take(_stackLines).join('\n')}';
     }
-    // Redact before cutting, so a cap cannot split a pattern in half.
+    final cap = severe ? _warnTextCap : _infoTextCap;
+    // Redact before the final cut, so a cap cannot split a pattern in half, but
+    // only the first 2x cap: redaction can shrink the text, and a long message
+    // would otherwise cost the UI isolate far more than the ring keeps.
+    var dropped = 0;
     if (severe) {
+      if (text.length > 2 * cap) {
+        dropped = text.length - 2 * cap;
+        text = text.substring(0, 2 * cap);
+      }
       text = redactServerHost(redactCredentialQueryParameters(text));
     }
     final ring = severe ? _warnRing : _infoRing;
@@ -116,7 +128,7 @@ class AppLogger {
       seq: _seq++,
       at: DateTime.now().toUtc(),
       level: level,
-      text: _cut(text, severe ? _warnTextCap : _infoTextCap),
+      text: _cut(text, cap, dropped: dropped),
     ));
     if (ring.length > (severe ? _warnCapacity : _infoCapacity)) {
       ring.removeFirst();
@@ -145,7 +157,7 @@ class AppLogger {
       for (final line in header) clean(line),
       '',
       if (entries.isEmpty)
-        'No warnings or errors recorded since launch.'
+        'No log entries recorded since launch.'
       else
         for (final e in entries)
           clean('${e.at.toIso8601String()} [${e.level}] ${e.text}'),

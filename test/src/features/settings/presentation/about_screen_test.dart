@@ -507,10 +507,7 @@ void main() {
             expect(text, isNot(contains(secret)), reason: secret);
           }
         } else {
-          expect(
-            text,
-            contains('No warnings or errors recorded since launch.'),
-          );
+          expect(text, contains('No log entries recorded since launch.'));
         }
         expect(notices.notice?.message, expectText);
         notices.dismiss();

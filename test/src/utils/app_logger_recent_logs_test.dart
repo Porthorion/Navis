@@ -108,7 +108,7 @@ void main() {
 
   test('an empty ring says so', () {
     final text = _logs();
-    expect(text, contains('No warnings or errors recorded since launch.'));
+    expect(text, contains('No log entries recorded since launch.'));
     expect(text, startsWith('header'));
   });
 
@@ -196,5 +196,23 @@ void main() {
       expect(text, contains('a.dart:12:5'));
       expect(RegExp(r'T\d\d:\d\d:\d\d').hasMatch(text), isTrue);
     });
+  });
+
+  test('a 50k-character warning without spaces redacts quickly', () {
+    final sw = Stopwatch()..start();
+    AppLogger.warning('a' * 50000);
+    sw.stop();
+    expect(sw.elapsedMilliseconds, lessThan(200));
+    expect(_logs(), contains('[truncated'));
+  });
+
+  test('redaction sees the whole kept part of an over-long warning', () {
+    AppLogger.warning(
+      '${'a' * 3985} password=hunter2 ${'b' * 10000} apiKey=late9',
+    );
+    final text = _logs();
+    expect(text, isNot(contains('hunt')));
+    expect(text, isNot(contains('late9')));
+    expect(text, contains('[truncated'));
   });
 }
