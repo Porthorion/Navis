@@ -14,6 +14,13 @@ Duration sidecarChainRetryDelay = const Duration(seconds: 30);
 @visibleForTesting
 Duration remoteSettleDelay = const Duration(seconds: 20);
 
+/// How long a desktop navigation waits after a cold song's first sidecar chunk
+/// before opening its URL: mpv's own request within ~2 s of the origin's first
+/// answer makes Octo-Fiesta fetch the song again (152aa D4: 28 s, 0 bytes).
+/// // ponytail: unmeasured on real hardware; tune from traces.
+@visibleForTesting
+Duration desktopRefetchGuard = const Duration(seconds: 3);
+
 /// The single in-flight prefetch of the next cold remote song.
 class _RemotePrefetch {
   _RemotePrefetch(this.songId, this.client);
@@ -236,6 +243,7 @@ extension _NavisCache on NavisAudioHandler {
         _player.processingState == ProcessingState.loading ||
         _player.processingState == ProcessingState.buffering;
     if (_currentMediaItem?.extras?['bridgeFormat'] != null &&
+        !(_isDesktopRuntime && _warmMuted) &&
         _requestedPlaying &&
         buffering &&
         _sidecarDownloader.activeSongId == _currentMediaItem?.id) {
@@ -274,11 +282,15 @@ extension _NavisCache on NavisAudioHandler {
         active != null &&
         active != item.id &&
         active == _rollingCacheNextSongId(item.id);
+    // A navigation waits on its target's download: leaving the old song
+    // (re-published as current by a premature departure) never displaces it.
+    final waitedOn =
+        active != null && active != item.id && active == _loadingSongId;
     if (sidecarPath == null ||
         sidecarPath.isEmpty ||
         song == null ||
         streamUri == null) {
-      if (!warmsNext) {
+      if (!warmsNext && !waitedOn) {
         _sidecarChainKey = null;
         unawaited(_sidecarDownloader.cancel());
       }
@@ -297,10 +309,13 @@ extension _NavisCache on NavisAudioHandler {
       }
     } else {
       _completedCacheSongIds.remove(item.id);
-      // Refilling the current song cancels its warm without a failure backoff.
-      _sidecarChainKey = null;
-      _sidecarChainRetry = null;
-      _startSidecarDownload(item, song, streamUri, sidecarPath);
+      if (!waitedOn) {
+        // Refilling the current song cancels its warm without a failure
+        // backoff.
+        _sidecarChainKey = null;
+        _sidecarChainRetry = null;
+        _startSidecarDownload(item, song, streamUri, sidecarPath);
+      }
     }
     _syncBridgeDownloadPriority();
     _syncSidecarChain();
@@ -402,6 +417,7 @@ extension _NavisCache on NavisAudioHandler {
     // closed (setting turned off, or the link became cellular or metered).
     if (active != null &&
         active != current?.id &&
+        !(desktop && active == _loadingSongId) &&
         (active != nextId || !_readRuntimeSettings().nextSongPrefetchAllowed)) {
       if (desktop) {
         _sidecarChainKey = null;

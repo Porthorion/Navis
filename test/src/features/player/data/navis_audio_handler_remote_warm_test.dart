@@ -2638,44 +2638,47 @@ void main() {
     });
   });
 
-  group('desktop restores the 1.5.1 start: no remote warm (#681)', () {
-    test('the queue load sends no warm request', () async {
-      await setUpHandler(desktop: true);
-      expect(records('remoteWarm'), isEmpty);
-      expect(requests, isEmpty);
-    });
-
-    test(
-      'Next to a cold remote song switches at once: no warm, no mute',
-      () async {
+  group(
+    'desktop without a sidecar path keeps the immediate switch (#681, #692)',
+    () {
+      test('the queue load sends no warm request', () async {
         await setUpHandler(desktop: true);
-        final navigation = handler.skipToNext();
-        await pumpEventQueue();
-        expect(player.volume, 1.0);
-        await navigation;
-        await settleQueue(handler);
-        expect(handler.snapshot.currentSongId, 'song-1');
-        expect(requests, isEmpty);
         expect(records('remoteWarm'), isEmpty);
-        expect(player.volume, 1.0);
-      },
-    );
+        expect(requests, isEmpty);
+      });
 
-    test(
-      'a jump to a cold remote song is not muted and sends no warm',
-      () async {
-        await setUpHandler(desktop: true);
-        final navigation = handler.playFromIndex(3);
-        await pumpEventQueue();
-        expect(player.volume, 1.0);
-        await navigation;
-        await settleQueue(handler);
-        expect(handler.snapshot.currentSongId, 'song-3');
-        expect(requests, isEmpty);
-        expect(records('remoteWarm'), isEmpty);
-      },
-    );
-  });
+      test(
+        'Next to a cold remote song switches at once: no warm, no mute',
+        () async {
+          await setUpHandler(desktop: true);
+          final navigation = handler.skipToNext();
+          await pumpEventQueue();
+          expect(player.volume, 1.0);
+          await navigation;
+          await settleQueue(handler);
+          expect(handler.snapshot.currentSongId, 'song-1');
+          expect(requests, isEmpty);
+          expect(records('remoteWarm'), isEmpty);
+          expect(player.volume, 1.0);
+        },
+      );
+
+      test(
+        'a jump to a cold remote song is not muted and sends no warm',
+        () async {
+          await setUpHandler(desktop: true);
+          final navigation = handler.playFromIndex(3);
+          await pumpEventQueue();
+          expect(player.volume, 1.0);
+          await navigation;
+          await settleQueue(handler);
+          expect(handler.snapshot.currentSongId, 'song-3');
+          expect(requests, isEmpty);
+          expect(records('remoteWarm'), isEmpty);
+        },
+      );
+    },
+  );
 
   group('Android keeps the remote warm (#681)', () {
     test('the queue load and a navigation still warm', () async {
@@ -3057,6 +3060,445 @@ void main() {
       await until(() => isFile(1), reason: 'later trigger swaps');
     });
   });
+  group('desktop: a cold remote song waits on its sidecar (#692)', () {
+    late BridgeSidecar sidecar;
+    late SwapProbeResolver probe;
+    const guard = Duration(milliseconds: 300);
+
+    /// [cold] makes every download start with no bytes received.
+    Future<void> setUpCold({
+      bool prefetch = false,
+      bool crossfade = false,
+      bool cold = true,
+      int startIndex = 0,
+      Duration remoteLoad = const Duration(milliseconds: 1500),
+      NavisPlaybackTimeouts? timeouts,
+      Set<String> plain = const {},
+      Set<String> bridged = const {},
+      Set<String>? hungLoadSongs,
+    }) async {
+      sidecar = BridgeSidecar();
+      final previous = desktopRefetchGuard;
+      desktopRefetchGuard = guard;
+      addTearDown(() => desktopRefetchGuard = previous);
+      await setUpHandler(
+        prefetch: prefetch,
+        desktop: true,
+        crossfade: crossfade,
+        sidecarStreams: true,
+        sidecar: sidecar,
+        startIndex: startIndex,
+        timeouts: timeouts ?? NavisPlaybackTimeouts(remoteLoad: remoteLoad),
+        hungLoadSongs: hungLoadSongs,
+        wrapResolver: (base) => probe = SwapProbeResolver(base)
+          ..bridge.addAll(bridged)
+          ..plain.addAll(plain),
+      );
+      await settleQueue(handler);
+      if (cold) sidecar.bytes = 0;
+    }
+
+    bool isFile(int index) {
+      final source = player.sequence[index];
+      return source is UriAudioSource && source.uri.scheme == 'file';
+    }
+
+    Future<void> onSidecar(String id) =>
+        until(() => sidecar.song == id, reason: 'sidecar on $id');
+
+    /// The navigation call returns when queued: wait for the load to end.
+    Future<void> landed(Future<void> navigation) async {
+      await navigation;
+      await settleQueue(handler);
+    }
+
+    Future<void> idle([int ms = 150]) =>
+        Future<void>.delayed(Duration(milliseconds: ms));
+
+    test('Next onto a cold song: the sidecar starts first, the old song is '
+        'silent, no warm request, then the player opens the file', () async {
+      await setUpCold();
+      final starts = sidecar.starts;
+      final seeks = player.seekCalls;
+      final inserts = player.batchMutationCount;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      await pumpEventQueue();
+      expect(player.volume, 0);
+      expect(player.index, 0);
+      expect(player.seekCalls, seeks);
+      expect(requests, isEmpty);
+      expect(fetches, isEmpty);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(isFile(1), isTrue);
+      expect(player.seekCalls, seeks + 1);
+      expect(player.batchMutationCount, inserts + 1);
+      expect(player.sequence.length, 6);
+      expect(player.volume, 1.0);
+      expect(sidecar.starts, starts + 1);
+      expect(warmEnd('song-1')['outcome'], 'complete');
+      expect(
+        records('remoteWarm').every((e) => e['startedBy'] == 'sidecar'),
+        isTrue,
+      );
+      expect(requests, isEmpty);
+      expect(fetches, isEmpty);
+    });
+
+    test('Next while the chain already warms the target joins it: no '
+        'restart, the first poll counts as the first chunk', () async {
+      await setUpCold(prefetch: true, cold: false);
+      await until(() => sidecar.song == 'song-0', reason: 'song-0 sidecar');
+      await sidecar.finish();
+      await onSidecar('song-1');
+      final starts = sidecar.starts;
+      final navigation = handler.skipToNext();
+      await pumpEventQueue();
+      expect(player.volume, 0);
+      await landed(navigation);
+      expect(sidecar.starts, starts);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(warmEnd('song-1')['outcome'], 'answered');
+      expect(
+        records('remoteWarm')
+            .any((e) => e['phase'] == 'join' && e['startedBy'] == 'sidecar'),
+        isTrue,
+      );
+    });
+
+    for (final transcoded in [false, true]) {
+      test(
+        'first chunk ${transcoded ? 'of a transcode (no total)' : 'of a big '
+                  'file at a low rate'}: the URL opens only after the refetch '
+        'guard',
+        () async {
+          await setUpCold();
+          sidecar
+            ..total = transcoded ? null : 100 << 20
+            ..rate = transcoded ? null : 1000;
+          final seeks = player.seekCalls;
+          final navigation = handler.skipToNext();
+          await onSidecar('song-1');
+          sidecar.bytes = 2000;
+          final chunk = Stopwatch()..start();
+          await idle();
+          expect(player.seekCalls, seeks);
+          expect(player.volume, 0);
+          await landed(navigation);
+          expect(chunk.elapsed, greaterThanOrEqualTo(guard));
+          await settleQueue(handler);
+          expect(warmEnd('song-1')['outcome'], 'answered');
+          expect(handler.snapshot.currentSongId, 'song-1');
+          expect(isFile(1), isFalse);
+        },
+      );
+    }
+
+    test('a first chunk just before the load cap still waits the guard, '
+        'not a timeout', () async {
+      await setUpCold();
+      final seeks = player.seekCalls;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      await idle(1350);
+      sidecar.bytes = 2000;
+      final chunk = Stopwatch()..start();
+      await idle(150);
+      expect(player.seekCalls, seeks);
+      await landed(navigation);
+      expect(chunk.elapsed, greaterThanOrEqualTo(guard));
+      expect(warmEnd('song-1')['outcome'], 'answered');
+    });
+
+    test('the sidecar terminates during the wait: error, the URL opens at '
+        'once and the sidecar is not restarted in a loop', () async {
+      await setUpCold();
+      final starts = sidecar.starts;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      await sidecar.cancel();
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'error');
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(sidecar.starts, lessThanOrEqualTo(starts + 2));
+    });
+
+    test('no first chunk within the load cap: timeout, and the stall '
+        'watchdog allowance is spent', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'timeout');
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(
+        handler.debugFirstByteAllowanceUsed.where((k) => k.endsWith(':song-1')),
+        hasLength(1),
+      );
+    });
+
+    test('another navigation during the wait supersedes it: the new target '
+        'replaces the sidecar and the first target is never opened', () async {
+      await setUpCold();
+      final indexes = <int?>[];
+      final sub = player.indexEvents.stream.listen(indexes.add);
+      addTearDown(sub.cancel);
+      final first = handler.skipToNext();
+      await onSidecar('song-1');
+      final second = handler.playFromIndex(2);
+      await onSidecar('song-2');
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await first;
+      await second;
+      await settleQueue(handler);
+      expect(warmEnd('song-1')['outcome'], 'superseded');
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expect(indexes, isNot(contains(1)));
+    });
+
+    test('a seek during the wait is applied once the target lands', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      unawaited(handler.seek(const Duration(seconds: 5)));
+      await pumpEventQueue(times: 20);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(player.position.inSeconds, 5);
+    });
+
+    test('the old song reaching its end under the mute does not advance '
+        'or unmute', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      player.finishCurrentTrack();
+      await pumpEventQueue();
+      expect(player.index, 0);
+      expect(player.state, isNot(ProcessingState.completed));
+      expect(handler.snapshot.isLoading, isTrue);
+      expect(player.volume, 0);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(player.volume, 1.0);
+    });
+
+    test('Back onto a cold song and a queue tap wait the same way', () async {
+      await setUpCold(startIndex: 3);
+      for (final (go, id) in <(Future<void> Function(), String)>[
+        (handler.skipToPrevious, 'song-2'),
+        (() => handler.playFromIndex(5), 'song-5'),
+      ]) {
+        final navigation = go();
+        await onSidecar(id);
+        await pumpEventQueue();
+        expect(player.volume, 0, reason: id);
+        sidecar.bytes = 4096;
+        await sidecar.finish();
+        await landed(navigation);
+        expect(handler.snapshot.currentSongId, id);
+        expect(warmEnd(id)['outcome'], 'complete');
+        sidecar.bytes = 0;
+      }
+    });
+
+    test('the sidecar ends without a pending swap but with a file on disk: '
+        'answered after the guard, not an error', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      File(sidecar.path!).writeAsBytesSync(List.filled(64, 1));
+      final ended = Stopwatch()..start();
+      await sidecar.cancel();
+      await landed(navigation);
+      expect(ended.elapsed, greaterThanOrEqualTo(guard));
+      expect(warmEnd('song-1')['outcome'], 'answered');
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('a finished download whose swap does not happen still waits the '
+        'guard before the URL opens', () async {
+      await setUpCold();
+      probe.streamOnly.add('song-1');
+      final seeks = player.seekCalls;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      sidecar.bytes = 4096;
+      final finished = Stopwatch()..start();
+      await sidecar.finish();
+      await idle(150);
+      expect(player.seekCalls, seeks);
+      await landed(navigation);
+      expect(finished.elapsed, greaterThanOrEqualTo(guard));
+      await settleQueue(handler);
+      expect(warmEnd('song-1')['outcome'], 'answered');
+      expect(isFile(1), isFalse);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('a failing inline repair does not fail the navigation', () async {
+      await setUpCold(
+        timeouts: const NavisPlaybackTimeouts(
+          remoteLoad: Duration(milliseconds: 1500),
+          reset: Duration(milliseconds: 200),
+          control: Duration(milliseconds: 200),
+        ),
+      );
+      player.hang.add('insertAudioSources');
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      player.hang.clear();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(handler.snapshot.isLoading, isFalse);
+    });
+
+    test('the entry the player is on never waits: a queue tap on the current '
+        'row while its own sidecar runs mutes nothing and seeks at once '
+        '(#692)', () async {
+      await setUpCold(cold: false);
+      await onSidecar('song-0');
+      final seeks = player.seekCalls;
+      final navigation = handler.skipToQueueItem(0);
+      await pumpEventQueue();
+      expect(player.volume, 1.0);
+      final tapped = Stopwatch()..start();
+      await landed(navigation);
+      expect(tapped.elapsed, lessThan(guard));
+      expect(player.seekCalls, seeks + 1);
+      expect(
+        records('remoteWarm').where((e) => e['songId'] == 'song-0'),
+        isEmpty,
+      );
+      expect(handler.snapshot.currentSongId, 'song-0');
+    });
+
+    test('a native timeout inside the inline swap does not reload the queue '
+        'onto the provisional target before the seek (#692)', () async {
+      await setUpCold(
+        hungLoadSongs: {},
+        timeouts: const NavisPlaybackTimeouts(
+          remoteLoad: Duration(milliseconds: 1500),
+          load: Duration(milliseconds: 200),
+          reset: Duration(milliseconds: 200),
+          control: Duration(milliseconds: 200),
+        ),
+      );
+      player.hang.add('insertAudioSources');
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await until(
+        () =>
+            records('recovery')
+                .any((e) => e['decision'] == 'playerOperationTimedOut'),
+        reason: 'the insert timed out',
+      );
+      // The player rebuilt by the timeout is reloaded on the old song; the
+      // navigation's own seek, not a reload, moves it to the target.
+      final active = handler.debugActivePlayer as ControllableAudioPlayer;
+      await until(() => active.sourceLoads == 1, reason: 'queue reload');
+      expect(active.index, 0);
+      expect(active.seekCalls, 0);
+      player.hang.clear();
+      await landed(navigation);
+      expect(active.sourceLoads, 1);
+      expect(active.seekCalls, 1);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('the timeout allowance is marked under the live generation after a '
+        'seek during the wait (#692)', () async {
+      await setUpCold();
+      final before = handler.debugTransportGeneration;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      unawaited(handler.seek(const Duration(seconds: 5)));
+      await pumpEventQueue(times: 20);
+      final live = handler.debugTransportGeneration;
+      expect(live, greaterThan(before + 1), reason: 'the seek moved it');
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'timeout');
+      expect(handler.debugFirstByteAllowanceUsed, contains('$live:song-1'));
+    });
+
+    test('the old song re-published mid-wait (a premature departure) never '
+        'refills over the target download (#692)', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      final starts = sidecar.starts;
+      handler.debugRepublishQueueItem(0);
+      await pumpEventQueue();
+      expect(sidecar.song, 'song-1');
+      expect(sidecar.starts, starts);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'complete');
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('an old song without a sidecar path, re-published mid-wait, does '
+        'not cancel the target download unless it warms the next song '
+        '(#692)', () async {
+      await setUpCold(plain: {'song-0'});
+      final navigation = handler.playFromIndex(3);
+      await onSidecar('song-3');
+      final starts = sidecar.starts;
+      handler.debugRepublishQueueItem(0);
+      await pumpEventQueue();
+      expect(sidecar.song, 'song-3');
+      expect(sidecar.starts, starts);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(warmEnd('song-3')['outcome'], 'complete');
+      expect(handler.snapshot.currentSongId, 'song-3');
+    });
+
+    test('a buffering bridge target under the mute never pauses its own '
+        'download (#692)', () async {
+      await setUpCold(bridged: {'song-1'});
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      player.state = ProcessingState.buffering;
+      handler.debugRepublishQueueItem(1);
+      await pumpEventQueue();
+      expect(sidecar.paused, isFalse);
+      player.state = ProcessingState.ready;
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('crossfade on: the old song reaching its fade point under the mute '
+        'starts no fade', () async {
+      await setUpCold(crossfade: true);
+      final deck = handler.debugInactiveDeck! as ControllableAudioPlayer;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      player.simulatedPosition = const Duration(hours: 1);
+      await idle(250);
+      expect(deck.playing, isFalse);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+  });
 }
 
 /// Counts resolves and can answer a stream where a finished file would be.
@@ -3064,6 +3506,12 @@ class SwapProbeResolver extends GatedSourceResolver {
   new(super.delegate);
   final calls = <String>[];
   final streamOnly = <String>{};
+
+  /// Ids resolved as a transcode bridge (a stream with a `bridgeFormat`).
+  final bridge = <String>{};
+
+  /// Ids resolved as a stream with no sidecar path (a non-external song).
+  final plain = <String>{};
 
   @override
   Future<ResolvedPlaybackSource> resolveForSong(
@@ -3087,6 +3535,27 @@ class SwapProbeResolver extends GatedSourceResolver {
         songId: song.id,
         uri: Uri.parse('https://fixture.invalid/stream?id=${song.id}'),
         metadata: const ResolvedPlaybackMetadata(isTranscoded: false),
+      );
+    }
+    if (resolved.kind == PlaybackSourceKind.directStream &&
+        plain.contains(song.id)) {
+      return ResolvedPlaybackSource.directStream(
+        songId: song.id,
+        uri: resolved.uri,
+        metadata: resolved.metadata,
+      );
+    }
+    if (resolved.kind == PlaybackSourceKind.directStream &&
+        bridge.contains(song.id)) {
+      return ResolvedPlaybackSource.directStream(
+        songId: song.id,
+        uri: resolved.uri,
+        metadata: resolved.metadata,
+        sidecarCacheFilePath: resolved.sidecarCacheFilePath,
+        sidecarStreamUri: resolved.sidecarStreamUri,
+        positionOffset: resolved.positionOffset,
+        bridgeFormat: 'opus',
+        cachedFilePath: resolved.cachedFilePath,
       );
     }
     return resolved;

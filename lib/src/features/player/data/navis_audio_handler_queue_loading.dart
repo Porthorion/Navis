@@ -78,9 +78,10 @@ extension _NavisQueueLoading on NavisAudioHandler {
   Future<void> _writeActiveVolume([double? volume]) =>
       _player.setVolume(_warmMuted ? 0 : volume ?? _restoreVolumeLevel());
 
-  void _armWarmMute() {
-    // Desktop does no warm (#681): the old song is never held for one.
-    if (_isDesktopRuntime) return;
+  /// Desktop holds the old song for a cold [item] only when its sidecar can
+  /// be waited on ([_sidecarWaitFor]); there is no origin warm (#681).
+  void _armWarmMute(MediaItem? item) {
+    if (_isDesktopRuntime && _sidecarWaitFor(item) == null) return;
     _warmMuteArmed = true;
     _emitSnapshot();
     _applyWarmMute();
@@ -787,7 +788,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // The captured index is the player's, but the Dart queue may already
     // carry the edit (an entry removed ahead of the playing song, which has
     // not happened natively): follow the song that was playing instead.
-    final playingId = _currentMediaItem?.id;
+    // During a navigation's inline swap the published current song is the
+    // provisional target: the player is still on the old song.
+    final playingId = _sidecarSwapPlayingId ?? _currentMediaItem?.id;
     if (playingId != null && _queueItems[current].id != playingId) {
       final moved = <int>[
         for (var i = 0; i < _queueItems.length; i++)
@@ -1984,11 +1987,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // ignore: experimental_member_use, reason: as above.
     LockCachingAudioSource? lockCacheSource,
     HttpClient? client,
+    // Desktop: the cold target, waited on through its sidecar download.
+    MediaItem? sidecarItem,
+    // Desktop: swaps the finished sidecar file into the queue; whether it did.
+    Future<bool> Function()? sidecarSwap,
   }) async {
     // Desktop: the warm does not make the song servable (the origin keeps
     // nothing after a 2-byte request), so mpv's own request would fetch it a
-    // second time; the sidecar download is the one fetch, as in 1.5.1 (#681).
-    if (_isDesktopRuntime ||
+    // second time; the sidecar download is the one fetch (#681, #692). Without
+    // a sidecar to wait on, as in 1.5.1, nothing is warmed.
+    final sidecarWait = _isDesktopRuntime ? _sidecarWaitFor(sidecarItem) : null;
+    if ((_isDesktopRuntime && sidecarWait == null) ||
         uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https')) {
       return 'skipped';
@@ -1997,6 +2006,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // Disposal ends every wait: the connection closes with the handler.
     final callerWants = stillWanted;
     stillWanted = () => !_disposeHandlerStarted && callerWants();
+    if (sidecarWait != null) {
+      return await _waitForSidecar(
+        sidecarItem!,
+        sidecarWait,
+        songId: songId,
+        trigger: trigger,
+        stillWanted: stillWanted,
+        swap: sidecarSwap,
+        elapsed: elapsed,
+      );
+    }
     final prefetch = _remotePrefetch;
     if (trigger != 'prefetch' &&
         prefetch != null &&
@@ -2083,6 +2103,123 @@ extension _NavisQueueLoading on NavisAudioHandler {
       },
     );
     return outcome;
+  }
+
+  /// Desktop: the sidecar download that makes the cold remote [item] a file:
+  /// its song, origin URI and cache path. Null off desktop or without them.
+  /// The navigation mute and the wait both stand on this one predicate. The
+  /// entry the player is on (Previous restarting it, a tap on its row) is
+  /// never waited on: it needs no swap and plays at once.
+  (SongsTableData, Uri, String)? _sidecarWaitFor(MediaItem? item) {
+    final path = item?.extras?['sidecarCacheFilePath'] as String?;
+    final song = item == null ? null : _sidecarSongsById[item.id];
+    final uri = item == null ? null : _sidecarStreamUris[item.id];
+    return !_isDesktopRuntime ||
+            item == null ||
+            _queueItems.indexWhere((entry) => identical(entry, item)) ==
+                _player.currentIndex ||
+            path == null ||
+            path.isEmpty ||
+            song == null ||
+            uri == null
+        ? null
+        : (song, uri, path);
+  }
+
+  /// Desktop twin of the warm: the navigation waits on the target's sidecar
+  /// download instead of racing mpv against it (Octo-Fiesta fetches a cold
+  /// song once per request and answers only when it has the file; a second
+  /// request within ~2 s of its first answer fetches it again). Starts or
+  /// joins the download, then ends with: complete (the finished file replaced
+  /// the queued stream through [swap]), answered (the first chunk is at least
+  /// [desktopRefetchGuard] old, or the download ended with a file the queue
+  /// could not take), error (the download ended with no file), timeout (no
+  /// first chunk within `remoteLoad`) or superseded.
+  Future<String> _waitForSidecar(
+    MediaItem item,
+    (SongsTableData, Uri, String) wait, {
+    required String songId,
+    required String trigger,
+    required bool Function() stillWanted,
+    required Future<bool> Function()? swap,
+    required Stopwatch elapsed,
+  }) async {
+    final (song, streamUri, path) = wait;
+    final sidecar = _sidecarDownloader;
+    final joined = sidecar.activeSongId == songId;
+    _transportTrace.record(
+      'remoteWarm',
+      () => <String, Object?>{
+        'phase': joined ? 'join' : 'start',
+        'songId': songId,
+        'trigger': trigger,
+        'startedBy': 'sidecar',
+      },
+    );
+    if (!joined) _startSidecarDownload(item, song, streamUri, path);
+    String end(String outcome) {
+      _transportTrace.record(
+        'remoteWarm',
+        () => <String, Object?>{
+          'phase': 'end',
+          'songId': songId,
+          'trigger': trigger,
+          'startedBy': 'sidecar',
+          'elapsedMs': elapsed.elapsedMilliseconds,
+          'outcome': outcome,
+        },
+      );
+      return outcome;
+    }
+
+    // ETA at which a download is waited on to completion past the guard, and
+    // the most that wait adds.
+    const finishWindow = Duration(seconds: 5);
+    Duration? chunkAt;
+    var swapTried = false;
+    while (true) {
+      if (!stillWanted()) return end('superseded');
+      final active = sidecar.activeSongId == songId;
+      final onDisk = _sidecarFileComplete(path);
+      if (onDisk && !swapTried && _fileSwapPending.contains(songId)) {
+        swapTried = true;
+        chunkAt ??= elapsed.elapsed;
+        try {
+          if (swap != null && await swap()) return end('complete');
+        } on OperationCancelledException {
+          end('superseded');
+          rethrow;
+        } on Object catch (error) {
+          // The stream still plays: a failed swap never fails the navigation.
+          AppLogger.debug('Sidecar swap before navigation failed: $error');
+        }
+        continue;
+      }
+      if (!active && !onDisk) return end('error');
+      final received = sidecar.activeReceivedBytes ?? 0;
+      if (chunkAt == null && (onDisk || (active && received > 0))) {
+        chunkAt = elapsed.elapsed;
+      }
+      if (chunkAt == null) {
+        if (elapsed.elapsed >= _timeouts.remoteLoad) return end('timeout');
+      } else {
+        final since = elapsed.elapsed - chunkAt;
+        if (since >= desktopRefetchGuard) {
+          final total = sidecar.activeTotalBytes;
+          final rate = sidecar.activeBytesPerSecond;
+          final finishing =
+              active &&
+              total != null &&
+              rate != null &&
+              rate > 0 &&
+              (total - received) / rate <= finishWindow.inSeconds;
+          if (!finishing || since >= desktopRefetchGuard + finishWindow) {
+            return end('answered');
+          }
+        }
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
   }
 
   /// The lock-cache writer behind [source], a follower's leader included.

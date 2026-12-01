@@ -538,6 +538,10 @@ class NavisAudioHandler extends BaseAudioHandler
   // stream and is swapped for the cached file (#685). Not the set above, which
   // follows the current song and the Android lock cache.
   final Set<String> _fileSwapPending = <String>{};
+  // While a navigation's inline sidecar swap runs: the song the player is on.
+  // The published current song is the provisional target, which a reload after
+  // a native timeout in the swap must not follow (the navigation seeks).
+  String? _sidecarSwapPlayingId;
   Timer? _positionPersistTimer;
   late final Future<void> _ready;
   late final Future<void> _startupQueueRestore;
@@ -3004,6 +3008,7 @@ class NavisAudioHandler extends BaseAudioHandler
       'replayGainBoost': _replayGainBoostStatus,
       'replayGainLoudness': _readRuntimeSettings().replayGainLoudness.name,
       'replayGainLimiter': replayGainLimiterSupported,
+      'proxy': _proxyStatus(),
       // Native order as the player holds it, for parity checks against the
       // logical queue (limited so large queues stay cheap to report).
       'native': <String, Object?>{
@@ -3440,6 +3445,19 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   Set<String> get debugFileSwapPending => _fileSwapPending;
 
+  /// Publishes queue entry [index] as the current media item, as a premature
+  /// departure to the old song does.
+  @visibleForTesting
+  void debugRepublishQueueItem(int index) =>
+      _setCurrentMediaItem(_queueItems[index]);
+
+  @visibleForTesting
+  int get debugTransportGeneration => _transportGeneration;
+
+  /// `transportGeneration:songId` keys whose first-byte allowance is spent.
+  @visibleForTesting
+  Set<String> get debugFirstByteAllowanceUsed => _firstByteAllowanceUsed;
+
   /// The cross-fade deck, when cross-fade is on.
   @visibleForTesting
   AudioPlayer? get debugInactiveDeck => _crossfadePlayer;
@@ -3601,6 +3619,12 @@ class NavisAudioHandler extends BaseAudioHandler
     return pause();
   }
 
+  Map<String, Object?> _proxyStatus() {
+    // ignore: invalid_use_of_visible_for_testing_member, reason: read-only #527 status.
+    final state = _player.debugProxyState;
+    return {'running': state.running, 'port': state.port};
+  }
+
   @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) {
     if (diagnosticsBuildEnabled &&
@@ -3612,6 +3636,15 @@ class NavisAudioHandler extends BaseAudioHandler
         // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
         _player.debugAudioFocusDenialsRemaining = 3;
         return Future<void>.value();
+      }
+      if (name == 'navisDiagnosticsCloseProxy' ||
+          name == 'navisDiagnosticsCloseProxyNotified') {
+        // Harness only (#527): force-close the loopback proxy socket, silently
+        // or with `running` cleared so the rebind path can run.
+        // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
+        return _player.debugKillProxy(
+          notified: name == 'navisDiagnosticsCloseProxyNotified',
+        );
       }
       if (name == 'navisDiagnosticsRawSeekBack') {
         // Harness only: a raw player seek that bypasses seek(), so the
