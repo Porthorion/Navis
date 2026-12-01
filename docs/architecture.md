@@ -579,7 +579,9 @@ defines the server: its unauthenticated envelope's `type`, `serverVersion` and
 Octo-Fiesta, its envelope `version` and `error` code and message instead, the
 weak fingerprint; it tells software families apart, not a spoofer) are stored as `serverFingerprint` inside the server row's
 `capabilities` JSON (no schema column) and refreshed on every successful probe
-of the primary address. The other address gets credentials only when its
+of the primary address. Once per session the startup sync also re-reads the
+OpenSubsonic extensions and replaces only the stored `extensions` key (an
+empty or failed answer keeps what is stored). The other address gets credentials only when its
 unauthenticated envelope equals that fingerprint on every field; a
 mismatch, or no stored fingerprint, makes it unreachable for the check (the
 safe direction: stay on or fall back to the primary). Settings shows the
