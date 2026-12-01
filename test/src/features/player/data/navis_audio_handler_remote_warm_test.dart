@@ -2914,6 +2914,110 @@ void main() {
       expect(handler.debugFileSwapPending, isEmpty);
     });
 
+    test(
+      'an aborted queue replacement keeps the pending swaps (#692)',
+      () async {
+        await setUpDesktop();
+        await finishSidecarOf('song-0');
+        probe.blockedSongId = 'song-1';
+        probe.failure = StateError('unavailable');
+        await finishSidecarOf('song-1');
+        await settleQueue(handler);
+        expect(handler.debugFileSwapPending, contains('song-1'));
+        probe.blockedSongId = 'song-0';
+        probe.failure = null;
+        probe.entered = Completer<void>();
+        probe.release = Completer<void>();
+        final replace = handler
+            .replaceQueueWithData(queueRows, startIndex: 0)
+            .then<void>((_) {}, onError: (Object _) {});
+        await probe.entered!.future;
+        await handler.stop();
+        probe.release!.complete();
+        await replace;
+        await settleQueue(handler);
+        expect(handler.debugFileSwapPending, contains('song-1'));
+        probe.blockedSongId = null;
+        await handler.skipToNext();
+        await handler.skipToNext();
+        await settleQueue(handler);
+        await until(() => isFile(1), reason: 'pending swap survived');
+        expectNoStreamTraffic();
+      },
+    );
+
+    test('a crossfade handoff during the repair insert rolls the twin back '
+        'on the old deck (#692)', () async {
+      await setUpDesktop(crossfade: true);
+      final first = handler.debugInactiveDeck! as ControllableAudioPlayer;
+      await handler.debugStartCrossfade();
+      await until(() => first.playing, reason: 'incoming deck started');
+      await handler.debugCompleteCrossfade();
+      await settleQueue(handler);
+      final old = handler.debugActivePlayer as ControllableAudioPlayer;
+      for (var i = 0; i < 4; i++) {
+        if (sidecar.downloadUri!.queryParameters['id'] == 'song-2') break;
+        await sidecar.finish();
+        await pumpEventQueue();
+      }
+      await settleQueue(handler);
+      final queueLength = handler.queue.value.length;
+      final gate = Completer<void>();
+      old.insertGate = gate;
+      old.insertEntered = Completer<void>();
+      await sidecar.finish();
+      await old.insertEntered!.future;
+      final incoming = handler.debugInactiveDeck! as ControllableAudioPlayer;
+      await handler.debugStartCrossfade();
+      await until(() => incoming.playing, reason: 'incoming deck started');
+      await handler.debugCompleteCrossfade();
+      expect(identical(handler.debugActivePlayer, old), isFalse);
+      final lengthBefore = incoming.sequence.length;
+      gate.complete();
+      await settleQueue(handler);
+      expect(incoming.sequence.length, lengthBefore);
+      expect(old.sequence.length, lengthBefore);
+      expect(handler.queue.value.length, queueLength);
+      expect(handler.debugFileSwapPending, contains('song-2'));
+    });
+
+    test('the previous song is protected from eviction (#692)', () async {
+      await setUpDesktop();
+      await handler.skipToNext();
+      await handler.skipToNext();
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-2');
+      expect(handler.rollingCacheProtectedSongIds, {
+        'song-1',
+        'song-2',
+        'song-3',
+      });
+    });
+
+    test('a queued file entry whose file was deleted still plays on Next '
+        '(#692)', () async {
+      await setUpDesktop();
+      await finishSidecarOf('song-0');
+      await finishSidecarOf('song-1');
+      await settleQueue(handler);
+      expect(isFile(1), isTrue);
+      final source = player.sequence[1] as UriAudioSource;
+      File.fromUri(source.uri).deleteSync();
+      await handler.skipToNext();
+      await settleQueue(handler);
+      expect(handler.snapshot.currentSongId, 'song-1');
+      expect(handler.snapshot.playing, isTrue);
+      final now = player.sequence[player.currentIndex!];
+      expect(navisNativeSourceSongId(now), 'song-1');
+      expect(
+        now is UriAudioSource &&
+            now.uri.scheme == 'file' &&
+            File.fromUri(now.uri).existsSync(),
+        isFalse,
+        reason: 'a missing file must not be the source the player opened',
+      );
+    });
+
     test('Android lock-cache completion makes no queue edit', () async {
       final directory = await Directory.systemTemp.createTemp('navis-lock-');
       addTearDown(() => directory.delete(recursive: true));

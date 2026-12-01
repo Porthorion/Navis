@@ -1391,8 +1391,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final clampedIndex = startIndex.clamp(0, songs.length - 1);
     final startSong = songs[clampedIndex];
     _checkQueueWorkCurrent(token, generation);
-    // The rebuilt queue holds fresh sources: no old swap applies to it (#685).
-    _fileSwapPending.clear();
     _isLoading = true;
     _loadingSongId = startSong.id;
     _setQueueReplacementMetadataAnchor(
@@ -1564,6 +1562,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
       }
     }
     _checkQueueWorkCurrent(token, generation);
+    // The old queue is torn down only now: an aborted replacement keeps its
+    // pending swaps (#692). The rebuilt queue holds fresh sources (#685).
+    _fileSwapPending.clear();
     // Native index 0 must resolve to the selected occurrence as soon as
     // setAudioSources starts emitting events, including single-song loads.
     _restoredQueueIndex = null;
