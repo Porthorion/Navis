@@ -538,6 +538,10 @@ class NavisAudioHandler extends BaseAudioHandler
   // stream and is swapped for the cached file (#685). Not the set above, which
   // follows the current song and the Android lock cache.
   final Set<String> _fileSwapPending = <String>{};
+  // While a navigation's inline sidecar swap runs: the song the player is on.
+  // The published current song is the provisional target, which a reload after
+  // a native timeout in the swap must not follow (the navigation seeks).
+  String? _sidecarSwapPlayingId;
   Timer? _positionPersistTimer;
   late final Future<void> _ready;
   late final Future<void> _startupQueueRestore;
@@ -3439,6 +3443,15 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Songs whose finished sidecar file still waits to replace the stream.
   @visibleForTesting
   Set<String> get debugFileSwapPending => _fileSwapPending;
+
+  /// Publishes queue entry [index] as the current media item, as a premature
+  /// departure to the old song does.
+  @visibleForTesting
+  void debugRepublishQueueItem(int index) =>
+      _setCurrentMediaItem(_queueItems[index]);
+
+  @visibleForTesting
+  int get debugTransportGeneration => _transportGeneration;
 
   /// `transportGeneration:songId` keys whose first-byte allowance is spent.
   @visibleForTesting

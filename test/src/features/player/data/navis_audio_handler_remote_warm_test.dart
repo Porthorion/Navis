@@ -3073,6 +3073,9 @@ void main() {
       int startIndex = 0,
       Duration remoteLoad = const Duration(milliseconds: 1500),
       NavisPlaybackTimeouts? timeouts,
+      Set<String> plain = const {},
+      Set<String> bridged = const {},
+      Set<String>? hungLoadSongs,
     }) async {
       sidecar = BridgeSidecar();
       final previous = desktopRefetchGuard;
@@ -3086,7 +3089,10 @@ void main() {
         sidecar: sidecar,
         startIndex: startIndex,
         timeouts: timeouts ?? NavisPlaybackTimeouts(remoteLoad: remoteLoad),
-        wrapResolver: (base) => probe = SwapProbeResolver(base),
+        hungLoadSongs: hungLoadSongs,
+        wrapResolver: (base) => probe = SwapProbeResolver(base)
+          ..bridge.addAll(bridged)
+          ..plain.addAll(plain),
       );
       await settleQueue(handler);
       if (cold) sidecar.bytes = 0;
@@ -3357,6 +3363,127 @@ void main() {
       expect(handler.snapshot.isLoading, isFalse);
     });
 
+    test('the entry the player is on never waits: a queue tap on the current '
+        'row while its own sidecar runs mutes nothing and seeks at once '
+        '(#692)', () async {
+      await setUpCold(cold: false);
+      await onSidecar('song-0');
+      final seeks = player.seekCalls;
+      final navigation = handler.skipToQueueItem(0);
+      await pumpEventQueue();
+      expect(player.volume, 1.0);
+      final tapped = Stopwatch()..start();
+      await landed(navigation);
+      expect(tapped.elapsed, lessThan(guard));
+      expect(player.seekCalls, seeks + 1);
+      expect(
+        records('remoteWarm').where((e) => e['songId'] == 'song-0'),
+        isEmpty,
+      );
+      expect(handler.snapshot.currentSongId, 'song-0');
+    });
+
+    test('a native timeout inside the inline swap does not reload the queue '
+        'onto the provisional target before the seek (#692)', () async {
+      await setUpCold(
+        hungLoadSongs: {},
+        timeouts: const NavisPlaybackTimeouts(
+          remoteLoad: Duration(milliseconds: 1500),
+          load: Duration(milliseconds: 200),
+          reset: Duration(milliseconds: 200),
+          control: Duration(milliseconds: 200),
+        ),
+      );
+      player.hang.add('insertAudioSources');
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await until(
+        () =>
+            records('recovery')
+                .any((e) => e['decision'] == 'playerOperationTimedOut'),
+        reason: 'the insert timed out',
+      );
+      // The player rebuilt by the timeout is reloaded on the old song; the
+      // navigation's own seek, not a reload, moves it to the target.
+      final active = handler.debugActivePlayer as ControllableAudioPlayer;
+      await until(() => active.sourceLoads == 1, reason: 'queue reload');
+      expect(active.index, 0);
+      expect(active.seekCalls, 0);
+      player.hang.clear();
+      await landed(navigation);
+      expect(active.sourceLoads, 1);
+      expect(active.seekCalls, 1);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('the timeout allowance is marked under the live generation after a '
+        'seek during the wait (#692)', () async {
+      await setUpCold();
+      final before = handler.debugTransportGeneration;
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      unawaited(handler.seek(const Duration(seconds: 5)));
+      await pumpEventQueue(times: 20);
+      final live = handler.debugTransportGeneration;
+      expect(live, greaterThan(before + 1), reason: 'the seek moved it');
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'timeout');
+      expect(handler.debugFirstByteAllowanceUsed, contains('$live:song-1'));
+    });
+
+    test('the old song re-published mid-wait (a premature departure) never '
+        'refills over the target download (#692)', () async {
+      await setUpCold();
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      final starts = sidecar.starts;
+      handler.debugRepublishQueueItem(0);
+      await pumpEventQueue();
+      expect(sidecar.song, 'song-1');
+      expect(sidecar.starts, starts);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(warmEnd('song-1')['outcome'], 'complete');
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
+    test('an old song without a sidecar path, re-published mid-wait, does '
+        'not cancel the target download unless it warms the next song '
+        '(#692)', () async {
+      await setUpCold(plain: {'song-0'});
+      final navigation = handler.playFromIndex(3);
+      await onSidecar('song-3');
+      final starts = sidecar.starts;
+      handler.debugRepublishQueueItem(0);
+      await pumpEventQueue();
+      expect(sidecar.song, 'song-3');
+      expect(sidecar.starts, starts);
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(warmEnd('song-3')['outcome'], 'complete');
+      expect(handler.snapshot.currentSongId, 'song-3');
+    });
+
+    test('a buffering bridge target under the mute never pauses its own '
+        'download (#692)', () async {
+      await setUpCold(bridged: {'song-1'});
+      final navigation = handler.skipToNext();
+      await onSidecar('song-1');
+      player.state = ProcessingState.buffering;
+      handler.debugRepublishQueueItem(1);
+      await pumpEventQueue();
+      expect(sidecar.paused, isFalse);
+      player.state = ProcessingState.ready;
+      sidecar.bytes = 4096;
+      await sidecar.finish();
+      await landed(navigation);
+      expect(handler.snapshot.currentSongId, 'song-1');
+    });
+
     test('crossfade on: the old song reaching its fade point under the mute '
         'starts no fade', () async {
       await setUpCold(crossfade: true);
@@ -3380,6 +3507,12 @@ class SwapProbeResolver extends GatedSourceResolver {
   final calls = <String>[];
   final streamOnly = <String>{};
 
+  /// Ids resolved as a transcode bridge (a stream with a `bridgeFormat`).
+  final bridge = <String>{};
+
+  /// Ids resolved as a stream with no sidecar path (a non-external song).
+  final plain = <String>{};
+
   @override
   Future<ResolvedPlaybackSource> resolveForSong(
     SongsTableData song, {
@@ -3402,6 +3535,27 @@ class SwapProbeResolver extends GatedSourceResolver {
         songId: song.id,
         uri: Uri.parse('https://fixture.invalid/stream?id=${song.id}'),
         metadata: const ResolvedPlaybackMetadata(isTranscoded: false),
+      );
+    }
+    if (resolved.kind == PlaybackSourceKind.directStream &&
+        plain.contains(song.id)) {
+      return ResolvedPlaybackSource.directStream(
+        songId: song.id,
+        uri: resolved.uri,
+        metadata: resolved.metadata,
+      );
+    }
+    if (resolved.kind == PlaybackSourceKind.directStream &&
+        bridge.contains(song.id)) {
+      return ResolvedPlaybackSource.directStream(
+        songId: song.id,
+        uri: resolved.uri,
+        metadata: resolved.metadata,
+        sidecarCacheFilePath: resolved.sidecarCacheFilePath,
+        sidecarStreamUri: resolved.sidecarStreamUri,
+        positionOffset: resolved.positionOffset,
+        bridgeFormat: 'opus',
+        cachedFilePath: resolved.cachedFilePath,
       );
     }
     return resolved;

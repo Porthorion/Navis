@@ -788,7 +788,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // The captured index is the player's, but the Dart queue may already
     // carry the edit (an entry removed ahead of the playing song, which has
     // not happened natively): follow the song that was playing instead.
-    final playingId = _currentMediaItem?.id;
+    // During a navigation's inline swap the published current song is the
+    // provisional target: the player is still on the old song.
+    final playingId = _sidecarSwapPlayingId ?? _currentMediaItem?.id;
     if (playingId != null && _queueItems[current].id != playingId) {
       final moved = <int>[
         for (var i = 0; i < _queueItems.length; i++)
@@ -2105,12 +2107,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
 
   /// Desktop: the sidecar download that makes the cold remote [item] a file:
   /// its song, origin URI and cache path. Null off desktop or without them.
-  /// The navigation mute and the wait both stand on this one predicate.
+  /// The navigation mute and the wait both stand on this one predicate. The
+  /// entry the player is on (Previous restarting it, a tap on its row) is
+  /// never waited on: it needs no swap and plays at once.
   (SongsTableData, Uri, String)? _sidecarWaitFor(MediaItem? item) {
     final path = item?.extras?['sidecarCacheFilePath'] as String?;
     final song = item == null ? null : _sidecarSongsById[item.id];
     final uri = item == null ? null : _sidecarStreamUris[item.id];
     return !_isDesktopRuntime ||
+            item == null ||
+            _queueItems.indexWhere((entry) => identical(entry, item)) ==
+                _player.currentIndex ||
             path == null ||
             path.isEmpty ||
             song == null ||

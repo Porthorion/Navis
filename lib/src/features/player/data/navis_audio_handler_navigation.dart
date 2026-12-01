@@ -367,16 +367,25 @@ extension _NavisNavigation on NavisAudioHandler {
               // stream here, holding the lane (a queued repair would run
               // behind this navigation).
               sidecarSwap: () async {
-                final swapped = await _repairOffsetEntry(target!, token);
-                if (swapped) _afterQueueEdit(context: 'offset entry repair');
-                return swapped;
+                final playing = _player.currentIndex;
+                _sidecarSwapPlayingId = playing == null
+                    ? null
+                    : _queueItems.elementAtOrNull(playing)?.id;
+                try {
+                  final swapped = await _repairOffsetEntry(target!, token);
+                  if (swapped) _afterQueueEdit(context: 'offset entry repair');
+                  return swapped;
+                } finally {
+                  _sidecarSwapPlayingId = null;
+                }
               },
             );
             _checkQueueWorkCurrent(token, generation);
             if (_isDesktopRuntime && outcome != 'skipped') {
-              // The watchdog after a wait that timed out is the short one.
+              // The watchdog after a wait that timed out is the short one. A
+              // seek or pause meanwhile moved the generation: use the live one.
               if (outcome == 'timeout') {
-                _firstByteAllowanceUsed.add('$transportGeneration:$targetId');
+                _firstByteAllowanceUsed.add('$_transportGeneration:$targetId');
               }
               // The swap replaced the entry (or failed half-way): find it.
               final located = _locateQueueTarget(

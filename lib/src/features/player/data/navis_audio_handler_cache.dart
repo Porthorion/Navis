@@ -243,7 +243,7 @@ extension _NavisCache on NavisAudioHandler {
         _player.processingState == ProcessingState.loading ||
         _player.processingState == ProcessingState.buffering;
     if (_currentMediaItem?.extras?['bridgeFormat'] != null &&
-        !_warmMuted &&
+        !(_isDesktopRuntime && _warmMuted) &&
         _requestedPlaying &&
         buffering &&
         _sidecarDownloader.activeSongId == _currentMediaItem?.id) {
@@ -282,11 +282,15 @@ extension _NavisCache on NavisAudioHandler {
         active != null &&
         active != item.id &&
         active == _rollingCacheNextSongId(item.id);
+    // A navigation waits on its target's download: leaving the old song
+    // (re-published as current by a premature departure) never displaces it.
+    final waitedOn =
+        active != null && active != item.id && active == _loadingSongId;
     if (sidecarPath == null ||
         sidecarPath.isEmpty ||
         song == null ||
         streamUri == null) {
-      if (!warmsNext) {
+      if (!warmsNext && !waitedOn) {
         _sidecarChainKey = null;
         unawaited(_sidecarDownloader.cancel());
       }
@@ -305,10 +309,7 @@ extension _NavisCache on NavisAudioHandler {
       }
     } else {
       _completedCacheSongIds.remove(item.id);
-      // A navigation waits on its target's download: leaving the old song
-      // (re-published as current by a premature departure) never refills it
-      // over that one.
-      if (active == null || active == item.id || active != _loadingSongId) {
+      if (!waitedOn) {
         // Refilling the current song cancels its warm without a failure
         // backoff.
         _sidecarChainKey = null;
