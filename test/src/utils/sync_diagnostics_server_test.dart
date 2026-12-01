@@ -3570,6 +3570,24 @@ void main() {
     expect(invalid.statusCode, HttpStatus.badRequest);
   });
 
+  test('recovery fixture accepts the #527 proxy kill actions', () async {
+    final handler = _MockPlaybackHandler();
+    when(() => handler.loadFailureStream)
+        .thenAnswer((_) => const Stream<PlaybackLoadFailure>.empty());
+    final clone = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      handler: handler,
+    );
+    addTearDown(clone.close);
+    for (final action in ['closeProxy', 'closeProxyNotified']) {
+      final result = await clone.post('/v1/playback/recovery-fixture', {
+        'action': action,
+      });
+      // Valid action; the mock handler is not a NavisAudioHandler.
+      expect(result.statusCode, HttpStatus.serviceUnavailable);
+    }
+  });
+
   test(
     'release card control taps a card and reports its page, clone-only',
     () async {

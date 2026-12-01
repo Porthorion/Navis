@@ -2502,7 +2502,12 @@ Never put server credentials in fixture scripts, defines, files or logs.
 
 An authenticated profile clone with a nonempty `NAVIS_APP_ID_SUFFIX` accepts
 `POST /v1/playback/recovery-fixture` with `action: denyFocus` or
-`action: recreateService`. Focus denies the next three activation attempts,
+`action: recreateService`. For the #527 cause proof it also accepts `closeProxy` (closes the just_audio
+loopback proxy's server socket but leaves its running flag set, like a silently reclaimed socket) and
+`closeProxyNotified` (the same, but also clears the flag). Both self-heal: the next load probes the proxy over HTTP
+and rebinds it in place (same port first), so after `closeProxy` the next uncached song plays (#527);
+`GET /v1/playback/status` reports `proxy: {running, port}`. Like the other actions they reach the player only through the clone-mode
+`customAction` gate, so release builds cannot run them. Focus denies the next three activation attempts,
 using the production abandon/retry branch. Service recreation temporarily releases the clone's browser binding and stops
 only its service, then rebinds after Android destroys the old instance. It verifies
 a new service instance and the same Flutter engine. This fixture changes no

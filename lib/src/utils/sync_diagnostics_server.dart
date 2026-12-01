@@ -3435,7 +3435,9 @@ class SyncDiagnosticsServer {
         final action = body['action'];
         if (action != 'denyFocus' &&
             action != 'recreateService' &&
-            action != 'rawSeekBack') {
+            action != 'rawSeekBack' &&
+            action != 'closeProxy' &&
+            action != 'closeProxyNotified') {
           await _respond(request, HttpStatus.badRequest, {
             'error': 'invalid playback recovery fixture',
           });
@@ -3460,6 +3462,8 @@ class SyncDiagnosticsServer {
         }
         await handler.customAction(switch (action) {
           'denyFocus' => 'navisDiagnosticsDenyFocus',
+          'closeProxy' => 'navisDiagnosticsCloseProxy',
+          'closeProxyNotified' => 'navisDiagnosticsCloseProxyNotified',
           _ => 'navisDiagnosticsRecreateService',
         });
         await _respond(request, HttpStatus.ok, {'action': action});

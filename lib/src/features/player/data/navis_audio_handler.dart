@@ -3004,6 +3004,7 @@ class NavisAudioHandler extends BaseAudioHandler
       'replayGainBoost': _replayGainBoostStatus,
       'replayGainLoudness': _readRuntimeSettings().replayGainLoudness.name,
       'replayGainLimiter': replayGainLimiterSupported,
+      'proxy': _proxyStatus(),
       // Native order as the player holds it, for parity checks against the
       // logical queue (limited so large queues stay cheap to report).
       'native': <String, Object?>{
@@ -3601,6 +3602,12 @@ class NavisAudioHandler extends BaseAudioHandler
     return pause();
   }
 
+  Map<String, Object?> _proxyStatus() {
+    // ignore: invalid_use_of_visible_for_testing_member, reason: read-only #527 status.
+    final state = _player.debugProxyState;
+    return {'running': state.running, 'port': state.port};
+  }
+
   @override
   Future<void> customAction(String name, [Map<String, dynamic>? extras]) {
     if (diagnosticsBuildEnabled &&
@@ -3612,6 +3619,15 @@ class NavisAudioHandler extends BaseAudioHandler
         // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
         _player.debugAudioFocusDenialsRemaining = 3;
         return Future<void>.value();
+      }
+      if (name == 'navisDiagnosticsCloseProxy' ||
+          name == 'navisDiagnosticsCloseProxyNotified') {
+        // Harness only (#527): force-close the loopback proxy socket, silently
+        // or with `running` cleared so the rebind path can run.
+        // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
+        return _player.debugKillProxy(
+          notified: name == 'navisDiagnosticsCloseProxyNotified',
+        );
       }
       if (name == 'navisDiagnosticsRawSeekBack') {
         // Harness only: a raw player seek that bypasses seek(), so the
