@@ -2967,7 +2967,16 @@ final permanentArtworkStoreProvider = Provider<PermanentArtworkStore>((ref) {
   );
 });
 
-final downloadServiceProvider = Provider<DownloadService>((ref) {
+/// Wires a [DownloadService] without starting it. The provider adds the
+/// queue listeners and `start()`; the Android background worker uses the
+/// service for the backfill only, so it never processes the download queue.
+DownloadService buildDownloadService(
+  Ref ref, {
+  required SubsonicApiClient? Function() readApiClient,
+  required bool Function() readIsOnline,
+  required bool Function() readIsWifi,
+  bool ownsProgressNotification = true,
+}) {
   final db = ref.watch(navisDatabaseProvider);
   final networkUsageMeter = ref.read(networkUsageMeterProvider);
   final deezerDio = ref.read(externalDioFactoryProvider)(
@@ -2979,12 +2988,12 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
     cacheDao: db.cacheDao,
     downloadQueueDao: db.downloadQueueDao,
     libraryDao: db.libraryDao,
-    readApiClient: () => ref.read(subsonicApiProvider),
+    readApiClient: readApiClient,
     readWifiOnly: () =>
         ref.read(appSettingsProvider).asData?.value.wifiOnlyDownloads ?? false,
-    readIsOnline: () => networkSettled(ref),
-    readIsWifi: () =>
-        isDesktopRuntime || ref.read(networkTypeProvider) == NetworkType.wifi,
+    readIsOnline: readIsOnline,
+    readIsWifi: readIsWifi,
+    ownsProgressNotification: ownsProgressNotification,
     readCustomDownloadFolderEnabled: () =>
         ref.read(customDownloadFolderEnabledProvider),
     readCustomDownloadFolderPath: () =>
@@ -3018,6 +3027,18 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
       await ref.read(relinkExternalCopiesProvider)(ids);
       return db.songIdentityDao.getAliasesFor(ids);
     },
+  );
+  ref.onDispose(() => deezerDio.close(force: true));
+  return service;
+}
+
+final downloadServiceProvider = Provider<DownloadService>((ref) {
+  final service = buildDownloadService(
+    ref,
+    readApiClient: () => ref.read(subsonicApiProvider),
+    readIsOnline: () => networkSettled(ref),
+    readIsWifi: () =>
+        isDesktopRuntime || ref.read(networkTypeProvider) == NetworkType.wifi,
   );
   ref.listen<bool>(useLrclibProvider, (previous, next) {
     if (previous != next) unawaited(service.processQueuedDownloads());
@@ -3075,10 +3096,7 @@ final downloadServiceProvider = Provider<DownloadService>((ref) {
   ref.listen(customDownloadFolderPathProvider, (previous, next) {
     if (previous != next) unawaited(service.refreshDownloadFolder());
   });
-  ref.onDispose(() {
-    deezerDio.close(force: true);
-    unawaited(service.dispose());
-  });
+  ref.onDispose(() => unawaited(service.dispose()));
   return service;
 });
 

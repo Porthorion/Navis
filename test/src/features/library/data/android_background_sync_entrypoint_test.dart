@@ -10,12 +10,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/library/domain/sync_run_contract.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/data/android_background_sync.dart';
 import 'package:navis/src/features/library/data/android_background_sync_entrypoint.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/player/data/scrobble_service.dart';
+import 'package:navis/src/api/subsonic_api_client.dart';
+import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:dio/dio.dart' show CancelToken;
 import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:sqlite3/sqlite3.dart' show OpenMode, sqlite3;
@@ -53,6 +58,50 @@ class _TempPathProvider extends PathProviderPlatform {
 
   @override
   Future<String?> getApplicationDocumentsPath() async => documents.path;
+}
+
+class _CountingApi extends SubsonicApiClient {
+  new()
+    : super(
+        baseUrl: 'https://example.com',
+        authConfig: const SubsonicAuthConfig(
+          username: 'a',
+          password: 'b',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      );
+
+  final sent = <String>[];
+  void Function(String id)? onSend;
+
+  @override
+  Future<void> scrobble(
+    String id, {
+    bool submission = false,
+    DateTime? time,
+    CancelToken? cancelToken,
+  }) async {
+    sent.add(id);
+    onSend?.call(id);
+  }
+}
+
+class _HookedApi extends _CountingApi {
+  new(this._inner, this.hook);
+  final _CountingApi _inner;
+  final Future<void> Function(String id) hook;
+
+  @override
+  Future<void> scrobble(
+    String id, {
+    bool submission = false,
+    DateTime? time,
+    CancelToken? cancelToken,
+  }) async {
+    await _inner.scrobble(id, submission: submission, time: time);
+    await hook(id);
+  }
 }
 
 void main() {
@@ -701,5 +750,509 @@ void main() {
 
     expect(tracker.current.networkType.name, 'offline');
     expect(tracker.current.allowsBackgroundSync, isFalse);
+  });
+
+  test(
+    'the tracker reads the app engine probe and fails safe to alive',
+    () async {
+      var alive = false;
+      var broken = false;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'isAppEngineAlive') return false;
+        if (broken) throw PlatformException(code: 'x');
+        return alive;
+      });
+      final tracker = await BackgroundSyncPolicyTracker.create(
+        readConnectivity: () async => [ConnectivityResult.wifi],
+        connectivityChanges: const Stream.empty(),
+        readNativeMetered: () async => false,
+        backgroundSyncUnmeteredOnly: true,
+        refreshInterval: const Duration(days: 1),
+      );
+      addTearDown(tracker.dispose);
+      expect(tracker.appEngineAlive, isFalse);
+      alive = true;
+      await tracker.refresh();
+      expect(tracker.appEngineAlive, isTrue);
+      alive = false;
+      broken = true;
+      await tracker.refresh();
+      expect(tracker.appEngineAlive, isTrue);
+    },
+  );
+
+  for (final syncFails in [false, true]) {
+    test('queued scrobbles are delivered after a background sync only when '
+        'it succeeded (sync fails: $syncFails)', () async {
+      const connectivityChannel = MethodChannel(
+        'dev.fluttercommunity.plus/connectivity',
+      );
+      messenger
+        ..setMockMethodCallHandler(connectivityChannel, (_) async => ['wifi'])
+        ..setMockStreamHandler(
+          const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
+          MockStreamHandler.inline(onListen: (_, _) {}),
+        )
+        ..setMockMethodCallHandler(
+          const MethodChannel('com.navis.app/network_cost'),
+          (_) async => false,
+        );
+      addTearDown(() {
+        messenger
+          ..setMockMethodCallHandler(connectivityChannel, null)
+          ..setMockStreamHandler(
+            const EventChannel('dev.fluttercommunity.plus/connectivity_status'),
+            null,
+          )
+          ..setMockMethodCallHandler(
+            const MethodChannel('com.navis.app/network_cost'),
+            null,
+          );
+      });
+      final httpOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = httpOverrides);
+
+      final scrobbleRequests = <String>[];
+      final otherRequests = <String>[];
+      final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => httpServer.close(force: true));
+      httpServer.listen((request) async {
+        if (request.uri.path.contains('scrobble')) {
+          scrobbleRequests.add(request.uri.queryParameters['id'] ?? '');
+        } else if (request.uri.path.contains('getLyricsBySongId') ||
+            request.uri.path.contains('stream') ||
+            request.uri.path.contains('download')) {
+          otherRequests.add(request.uri.path.split('/').last);
+        }
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'subsonic-response': {
+              'status': 'ok',
+              'version': '1.16.1',
+              'indexes': {'lastModified': 1767225600000},
+              'albumList2': <String, Object?>{},
+              'starred2': <String, Object?>{},
+              'playlists': <String, Object?>{},
+              'scanStatus': {'scanning': false, 'count': 0},
+            },
+          }),
+        );
+        await request.response.close();
+      });
+      final port = httpServer.port;
+      if (syncFails) await httpServer.close(force: true);
+
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'http://127.0.0.1:$port',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+          isAuthenticated: const Value(true),
+          lastSynced: Value(DateTime.now().subtract(const Duration(days: 1))),
+        ),
+      );
+      final server = (await database.serverDao.getActiveServer())!;
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(server.id),
+          currentGeneration: const Value(1),
+          initialCatalogUsableAt: Value(DateTime.now()),
+          androidBackgroundSyncEnabled: const Value(true),
+        ),
+      );
+      await database.libraryDao.upsertSongs([
+        SongsTableCompanion.insert(id: 'song-1', title: 'Song 1'),
+      ]);
+      // A downloaded song missing lyrics (backfill work) and a queued
+      // download (which the worker must never start). LRCLIB is off so the
+      // backfill only talks to the fixture server.
+      await database
+          .update(database.appSettingsTable)
+          .write(const AppSettingsTableCompanion(useLrclib: Value(false)));
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-1',
+          filePath: '/nonexistent/song-1.mp3',
+          fileSize: 1,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.now(),
+        ),
+      );
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('queued-song'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime.now(),
+        ),
+      );
+      final past = DateTime.now().subtract(const Duration(minutes: 1));
+      await database.scrobbleDao.enqueue(
+        songId: 'song-1',
+        provider: 'subsonic',
+        submission: true,
+        sessionKey: 'k',
+        createdAt: past,
+        nextAttemptAt: past,
+        expiresAt: DateTime.now().add(const Duration(days: 1)),
+      );
+
+      final result = await runAndroidBackgroundSyncForTesting(
+        database: database,
+        credentials: _WorkerCredentialStore(failRead: false, password: 'pw'),
+        profileKey: AndroidBackgroundSyncScheduler.profileKeyFor(
+          ServerConfigModel(
+            url: server.url,
+            username: server.username,
+            password: 'pw',
+            apiVersion: server.apiVersion,
+          ),
+        ),
+      ).timeout(const Duration(seconds: 60));
+
+      final queuedDownload = await database
+          .select(database.downloadQueueTable)
+          .get();
+      expect(queuedDownload.single.status, DownloadStatus.queued);
+      if (syncFails) {
+        expect(result['category'], isNot('succeeded'));
+        expect(scrobbleRequests, isEmpty);
+        expect(otherRequests, isEmpty);
+        expect(
+          await database.select(database.scrobbleQueueTable).get(),
+          hasLength(1),
+        );
+      } else {
+        expect(result['category'], 'succeeded');
+        expect(scrobbleRequests, ['song-1']);
+        // The backfill share looked up the missing lyrics, and nothing else:
+        // no stream or download request, the queued download stays queued.
+        expect(otherRequests, ['getLyricsBySongId.view']);
+        expect(
+          await database.select(database.scrobbleQueueTable).get(),
+          isEmpty,
+        );
+        expect(
+          await database.librarySyncDao.getExecutionLease(server.id),
+          isNull,
+        );
+      }
+    }, skip: !sqliteAvailable);
+  }
+
+  group('post-sync scrobble delivery', () {
+    late NavisDatabase database;
+    late int serverId;
+    late _CountingApi api;
+    late DriftScrobbleService scrobbles;
+    var profileOk = true;
+    var engineAlive = false;
+    var playback = false;
+    var policyOk = true;
+    var cancelled = false;
+    var elapsed = Duration.zero;
+
+    setUp(() async {
+      profileOk = true;
+      engineAlive = false;
+      playback = false;
+      policyOk = true;
+      cancelled = false;
+      elapsed = Duration.zero;
+      database = createTestDatabase();
+      await database.serverDao.saveServer(
+        ServerConfigTableCompanion.insert(
+          url: 'https://example.test',
+          username: 'fixture',
+          apiVersion: '1.16.1',
+        ),
+      );
+      serverId = (await database.serverDao.getActiveServer())!.id;
+      api = _CountingApi();
+      scrobbles = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => api,
+        readScrobbleEnabled: () => true,
+        readReachable: () => true,
+      );
+    });
+    tearDown(() async {
+      await scrobbles.dispose();
+      await database.close();
+    });
+
+    Future<void> enqueue(int count, {bool submission = true}) async {
+      final now = DateTime.now();
+      for (var i = 0; i < count; i++) {
+        final songId = 's$i${submission ? '' : 'np'}';
+        await database.libraryDao.upsertSongs([
+          SongsTableCompanion.insert(id: songId, title: songId),
+        ]);
+        await database.scrobbleDao.enqueue(
+          songId: songId,
+          provider: 'subsonic',
+          submission: submission,
+          sessionKey: 'k$i',
+          createdAt: now.subtract(const Duration(minutes: 1)),
+          nextAttemptAt: now.subtract(const Duration(minutes: 1)),
+          expiresAt: now.add(const Duration(days: 1)),
+        );
+      }
+    }
+
+    Future<void> run({
+      Stream<void>? heartbeatTicks,
+      void Function()? onHeartbeat,
+      Future<void> Function()? backfill,
+      Future<void> Function()? stopBackfill,
+    }) => runBackgroundPostSyncWork(
+      database: database,
+      serverId: serverId,
+      scrobbles: scrobbles,
+      isProfileCurrent: () async => profileOk,
+      appEngineAlive: () => engineAlive,
+      playbackActive: () => playback,
+      policyAllows: () => policyOk,
+      cancelled: () => cancelled,
+      elapsed: () => elapsed,
+      heartbeatTicks: heartbeatTicks,
+      onHeartbeat: onHeartbeat,
+      backfill: backfill,
+      stopBackfill: stopBackfill,
+      backfillStopPoll: const Duration(milliseconds: 5),
+    );
+
+    Future<int> queued() async =>
+        (await database.select(database.scrobbleQueueTable).get()).length;
+
+    test('delivers submissions once, never now-playing rows, and releases '
+        'the lease', () async {
+      await enqueue(3);
+      await enqueue(1, submission: false);
+      await run();
+      expect(api.sent, hasLength(3));
+      expect(await queued(), 1);
+      expect(await database.librarySyncDao.getExecutionLease(serverId), isNull);
+      await run();
+      expect(api.sent, hasLength(3));
+    }, skip: !sqliteAvailable);
+
+    test('more than one pass of rows all deliver', () async {
+      await enqueue(120);
+      await run();
+      expect(api.sent, hasLength(120));
+      expect(await queued(), 0);
+    }, skip: !sqliteAvailable);
+
+    for (final gate in <String, void Function()>{
+      'profile mismatch': () => profileOk = false,
+      'app engine alive': () => engineAlive = true,
+      'active playback': () => playback = true,
+      'policy disallows': () => policyOk = false,
+      'budget exhausted': () =>
+          elapsed = const Duration(minutes: 5, seconds: 45),
+    }.entries) {
+      test('${gate.key} skips everything', () async {
+        await enqueue(2);
+        gate.value();
+        await run();
+        expect(api.sent, isEmpty);
+        expect(await queued(), 2);
+        expect(
+          await database.librarySyncDao.getExecutionLease(serverId),
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    test('a foreground lease held skips delivery', () async {
+      await enqueue(2);
+      await database.librarySyncDao.acquireExecutionLease(
+        serverId: serverId,
+        ownerToken: 'fg',
+        ownerKind: 'foreground',
+        now: DateTime.now(),
+        ttl: const Duration(minutes: 10),
+      );
+      await run();
+      expect(api.sent, isEmpty);
+      expect(
+        (await database.librarySyncDao.getExecutionLease(serverId))?.ownerToken,
+        'fg',
+      );
+    }, skip: !sqliteAvailable);
+
+    test(
+      'deadline reached stops between rows and releases the lease',
+      () async {
+        await enqueue(5);
+        api.onSend = (_) => elapsed = const Duration(minutes: 6);
+        await run();
+        expect(api.sent, hasLength(1));
+        expect(await queued(), 4);
+        expect(
+          await database.librarySyncDao.getExecutionLease(serverId),
+          isNull,
+        );
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('cancel stops between rows', () async {
+      await enqueue(4);
+      api.onSend = (_) => cancelled = true;
+      await run();
+      expect(api.sent, hasLength(1));
+    }, skip: !sqliteAvailable);
+
+    test('a foreground preempting the lease stops delivery', () async {
+      await enqueue(5);
+      final ticks = StreamController<void>();
+      addTearDown(ticks.close);
+      final heartbeatSettled = Completer<void>();
+      // The first row's send lets a foreground take the lease, fires one
+      // heartbeat and waits for its result; no timers involved.
+      final preempting = _HookedApi(api, (id) async {
+        if (api.sent.length != 1) return;
+        await database.librarySyncDao.acquireExecutionLease(
+          serverId: serverId,
+          ownerToken: 'fg',
+          ownerKind: 'foreground',
+          now: DateTime.now(),
+          ttl: const Duration(minutes: 10),
+        );
+        ticks.add(null);
+        await heartbeatSettled.future;
+      });
+      scrobbles = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => preempting,
+        readScrobbleEnabled: () => true,
+        readReachable: () => true,
+      );
+      await run(
+        heartbeatTicks: ticks.stream,
+        onHeartbeat: heartbeatSettled.complete,
+      );
+      expect(api.sent, hasLength(1));
+      expect(
+        (await database.librarySyncDao.getExecutionLease(serverId))?.ownerToken,
+        'fg',
+      );
+    }, skip: !sqliteAvailable);
+
+    group('backfill share', () {
+      test('runs after the scrobbles inside the same lease', () async {
+        await enqueue(2);
+        final order = <String>[];
+        String? leaseDuringBackfill;
+        api.onSend = (_) => order.add('scrobble');
+        await run(
+          backfill: () async {
+            order.add('backfill');
+            leaseDuringBackfill =
+                (await database.librarySyncDao.getExecutionLease(serverId))
+                    ?.ownerKind;
+          },
+          stopBackfill: () async => order.add('stop'),
+        );
+        expect(order, ['scrobble', 'scrobble', 'backfill']);
+        expect(leaseDuringBackfill, 'androidWorker');
+        expect(
+          await database.librarySyncDao.getExecutionLease(serverId),
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('stops at the deadline and releases the lease', () async {
+        final stopped = Completer<void>();
+        final finished = Completer<void>();
+        var stops = 0;
+        final done = run(
+          backfill: () async {
+            elapsed = const Duration(minutes: 6);
+            await stopped.future;
+            finished.complete();
+          },
+          stopBackfill: () async {
+            stops++;
+            stopped.complete();
+          },
+        );
+        await finished.future;
+        await done;
+        expect(stops, 1);
+        expect(
+          await database.librarySyncDao.getExecutionLease(serverId),
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('is skipped when a foreground lease is held', () async {
+        await database.librarySyncDao.acquireExecutionLease(
+          serverId: serverId,
+          ownerToken: 'fg',
+          ownerKind: 'foreground',
+          now: DateTime.now(),
+          ttl: const Duration(minutes: 10),
+        );
+        var ran = false;
+        await run(backfill: () async => ran = true, stopBackfill: () async {});
+        expect(ran, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('is skipped when a gate fails', () async {
+        engineAlive = true;
+        var ran = false;
+        await run(backfill: () async => ran = true, stopBackfill: () async {});
+        expect(ran, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('is skipped when the scrobbles used the budget', () async {
+        await enqueue(1);
+        api.onSend = (_) => elapsed = const Duration(minutes: 5, seconds: 45);
+        var ran = false;
+        await run(backfill: () async => ran = true, stopBackfill: () async {});
+        expect(ran, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test(
+        'an error in the backfill is swallowed and the lease released',
+        () async {
+          await run(
+            backfill: () async => throw StateError('boom'),
+            stopBackfill: () async {},
+          );
+          expect(
+            await database.librarySyncDao.getExecutionLease(serverId),
+            isNull,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
+    });
+
+    test('a pass that makes no progress ends the loop', () async {
+      await enqueue(3);
+      var calls = 0;
+      scrobbles = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        // No api and Subsonic off: every row is released untouched.
+        readApiClient: () {
+          calls++;
+          return null;
+        },
+        readScrobbleEnabled: () => true,
+        readReachable: () => true,
+      );
+      await run().timeout(const Duration(seconds: 10));
+      expect(calls, 1);
+      expect(await queued(), 3);
+    }, skip: !sqliteAvailable);
   });
 }

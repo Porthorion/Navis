@@ -71,6 +71,32 @@ void main() {
       expect(due.single.sessionKey, 'due');
     }, skip: !sqliteAvailable);
 
+    test('tryClaim loses to an earlier claim and to a future row', () async {
+      final now = DateTime.now();
+      for (final key in ['due', 'future']) {
+        await database.scrobbleDao.enqueue(
+          songId: 'song-1',
+          provider: 'subsonic',
+          submission: true,
+          sessionKey: key,
+          createdAt: now,
+          nextAttemptAt: key == 'due'
+              ? now.subtract(const Duration(minutes: 1))
+              : now.add(const Duration(minutes: 10)),
+          expiresAt: now.add(const Duration(hours: 1)),
+        );
+      }
+      final rows = await database.select(database.scrobbleQueueTable).get();
+      final due = rows.firstWhere((row) => row.sessionKey == 'due').id;
+      final future = rows.firstWhere((row) => row.sessionKey == 'future').id;
+      final until = now.add(const Duration(minutes: 2));
+
+      expect(await database.scrobbleDao.tryClaim(due, now, until), isTrue);
+      expect(await database.scrobbleDao.tryClaim(due, now, until), isFalse);
+      expect(await database.scrobbleDao.tryClaim(future, now, until), isFalse);
+      expect(await database.scrobbleDao.getDueEntries(now), isEmpty);
+    }, skip: !sqliteAvailable);
+
     test('reschedule and pruneExpired update queue correctly', () async {
       final now = DateTime.now();
       await database.scrobbleDao.enqueue(

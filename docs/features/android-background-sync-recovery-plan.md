@@ -114,6 +114,30 @@ waiting in a test. [WorkManager integration testing](https://developer.android.c
    only after the acceptance criteria pass. A user force-stop remains an
    explicit platform limitation, not a bug to paper over.
 
+## Android background sync post-sync work (#56, 1.5.3)
+
+Android only; iOS is tracked in #927. After a `succeeded` sync the worker
+(`runBackgroundPostSyncWork`) delivers due scrobble submissions and then runs
+`DownloadService.runBackgroundBackfill()` (lyrics and artwork, #48) inside one
+`androidWorker` execution lease with its own heartbeat.
+
+| Budget | Value |
+| --- | --- |
+| Post-sync deadline | 6 min `Stopwatch` from run start (Kotlin cancels at 8 min); no new row or item starts after it, but one that began just before can wait up to ~100 s (worst single call) during `stopAndWait`, so the run ends by about 7:40 |
+| Phase skipped when | less than 30 s of budget left |
+| Lease TTL / heartbeat | 10 min / 1 min |
+
+Gates, in order (any failure skips everything): active profile key unchanged,
+app engine not alive (`isAppEngineAlive` probe), no active playback, policy
+allows background sync, lease acquired. `shouldStop` also covers deadline,
+cancel, lost lease and the same probes; a 1 s poll calls the service's
+`stopAndWait()` once it turns true. The worker service is built with
+`buildDownloadService` and never `start()`ed, so no download queue processing
+or folder recovery happens. Backfill additionally honours the Wi-Fi-only
+downloads setting. Artwork pruning inside the backfill works from the worker's
+own store index; app-side downloads cannot run concurrently because the app
+engine gate stops the worker first.
+
 ## Product contract
 
 | Situation | Required behavior |
