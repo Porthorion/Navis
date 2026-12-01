@@ -572,6 +572,138 @@ void main() {
       skip: !sqliteAvailable,
     );
 
+    DriftScrobbleService newService([
+      _FakeSubsonicApiClient? api,
+      bool Function()? enabled,
+    ]) => DriftScrobbleService(
+      dao: database.scrobbleDao,
+      readApiClient: () => api ?? apiClient,
+      readScrobbleEnabled: enabled ?? () => scrobbleEnabled,
+      readReachable: () => reachable,
+      now: () => now,
+    );
+
+    Future<List<ScrobbleQueueTableData>> queueRows() =>
+        database.select(database.scrobbleQueueTable).get();
+
+    test(
+      'two services on one database deliver each due scrobble once',
+      () async {
+        final first = newService();
+        final second = newService();
+        await first.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        await first.enqueueSubmission(songId: 'song-2', sessionKey: 'b');
+        apiClient.gate = Completer<void>();
+
+        final flushes = [first.flushDue(), second.flushDue()];
+        await pumpEventQueue();
+        apiClient.gate!.complete();
+        await Future.wait(flushes);
+
+        expect(apiClient.calls.map((call) => call.songId).toList()..sort(), [
+          'song-1',
+          'song-2',
+        ]);
+        expect(await queueRows(), isEmpty);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a delivery error keeps the row queued and unclaimed for the next pass',
+      () async {
+        final service = newService();
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        apiClient.nextError = Exception('offline');
+        await service.flushDue();
+
+        final row = (await queueRows()).single;
+        expect(row.attempts, 1);
+        expect(
+          row.nextAttemptAt.isAtSameMomentAs(
+            now.add(const Duration(seconds: 15)),
+          ),
+          isTrue,
+        );
+
+        apiClient.nextError = null;
+        now = now.add(const Duration(seconds: 15));
+        await service.flushDue();
+        expect(apiClient.calls.length, 2);
+        expect(await queueRows(), isEmpty);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a skipped delivery releases its claim without touching attempts',
+      () async {
+        final service = DriftScrobbleService(
+          dao: database.scrobbleDao,
+          readApiClient: () => null,
+          readScrobbleEnabled: () => true,
+          readReachable: () => true,
+          now: () => now,
+        );
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        await service.flushDue();
+
+        final row = (await queueRows()).single;
+        expect(row.attempts, 0);
+        expect(row.nextAttemptAt.isAtSameMomentAs(now), isTrue);
+        expect(await database.scrobbleDao.getDueEntries(now), hasLength(1));
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('submissionsOnly never sends now-playing rows', () async {
+      final service = newService();
+      await service.enqueueNowPlaying(songId: 'song-1', sessionKey: 'a');
+      await service.enqueueSubmission(songId: 'song-2', sessionKey: 'a');
+      await service.flushDue(submissionsOnly: true);
+
+      expect(apiClient.calls.map((call) => call.songId), ['song-2']);
+      final left = (await queueRows()).single;
+      expect(left.submission, isFalse);
+      expect(left.attempts, 0);
+    }, skip: !sqliteAvailable);
+
+    test('shouldStop halts between rows', () async {
+      final service = newService();
+      await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+      await service.enqueueSubmission(songId: 'song-2', sessionKey: 'a');
+      await service.flushDue(shouldStop: () => apiClient.calls.isNotEmpty);
+
+      expect(apiClient.calls.length, 1);
+      final left = (await queueRows()).single;
+      expect(left.attempts, 0);
+      expect(left.nextAttemptAt.isAtSameMomentAs(now), isTrue);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'a stale claim becomes deliverable again after the claim window',
+      () async {
+        final service = newService();
+        await service.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        final id = (await queueRows()).single.id;
+        // A crashed claimer left the row claimed.
+        await database.scrobbleDao.tryClaim(
+          id,
+          now,
+          now.add(DriftScrobbleService.claimDuration),
+        );
+
+        await service.flushDue();
+        expect(apiClient.calls, isEmpty);
+
+        now = now.add(DriftScrobbleService.claimDuration);
+        await service.flushDue();
+        expect(apiClient.calls.length, 1);
+        expect(await queueRows(), isEmpty);
+      },
+      skip: !sqliteAvailable,
+    );
+
     test('enqueueSubmission records Subsonic and ListenBrainz providers independently', () async {
       final service = DriftScrobbleService(
         dao: database.scrobbleDao,
