@@ -43,16 +43,35 @@ class ScrobbleDao extends DatabaseAccessor<NavisDatabase>
   Future<List<ScrobbleQueueTableData>> getDueEntries(
     DateTime now, {
     int limit = 50,
+    bool submissionsOnly = false,
   }) {
     final query = select(scrobbleQueueTable)
       ..where(
         (table) =>
             table.nextAttemptAt.isSmallerOrEqualValue(now) &
-            table.expiresAt.isBiggerThanValue(now),
+            table.expiresAt.isBiggerThanValue(now) &
+            (submissionsOnly
+                ? table.submission.equals(true)
+                : const Constant(true)),
       )
       ..orderBy([(table) => OrderingTerm.asc(table.nextAttemptAt)])
       ..limit(limit);
     return query.get();
+  }
+
+  /// Atomically takes a due row for delivery by pushing its `nextAttemptAt`
+  /// to [until]. Returns false when another flusher (this or the background
+  /// engine) already claimed it or it is no longer due. A claimer that
+  /// crashes leaves the row due again once [until] passes.
+  Future<bool> tryClaim(int id, DateTime now, DateTime until) async {
+    final claimed =
+        await (update(scrobbleQueueTable)..where(
+              (table) =>
+                  table.id.equals(id) &
+                  table.nextAttemptAt.isSmallerOrEqualValue(now),
+            ))
+            .write(ScrobbleQueueTableCompanion(nextAttemptAt: Value(until)));
+    return claimed == 1;
   }
 
   Future<void> markDelivered(int id) {

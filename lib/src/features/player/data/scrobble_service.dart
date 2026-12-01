@@ -223,8 +223,19 @@ class DriftScrobbleService implements ScrobbleService {
     }
   }
 
+  /// How long a flusher owns a row it is delivering. The worst single Subsonic
+  /// scrobble is about 45 s (connect + receive timeouts; scrobbles are not
+  /// retried), so this must stay above that: raising the API timeouts, or
+  /// adding scrobbles to the retry whitelist, means raising it too.
+  static const Duration claimDuration = Duration(minutes: 2);
+
+  /// [shouldStop] is checked before each row. [submissionsOnly] leaves
+  /// now-playing rows untouched (the background engine never sends stale ones).
   @override
-  Future<void> flushDue() async {
+  Future<void> flushDue({
+    bool Function()? shouldStop,
+    bool submissionsOnly = false,
+  }) async {
     if (_isDispatching) {
       return;
     }
@@ -246,19 +257,45 @@ class DriftScrobbleService implements ScrobbleService {
 
       final now = _now();
       await _dao.pruneExpired(now);
-      final events = await _dao.getDueEntries(now);
+      final events = await _dao.getDueEntries(
+        now,
+        submissionsOnly: submissionsOnly,
+      );
 
       if (events.isNotEmpty) {
         AppLogger.debug('Scrobble flush: ${events.length} due event(s)');
       }
 
+      Future<void> release(ScrobbleQueueTableData event) => _dao.reschedule(
+        id: event.id,
+        attempts: event.attempts,
+        nextAttemptAt: event.nextAttemptAt,
+        lastError: event.lastError,
+      );
+
       for (final event in events) {
+        if (shouldStop?.call() ?? false) {
+          break;
+        }
+        // Fresh clock per row: a long pass must not claim with a stale `now`
+        // whose claim has already expired for another engine.
+        final claimedAt = _now();
+        if (!await _dao.tryClaim(
+          event.id,
+          claimedAt,
+          claimedAt.add(claimDuration),
+        )) {
+          continue;
+        }
         try {
           if (await _dispatchEvent(event, api)) {
             await _dao.markDelivered(event.id);
+          } else {
+            await release(event);
           }
         } on ListenBrainzRateLimitedException catch (error) {
           _listenBrainzBlockedUntil = error.retryAt;
+          await release(event);
         } on ListenBrainzInvalidTokenException catch (_) {
           _onListenBrainzInvalidToken?.call();
           await _dao.markDelivered(event.id);
@@ -269,7 +306,7 @@ class DriftScrobbleService implements ScrobbleService {
           await _dao.markDelivered(event.id);
         } on Object catch (error) {
           final attempts = event.attempts + 1;
-          final nextAttemptAt = now.add(_retryDelay(attempts));
+          final nextAttemptAt = _now().add(_retryDelay(attempts));
           if (!event.expiresAt.isAfter(nextAttemptAt)) {
             await _dao.markDelivered(event.id);
             continue;
