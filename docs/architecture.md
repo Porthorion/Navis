@@ -625,9 +625,8 @@ row with `ScrobbleDao.tryClaim` (`next_attempt_at` compare-and-set, 2 minutes,
 taken with a fresh clock per row) so the worker engine and the app engine never
 claim a row at the same time; a `false` dispatch releases the claim. Delivery
 is at-least-once: a row can still be sent twice if the process dies after the
-server accepted it and before `markDelivered`, if `markDelivered` hits a busy
-timeout, or if the retry interceptor repeats a request the server already
-accepted. iOS has no equivalent yet (#927).
+server accepted it and before `markDelivered`, or if `markDelivered` hits a busy
+timeout (scrobble requests are not retried). iOS has no equivalent yet (#927).
 
 #### Retired Listen Together Feature
 

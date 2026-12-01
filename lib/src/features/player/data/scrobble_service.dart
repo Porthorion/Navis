@@ -224,8 +224,9 @@ class DriftScrobbleService implements ScrobbleService {
   }
 
   /// How long a flusher owns a row it is delivering. The worst single Subsonic
-  /// scrobble is about 100 s (timeouts + one retry + its delay), so this must
-  /// stay above that: raising the API timeouts or retries means raising it too.
+  /// scrobble is about 45 s (connect + receive timeouts; scrobbles are not
+  /// retried), so this must stay above that: raising the API timeouts, or
+  /// adding scrobbles to the retry whitelist, means raising it too.
   static const Duration claimDuration = Duration(minutes: 2);
 
   /// [shouldStop] is checked before each row. [submissionsOnly] leaves
