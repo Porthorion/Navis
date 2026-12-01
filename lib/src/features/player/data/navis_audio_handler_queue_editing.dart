@@ -697,6 +697,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
     final deck = _crossfadePlayer;
     final deckInSync =
         deck != null && deck.sequence.length == _queueItems.length;
+    final player = _player;
     final inserted = await _applyMaterialisedInsert(
       prepared,
       at: at + 1,
@@ -704,6 +705,21 @@ extension _NavisQueueEditing on NavisAudioHandler {
       mirrorDeck: false,
     );
     if (inserted.isEmpty) return false;
+    if (!identical(_player, player)) {
+      // A crossfade handed off during the insert: the twin sits on the deck
+      // that just went idle, and the current one is not touched (#692).
+      _queueItems.removeAt(at + 1);
+      await _runTimedPlayerOperation(
+        generation: _activeLoadGeneration,
+        operation: 'remove queue item inactive',
+        action: () => player.removeAudioSourceAt(at + 1),
+        songId: item.id,
+        timeout: _playerResetTimeout,
+        cancelAfterSuccess: false,
+        reloadQueueOnTimeout: true,
+      );
+      return false;
+    }
     // The player may have advanced onto the old entry while the twin was
     // inserted: keep that source and drop the twin; the discontinuity reopen
     // restarts it from 0.
