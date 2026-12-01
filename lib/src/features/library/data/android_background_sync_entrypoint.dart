@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:math';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:convert/convert.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -16,12 +18,14 @@ import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/library/data/android_background_sync.dart';
 import 'package:navis/src/features/library/data/library_sync_execution_bootstrap.dart';
 import 'package:navis/src/features/library/data/library_sync_engine.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/player/data/scrobble_service.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/providers/provider_retry.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -35,6 +39,17 @@ const _backgroundSyncChannel = MethodChannel('com.navis.app/background_sync');
 /// is [NavisDatabase.defaultBusyLimit]), so a long foreground write doesn't
 /// fail the pass. Only the worker waits this long; startup and UI never do.
 const _backgroundSyncBusyLimit = Duration(seconds: 30);
+
+/// Post-sync work (scrobble delivery) must finish by this point of the run,
+/// well inside Kotlin's 8-minute `withTimeout`, leaving time to drain and close.
+const _postSyncDeadline = Duration(minutes: 6);
+
+/// A post-sync phase is skipped when less than this is left of the budget.
+const _postSyncMinBudget = Duration(seconds: 30);
+
+/// Same lease TTL and heartbeat cadence as the sync coordinator.
+const _postSyncLeaseTtl = Duration(minutes: 10);
+const _postSyncLeaseHeartbeat = Duration(minutes: 1);
 
 final _backgroundSyncDatabaseOverride = navisDatabaseProvider.overrideWith((
   ref,
@@ -141,6 +156,101 @@ Future<bool> deferAndroidBackgroundSyncForSetup({
   return true;
 }
 
+/// Delivers due scrobble submissions while the worker holds the execution
+/// lease, within the run's budget. Runs only when every gate passes; a failed
+/// gate skips everything. Uses the lease DAO directly (not the coordinator's
+/// write fence): a fenced `markDelivered` failing after a sent scrobble would
+/// duplicate it.
+@visibleForTesting
+Future<void> runBackgroundPostSyncWork({
+  required NavisDatabase database,
+  required int serverId,
+  required DriftScrobbleService scrobbles,
+  required Future<bool> Function() isProfileCurrent,
+  required bool Function() appEngineAlive,
+  required bool Function() playbackActive,
+  required bool Function() policyAllows,
+  required bool Function() cancelled,
+  required Duration Function() elapsed,
+  Duration deadline = _postSyncDeadline,
+  Duration leaseTtl = _postSyncLeaseTtl,
+  Duration heartbeatInterval = _postSyncLeaseHeartbeat,
+}) async {
+  if (!await isProfileCurrent()) return;
+  if (appEngineAlive() || playbackActive() || !policyAllows()) return;
+  if (deadline - elapsed() < _postSyncMinBudget) return;
+
+  final dao = database.librarySyncDao;
+  final token = hex.encode(
+    List<int>.generate(24, (_) => Random.secure().nextInt(256)),
+  );
+  try {
+    if (!await dao.acquireExecutionLease(
+      serverId: serverId,
+      ownerToken: token,
+      ownerKind: 'androidWorker',
+      now: DateTime.now(),
+      ttl: leaseTtl,
+    )) {
+      return;
+    }
+  } on Object {
+    return; // Lock timeout or failure: someone else is busy; try next run.
+  }
+  var leaseLost = false;
+  final heartbeat = Timer.periodic(heartbeatInterval, (_) {
+    unawaited(
+      dao
+          .heartbeatExecutionLease(
+            serverId: serverId,
+            ownerToken: token,
+            now: DateTime.now(),
+            ttl: leaseTtl,
+          )
+          // A busy writer lock says nothing about ownership; keep going.
+          .catchError(isDatabaseLockTimeout)
+          .then((owned) {
+            if (!owned) leaseLost = true;
+          }),
+    );
+  });
+  bool shouldStop() =>
+      leaseLost ||
+      cancelled() ||
+      elapsed() >= deadline ||
+      appEngineAlive() ||
+      playbackActive() ||
+      !policyAllows();
+  try {
+    Future<Set<int>> due() async => {
+      for (final row in await database.scrobbleDao.getDueEntries(
+        DateTime.now(),
+        submissionsOnly: true,
+      ))
+        row.id,
+    };
+    // flushDue handles at most 50 rows per pass. Rows a rate limit skips stay
+    // due, so a pass that changes nothing ends the loop.
+    while (!shouldStop()) {
+      final before = await due();
+      if (before.isEmpty) break;
+      await scrobbles.flushDue(shouldStop: shouldStop, submissionsOnly: true);
+      final after = await due();
+      if (after.isEmpty ||
+          (after.length == before.length && after.containsAll(before))) {
+        break;
+      }
+    }
+  } finally {
+    heartbeat.cancel();
+    try {
+      await dao.releaseExecutionLease(serverId: serverId, ownerToken: token);
+    } on Object {
+      // The TTL expires an unreleased lease.
+    }
+  }
+}
+
 class _HeadlessBackgroundSyncRunner {
   Future<Map<String, Object?>>? _running;
   AdaptiveLibrarySyncCoordinator? _coordinator;
@@ -151,7 +261,10 @@ class _HeadlessBackgroundSyncRunner {
     });
   }
 
+  bool _cancelled = false;
+
   Future<void> cancel() async {
+    _cancelled = true;
     final coordinator = _coordinator;
     if (coordinator != null) {
       await coordinator.cancelAndWait();
@@ -163,6 +276,8 @@ class _HeadlessBackgroundSyncRunner {
     NavisDatabase? databaseOverride,
     SecureCredentialStore? credentialsOverride,
   }) async {
+    _cancelled = false;
+    final budget = Stopwatch()..start();
     final container = ProviderContainer(
       retry: navisProviderRetry,
       overrides: [
@@ -332,13 +447,25 @@ class _HeadlessBackgroundSyncRunner {
       final state = await coordinator.requestSync(
         const LibrarySyncRequest.automatic(origin: SyncRunOrigin.androidWorker),
       );
-      return await finish(
-        backgroundSyncCategoryFor(
-          state,
-          hasActivePlayback: tracker.hasActivePlayback,
-        ),
-        state: state,
+      final category = backgroundSyncCategoryFor(
+        state,
+        hasActivePlayback: tracker.hasActivePlayback,
       );
+      final result = await finish(category, state: state);
+      // The sync status is already recorded; post-sync work never changes it.
+      if (category == 'succeeded') {
+        await _runPostSync(
+          container: container,
+          database: database,
+          repository: repository,
+          serverId: config.id!,
+          profileKey: command.profileKey,
+          client: client,
+          tracker: tracker,
+          elapsed: () => budget.elapsed,
+        );
+      }
+      return result;
     } on SyncCancelledException {
       return await finish('stoppedBySystem');
     } on Object {
@@ -349,6 +476,73 @@ class _HeadlessBackgroundSyncRunner {
       await policyTracker?.dispose();
       client?.close(force: true);
       container.dispose();
+    }
+  }
+
+  /// Delivers queued scrobbles after a successful sync. Swallows its errors.
+  Future<void> _runPostSync({
+    required ProviderContainer container,
+    required NavisDatabase database,
+    required ServerConfigRepository repository,
+    required int serverId,
+    required String profileKey,
+    required SubsonicApiClient client,
+    required BackgroundSyncPolicyTracker tracker,
+    required Duration Function() elapsed,
+  }) async {
+    try {
+      final settings = await database.appSettingsDao.getSettings();
+      // Never let flushDue clear the queue because settings were unread.
+      if (settings == null) return;
+      final policy = IntegrationPolicy.resolve(
+        masterEnabled: settings.externalIntegrationsEnabled,
+        disabledJson: settings.disabledIntegrations,
+        useLrclib: settings.useLrclib,
+        updateCheckEnabled: settings.updateCheckEnabled,
+        listenBrainzScrobblingEnabled: settings.listenBrainzScrobblingEnabled,
+        lastFmVerified: false,
+        listenBrainzVerified: settings.listenBrainzTokenValid,
+      );
+      final credentialStore = container.read(
+        externalScrobbleCredentialStoreProvider,
+      );
+      final scrobbles = DriftScrobbleService(
+        dao: database.scrobbleDao,
+        readApiClient: () => client,
+        readScrobbleEnabled: () => settings.scrobbleEnabled,
+        readListenBrainzCredentials: () => readListenBrainzScrobbleCredentials(
+          policy: policy,
+          readToken: credentialStore.readListenBrainzToken,
+        ),
+        onListenBrainzInvalidToken: () {
+          unawaited(
+            database.appSettingsDao.updateListenBrainzScrobblingState(
+              enabled: false,
+              tokenValid: false,
+            ),
+          );
+        },
+        readReachable: () => true,
+      );
+      await runBackgroundPostSyncWork(
+        database: database,
+        serverId: serverId,
+        scrobbles: scrobbles,
+        isProfileCurrent: () async {
+          final active = await repository.getActiveServer();
+          return active != null &&
+              AndroidBackgroundSyncScheduler.profileKeyFor(active) ==
+                  profileKey;
+        },
+        appEngineAlive: () => tracker.appEngineAlive,
+        playbackActive: () => tracker.hasActivePlayback,
+        policyAllows: () => tracker.current.allowsBackgroundSync,
+        cancelled: () => _cancelled,
+        elapsed: elapsed,
+      );
+      await scrobbles.dispose();
+    } on Object {
+      // Post-sync work is best effort; the queue stays for the next run.
     }
   }
 
@@ -377,6 +571,7 @@ class BackgroundSyncPolicyTracker {
   new _({
     required SyncNetworkPolicy initialPolicy,
     required this._hasActivePlayback,
+    required this._appEngineAlive,
     required this._readConnectivity,
     required this._connectivityChanges,
     required this._readNativeMetered,
@@ -393,6 +588,7 @@ class BackgroundSyncPolicyTracker {
   }) async {
     final tracker = BackgroundSyncPolicyTracker._(
       hasActivePlayback: await _readPlaybackActive(),
+      appEngineAlive: await _readAppEngineAlive(),
       initialPolicy: await _resolve(
         readConnectivity: readConnectivity,
         readNativeMetered: readNativeMetered,
@@ -415,6 +611,7 @@ class BackgroundSyncPolicyTracker {
   final Duration _refreshInterval;
   SyncNetworkPolicy _current;
   bool _hasActivePlayback;
+  bool _appEngineAlive;
   StreamSubscription<List<ConnectivityResult>>? _subscription;
   Timer? _refreshTimer;
   Future<void> _pendingRefresh = Future<void>.value();
@@ -423,6 +620,10 @@ class BackgroundSyncPolicyTracker {
 
   bool get hasActivePlayback => _hasActivePlayback;
 
+  /// True while the app's own engine exists (the app is open or its audio
+  /// service is alive); the worker then leaves post-sync work to it.
+  bool get appEngineAlive => _appEngineAlive;
+
   void _start() {
     _subscription = _connectivityChanges.listen((_) => _queueRefresh());
     _refreshTimer = Timer.periodic(_refreshInterval, (_) => _queueRefresh());
@@ -430,6 +631,7 @@ class BackgroundSyncPolicyTracker {
 
   Future<void> refresh() async {
     _hasActivePlayback = await _readPlaybackActive();
+    _appEngineAlive = await _readAppEngineAlive();
     _current = await _resolve(
       readConnectivity: _readConnectivity,
       readNativeMetered: _readNativeMetered,
@@ -451,6 +653,20 @@ class BackgroundSyncPolicyTracker {
     try {
       return await _backgroundSyncChannel.invokeMethod<bool>(
             'isPlaybackActive',
+          ) ??
+          true;
+    } on PlatformException {
+      return true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
+  /// Fails safe: an unreadable probe counts as alive, so the worker skips.
+  static Future<bool> _readAppEngineAlive() async {
+    try {
+      return await _backgroundSyncChannel.invokeMethod<bool>(
+            'isAppEngineAlive',
           ) ??
           true;
     } on PlatformException {

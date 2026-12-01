@@ -17,4 +17,7 @@ class NavisAudioServiceProbeTest {
         assertTrue(NavisAudioServiceProbe.defersSync(false, AudioProcessingState.loading))
         assertTrue(NavisAudioServiceProbe.defersSync(false, AudioProcessingState.buffering))
     }
+    @Test fun appEngineIsNotAliveWithoutACachedEngine() {
+        assertFalse(NavisAudioServiceProbe.appEngineAlive())
+    }
 }

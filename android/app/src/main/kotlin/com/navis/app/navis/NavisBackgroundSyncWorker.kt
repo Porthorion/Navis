@@ -200,6 +200,8 @@ private class FlutterEngineBackgroundSyncSession(
                 result.success(true)
             } else if (call.method == "isPlaybackActive") {
                 result.success(NavisAudioServiceProbe.sessionActive())
+            } else if (call.method == "isAppEngineAlive") {
+                result.success(NavisAudioServiceProbe.appEngineAlive())
             } else {
                 result.notImplemented()
             }
