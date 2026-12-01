@@ -1152,6 +1152,15 @@ class DownloadService {
     return run;
   }
 
+  /// One automatic lyrics and artwork pass for the Android background worker,
+  /// which never calls [start]: no queue, no folder recovery. Respects the
+  /// lyrics miss backoff (unlike [runBackfillNow]); end it with [stopAndWait].
+  Future<void> runBackgroundBackfill() {
+    final run = _runAutomaticBackfillPasses(rearm: true);
+    _trackBackgroundTask(run);
+    return run;
+  }
+
   /// A blocked automatic pass re-arms from the existing queue pump.
   void _pumpBackfills({bool rearm = false}) {
     if (_stopped) return;

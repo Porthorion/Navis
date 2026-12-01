@@ -18,6 +18,7 @@ import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/library/data/adaptive_library_sync_coordinator.dart';
 import 'package:navis/src/features/library/data/android_background_sync.dart';
@@ -156,8 +157,8 @@ Future<bool> deferAndroidBackgroundSyncForSetup({
   return true;
 }
 
-/// Delivers due scrobble submissions while the worker holds the execution
-/// lease, within the run's budget. Runs only when every gate passes; a failed
+/// Delivers due scrobble submissions and then runs [backfill] while the worker
+/// holds one execution lease, within the run's budget. Runs only when every gate passes; a failed
 /// gate skips everything. Uses the lease DAO directly (not the coordinator's
 /// write fence): a fenced `markDelivered` failing after a sent scrobble would
 /// duplicate it.
@@ -175,6 +176,11 @@ Future<void> runBackgroundPostSyncWork({
   Duration deadline = _postSyncDeadline,
   Duration leaseTtl = _postSyncLeaseTtl,
   Duration heartbeatInterval = _postSyncLeaseHeartbeat,
+  Stream<void>? heartbeatTicks,
+  void Function()? onHeartbeat,
+  Future<void> Function()? backfill,
+  Future<void> Function()? stopBackfill,
+  Duration backfillStopPoll = const Duration(seconds: 1),
 }) async {
   if (!await isProfileCurrent()) return;
   if (appEngineAlive() || playbackActive() || !policyAllows()) return;
@@ -198,22 +204,25 @@ Future<void> runBackgroundPostSyncWork({
     return; // Lock timeout or failure: someone else is busy; try next run.
   }
   var leaseLost = false;
-  final heartbeat = Timer.periodic(heartbeatInterval, (_) {
-    unawaited(
-      dao
-          .heartbeatExecutionLease(
-            serverId: serverId,
-            ownerToken: token,
-            now: DateTime.now(),
-            ttl: leaseTtl,
-          )
-          // A busy writer lock says nothing about ownership; keep going.
-          .catchError(isDatabaseLockTimeout)
-          .then((owned) {
-            if (!owned) leaseLost = true;
-          }),
-    );
-  });
+  // [heartbeatTicks] replaces the timer so tests drive heartbeats directly.
+  final heartbeat = (heartbeatTicks ?? Stream.periodic(heartbeatInterval))
+      .listen((_) {
+        unawaited(
+          dao
+              .heartbeatExecutionLease(
+                serverId: serverId,
+                ownerToken: token,
+                now: DateTime.now(),
+                ttl: leaseTtl,
+              )
+              // A busy writer lock says nothing about ownership; keep going.
+              .catchError(isDatabaseLockTimeout)
+              .then((owned) {
+                if (!owned) leaseLost = true;
+                onHeartbeat?.call();
+              }),
+        );
+      });
   bool shouldStop() =>
       leaseLost ||
       cancelled() ||
@@ -241,8 +250,28 @@ Future<void> runBackgroundPostSyncWork({
         break;
       }
     }
+    if (backfill != null &&
+        !shouldStop() &&
+        deadline - elapsed() >= _postSyncMinBudget) {
+      // The service's own stopAndWait is the clean cancel; poll for the stop
+      // condition because no future completes when the lease is lost.
+      Future<void>? stopping;
+      final watch = Timer.periodic(backfillStopPoll, (timer) {
+        if (!shouldStop()) return;
+        timer.cancel();
+        stopping = stopBackfill?.call();
+      });
+      try {
+        await backfill();
+      } on Object {
+        // Best effort; the next run retries.
+      } finally {
+        watch.cancel();
+      }
+      await stopping;
+    }
   } finally {
-    heartbeat.cancel();
+    await heartbeat.cancel();
     try {
       await dao.releaseExecutionLease(serverId: serverId, ownerToken: token);
     } on Object {
@@ -524,23 +553,54 @@ class _HeadlessBackgroundSyncRunner {
         },
         readReachable: () => true,
       );
-      await runBackgroundPostSyncWork(
-        database: database,
-        serverId: serverId,
-        scrobbles: scrobbles,
-        isProfileCurrent: () async {
-          final active = await repository.getActiveServer();
-          return active != null &&
-              AndroidBackgroundSyncScheduler.profileKeyFor(active) ==
-                  profileKey;
-        },
-        appEngineAlive: () => tracker.appEngineAlive,
-        playbackActive: () => tracker.hasActivePlayback,
-        policyAllows: () => tracker.current.allowsBackgroundSync,
-        cancelled: () => _cancelled,
-        elapsed: elapsed,
+      // Backfill-only service: never start()ed, so no queue and no downloads.
+      // The worker's own limiters apply (LRCLIB/Deezer clients per isolate).
+      // Listen first: Riverpod pauses providers nobody listens to.
+      final settingsSubscription = container.listen(
+        appSettingsProvider,
+        (_, _) {},
       );
-      await scrobbles.dispose();
+      try {
+        await container.read(appSettingsProvider.future);
+        final downloads = container.read(
+          Provider<DownloadService>((ref) {
+            final service = buildDownloadService(
+              ref,
+              readApiClient: () => client,
+              // Offline reads as "stop": the backfill ends at its next check.
+              readIsOnline: () =>
+                  !_cancelled &&
+                  !tracker.appEngineAlive &&
+                  !tracker.hasActivePlayback &&
+                  tracker.current.allowsBackgroundSync,
+              readIsWifi: () => tracker.current.networkType == NetworkType.wifi,
+            );
+            ref.onDispose(() => unawaited(service.dispose()));
+            return service;
+          }),
+        );
+        await runBackgroundPostSyncWork(
+          database: database,
+          serverId: serverId,
+          scrobbles: scrobbles,
+          isProfileCurrent: () async {
+            final active = await repository.getActiveServer();
+            return active != null &&
+                AndroidBackgroundSyncScheduler.profileKeyFor(active) ==
+                    profileKey;
+          },
+          appEngineAlive: () => tracker.appEngineAlive,
+          playbackActive: () => tracker.hasActivePlayback,
+          policyAllows: () => tracker.current.allowsBackgroundSync,
+          cancelled: () => _cancelled,
+          elapsed: elapsed,
+          backfill: downloads.runBackgroundBackfill,
+          stopBackfill: downloads.stopAndWait,
+        );
+        await scrobbles.dispose();
+      } finally {
+        settingsSubscription.close();
+      }
     } on Object {
       // Post-sync work is best effort; the queue stays for the next run.
     }

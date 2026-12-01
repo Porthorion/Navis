@@ -287,6 +287,27 @@ void main() {
       expect(external.calls, 1);
     },
   );
+  test('background backfill resolves lyrics without start(), honours the miss '
+      'backoff, and ends after stopAndWait', () async {
+    await seed('song');
+    await seed('backoff');
+    await db.libraryDao.upsertExternalLyricsCache(
+      songId: 'backoff',
+      source: 'serverPlain',
+      plainLyrics: 'retained',
+      failureCount: 1,
+      lastFailedAt: DateTime.now(),
+    );
+    await service.runBackgroundBackfill();
+    // Only the song outside the miss backoff is looked up.
+    expect(external.calls, 1);
+    expect(external.titles, ['Track']);
+    expect(service.currentBackfillProgress.lastResult.lyricsResolved, 1);
+    await service.stopAndWait();
+    final calls = external.calls;
+    await service.runBackgroundBackfill();
+    expect(external.calls, calls);
+  });
   for (final block in ['offline', 'wifi', 'stop']) {
     test('automatic lyrics retry visited failures after $block', () async {
       await seed('one');

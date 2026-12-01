@@ -618,6 +618,13 @@ existing confirmed-offline guard. Dispatch listeners that require `online`
 successful probe to trigger recovery work. Scrobble delivery itself retains
 its device-connectivity/reconciliation gate and durable retry queue.
 
+On Android the background sync worker also delivers due scrobble submissions
+after a successful sync (see "Android background sync post-sync work" in
+`docs/features/android-background-sync-recovery-plan.md`). Delivery claims each
+row with `ScrobbleDao.tryClaim` (`next_attempt_at` compare-and-set, 2 minutes)
+so the worker engine and the app engine never send the same row twice; a
+`false` dispatch releases the claim. iOS has no equivalent yet (#927).
+
 #### Retired Listen Together Feature
 
 Listen Together / Voyage is retired for now. There are no active Listen
@@ -2560,7 +2567,9 @@ server lyrics and all newly fetched edition-aware lyrics survive reopen.
 The schema version is the durable completion marker, so no settings column
 or repeated TTL-based purge is needed. Downloaded audio files are unaffected.
 Downloaded songs whose LRCLIB cache entries were purged are eligible for the
-existing `DownloadService` lyrics backfill on startup; it follows the
+existing `DownloadService` lyrics backfill on startup (and, on Android, in a
+time-boxed share of the background sync worker, which never starts the download
+queue; see the background sync recovery plan); it follows the
 downloads network policy — any connection unless the user restricted
 downloads to Wi-Fi — and refetches through the lyrics resolver when LRCLIB
 lookups are enabled. A pass blocked at startup (no server connection yet,

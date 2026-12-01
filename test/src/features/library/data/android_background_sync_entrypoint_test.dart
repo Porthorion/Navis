@@ -10,6 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/library/domain/sync_run_contract.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/library/data/android_background_sync.dart';
@@ -86,10 +87,10 @@ class _CountingApi extends SubsonicApiClient {
   }
 }
 
-class _SlowApi extends _CountingApi {
-  new(this._inner, this.delay);
+class _HookedApi extends _CountingApi {
+  new(this._inner, this.hook);
   final _CountingApi _inner;
-  final Duration delay;
+  final Future<void> Function(String id) hook;
 
   @override
   Future<void> scrobble(
@@ -99,7 +100,7 @@ class _SlowApi extends _CountingApi {
     CancelToken? cancelToken,
   }) async {
     await _inner.scrobble(id, submission: submission, time: time);
-    await Future<void>.delayed(delay);
+    await hook(id);
   }
 }
 
@@ -813,11 +814,16 @@ void main() {
       addTearDown(() => HttpOverrides.global = httpOverrides);
 
       final scrobbleRequests = <String>[];
+      final otherRequests = <String>[];
       final httpServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => httpServer.close(force: true));
       httpServer.listen((request) async {
         if (request.uri.path.contains('scrobble')) {
           scrobbleRequests.add(request.uri.queryParameters['id'] ?? '');
+        } else if (request.uri.path.contains('getLyricsBySongId') ||
+            request.uri.path.contains('stream') ||
+            request.uri.path.contains('download')) {
+          otherRequests.add(request.uri.path.split('/').last);
         }
         request.response.headers.contentType = ContentType.json;
         request.response.write(
@@ -861,6 +867,30 @@ void main() {
       await database.libraryDao.upsertSongs([
         SongsTableCompanion.insert(id: 'song-1', title: 'Song 1'),
       ]);
+      // A downloaded song missing lyrics (backfill work) and a queued
+      // download (which the worker must never start). LRCLIB is off so the
+      // backfill only talks to the fixture server.
+      await database
+          .update(database.appSettingsTable)
+          .write(const AppSettingsTableCompanion(useLrclib: Value(false)));
+      await database.cacheDao.upsertCachedTrack(
+        CachedTracksTableCompanion.insert(
+          songId: 'song-1',
+          filePath: '/nonexistent/song-1.mp3',
+          fileSize: 1,
+          format: 'mp3',
+          cacheType: CacheType.permanent,
+          downloadStatus: DownloadStatus.complete,
+          lastAccessedAt: DateTime.now(),
+        ),
+      );
+      await database.downloadQueueDao.enqueue(
+        DownloadQueueTableCompanion.insert(
+          songId: const Value('queued-song'),
+          status: DownloadStatus.queued,
+          addedAt: DateTime.now(),
+        ),
+      );
       final past = DateTime.now().subtract(const Duration(minutes: 1));
       await database.scrobbleDao.enqueue(
         songId: 'song-1',
@@ -885,9 +915,14 @@ void main() {
         ),
       ).timeout(const Duration(seconds: 60));
 
+      final queuedDownload = await database
+          .select(database.downloadQueueTable)
+          .get();
+      expect(queuedDownload.single.status, DownloadStatus.queued);
       if (syncFails) {
         expect(result['category'], isNot('succeeded'));
         expect(scrobbleRequests, isEmpty);
+        expect(otherRequests, isEmpty);
         expect(
           await database.select(database.scrobbleQueueTable).get(),
           hasLength(1),
@@ -895,6 +930,9 @@ void main() {
       } else {
         expect(result['category'], 'succeeded');
         expect(scrobbleRequests, ['song-1']);
+        // The backfill share looked up the missing lyrics, and nothing else:
+        // no stream or download request, the queued download stays queued.
+        expect(otherRequests, ['getLyricsBySongId.view']);
         expect(
           await database.select(database.scrobbleQueueTable).get(),
           isEmpty,
@@ -967,19 +1005,27 @@ void main() {
       }
     }
 
-    Future<void> run({Duration heartbeat = const Duration(minutes: 1)}) =>
-        runBackgroundPostSyncWork(
-          database: database,
-          serverId: serverId,
-          scrobbles: scrobbles,
-          isProfileCurrent: () async => profileOk,
-          appEngineAlive: () => engineAlive,
-          playbackActive: () => playback,
-          policyAllows: () => policyOk,
-          cancelled: () => cancelled,
-          elapsed: () => elapsed,
-          heartbeatInterval: heartbeat,
-        );
+    Future<void> run({
+      Stream<void>? heartbeatTicks,
+      void Function()? onHeartbeat,
+      Future<void> Function()? backfill,
+      Future<void> Function()? stopBackfill,
+    }) => runBackgroundPostSyncWork(
+      database: database,
+      serverId: serverId,
+      scrobbles: scrobbles,
+      isProfileCurrent: () async => profileOk,
+      appEngineAlive: () => engineAlive,
+      playbackActive: () => playback,
+      policyAllows: () => policyOk,
+      cancelled: () => cancelled,
+      elapsed: () => elapsed,
+      heartbeatTicks: heartbeatTicks,
+      onHeartbeat: onHeartbeat,
+      backfill: backfill,
+      stopBackfill: stopBackfill,
+      backfillStopPoll: const Duration(milliseconds: 5),
+    );
 
     Future<int> queued() async =>
         (await database.select(database.scrobbleQueueTable).get()).length;
@@ -1066,33 +1112,130 @@ void main() {
 
     test('a foreground preempting the lease stops delivery', () async {
       await enqueue(5);
-      api.onSend = (_) {
+      final ticks = StreamController<void>();
+      addTearDown(ticks.close);
+      final heartbeatSettled = Completer<void>();
+      // The first row's send lets a foreground take the lease, fires one
+      // heartbeat and waits for its result; no timers involved.
+      final preempting = _HookedApi(api, (id) async {
         if (api.sent.length != 1) return;
-        unawaited(
-          database.librarySyncDao.acquireExecutionLease(
-            serverId: serverId,
-            ownerToken: 'fg',
-            ownerKind: 'foreground',
-            now: DateTime.now(),
-            ttl: const Duration(minutes: 10),
-          ),
+        await database.librarySyncDao.acquireExecutionLease(
+          serverId: serverId,
+          ownerToken: 'fg',
+          ownerKind: 'foreground',
+          now: DateTime.now(),
+          ttl: const Duration(minutes: 10),
         );
-      };
-      // Rows stay slow enough for the heartbeat to notice the takeover.
-      final slow = _SlowApi(api, const Duration(milliseconds: 80));
+        ticks.add(null);
+        await heartbeatSettled.future;
+      });
       scrobbles = DriftScrobbleService(
         dao: database.scrobbleDao,
-        readApiClient: () => slow,
+        readApiClient: () => preempting,
         readScrobbleEnabled: () => true,
         readReachable: () => true,
       );
-      await run(heartbeat: const Duration(milliseconds: 20));
-      expect(api.sent.length, lessThan(5));
+      await run(
+        heartbeatTicks: ticks.stream,
+        onHeartbeat: heartbeatSettled.complete,
+      );
+      expect(api.sent, hasLength(1));
       expect(
         (await database.librarySyncDao.getExecutionLease(serverId))?.ownerToken,
         'fg',
       );
     }, skip: !sqliteAvailable);
+
+    group('backfill share', () {
+      test('runs after the scrobbles inside the same lease', () async {
+        await enqueue(2);
+        final order = <String>[];
+        String? leaseDuringBackfill;
+        api.onSend = (_) => order.add('scrobble');
+        await run(
+          backfill: () async {
+            order.add('backfill');
+            leaseDuringBackfill =
+                (await database.librarySyncDao.getExecutionLease(serverId))
+                    ?.ownerKind;
+          },
+          stopBackfill: () async => order.add('stop'),
+        );
+        expect(order, ['scrobble', 'scrobble', 'backfill']);
+        expect(leaseDuringBackfill, 'androidWorker');
+        expect(
+          await database.librarySyncDao.getExecutionLease(serverId),
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('stops at the deadline and releases the lease', () async {
+        final stopped = Completer<void>();
+        final finished = Completer<void>();
+        var stops = 0;
+        final done = run(
+          backfill: () async {
+            elapsed = const Duration(minutes: 6);
+            await stopped.future;
+            finished.complete();
+          },
+          stopBackfill: () async {
+            stops++;
+            stopped.complete();
+          },
+        );
+        await finished.future;
+        await done;
+        expect(stops, 1);
+        expect(
+          await database.librarySyncDao.getExecutionLease(serverId),
+          isNull,
+        );
+      }, skip: !sqliteAvailable);
+
+      test('is skipped when a foreground lease is held', () async {
+        await database.librarySyncDao.acquireExecutionLease(
+          serverId: serverId,
+          ownerToken: 'fg',
+          ownerKind: 'foreground',
+          now: DateTime.now(),
+          ttl: const Duration(minutes: 10),
+        );
+        var ran = false;
+        await run(backfill: () async => ran = true, stopBackfill: () async {});
+        expect(ran, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('is skipped when a gate fails', () async {
+        engineAlive = true;
+        var ran = false;
+        await run(backfill: () async => ran = true, stopBackfill: () async {});
+        expect(ran, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test('is skipped when the scrobbles used the budget', () async {
+        await enqueue(1);
+        api.onSend = (_) => elapsed = const Duration(minutes: 5, seconds: 45);
+        var ran = false;
+        await run(backfill: () async => ran = true, stopBackfill: () async {});
+        expect(ran, isFalse);
+      }, skip: !sqliteAvailable);
+
+      test(
+        'an error in the backfill is swallowed and the lease released',
+        () async {
+          await run(
+            backfill: () async => throw StateError('boom'),
+            stopBackfill: () async {},
+          );
+          expect(
+            await database.librarySyncDao.getExecutionLease(serverId),
+            isNull,
+          );
+        },
+        skip: !sqliteAvailable,
+      );
+    });
 
     test('a pass that makes no progress ends the loop', () async {
       await enqueue(3);
