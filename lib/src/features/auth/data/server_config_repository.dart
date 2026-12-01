@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
+import 'package:navis/src/api/models/server_capabilities.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/daos/server_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -272,6 +273,30 @@ class ServerConfigRepository {
             withStoredServerFingerprint(row.capabilities, fingerprint),
           ),
         ),
+      );
+    });
+  }
+
+  /// Replaces only the `extensions` key of the stored capabilities with
+  /// [fresh] (other keys kept). An empty list never overwrites stored
+  /// extensions: a server that answers without extensions is more likely
+  /// degraded than downgraded, and re-login corrects a real removal.
+  Future<void> refreshCapabilityExtensions(ServerCapabilities fresh) {
+    if (fresh.extensions.isEmpty) return Future.value();
+    return _serverDao.transaction(() async {
+      final row = await _serverDao.getActiveServer();
+      if (row == null) return;
+      var root = <String, dynamic>{};
+      try {
+        final decoded = jsonDecode(row.capabilities ?? '');
+        if (decoded is Map<String, dynamic>) root = decoded;
+      } on FormatException {
+        // Invalid legacy text carries no capability evidence to keep.
+      }
+      root['extensions'] = jsonDecode(jsonEncode(fresh.toJson()))['extensions'];
+      await _serverDao.updateRetainedServer(
+        row.id,
+        ServerConfigTableCompanion(capabilities: Value(jsonEncode(root))),
       );
     });
   }
