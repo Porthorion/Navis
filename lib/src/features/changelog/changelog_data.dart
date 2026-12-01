@@ -201,6 +201,12 @@ const List<ChangelogVersion> changelogs = [
     version: '1.5.3',
     entries: [
       ChangelogEntry(
+        'New Save Recent Logs in Settings > About: save your recent warnings '
+        'and errors as a text file to attach to a bug report. Server '
+        'addresses and passwords are removed, and nothing is sent anywhere',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'Scrobbles and downloaded-song lyrics and covers now catch up in the '
         'background on Android: listens queued while you were offline are sent, '
         'and missing lyrics and covers are filled in, without opening the app',

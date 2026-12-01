@@ -161,7 +161,10 @@ Settings -> About shows the dev build as `X.Y.Z-dev.<build>` (tap copies it); st
 
 Dev-channel builds also record the playback transport trace and offer Settings ->
 About -> Copy Playback Trace and Save Playback Trace (redacted JSON, see
-[development-workflow.md](development-workflow.md)).
+[development-workflow.md](development-workflow.md)). Every channel, stable
+included, has About -> Save Recent Logs (redacted recent warnings and errors as
+text); diagnostics builds return the same text at
+`GET /v1/diagnostics/recent-logs`.
 
 ## iOS Note
 

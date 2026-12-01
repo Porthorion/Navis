@@ -209,7 +209,7 @@
   "privacyDownloadsTitle": "Downloads and Cache",
   "privacyDownloadsBody": "Offline downloads, playback cache, artwork, lyrics, and library metadata are stored on your device so playback and browsing can work without repeatedly fetching the same data. You can clear cache data from Settings.",
   "privacyDiagnosticsTitle": "Diagnostics",
-  "privacyDiagnosticsBody": "Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them.",
+  "privacyDiagnosticsBody": "Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them. Recent warnings and errors stay in memory on this device until you save them.",
   "privacySummary": "Navis does not operate a central account service for your music library. Data is exchanged with your servers and with the online services you leave on in Settings › Integrations.",
   "privacyReadFullPolicy": "Read the Full Privacy Policy",
   "@privacyReadFullPolicy": {
@@ -1290,6 +1290,9 @@
   "aboutSavePlaybackTrace": "Save Playback Trace",
   "aboutSavePlaybackTraceSub": "Save the full trace as a file when copying cuts it short",
   "aboutPlaybackTraceSaved": "Playback trace saved",
+  "aboutSaveRecentLogs": "Save Recent Logs",
+  "aboutSaveRecentLogsSub": "Save recent warnings and errors as a text file for a bug report. Server addresses and credentials are removed.",
+  "aboutRecentLogsSaved": "Recent logs saved",
   "commonLoading": "Loading…",
   "queueTitle": "Queue",
   "queueUnknownTrack": "Unknown track",
