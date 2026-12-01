@@ -2975,6 +2975,7 @@ DownloadService buildDownloadService(
   required SubsonicApiClient? Function() readApiClient,
   required bool Function() readIsOnline,
   required bool Function() readIsWifi,
+  bool ownsProgressNotification = true,
 }) {
   final db = ref.watch(navisDatabaseProvider);
   final networkUsageMeter = ref.read(networkUsageMeterProvider);
@@ -2992,6 +2993,7 @@ DownloadService buildDownloadService(
         ref.read(appSettingsProvider).asData?.value.wifiOnlyDownloads ?? false,
     readIsOnline: readIsOnline,
     readIsWifi: readIsWifi,
+    ownsProgressNotification: ownsProgressNotification,
     readCustomDownloadFolderEnabled: () =>
         ref.read(customDownloadFolderEnabledProvider),
     readCustomDownloadFolderPath: () =>

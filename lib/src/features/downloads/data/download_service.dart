@@ -189,6 +189,7 @@ class DownloadService {
     bool? isIOS,
     this._rejectsCustomFolder = cloneRejectsDownloadFolder,
     this._resolveLibraryIds,
+    this._ownsProgressNotification = true,
   }) : _readIsOnline = readIsOnline ?? (() => true),
        _readFreeBytes = readFreeBytes ?? downloadStorageFreeBytes,
        _cacheDao = cacheDao,
@@ -262,6 +263,10 @@ class DownloadService {
   final Dio? _deezerDio;
   final BaseCacheManager Function() _readCoverArtCacheManager;
   final NetworkUsageReporter? _reportNetworkUsage;
+
+  /// False for the background worker's backfill-only service: it posts no
+  /// progress notification, so stopping it must not clear the app's own.
+  final bool _ownsProgressNotification;
   final Dio _dio;
   final bool _isAndroid;
 
@@ -755,7 +760,9 @@ class DownloadService {
     await _waitForCurrentWorkToStop();
     await _waitForBackgroundTasks();
     await _waitForPendingProgressWrites();
-    await DownloadNotifier.dismissProgress().catchError((_) {});
+    if (_ownsProgressNotification) {
+      await DownloadNotifier.dismissProgress().catchError((_) {});
+    }
   }
 
   void _trackBackgroundTask(Future<void> task) {
@@ -3073,9 +3080,9 @@ class DownloadService {
   Future<bool> _backfillArtworkForDownloadedSongs() async {
     _emitBackfill(phase: BackfillPhase.artwork, done: 0, total: 0);
     try {
+      if (!_backfillReady()) return false;
       final referenced = await _downloadCoverArtIds();
       if (referenced != null) await _artworkStore.prune(referenced);
-      if (!_backfillReady()) return false;
       final api = _readApiClient()!;
       final permanentIds = await _cacheDao.getPermanentlyCachedSongIds();
       final covers = <String, SongsTableData>{};

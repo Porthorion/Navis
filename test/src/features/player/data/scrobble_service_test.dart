@@ -34,6 +34,7 @@ class _FakeSubsonicApiClient extends SubsonicApiClient {
   Exception? nextError;
   Completer<void>? gate;
   Completer<void>? entered;
+  Future<void> Function(int callNumber)? onCall;
 
   @override
   Future<void> scrobble(
@@ -45,6 +46,7 @@ class _FakeSubsonicApiClient extends SubsonicApiClient {
     calls.add((songId: id, submission: submission, time: time));
     entered?.complete();
     await gate?.future;
+    await onCall?.call(calls.length);
     final error = nextError;
     if (error != null) {
       throw error;
@@ -605,6 +607,35 @@ void main() {
           'song-2',
         ]);
         expect(await queueRows(), isEmpty);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a pass longer than the claim does not let another engine re-claim a row',
+      () async {
+        final first = newService();
+        final second = newService();
+        await first.enqueueSubmission(songId: 'song-1', sessionKey: 'a');
+        await first.enqueueSubmission(songId: 'song-2', sessionKey: 'b');
+        final hold = Completer<void>();
+        apiClient.onCall = (n) async {
+          if (n == 1) now = now.add(const Duration(minutes: 3));
+          if (n == 2) await hold.future;
+        };
+
+        final firstFlush = first.flushDue();
+        while (apiClient.calls.length < 2) {
+          await pumpEventQueue();
+        }
+        await second.flushDue();
+        hold.complete();
+        await firstFlush;
+
+        expect(apiClient.calls.map((call) => call.songId).toList(), [
+          'song-1',
+          'song-2',
+        ]);
       },
       skip: !sqliteAvailable,
     );

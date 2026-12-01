@@ -42,7 +42,8 @@ const _backgroundSyncChannel = MethodChannel('com.navis.app/background_sync');
 const _backgroundSyncBusyLimit = Duration(seconds: 30);
 
 /// Post-sync work (scrobble delivery) must finish by this point of the run,
-/// well inside Kotlin's 8-minute `withTimeout`, leaving time to drain and close.
+/// well inside Kotlin's 8-minute `withTimeout`. A row or item started just
+/// before it can still wait ~100 s during the drain (run ends by ~7:40).
 const _postSyncDeadline = Duration(minutes: 6);
 
 /// A post-sync phase is skipped when less than this is left of the budget.
@@ -543,6 +544,8 @@ class _HeadlessBackgroundSyncRunner {
           policy: policy,
           readToken: credentialStore.readListenBrainzToken,
         ),
+        createListenBrainzClient: () =>
+            container.read(listenBrainzApiClientProvider),
         onListenBrainzInvalidToken: () {
           unawaited(
             database.appSettingsDao.updateListenBrainzScrobblingState(
@@ -567,6 +570,7 @@ class _HeadlessBackgroundSyncRunner {
             final service = buildDownloadService(
               ref,
               readApiClient: () => client,
+              ownsProgressNotification: false,
               // Offline reads as "stop": the backfill ends at its next check.
               readIsOnline: () =>
                   !_cancelled &&

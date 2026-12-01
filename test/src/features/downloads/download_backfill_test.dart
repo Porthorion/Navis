@@ -73,7 +73,14 @@ class _Artwork extends PermanentArtworkStore {
   new(Future<Directory> Function() read)
     : super(readApplicationSupportDirectory: read);
   int calls = 0;
+  int prunes = 0;
   final fileChecks = <String?>[];
+  @override
+  Future<void> prune(Iterable<String> keepCoverArtIds) {
+    prunes++;
+    return super.prune(keepCoverArtIds);
+  }
+
   @override
   Future<File?> fileFor(String? id) {
     fileChecks.add(id);
@@ -308,6 +315,15 @@ void main() {
     await service.runBackgroundBackfill();
     expect(external.calls, calls);
   });
+  test(
+    'artwork backfill prunes nothing while the backfill is not ready',
+    () async {
+      await seed('song');
+      online = false;
+      await service.runBackfillNow();
+      expect(artwork.prunes, 0);
+    },
+  );
   for (final block in ['offline', 'wifi', 'stop']) {
     test('automatic lyrics retry visited failures after $block', () async {
       await seed('one');

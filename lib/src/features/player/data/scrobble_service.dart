@@ -223,8 +223,9 @@ class DriftScrobbleService implements ScrobbleService {
     }
   }
 
-  /// How long a flusher owns a row it is delivering; longer than the API
-  /// connect + receive timeouts so a live delivery is never re-claimed.
+  /// How long a flusher owns a row it is delivering. The worst single Subsonic
+  /// scrobble is about 100 s (timeouts + one retry + its delay), so this must
+  /// stay above that: raising the API timeouts or retries means raising it too.
   static const Duration claimDuration = Duration(minutes: 2);
 
   /// [shouldStop] is checked before each row. [submissionsOnly] leaves
@@ -275,7 +276,14 @@ class DriftScrobbleService implements ScrobbleService {
         if (shouldStop?.call() ?? false) {
           break;
         }
-        if (!await _dao.tryClaim(event.id, now, now.add(claimDuration))) {
+        // Fresh clock per row: a long pass must not claim with a stale `now`
+        // whose claim has already expired for another engine.
+        final claimedAt = _now();
+        if (!await _dao.tryClaim(
+          event.id,
+          claimedAt,
+          claimedAt.add(claimDuration),
+        )) {
           continue;
         }
         try {
@@ -297,7 +305,7 @@ class DriftScrobbleService implements ScrobbleService {
           await _dao.markDelivered(event.id);
         } on Object catch (error) {
           final attempts = event.attempts + 1;
-          final nextAttemptAt = now.add(_retryDelay(attempts));
+          final nextAttemptAt = _now().add(_retryDelay(attempts));
           if (!event.expiresAt.isAfter(nextAttemptAt)) {
             await _dao.markDelivered(event.id);
             continue;
