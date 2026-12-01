@@ -524,11 +524,30 @@ extension _NavisCache on NavisAudioHandler {
     );
   }
 
-  /// The current and next song ids (canonical) that eviction must keep.
+  /// The song before [currentSongId] in play order (Repeat All wraps).
+  String? _rollingCachePreviousSongId(String? currentSongId) {
+    final ids = _logicalQueueIds;
+    final index = _logicalCurrentIndex;
+    if (index == null ||
+        index < 0 ||
+        index >= ids.length ||
+        ids[index] != currentSongId) {
+      return null;
+    }
+    if (index > 0) return ids[index - 1];
+    return _desiredLoopMode == LoopMode.all ? ids.last : null;
+  }
+
+  /// The previous, current and next song ids (canonical) that eviction must
+  /// keep: the song just left is where Back and a pending swap land (#692).
   Set<String> _rollingCacheKeepSongIds() {
     final currentId = _currentMediaItem?.id;
     return <String>{
-      for (final id in [currentId, _rollingCacheNextSongId(currentId)])
+      for (final id in [
+        currentId,
+        _rollingCacheNextSongId(currentId),
+        _rollingCachePreviousSongId(currentId),
+      ])
         if (id != null) _canonicalSongId(id),
     };
   }
