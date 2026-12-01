@@ -3148,6 +3148,28 @@ void main() {
       expect(fetches, isEmpty);
     });
 
+    test(
+      'the target entry is replaced during the wait (a like): the swap '
+      'finds the live entry and the file still replaces the stream',
+      () async {
+        await setUpCold();
+        final inserts = player.batchMutationCount;
+        final navigation = handler.skipToNext();
+        await onSidecar('song-1');
+        await handler.syncSongLikedState('song-1', liked: true);
+        sidecar.bytes = 4096;
+        await sidecar.finish();
+        await landed(navigation);
+        expect(warmEnd('song-1')['outcome'], 'complete');
+        expect(handler.snapshot.currentSongId, 'song-1');
+        expect(isFile(1), isTrue);
+        expect(requests, isEmpty);
+        expect(fetches, isEmpty);
+        expect(player.batchMutationCount, inserts + 1);
+        expect(player.sequence.length, 6);
+      },
+    );
+
     test('Next while the chain already warms the target joins it: no '
         'restart, the first poll counts as the first chunk', () async {
       await setUpCold(prefetch: true, cold: false);
