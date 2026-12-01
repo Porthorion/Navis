@@ -17,6 +17,9 @@ Duration remoteSettleDelay = const Duration(seconds: 20);
 /// How long a desktop navigation waits after a cold song's first sidecar chunk
 /// before opening its URL: mpv's own request within ~2 s of the origin's first
 /// answer makes Octo-Fiesta fetch the song again (152aa D4: 28 s, 0 bytes).
+/// 153c1b: the two answers slower than 5 s were the inline swap returning
+/// false on a replaced queue entry (fixed), not the guard; the one guard-path
+/// sample was fast, so the guard stays.
 /// // ponytail: unmeasured on real hardware; tune from traces.
 @visibleForTesting
 Duration desktopRefetchGuard = const Duration(seconds: 3);
