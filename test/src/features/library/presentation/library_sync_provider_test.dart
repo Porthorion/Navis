@@ -894,6 +894,143 @@ void main() {
         expect(state.lastSyncedAt, synced);
         expect(controller.hasActiveCatalogSync, isFalse);
       });
+
+      test('R1: an engine that throws after its terminal frame leaves a '
+          'failed status, not running', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await due(database);
+        var calls = 0;
+        final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+          calls++;
+          if (calls == 1) return _succeeded;
+          onProgress?.call(running);
+          onProgress?.call(_succeeded);
+          throw StateError('tail');
+        });
+        final notifier = _RecordingSyncNotifier();
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          reachability: ServerReachabilityStatus.offline,
+          interval: _hourlyInterval,
+          extra: [librarySyncNotifierProvider.overrideWithValue(notifier)],
+        );
+        addTearDown(container.dispose);
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        await controller.syncNow();
+        final synced = container
+            .read(librarySyncControllerProvider)
+            .lastSyncedAt;
+        await expectLater(controller.syncNow(), throwsStateError);
+        await Future<void>.delayed(Duration.zero);
+
+        final state = container.read(librarySyncControllerProvider);
+        expect(state.status, LibrarySyncStatus.failed);
+        expect(state.lastSyncedAt, synced);
+        expect(controller.hasActiveCatalogSync, isFalse);
+      });
+
+      test('R2: a queued successor that throws before publishing running '
+          'does not leave the predecessor running', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await _saveAuthenticatedServer(database);
+        final entered = Completer<void>();
+        final tail = Completer<void>();
+        final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+          if (request.intent == SyncRunIntent.repairLibrary) {
+            throw StateError('successor');
+          }
+          onProgress?.call(running);
+          entered.complete();
+          await tail.future;
+          return _succeeded;
+        });
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          reachability: ServerReachabilityStatus.offline,
+        );
+        addTearDown(container.dispose);
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        final automatic = controller.syncNow();
+        await entered.future;
+        final repair = controller.repairLibrary();
+        tail.complete();
+        await Future.wait([
+          automatic.then<void>((_) {}, onError: (Object _) {}),
+          repair.then<void>((_) {}, onError: (Object _) {}),
+        ]);
+        await Future<void>.delayed(Duration.zero);
+
+        final state = container.read(librarySyncControllerProvider);
+        expect(state.status, isNot(LibrarySyncStatus.running));
+        expect(controller.hasActiveCatalogSync, isFalse);
+      });
+
+      test('R4: a cancel between a throwing automatic run and its queued '
+          'repair ends cancelled and keeps lastSyncedAt', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await due(database);
+        final entered = Completer<void>();
+        final tail = Completer<void>();
+        var calls = 0;
+        final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+          calls++;
+          if (calls == 1) return _succeeded;
+          onProgress?.call(running);
+          onProgress?.call(_succeeded);
+          entered.complete();
+          await tail.future;
+          throw StateError('tail');
+        });
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          reachability: ServerReachabilityStatus.offline,
+          interval: _hourlyInterval,
+        );
+        addTearDown(container.dispose);
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        await controller.syncNow();
+        final synced = container
+            .read(librarySyncControllerProvider)
+            .lastSyncedAt;
+        await database.librarySyncDao.setNextAutomaticCheckAt(
+          serverId: config.id!,
+          nextAutomaticCheckAt: DateTime.now().subtract(
+            const Duration(minutes: 1),
+          ),
+        );
+        final automatic = controller.syncIfStale();
+        await entered.future;
+        final repair = controller.repairLibrary();
+        controller.cancelSync();
+        tail.complete();
+        await Future.wait([
+          automatic.then<void>((_) {}, onError: (Object _) {}),
+          repair,
+        ]);
+
+        final state = container.read(librarySyncControllerProvider);
+        expect(state.status, LibrarySyncStatus.cancelled);
+        expect(state.lastSyncedAt, synced);
+        expect(controller.hasActiveCatalogSync, isFalse);
+      });
     });
 
     test('Z1: only repairLibrary(confirmation) carries a held-deletion '

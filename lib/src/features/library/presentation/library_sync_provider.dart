@@ -1736,12 +1736,34 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           );
     _activeCatalogSync = task;
     _activeCatalogSyncPriority = priority;
-    return task.whenComplete(() {
-      if (identical(_activeCatalogSync, task)) {
-        _activeCatalogSync = null;
-        _activeCatalogSyncPriority = null;
-      }
-    });
+    // The last run in the chain must leave a final status: runs publish
+    // nothing while a successor is queued, and a throw or early return skips
+    // their own terminal publish (#890).
+    void finish(LibrarySyncStatus status, {bool failed = false}) {
+      if (!identical(_activeCatalogSync, task)) return;
+      _activeCatalogSync = null;
+      _activeCatalogSyncPriority = null;
+      if (!ref.mounted || !state.isRunning) return;
+      state = state.copyWith(
+        status: status,
+        stage: LibrarySyncStage.completed,
+        completedAt: DateTime.now(),
+        failureCategory: failed ? 'sync' : null,
+        errorMessage: failed ? librarySyncFailureMessage : null,
+      );
+      unawaited(ref.read(librarySyncNotifierProvider).dismissProgress());
+    }
+
+    return task.then<LibrarySyncState>(
+      (result) {
+        finish(result.isRunning ? LibrarySyncStatus.skipped : result.status);
+        return result;
+      },
+      onError: (Object error, StackTrace stack) {
+        finish(LibrarySyncStatus.failed, failed: true);
+        Error.throwWithStackTrace(error, stack);
+      },
+    );
   }
 
   /// Target hydration is page-scoped. It may share a durable executor with
