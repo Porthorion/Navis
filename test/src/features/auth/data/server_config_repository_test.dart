@@ -6,6 +6,7 @@ import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/api/models/server_capabilities.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
@@ -474,6 +475,58 @@ void main() {
         },
         skip: !sqliteAvailable,
       );
+
+      test(
+        'refreshing the extensions keeps navis and the fingerprint',
+        () async {
+          await repository.save(twoAddresses);
+          const fingerprint = (
+            type: 'navidrome',
+            serverVersion: '0.53.3',
+            openSubsonic: true,
+            version: null,
+            error: null,
+          );
+          await repository.saveServerFingerprint(fingerprint);
+          await repository.updateCapabilitiesJson(
+            jsonEncode({
+              ...jsonDecode(
+                (await database.serverDao.getActiveServer())!.capabilities!,
+              ) as Map<String, dynamic>,
+              'extensions': <Object>[],
+              'navis': {'a': 'b'},
+            }),
+          );
+
+          await repository.refreshCapabilityExtensions(
+            const ServerCapabilities(
+              extensions: [OpenSubsonicExtension(name: 'transcodeOffset')],
+            ),
+          );
+
+          final json =
+              (await database.serverDao.getActiveServer())!.capabilities!;
+          expect(ServerCapabilities.supportsTranscodeOffsetIn(json), isTrue);
+          expect(storedServerFingerprint(json), fingerprint);
+          expect(jsonDecode(json), containsPair('navis', {'a': 'b'}));
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test('an empty fresh list never wipes stored extensions', () async {
+        const stored =
+            '{"extensions":[{"name":"transcodeOffset","versions":["1"]}]}';
+        await repository.save(twoAddresses.copyWith(capabilitiesJson: stored));
+
+        await repository.refreshCapabilityExtensions(
+          const ServerCapabilities(),
+        );
+
+        expect(
+          (await database.serverDao.getActiveServer())!.capabilities,
+          stored,
+        );
+      }, skip: !sqliteAvailable);
 
       test('a single address has no alternate and no role getters', () async {
         await repository.save(twoAddresses.copyWith(alternateUrl: null));

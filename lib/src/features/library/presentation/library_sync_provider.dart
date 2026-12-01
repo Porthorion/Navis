@@ -377,6 +377,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
   Future<void>? _startupSyncTask;
   bool _retryStartupWhenEngineReady = false;
   String? _startupSyncDoneFingerprint;
+  String? _capabilityRecheckFingerprint;
 
   /// A busy retry time whose persisting failed. It stands in for the (stale)
   /// persisted deadline until a successful write or the check it schedules.
@@ -1038,6 +1039,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       _sessionGeneration++;
       _retryStartupWhenEngineReady = false;
       _startupSyncDoneFingerprint = null;
+      _capabilityRecheckFingerprint = null;
       _sessionFingerprint = null;
       state = const LibrarySyncState.idle();
       _priorityAlbumIds.clear();
@@ -1056,6 +1058,7 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       if (_sessionFingerprint != null) _sessionGeneration++;
       _retryStartupWhenEngineReady = false;
       _startupSyncDoneFingerprint = null;
+      _capabilityRecheckFingerprint = null;
       _sessionFingerprint = fingerprint;
       _priorityAlbumIds.clear();
       _busyRetryAt = null;
@@ -1313,6 +1316,10 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (_startupSyncSuppressed || epoch != _startupSyncEpoch) {
       return;
     }
+    if (_capabilityRecheckFingerprint != fingerprint) {
+      _capabilityRecheckFingerprint = fingerprint;
+      unawaited(_recheckCapabilities(_sessionGeneration));
+    }
     final database = ref.read(navisDatabaseProvider);
     final requiredSyncModelVersion = ref.read(
       requiredLibrarySyncModelVersionProvider,
@@ -1407,6 +1414,25 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
           requiredSyncModelVersion,
         ),
       );
+    }
+  }
+
+  /// A login that failed to read the server's extensions (or an older app)
+  /// leaves stored capabilities empty for good, so ask again once a session.
+  /// Best effort: any failure keeps what is stored.
+  Future<void> _recheckCapabilities(int generation) async {
+    try {
+      final fresh = await ref
+          .read(subsonicApiProvider)
+          ?.getOpenSubsonicExtensions();
+      if (fresh == null || !ref.mounted || generation != _sessionGeneration) {
+        return;
+      }
+      await ref
+          .read(serverConfigRepositoryProvider)
+          .refreshCapabilityExtensions(fresh);
+    } on Object catch (error) {
+      AppLogger.debug('Capability re-check kept stored capabilities: $error');
     }
   }
 
