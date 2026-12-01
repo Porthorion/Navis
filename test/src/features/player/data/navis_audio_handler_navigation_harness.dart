@@ -640,6 +640,9 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
   String? path;
   int bytes = 65536;
   double? rate = 10000;
+
+  /// The response's Content-Length; null for a linear (transcoded) response.
+  int? total;
   int starts = 0;
   bool paused = false;
   Future<void> Function(File)? complete;
@@ -652,6 +655,8 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
   int? get activeReceivedBytes => song == null ? null : bytes;
   @override
   double? get activeBytesPerSecond => rate;
+  @override
+  int? get activeTotalBytes => song == null ? null : total;
   @override
   bool get isPaused => paused;
   @override
@@ -696,10 +701,15 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
     final file = File(path!);
     await file.writeAsBytes(List<int>.filled(bytes, 1));
     progress!(1);
+    final finished = song;
+    final end = terminated!;
     await complete!(file);
-    song = null;
-    resume();
-    terminated!();
+    // The completion may start the next song's download: keep that one.
+    if (song == finished) {
+      song = null;
+      resume();
+    }
+    end();
   }
 }
 
