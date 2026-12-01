@@ -123,7 +123,7 @@ Android only; iOS is tracked in #927. After a `succeeded` sync the worker
 
 | Budget | Value |
 | --- | --- |
-| Post-sync deadline | 6 min `Stopwatch` from run start (Kotlin cancels at 8 min) |
+| Post-sync deadline | 6 min `Stopwatch` from run start (Kotlin cancels at 8 min); no new row or item starts after it, but one that began just before can wait up to ~100 s (worst single call) during `stopAndWait`, so the run ends by about 7:40 |
 | Phase skipped when | less than 30 s of budget left |
 | Lease TTL / heartbeat | 10 min / 1 min |
 

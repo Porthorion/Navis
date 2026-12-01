@@ -621,9 +621,13 @@ its device-connectivity/reconciliation gate and durable retry queue.
 On Android the background sync worker also delivers due scrobble submissions
 after a successful sync (see "Android background sync post-sync work" in
 `docs/features/android-background-sync-recovery-plan.md`). Delivery claims each
-row with `ScrobbleDao.tryClaim` (`next_attempt_at` compare-and-set, 2 minutes)
-so the worker engine and the app engine never send the same row twice; a
-`false` dispatch releases the claim. iOS has no equivalent yet (#927).
+row with `ScrobbleDao.tryClaim` (`next_attempt_at` compare-and-set, 2 minutes,
+taken with a fresh clock per row) so the worker engine and the app engine never
+claim a row at the same time; a `false` dispatch releases the claim. Delivery
+is at-least-once: a row can still be sent twice if the process dies after the
+server accepted it and before `markDelivered`, if `markDelivered` hits a busy
+timeout, or if the retry interceptor repeats a request the server already
+accepted. iOS has no equivalent yet (#927).
 
 #### Retired Listen Together Feature
 
