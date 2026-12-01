@@ -3440,6 +3440,10 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   Set<String> get debugFileSwapPending => _fileSwapPending;
 
+  /// `transportGeneration:songId` keys whose first-byte allowance is spent.
+  @visibleForTesting
+  Set<String> get debugFirstByteAllowanceUsed => _firstByteAllowanceUsed;
+
   /// The cross-fade deck, when cross-fade is on.
   @visibleForTesting
   AudioPlayer? get debugInactiveDeck => _crossfadePlayer;

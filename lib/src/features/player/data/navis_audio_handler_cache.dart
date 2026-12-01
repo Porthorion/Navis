@@ -14,6 +14,13 @@ Duration sidecarChainRetryDelay = const Duration(seconds: 30);
 @visibleForTesting
 Duration remoteSettleDelay = const Duration(seconds: 20);
 
+/// How long a desktop navigation waits after a cold song's first sidecar chunk
+/// before opening its URL: mpv's own request within ~2 s of the origin's first
+/// answer makes Octo-Fiesta fetch the song again (152aa D4: 28 s, 0 bytes).
+/// // ponytail: unmeasured on real hardware; tune from traces.
+@visibleForTesting
+Duration desktopRefetchGuard = const Duration(seconds: 3);
+
 /// The single in-flight prefetch of the next cold remote song.
 class _RemotePrefetch {
   _RemotePrefetch(this.songId, this.client);
