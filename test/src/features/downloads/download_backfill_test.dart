@@ -118,7 +118,10 @@ void main() {
   var uriAllowed = true;
   final matches = <DeezerTrack>[];
 
-  DownloadService makeService({LrclibClient? client}) => DownloadService(
+  DownloadService makeService({
+    LrclibClient? client,
+    PermanentArtworkStore? store,
+  }) => DownloadService(
     appSettingsDao: db.appSettingsDao,
     cacheDao: db.cacheDao,
     downloadQueueDao: db.downloadQueueDao,
@@ -132,7 +135,7 @@ void main() {
     lrclibClient: client ?? external,
     readLyricsAllowed: () => lyricsAllowed,
     readCoverArtCacheManager: _Cache.new,
-    artworkStore: artwork,
+    artworkStore: store ?? artwork,
     readApplicationSupportDirectory: () async => dir,
     readDeezerArtworkAllowed: () => allowed,
     deezerClient: deezer,
@@ -486,6 +489,58 @@ void main() {
       );
       expect(external.calls, 2);
       expect(artwork.calls, 2);
+    },
+  );
+
+  test(
+    'a stalled cover times out so stopAndWait drains without a second request',
+    () async {
+      final previousHttp = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = previousHttp);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final requests = <Uri>[];
+      final firstRequest = Completer<void>();
+      final subscription = server.listen((request) {
+        requests.add(request.uri);
+        if (!firstRequest.isCompleted) firstRequest.complete();
+        // Accept the request and never respond.
+      });
+      addTearDown(() async {
+        await subscription.cancel();
+        await server.close(force: true);
+      });
+      Uri stalledUrl(String id) => Uri.parse(
+        'http://127.0.0.1:${server.port}/rest/getCoverArt.view?id=$id',
+      );
+      when(
+        () => api.getCoverArtUrl(
+          id: 'cover-a',
+          size: any(named: 'size'),
+        ),
+      ).thenAnswer((_) => stalledUrl('cover-a'));
+      when(
+        () => api.getCoverArtUrl(
+          id: 'cover-b',
+          size: any(named: 'size'),
+        ),
+      ).thenAnswer((_) => stalledUrl('cover-b'));
+      await service.dispose();
+      final stalled = PermanentArtworkStore(
+        readApplicationSupportDirectory: () async => dir,
+        connectTimeout: const Duration(milliseconds: 300),
+        receiveTimeout: const Duration(milliseconds: 300),
+      );
+      addTearDown(() => stalled.dio.close(force: true));
+      service = makeService(store: stalled);
+      await seed('one', cover: 'cover-a');
+      await seed('two', cover: 'cover-b');
+      final run = service.runBackgroundBackfill();
+      await firstRequest.future.timeout(const Duration(seconds: 5));
+      expect(requests, hasLength(1));
+      await service.stopAndWait().timeout(const Duration(seconds: 5));
+      await run;
+      expect(requests, hasLength(1));
     },
   );
 

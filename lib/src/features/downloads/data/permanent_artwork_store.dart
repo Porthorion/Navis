@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
@@ -47,13 +48,22 @@ class PermanentArtworkStore {
     this._reportNetworkUsage,
     bool? isIOS,
     Future<bool> Function(String path)? excludeFromBackup,
+    @visibleForTesting Duration connectTimeout = const Duration(seconds: 15),
+    @visibleForTesting Duration receiveTimeout = const Duration(seconds: 30),
   }) : _readApplicationSupportDirectory =
            readApplicationSupportDirectory ?? getApplicationSupportDirectory,
        _backupExclusion = BackupExclusion(
          isIOS: isIOS,
          exclude: excludeFromBackup,
        ),
-       _dio = dio ?? Dio();
+       _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               connectTimeout: connectTimeout,
+               receiveTimeout: receiveTimeout,
+             ),
+           );
 
   /// One size serves every in-app use (Now Playing is the largest, 768) and
   /// the system media controls.
@@ -70,6 +80,10 @@ class PermanentArtworkStore {
   final BackupExclusion _backupExclusion;
   final Dio _dio;
   final NetworkUsageReporter? _reportNetworkUsage;
+
+  /// The transport used for cover requests.
+  @visibleForTesting
+  Dio get dio => _dio;
 
   /// coverArtId key → stored file path, loaded once from disk.
   Map<String, String>? _index;
