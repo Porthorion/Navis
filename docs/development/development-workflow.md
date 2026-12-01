@@ -1071,7 +1071,7 @@ the tree remains otherwise usable.
   phases, `navigateLaneStart` `{targetSongId, requestedIndex, waitedMs}` when a
   navigation leaves the queue lane, and `remoteWarm` `{phase: start|end,
   songId, trigger: initial|navigate}` with, on `end`, `elapsedMs`, `outcome`
-  (`answered|error|timeout|superseded`), `httpStatus?` and `error?` for each
+  (`complete|answered|error|timeout|superseded`; `startedBy: sidecar` on desktop, #692), `httpStatus?` and `error?` for each
   first-byte warm-up of a remote song); it records nothing, and evaluates no event data, when diagnostics are
   not compiled in.
   Clone-only `POST /v1/playback/queue-index` accepts a bounded zero-based

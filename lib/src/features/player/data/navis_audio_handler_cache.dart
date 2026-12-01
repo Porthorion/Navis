@@ -243,6 +243,7 @@ extension _NavisCache on NavisAudioHandler {
         _player.processingState == ProcessingState.loading ||
         _player.processingState == ProcessingState.buffering;
     if (_currentMediaItem?.extras?['bridgeFormat'] != null &&
+        !_warmMuted &&
         _requestedPlaying &&
         buffering &&
         _sidecarDownloader.activeSongId == _currentMediaItem?.id) {
@@ -304,10 +305,16 @@ extension _NavisCache on NavisAudioHandler {
       }
     } else {
       _completedCacheSongIds.remove(item.id);
-      // Refilling the current song cancels its warm without a failure backoff.
-      _sidecarChainKey = null;
-      _sidecarChainRetry = null;
-      _startSidecarDownload(item, song, streamUri, sidecarPath);
+      // A navigation waits on its target's download: leaving the old song
+      // (re-published as current by a premature departure) never refills it
+      // over that one.
+      if (active == null || active == item.id || active != _loadingSongId) {
+        // Refilling the current song cancels its warm without a failure
+        // backoff.
+        _sidecarChainKey = null;
+        _sidecarChainRetry = null;
+        _startSidecarDownload(item, song, streamUri, sidecarPath);
+      }
     }
     _syncBridgeDownloadPriority();
     _syncSidecarChain();
@@ -409,6 +416,7 @@ extension _NavisCache on NavisAudioHandler {
     // closed (setting turned off, or the link became cellular or metered).
     if (active != null &&
         active != current?.id &&
+        !(desktop && active == _loadingSongId) &&
         (active != nextId || !_readRuntimeSettings().nextSongPrefetchAllowed)) {
       if (desktop) {
         _sidecarChainKey = null;

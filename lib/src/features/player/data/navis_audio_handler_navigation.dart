@@ -153,7 +153,7 @@ extension _NavisNavigation on NavisAudioHandler {
       // deferred head.
       final row = index - _deferredHead.length;
       if (row >= 0 && _coldRemoteUriAt(row, targetId) != null) {
-        _armWarmMute();
+        _armWarmMute(_queueItems.elementAtOrNull(row));
       }
     }
     final pendingSongs = _pendingLogicalQueueSongs;
@@ -348,11 +348,12 @@ extension _NavisNavigation on NavisAudioHandler {
           );
         } else {
           final uri = _coldRemoteUriAt(index, targetId);
-          final coldRemote = uri != null;
+          var coldRemote = uri != null;
           if (coldRemote) {
             // The old song keeps its deck until the origin answers: silent.
-            _armWarmMute();
-            await _warmRemoteStream(
+            final target = _queueItems.elementAtOrNull(index);
+            _armWarmMute(target);
+            final outcome = await _warmRemoteStream(
               uri,
               songId: targetId,
               trigger: 'navigate',
@@ -361,8 +362,33 @@ extension _NavisNavigation on NavisAudioHandler {
               ),
               stillWanted: () =>
                   !token.isCancelled && _isActiveLoadGeneration(generation),
+              sidecarItem: target,
+              // Desktop: the finished sidecar file replaces the target's
+              // stream here, holding the lane (a queued repair would run
+              // behind this navigation).
+              sidecarSwap: () async {
+                final swapped = await _repairOffsetEntry(target!, token);
+                if (swapped) _afterQueueEdit(context: 'offset entry repair');
+                return swapped;
+              },
             );
             _checkQueueWorkCurrent(token, generation);
+            if (_isDesktopRuntime && outcome != 'skipped') {
+              // The watchdog after a wait that timed out is the short one.
+              if (outcome == 'timeout') {
+                _firstByteAllowanceUsed.add('$transportGeneration:$targetId');
+              }
+              // The swap replaced the entry (or failed half-way): find it.
+              final located = _locateQueueTarget(
+                targetId,
+                index + _deferredHead.length,
+              );
+              if (located < _deferredHead.length) {
+                throw StateError('The selected song is no longer queued.');
+              }
+              index = located - _deferredHead.length;
+              coldRemote = _coldRemoteUriAt(index, targetId) != null;
+            }
           }
           if (_player.processingState != ProcessingState.loading) {
             await _runTimedPlayerOperation(

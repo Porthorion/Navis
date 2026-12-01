@@ -2638,44 +2638,47 @@ void main() {
     });
   });
 
-  group('desktop without a sidecar path keeps the immediate switch (#681, #692)', () {
-    test('the queue load sends no warm request', () async {
-      await setUpHandler(desktop: true);
-      expect(records('remoteWarm'), isEmpty);
-      expect(requests, isEmpty);
-    });
-
-    test(
-      'Next to a cold remote song switches at once: no warm, no mute',
-      () async {
+  group(
+    'desktop without a sidecar path keeps the immediate switch (#681, #692)',
+    () {
+      test('the queue load sends no warm request', () async {
         await setUpHandler(desktop: true);
-        final navigation = handler.skipToNext();
-        await pumpEventQueue();
-        expect(player.volume, 1.0);
-        await navigation;
-        await settleQueue(handler);
-        expect(handler.snapshot.currentSongId, 'song-1');
-        expect(requests, isEmpty);
         expect(records('remoteWarm'), isEmpty);
-        expect(player.volume, 1.0);
-      },
-    );
+        expect(requests, isEmpty);
+      });
 
-    test(
-      'a jump to a cold remote song is not muted and sends no warm',
-      () async {
-        await setUpHandler(desktop: true);
-        final navigation = handler.playFromIndex(3);
-        await pumpEventQueue();
-        expect(player.volume, 1.0);
-        await navigation;
-        await settleQueue(handler);
-        expect(handler.snapshot.currentSongId, 'song-3');
-        expect(requests, isEmpty);
-        expect(records('remoteWarm'), isEmpty);
-      },
-    );
-  });
+      test(
+        'Next to a cold remote song switches at once: no warm, no mute',
+        () async {
+          await setUpHandler(desktop: true);
+          final navigation = handler.skipToNext();
+          await pumpEventQueue();
+          expect(player.volume, 1.0);
+          await navigation;
+          await settleQueue(handler);
+          expect(handler.snapshot.currentSongId, 'song-1');
+          expect(requests, isEmpty);
+          expect(records('remoteWarm'), isEmpty);
+          expect(player.volume, 1.0);
+        },
+      );
+
+      test(
+        'a jump to a cold remote song is not muted and sends no warm',
+        () async {
+          await setUpHandler(desktop: true);
+          final navigation = handler.playFromIndex(3);
+          await pumpEventQueue();
+          expect(player.volume, 1.0);
+          await navigation;
+          await settleQueue(handler);
+          expect(handler.snapshot.currentSongId, 'song-3');
+          expect(requests, isEmpty);
+          expect(records('remoteWarm'), isEmpty);
+        },
+      );
+    },
+  );
 
   group('Android keeps the remote warm (#681)', () {
     test('the queue load and a navigation still warm', () async {
@@ -3097,6 +3100,12 @@ void main() {
     Future<void> onSidecar(String id) =>
         until(() => sidecar.song == id, reason: 'sidecar on $id');
 
+    /// The navigation call returns when queued: wait for the load to end.
+    Future<void> landed(Future<void> navigation) async {
+      await navigation;
+      await settleQueue(handler);
+    }
+
     Future<void> idle([int ms = 150]) =>
         Future<void>.delayed(Duration(milliseconds: ms));
 
@@ -3116,8 +3125,7 @@ void main() {
       expect(fetches, isEmpty);
       sidecar.bytes = 4096;
       await sidecar.finish();
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(isFile(1), isTrue);
       expect(player.seekCalls, seeks + 1);
@@ -3144,42 +3152,43 @@ void main() {
       final navigation = handler.skipToNext();
       await pumpEventQueue();
       expect(player.volume, 0);
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(sidecar.starts, starts);
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(warmEnd('song-1')['outcome'], 'answered');
       expect(
-        records(
-          'remoteWarm',
-        ).any((e) => e['phase'] == 'join' && e['startedBy'] == 'sidecar'),
+        records('remoteWarm')
+            .any((e) => e['phase'] == 'join' && e['startedBy'] == 'sidecar'),
         isTrue,
       );
     });
 
     for (final transcoded in [false, true]) {
-      test('first chunk ${transcoded ? 'of a transcode (no total)' : 'of a big '
-              'file at a low rate'}: the URL opens only after the refetch '
-          'guard', () async {
-        await setUpCold();
-        sidecar
-          ..total = transcoded ? null : 100 << 20
-          ..rate = transcoded ? null : 1000;
-        final seeks = player.seekCalls;
-        final navigation = handler.skipToNext();
-        await onSidecar('song-1');
-        sidecar.bytes = 2000;
-        final chunk = Stopwatch()..start();
-        await idle();
-        expect(player.seekCalls, seeks);
-        expect(player.volume, 0);
-        await navigation;
-        expect(chunk.elapsed, greaterThanOrEqualTo(guard));
-        await settleQueue(handler);
-        expect(warmEnd('song-1')['outcome'], 'answered');
-        expect(handler.snapshot.currentSongId, 'song-1');
-        expect(isFile(1), isFalse);
-      });
+      test(
+        'first chunk ${transcoded ? 'of a transcode (no total)' : 'of a big '
+                  'file at a low rate'}: the URL opens only after the refetch '
+        'guard',
+        () async {
+          await setUpCold();
+          sidecar
+            ..total = transcoded ? null : 100 << 20
+            ..rate = transcoded ? null : 1000;
+          final seeks = player.seekCalls;
+          final navigation = handler.skipToNext();
+          await onSidecar('song-1');
+          sidecar.bytes = 2000;
+          final chunk = Stopwatch()..start();
+          await idle();
+          expect(player.seekCalls, seeks);
+          expect(player.volume, 0);
+          await landed(navigation);
+          expect(chunk.elapsed, greaterThanOrEqualTo(guard));
+          await settleQueue(handler);
+          expect(warmEnd('song-1')['outcome'], 'answered');
+          expect(handler.snapshot.currentSongId, 'song-1');
+          expect(isFile(1), isFalse);
+        },
+      );
     }
 
     test('a first chunk just before the load cap still waits the guard, '
@@ -3193,7 +3202,7 @@ void main() {
       final chunk = Stopwatch()..start();
       await idle(150);
       expect(player.seekCalls, seeks);
-      await navigation;
+      await landed(navigation);
       expect(chunk.elapsed, greaterThanOrEqualTo(guard));
       expect(warmEnd('song-1')['outcome'], 'answered');
     });
@@ -3205,8 +3214,7 @@ void main() {
       final navigation = handler.skipToNext();
       await onSidecar('song-1');
       await sidecar.cancel();
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(warmEnd('song-1')['outcome'], 'error');
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(sidecar.starts, lessThanOrEqualTo(starts + 2));
@@ -3217,8 +3225,7 @@ void main() {
       await setUpCold();
       final navigation = handler.skipToNext();
       await onSidecar('song-1');
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(warmEnd('song-1')['outcome'], 'timeout');
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(
@@ -3255,10 +3262,9 @@ void main() {
       await pumpEventQueue(times: 20);
       sidecar.bytes = 4096;
       await sidecar.finish();
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(handler.snapshot.currentSongId, 'song-1');
-      expect(player.position, const Duration(seconds: 5));
+      expect(player.position.inSeconds, 5);
     });
 
     test('the old song reaching its end under the mute does not advance '
@@ -3274,8 +3280,7 @@ void main() {
       expect(player.volume, 0);
       sidecar.bytes = 4096;
       await sidecar.finish();
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(player.volume, 1.0);
     });
@@ -3292,8 +3297,7 @@ void main() {
         expect(player.volume, 0, reason: id);
         sidecar.bytes = 4096;
         await sidecar.finish();
-        await navigation;
-        await settleQueue(handler);
+        await landed(navigation);
         expect(handler.snapshot.currentSongId, id);
         expect(warmEnd(id)['outcome'], 'complete');
         sidecar.bytes = 0;
@@ -3308,7 +3312,7 @@ void main() {
       File(sidecar.path!).writeAsBytesSync(List.filled(64, 1));
       final ended = Stopwatch()..start();
       await sidecar.cancel();
-      await navigation;
+      await landed(navigation);
       expect(ended.elapsed, greaterThanOrEqualTo(guard));
       expect(warmEnd('song-1')['outcome'], 'answered');
       expect(handler.snapshot.currentSongId, 'song-1');
@@ -3326,7 +3330,7 @@ void main() {
       await sidecar.finish();
       await idle(150);
       expect(player.seekCalls, seeks);
-      await navigation;
+      await landed(navigation);
       expect(finished.elapsed, greaterThanOrEqualTo(guard));
       await settleQueue(handler);
       expect(warmEnd('song-1')['outcome'], 'answered');
@@ -3348,8 +3352,7 @@ void main() {
       sidecar.bytes = 4096;
       await sidecar.finish();
       player.hang.clear();
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(handler.snapshot.currentSongId, 'song-1');
       expect(handler.snapshot.isLoading, isFalse);
     });
@@ -3365,12 +3368,10 @@ void main() {
       expect(deck.playing, isFalse);
       sidecar.bytes = 4096;
       await sidecar.finish();
-      await navigation;
-      await settleQueue(handler);
+      await landed(navigation);
       expect(handler.snapshot.currentSongId, 'song-1');
     });
   });
-
 }
 
 /// Counts resolves and can answer a stream where a finished file would be.

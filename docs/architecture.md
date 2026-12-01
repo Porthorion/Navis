@@ -6650,6 +6650,17 @@ origin nor finish the queue, and the snapshot reports `loading` so Now Playing
 shows the remote-loading spinner. `_completeQueueLoad`, and a supersession that
 is not itself a load, release the mute; a superseding load inherits it. The warm
 records `remoteWarm` trace entries and the lane start `navigateLaneStart`.
+On desktop the same branch waits on the target's sidecar download instead of an
+origin warm (#692; `_waitForSidecar`, same mute and pin when `_sidecarWaitFor`
+finds the song, its stream URI and a `sidecarCacheFilePath`): it starts or joins
+the download, and when the file finishes swaps it in with `_repairOffsetEntry`
+holding the navigate lane, so the player opens `file:`. A first chunk without a
+finished file opens the stream URL only `desktopRefetchGuard` (3 s) after that
+chunk, because a request within ~2 s of the origin's first answer makes Octo-Fiesta
+fetch the song again; a download ending with no file or no first chunk within
+`remoteLoad` opens it at once. `_syncSidecarRollingCache` and `_syncSidecarChain`
+never displace a download whose song is `_loadingSongId`. Natural gapless advance
+onto a song whose download is in flight is not covered.
 A queue move, removal or into-window insert that shifts the playing row sets
 `_reorderMetadataAnchor` (via `_anchorPlayingRow`) before the native edit, because
 the native index event follows the edit late; `_resolveCurrentQueueMetadata` passes
