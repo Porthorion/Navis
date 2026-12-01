@@ -295,8 +295,9 @@ Use this quick matrix to classify failures:
   pressing Play later is never compared with the old position; a position
   that stays frozen and then resumes behind is still a `backwardJump`.
 - Read it: records go through `debugPrint`, so they print in release and
-  profile builds too (`AppLogger` drops everything without asserts and is not
-  used). On Android: `adb logcat -s flutter | grep PLAYBACK_ANOMALY` (logcat
+  profile builds too (the `AppLogger` console output is dropped without asserts;
+  its in-memory ring for Settings -> About -> Save Recent Logs is not, see
+  [architecture.md](../architecture.md)). On Android: `adb logcat -s flutter | grep PLAYBACK_ANOMALY` (logcat
   tag `flutter`). On desktop: the process stdout, or
   `journalctl --user -f | grep PLAYBACK_ANOMALY` under systemd. The first line is a JSON header (`kind`, `fromMs`, `toMs`, `sourceKind`,
   `loopMode`, `shuffle`, `crossfade`, `gapless`, `processingState`,

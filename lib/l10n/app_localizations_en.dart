@@ -661,7 +661,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get privacyDiagnosticsBody =>
-      'Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them.';
+      'Navis avoids logging raw credentials and redacts sensitive authentication values from diagnostics. Network errors may still include service names or non-secret request context needed to troubleshoot failures. Startup details stay on this device until you copy them. Recent warnings and errors stay in memory on this device until you save them.';
 
   @override
   String get privacySummary =>
@@ -2993,6 +2993,16 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aboutPlaybackTraceSaved => 'Playback trace saved';
+
+  @override
+  String get aboutSaveRecentLogs => 'Save Recent Logs';
+
+  @override
+  String get aboutSaveRecentLogsSub =>
+      'Save recent warnings and errors as a text file for a bug report. Server addresses and credentials are removed.';
+
+  @override
+  String get aboutRecentLogsSaved => 'Recent logs saved';
 
   @override
   String get commonLoading => 'Loading…';

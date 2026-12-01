@@ -60,6 +60,11 @@ Future<void> _runNavis() async {
   // Errors nothing handled would otherwise be printed by the engine itself,
   // outside the redacting zone.
   PlatformDispatcher.instance.onError = reportUncaughtErrorRedacted;
+  final previousFlutterOnError = FlutterError.onError;
+  FlutterError.onError = (details) {
+    AppLogger.recordError(details.exceptionAsString(), null, details.stack);
+    previousFlutterOnError?.call(details);
+  };
   registerBundledLicenses();
   // Before anything resolves a directory: a desktop clone runs as the same OS
   // user as the real app, so its platform directories would be the real

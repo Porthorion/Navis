@@ -25,6 +25,7 @@ import 'package:navis/src/features/settings/domain/update_info.dart';
 import 'package:navis/src/features/settings/presentation/about_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
@@ -223,8 +224,8 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    List<Override> traceOverrides() => <Override>[
-      devChannelBuildProvider.overrideWithValue(true),
+    List<Override> traceOverrides({bool dev = true}) => <Override>[
+      devChannelBuildProvider.overrideWithValue(dev),
       audioHandlerProvider.overrideWithValue(_TraceHandler()),
       playerStateProvider.overrideWithValue(const PlaybackSnapshot.idle()),
       // The recommendation session listens to the API client, whose network
@@ -441,6 +442,95 @@ void main() {
 
       expect(notices.notice, isNull);
       expect(tester.takeException(), isNull);
+    });
+
+    for (final (name, warn, expectText) in [
+      (
+        'saves redacted recent logs on every channel',
+        true,
+        'Recent logs saved',
+      ),
+      ('an empty ring writes the empty line', false, 'Recent logs saved'),
+    ]) {
+      testWidgets(name, (tester) async {
+        AppLogger.debugResetRecentLogs();
+        addTearDown(AppLogger.debugResetRecentLogs);
+        if (warn) {
+          AppLogger.warning(
+            'GET https://alice:pw@nas.example.com:4533/rest/stream.view?id=song-42'
+            '&u=alice&t=tok123&s=salt99 Authorization: Bearer abc.def apiKey=K123',
+          );
+        }
+        String? savedName;
+        Uint8List? savedBytes;
+        final previous = FilePickerPlatform.instance;
+        FilePickerPlatform.instance = _SaveFilePicker(
+          result: Uri.file('/tmp/logs.txt'),
+          onSave: (n, b) {
+            savedName = n;
+            savedBytes = b;
+          },
+        );
+        addTearDown(() => FilePickerPlatform.instance = previous);
+        final notices = AppNoticeController();
+        addTearDown(notices.dispose);
+        await pumpAbout(
+          tester,
+          updateInfo: null,
+          notices: notices,
+          extraOverrides: traceOverrides(dev: false),
+        );
+        final tile = find.byKey(
+          const ValueKey<String>('about-save-recent-logs'),
+        );
+        await tester.scrollUntilVisible(tile, 200);
+        await tester.tap(tile);
+        await tester.pump();
+
+        expect(
+          savedName,
+          matches(RegExp(r'^navis-recent-logs-\d{8}-\d{6}\.txt$')),
+        );
+        final text = utf8.decode(savedBytes!);
+        if (warn) {
+          expect(text, contains('song-42'));
+          for (final secret in <String>[
+            'alice',
+            'pw@',
+            'tok123',
+            'salt99',
+            'abc.def',
+            'K123',
+            'nas.example.com',
+            '4533',
+          ]) {
+            expect(text, isNot(contains(secret)), reason: secret);
+          }
+        } else {
+          expect(text, contains('No log entries recorded since launch.'));
+        }
+        expect(notices.notice?.message, expectText);
+        notices.dismiss();
+      });
+    }
+
+    testWidgets('a cancelled recent logs save shows no notice', (tester) async {
+      final previous = FilePickerPlatform.instance;
+      FilePickerPlatform.instance = _SaveFilePicker();
+      addTearDown(() => FilePickerPlatform.instance = previous);
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      await pumpAbout(
+        tester,
+        updateInfo: null,
+        notices: notices,
+        extraOverrides: traceOverrides(dev: false),
+      );
+      final tile = find.byKey(const ValueKey<String>('about-save-recent-logs'));
+      await tester.scrollUntilVisible(tile, 200);
+      await tester.tap(tile);
+      await tester.pump();
+      expect(notices.notice, isNull);
     });
 
     testWidgets('a failed Check now shows an error notice and subtitle', (
