@@ -917,6 +917,55 @@ void main() {
     );
   }
 
+  test('a silently killed proxy rebinds for the next load and keeps a live '
+      'response going (#527)', () async {
+    final body = StreamController<List<int>>();
+    final player = AudioPlayer(
+      handleInterruptions: false,
+      androidApplyAudioAttributes: false,
+    );
+    addTearDown(player.dispose);
+    await player.setAudioSource(
+      _ResponseSource(
+        // ignore: experimental_member_use, reason: exercises the stream proxy.
+        StreamAudioResponse(
+          sourceLength: null,
+          contentLength: 3,
+          offset: null,
+          stream: body.stream,
+          contentType: 'audio/mpeg',
+        ),
+      ),
+    );
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final request = await client.getUrl(native.player.proxyUri);
+    final response = await request.close();
+    final received = response.expand((bytes) => bytes).toList();
+    body.add([1, 2]);
+    await pumpEventQueue(times: 30);
+    await player.debugKillProxy();
+    // The next load must not throw from the dead server, and must rebind.
+    await player.setAudioSource(
+      _ResponseSource(
+        // ignore: experimental_member_use, reason: exercises the stream proxy.
+        StreamAudioResponse(
+          sourceLength: null,
+          contentLength: 1,
+          offset: null,
+          stream: Stream.value([9]),
+          contentType: 'audio/mpeg',
+        ),
+      ),
+    );
+    final retry = await client.getUrl(native.player.proxyUri);
+    expect(await (await retry.close()).expand((bytes) => bytes).toList(), [9]);
+    expect(player.debugProxyState.running, isTrue);
+    body.add([3]);
+    await body.close();
+    expect(await received, [1, 2, 3]);
+  });
+
   for (final framing in [
     'exact',
     'chunked',

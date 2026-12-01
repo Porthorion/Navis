@@ -1035,7 +1035,7 @@ class AudioPlayer {
     await _proxy.ensureRunning();
   }
 
-  // Navis (#527): force-closes the proxy's server socket. Silent (default)
+  // Navis (#527): closes the proxy's server socket. Silent (default)
   // leaves `_running` true, like a socket the OS reclaimed unseen; `notified`
   // also clears it so the normal rebind path can run.
   @visibleForTesting
@@ -1044,7 +1044,9 @@ class AudioPlayer {
     // Cancelling the listener closes the server without firing onDone, which
     // would otherwise clear `_running` and defeat the silent variant.
     await _proxy._subscription?.cancel();
-    await _proxy._server.close(force: true);
+    await _proxy._server.close();
+    _proxy._verified =
+        null; // fault injected: the probe throttle must not hide it
     if (notified) _proxy._running = false;
   }
 
@@ -2738,11 +2740,12 @@ class _ProxyHttpServer {
   final Map<String, _ProxyHandler> _handlerMap = {};
 
   /// The port this server is bound to on localhost. This is set only after
-  /// [start] has completed.
-  int get port => _server.port;
+  /// [ensureRunning] has completed. Navis (#527): cached, because `HttpServer.port`
+  /// throws once the server is closed.
+  int get port => _boundPort!;
 
   /// Registers a [UriAudioSource] to be served through this proxy. This may be
-  /// called only after [start] has completed.
+  /// called only after [ensureRunning] has completed.
   Uri addUriAudioSource(UriAudioSource source) {
     final uri = source.uri;
     final headers = <String, String>{};
@@ -2763,7 +2766,7 @@ class _ProxyHttpServer {
   }
 
   /// Registers a [StreamAudioSource] to be served through this proxy. This may
-  /// be called only after [start] has completed.
+  /// be called only after [ensureRunning] has completed.
   Uri addStreamAudioSource(StreamAudioSource source) {
     final uri = _sourceUri(source);
     final path = _requestKey(uri);
@@ -2780,18 +2783,72 @@ class _ProxyHttpServer {
   /// but differ in other respects such as the port or headers.
   String _requestKey(Uri uri) => '${uri.path}?${uri.query}';
 
-  /// Starts the server if it is not already running.
-  Future<dynamic> ensureRunning() async {
-    if (_running) return;
-    return await start();
+  Future<void>? _ensuring; // Navis (#527): shared by concurrent callers
+  Stopwatch? _verified; // Navis (#527): time since the last good probe
+
+  /// Starts the server, or rebinds it if it died unseen. Navis (#527): the
+  /// `_running` flag cannot be trusted (an OS-reclaimed socket never fires
+  /// onDone), so a running server is probed over HTTP, at most once a second;
+  /// concurrent callers share one probe or rebind.
+  Future<void> ensureRunning() {
+    final v = _verified;
+    if (_running && v != null && v.elapsed < const Duration(seconds: 1)) {
+      return Future.value();
+    }
+    return _ensuring ??= () async {
+      try {
+        if (!(_running && await _alive())) await _rebind();
+        _verified = Stopwatch()..start();
+      } finally {
+        _ensuring = null;
+      }
+    }();
   }
 
-  /// Starts the server.
-  Future<dynamic> start() async {
-    _running = true;
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    _boundPort = _server.port;
-    _subscription = _server.listen((request) async {
+  /// Whether the accept loop still answers HTTP: the unknown-key 404 below.
+  /// A bare TCP connect is not enough, the kernel backlog accepts for a dead
+  /// accept loop.
+  Future<bool> _alive() async {
+    Socket? socket;
+    try {
+      socket = await Socket.connect(InternetAddress.loopbackIPv4, _boundPort!,
+          timeout: const Duration(seconds: 1));
+      socket.write('GET /__navis_probe HTTP/1.0\r\n\r\n');
+      final head = await utf8.decoder
+          .bind(socket)
+          .first
+          .timeout(const Duration(seconds: 1));
+      return head.startsWith('HTTP/1.') && head.contains(' 404');
+    } catch (_) {
+      return false;
+    } finally {
+      socket?.destroy();
+    }
+  }
+
+  /// (Re)binds the listener, same port first so URIs already handed to the
+  /// native player stay valid. Handlers and detached stream sockets are kept
+  /// (never [stop] here: it destroys live streams); `_running` is set only
+  /// after the bind.
+  Future<void> _rebind() async {
+    if (_boundPort != null) {
+      await _subscription?.cancel();
+      try {
+        // Not forced; capped because it waits for active connections.
+        await _server.close().timeout(const Duration(milliseconds: 500));
+      } catch (_) {}
+    }
+    HttpServer? server;
+    if (_boundPort != null) {
+      try {
+        server =
+            await HttpServer.bind(InternetAddress.loopbackIPv4, _boundPort!);
+      } catch (_) {}
+    }
+    server ??= await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server = server;
+    _boundPort = server.port;
+    _subscription = server.listen((request) async {
       if (request.method == 'GET') {
         final uriPath = _requestKey(request.uri);
         final handler = _handlerMap[uriPath];
@@ -2803,10 +2860,11 @@ class _ProxyHttpServer {
         handler(this, request);
       }
     }, onDone: () {
-      _running = false;
+      if (_server == server) _running = false;
     }, onError: (Object e, StackTrace st) {
-      _running = false;
+      if (_server == server) _running = false;
     });
+    _running = true;
   }
 
   /// Stops the server

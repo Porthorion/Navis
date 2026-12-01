@@ -530,3 +530,17 @@ per-writer `Stopwatch` (a wall-clock step does not move it), `request()` and
 completed-cache-file check. Cancels, closes, header or connection timeouts, socket
 errors and body cuts are never remembered. A successful fetch, `clearCache()` and
 `close()` reset the memory and the count; `cancelDownload()` does not.
+
+Proxy liveness (#527). A loopback proxy whose listener died unseen (the OS reclaimed
+the socket, so `onDone` never fired) left `_running` true and every uncached load threw
+`HttpException: HttpServer is not bound to a socket` from `HttpServer.port`.
+`_ProxyHttpServer.port` now returns the cached `_boundPort`, and `ensureRunning` (the
+single choke point of `UriAudioSource`/`StreamAudioSource` loads, `start()` is folded
+into it) probes a running proxy with a raw `GET` expecting the unknown-key 404 (a bare
+TCP connect is not enough, the kernel backlog accepts for a dead accept loop), at most
+once a second, shared by concurrent callers. A failed probe rebinds in place: handlers and
+detached stream sockets are kept (never `stop()`), the old port is tried first so URIs
+already handed to the native player stay valid, then port 0; `_running` is set only after
+the bind. Diagnostics hooks (`@visibleForTesting`): `AudioPlayer.debugProxyState`,
+`debugEnsureProxyRunning()` and `debugKillProxy({notified})` (a plain `close()`, not
+forced, like an OS reclaim), plus `debugAudioFocusDenialsRemaining`.
