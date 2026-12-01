@@ -7,6 +7,7 @@ import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/domain/server_address.dart';
 import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
 import 'package:navis/src/features/auth/presentation/server_url_validation.dart';
+import 'package:navis/src/utils/app_logger.dart';
 
 class ServerConnectionProbeResult {
   const new({
@@ -64,6 +65,8 @@ class SubsonicServerConnectionService extends ServerConnectionService {
     required String username,
     required String password,
   }) async {
+    // A typed address that fails before it is saved must still be redacted.
+    AppLogger.noteServerHosts([url]);
     try {
       return await _probeWithAuthType(
         url: url,
@@ -95,6 +98,7 @@ class SubsonicServerConnectionService extends ServerConnectionService {
     required ServerAddressRole role,
     ServerFingerprint? expected,
   }) {
+    AppLogger.noteServerHosts([url]);
     final window = probeTimeoutsFor(role);
     return checkServerAddress(
       url,

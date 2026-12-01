@@ -124,8 +124,8 @@ class AppLogger {
   }
 
   /// [header] and the recent log entries, oldest first, with every entry
-  /// redacted on its own (one malformed `%` must not stop percent-decoding
-  /// for the rest) against [host] and every server host of this session.
+  /// redacted on its own (percent-decoding is per sequence, so a stray `%`
+  /// cannot hide the rest) against [host] and every server host of this session.
   static String redactedRecentLogs({
     String? host,
     required List<String> header,

@@ -51,13 +51,13 @@ void main() {
   });
 
   group('redactCredentialQueryParameters', () {
-    test('redacts bare credential parameters in free text', () {
+    test('redacts bare long-named credential parameters in free text', () {
       const input =
           'retry apiKey=K123 token=tok9 password=pw9 u=alice t=t1 s=s1 p=p1 id=song-42 menu=keep';
       expect(
         redactCredentialQueryParameters(input),
-        'retry apiKey=REDACTED token=REDACTED password=REDACTED u=REDACTED '
-        't=REDACTED s=REDACTED p=REDACTED id=song-42 menu=keep',
+        'retry apiKey=REDACTED token=REDACTED password=REDACTED u=alice '
+        't=t1 s=s1 p=p1 id=song-42 menu=keep',
       );
     });
 
@@ -400,5 +400,14 @@ void main() {
     expect(out, contains('song-42'));
     expect(out, contains('REDACTED'));
     expect(out, contains('<server>'));
+  });
+
+  test('single-letter names only count after ? or & (t=5s survives)', () {
+    expect(redactCredentialQueryParameters('t=5s u=1 p=2'), 't=5s u=1 p=2');
+    expect(
+      redactCredentialQueryParameters('x?t=5s&u=bob'),
+      'x?t=REDACTED&u=REDACTED',
+    );
+    expect(redactCredentialQueryParameters('apiKey=K1'), 'apiKey=REDACTED');
   });
 }

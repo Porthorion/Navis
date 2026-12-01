@@ -122,4 +122,79 @@ void main() {
     expect(text, contains('[ERROR] Unhandled Exception'));
     expect(text, isNot(contains('tok123')));
   });
+
+  group('redaction gaps', () {
+    void leaks(String input, List<String> secrets) {
+      AppLogger.warning(input);
+      final text = _logs();
+      for (final secret in secrets) {
+        expect(text, isNot(contains(secret)), reason: '$secret in $text');
+      }
+    }
+
+    test('JSON, header and JWT credentials', () {
+      leaks('body {"password":"hunter2","token":"abc123"}', [
+        'hunter2',
+        'abc123',
+      ]);
+      leaks('password: hunter2', ['hunter2']);
+      leaks('X-Api-Key: SECRETKEY1', ['SECRETKEY1']);
+      leaks('Cookie: session=SECRETCOOKIE', ['SECRETCOOKIE']);
+      leaks('Set-Cookie: sid=XCOOKIE9', ['XCOOKIE9']);
+      leaks('jwt eyJhbGciOiJIUzI1NiJ9.e30.sigjwt', ['eyJhbGci', 'sigjwt']);
+      leaks('secret=S3CR3T salt: SALT77 api_key="AK99"', [
+        'S3CR3T',
+        'SALT77',
+        'AK99',
+      ]);
+    });
+
+    test('a stray percent does not stop decoding', () {
+      leaks(
+        'rate 50% done; fetch http%3A%2F%2Fother.example.org%2Frest%2Fping'
+        '%3Fu%3Dbob%26t%3Dabc',
+        ['other.example.org', 'bob', 'abc'],
+      );
+      leaks('http%3A%2F%2Ftrunc.example.org%2Fx%2', ['trunc.example.org']);
+    });
+
+    test('IP addresses and host:port forms', () {
+      leaks('connect 192.168.1.20:4533 refused 10.0.0.5', [
+        '192.168.1.20',
+        '10.0.0.5',
+      ]);
+      leaks('down [fe80::1]:4533 and fe80::abcd and ::1', [
+        'fe80',
+        'abcd',
+        '4533',
+      ]);
+      leaks('host2.example.org:8080 unreachable', [
+        'host2.example.org',
+        '8080',
+      ]);
+    });
+
+    test('double-quoted lookup and scheme-relative userinfo URL', () {
+      leaks('Failed host lookup: "x.example.net"', ['x.example.net']);
+      leaks('//user:pw@host2.example.org/x', [
+        'host2.example.org',
+        'user',
+        'pw',
+      ]);
+    });
+
+    test('a host noted before it was saved is redacted', () {
+      AppLogger.noteServerHosts(['https://typed.example.io']);
+      leaks('plain typed.example.io failed', ['typed.example.io']);
+    });
+
+    test('versions, timestamps and t=5s survive', () {
+      AppLogger.warning('version 1.5.3 t=5s at lib/a.dart:12:5');
+      final text = _logs();
+      expect(text, contains('1.5.3'));
+      expect(text, contains('t=5s'));
+      expect(text, contains('a.dart:12:5'));
+      expect(RegExp(r'T\d\d:\d\d:\d\d').hasMatch(text), isTrue);
+    });
+  });
 }

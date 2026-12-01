@@ -57,8 +57,10 @@ Uri credentialFreeUri(Uri uri) => uri.replace(
 /// (`&amp;`), percent-encoded or double percent-encoded `?` or `&`, or at a
 /// word boundary (a bare `apiKey=K123` in a log line), up to the next parameter, fragment, whitespace, or quote.
 final _credentialQueryParameter = RegExp(
-  '((?:[?&]|&amp;|%3F|%26|%253F|%2526|\\b)'
+  // Single-letter names (`t=5s` is a duration) count only after a delimiter.
+  '((?:(?:[?&]|&amp;|%3F|%26|%253F|%2526)'
   '(?:${_textCredentialQueryParameters.map(RegExp.escape).join('|')})'
+  '|\\b(?:${_textCredentialQueryParameters.where((n) => n.length > 1).map(RegExp.escape).join('|')}))'
   r'''(?:=|%3D|%253D))(?:(?!%26|%2526)[^&#\s"'<>])+''',
   caseSensitive: false,
 );
@@ -78,12 +80,26 @@ final _authorizationCredential = RegExp(
   caseSensitive: false,
 );
 
+// `password: x`, `"token":"x"`, `api_key=x`, `X-Api-Key: x` in JSON, headers
+// and error text; the value runs to a delimiter. Cookie headers run to the end
+// of the line. Also JWT-shaped tokens.
+final _credentialKeyValue = RegExp(
+  r'''(\b(?:password|passwd|pass|token|api[_-]?key|secret|salt)["']?\s*[:=]\s*["']?)[^\s"',;&}<>]+'''
+  r'''|(\b(?:set-)?cookie["']?\s*[:=]\s*)[^\r\n]+'''
+  r'|\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*',
+  caseSensitive: false,
+);
+
 /// Strips URL user info and replaces the value of every Subsonic credential query parameter in [text]
 /// with `REDACTED`, leaving the rest of the text, including other parameters
 /// such as the song `id`, unchanged.
 String redactCredentialQueryParameters(String text) => text
     .replaceAllMapped(_credentialUserInfo, (m) => m[1]!)
     .replaceAllMapped(_credentialQueryParameter, (m) => '${m[1]}REDACTED')
+    .replaceAllMapped(
+      _credentialKeyValue,
+      (m) => '${m[1] ?? m[2] ?? ''}REDACTED',
+    )
     .replaceAllMapped(
       _authorizationCredential,
       (m) => '${m[1] ?? m[2]}REDACTED',
@@ -101,7 +117,25 @@ final _socketAddressAndPort = RegExp(r',?\s*(?:address|port) = [^\s,]+');
 
 // `SocketException: Failed host lookup: 'nas.example.com'`, also in rows
 // stored before redaction and for a redirect target's host.
-final _failedHostLookup = RegExp("Failed host lookup: '[^']*'");
+final _failedHostLookup = RegExp('''Failed host lookup: ['"][^'"]*['"]''');
+
+// `//user:pw@host/x` once the user info is gone: a scheme-relative authority.
+final _schemeRelativeAuthority = RegExp(
+  r'''(?<![\w:/.])//[^/\s?#"'<>@]*\.[^/\s?#"'<>]*''',
+);
+
+// Addresses: bracketed or bare IPv6 (compressed or full), IPv4 with an
+// optional port, and `name.tld:port`. Over-redacting is fine in a log file;
+// IPv4 needs four octets so `1.5.3` stays, and `.dart:12` stack frames stay.
+final _ipAddress = RegExp(
+  r'\[[0-9a-f:.]*:[0-9a-f:.]*\](?::\d+)?'
+  r'|(?<![0-9a-f:])(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){7}'
+  r'|(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?::'
+  r'(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,5})?)(?![\w:])'
+  r'|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?(?!\d)'
+  r'|(?<![a-z0-9.-])(?:[a-z0-9-]+\.)+(?!dart:)[a-z][a-z0-9-]*:\d{2,5}(?!\d)',
+  caseSensitive: false,
+);
 
 /// Replaces the server's address in [text] with `<server>`: the scheme and
 /// authority of every URI, [host] (with a following `:port`) wherever it
@@ -114,7 +148,9 @@ String redactServerHost(String text, {String? host}) {
   var result = text
       .replaceAll(_uriAuthority, '<server>')
       .replaceAll(_socketAddressAndPort, '')
-      .replaceAll(_failedHostLookup, "Failed host lookup: '<server>'");
+      .replaceAll(_failedHostLookup, "Failed host lookup: '<server>'")
+      .replaceAll(_schemeRelativeAuthority, '<server>')
+      .replaceAll(_ipAddress, '<server>');
   if (host != null && host.isNotEmpty) {
     result = result.replaceAll(
       RegExp(
@@ -127,19 +163,24 @@ String redactServerHost(String text, {String? host}) {
   return result;
 }
 
-/// [text] with percent-encoding undone (twice at most), so a URL quoted in
-/// encoded form is redacted like a plain one; unchanged if it will not decode.
+/// [text] with every valid `%XX` run undone (twice at most), so a URL quoted in
+/// encoded form is redacted like a plain one. A stray `%` or a cut-off `%2`
+/// stays as it is and never stops the rest from decoding.
 String _percentDecoded(String text) {
   var result = text;
   for (var i = 0; i < 2 && result.contains('%'); i++) {
-    try {
-      result = Uri.decodeFull(result);
-    } on Object {
-      break;
-    }
+    result = result.replaceAllMapped(_percentRun, (m) {
+      final run = m[0]!;
+      return utf8.decode([
+        for (var j = 0; j < run.length; j += 3)
+          int.parse(run.substring(j + 1, j + 3), radix: 16),
+      ], allowMalformed: true);
+    });
   }
   return result;
 }
+
+final _percentRun = RegExp(r'(?:%[0-9a-fA-F]{2})+');
 
 /// [text] with percent-encoding undone, Subsonic credentials and the server
 /// address ([host] and every URI authority) removed: the one redaction path
