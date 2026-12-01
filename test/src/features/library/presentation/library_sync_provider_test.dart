@@ -718,6 +718,132 @@ void main() {
         expect(seen.last, LibrarySyncStatus.succeeded);
       });
 
+      // Holds the next DB read behind an open transaction, so the controller
+      // parks on getOrCreateState after the engine has returned.
+      Future<void Function()> holdDb(NavisDatabase database) async {
+        final held = Completer<void>();
+        final release = Completer<void>();
+        unawaited(
+          database.transaction(() async {
+            held.complete();
+            await release.future;
+          }),
+        );
+        await held.future;
+        return release.complete;
+      }
+
+      test('T4: a repair queued while the terminal state is being read '
+          'still suppresses the old publish', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await due(database);
+        late void Function() release;
+        final returned = Completer<void>();
+        final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+          if (request.isAutomatic) {
+            onProgress?.call(running);
+            release = await holdDb(database);
+            returned.complete();
+            return _succeeded;
+          }
+          onProgress?.call(running);
+          return _succeeded.copyWith(planKind: LibrarySyncPlanKind.fullRepair);
+        });
+        final notifier = _RecordingSyncNotifier();
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          reachability: ServerReachabilityStatus.offline,
+          interval: _hourlyInterval,
+          extra: [librarySyncNotifierProvider.overrideWithValue(notifier)],
+        );
+        addTearDown(container.dispose);
+        final seen = <LibrarySyncStatus>[];
+        container.listen(
+          librarySyncControllerProvider,
+          (_, next) => seen.add(next.status),
+        );
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        final automatic = controller.syncIfStale();
+        await returned.future;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final repair = controller.repairLibrary();
+        release();
+        await Future.wait([automatic, repair]);
+        await Future<void>.delayed(Duration.zero);
+
+        final fromRun = seen.skipWhile((s) => s != LibrarySyncStatus.running);
+        expect(fromRun.toList(), [
+          ...List.filled(fromRun.length - 1, LibrarySyncStatus.running),
+          LibrarySyncStatus.succeeded,
+        ]);
+        expect(notifier.completeShown, 1);
+      });
+
+      test('T5: cancelling while the terminal state is being read publishes '
+          'the run result and keeps lastSyncedAt', () async {
+        final database = createTestDatabase();
+        addTearDown(database.close);
+        final config = await due(database);
+        late void Function() release;
+        final returned = Completer<void>();
+        var calls = 0;
+        final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+          calls++;
+          if (calls == 1) return _succeeded;
+          onProgress?.call(running);
+          release = await holdDb(database);
+          returned.complete();
+          return _succeeded;
+        });
+        final notifier = _RecordingSyncNotifier();
+        final container = _container(
+          engine,
+          database: database,
+          server: config,
+          reachability: ServerReachabilityStatus.offline,
+          interval: _hourlyInterval,
+          extra: [librarySyncNotifierProvider.overrideWithValue(notifier)],
+        );
+        addTearDown(container.dispose);
+        container.listen(librarySyncControllerProvider, (_, _) {});
+        final controller = container.read(
+          librarySyncControllerProvider.notifier,
+        );
+        await controller.syncNow();
+        final before = container.read(librarySyncControllerProvider);
+        await database.librarySyncDao.setNextAutomaticCheckAt(
+          serverId: config.id!,
+          nextAutomaticCheckAt: DateTime.now().subtract(
+            const Duration(minutes: 1),
+          ),
+        );
+        final automatic = controller.syncIfStale();
+        await returned.future;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        final repair = controller.repairLibrary();
+        controller.cancelSync();
+        release();
+        await Future.wait([automatic, repair]);
+
+        final state = container.read(librarySyncControllerProvider);
+        // The cancel bumps the generation, so the run publishes its own
+        // result (not superseded) and the queued repair never runs; (c)
+        // is not reached on this path.
+        expect(state.status, LibrarySyncStatus.succeeded);
+        expect(state.lastSyncedAt, before.lastSyncedAt);
+        expect(
+          notifier.completeShown,
+          2,
+          reason: 'syncNow + the cancelled run',
+        );
+        expect(controller.hasActiveCatalogSync, isFalse);
+      });
+
       test('T3: cancelling with a repair queued ends cancelled, not running, '
           'and keeps lastSyncedAt', () async {
         final database = createTestDatabase();
@@ -2717,6 +2843,8 @@ void main() {
 
         container.read(_serverConfigSource.notifier).set(AsyncData(config));
         final result = await controller.syncNow();
+        // A repair queued behind it owns the terminal state (#890).
+        await controller.waitForActiveCatalogSync();
         await container.pump();
 
         expect(result.status, LibrarySyncStatus.succeeded);

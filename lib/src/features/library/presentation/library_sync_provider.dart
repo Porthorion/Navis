@@ -1947,12 +1947,12 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     // A stronger request queued behind this run publishes the one terminal
     // state, so the status stays running across the handoff (#890). A cancel
     // still publishes: nothing queued will run.
-    final superseded =
+    bool superseded() =>
         (_activeCatalogSyncPriority ?? -1) > priority &&
         result.status != LibrarySyncStatus.cancelled &&
         cancellationGenAtStart == _cancellationGeneration;
     if (preserveFailure) {
-      if (!superseded) state = stateBeforeRequest;
+      if (!superseded()) state = stateBeforeRequest;
       // The kept failure stays visible; the deferral still needs its retry.
       final preservedServerId = ref
           .read(serverConfigStateProvider)
@@ -1979,7 +1979,8 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     if (!ref.mounted || generation != _sessionGeneration) {
       return shown;
     }
-    if (superseded) {
+    // Re-evaluated after the await: a request queued meanwhile still counts.
+    if (superseded()) {
       if (busyRetryAt != null && serverId != null) {
         _armedBusyRetry = true;
         _trackSyncStateTask(_armBusyRetry(serverId, busyRetryAt));
