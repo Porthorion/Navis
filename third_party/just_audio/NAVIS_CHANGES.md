@@ -541,6 +541,8 @@ TCP connect is not enough, the kernel backlog accepts for a dead accept loop), a
 once a second, shared by concurrent callers. A failed probe rebinds in place: handlers and
 detached stream sockets are kept (never `stop()`), the old port is tried first so URIs
 already handed to the native player stay valid, then port 0; `_running` is set only after
-the bind. Diagnostics hooks (`@visibleForTesting`): `AudioPlayer.debugProxyState`,
+the bind. A death within 1 s of the last good probe is caught one load later (that
+load fails natively once and the player recovery reloads it). `stop()` (dispose) wins
+over an in-flight rebind: the new listener is closed at once. Diagnostics hooks (`@visibleForTesting`): `AudioPlayer.debugProxyState`,
 `debugEnsureProxyRunning()` and `debugKillProxy({notified})` (a plain `close()`, not
 forced, like an OS reclaim), plus `debugAudioFocusDenialsRemaining`.

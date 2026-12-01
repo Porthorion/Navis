@@ -57,6 +57,17 @@ void main() {
     },
   );
 
+  test('dispose during an in-flight rebind leaves no listener', () async {
+    final player = AudioPlayer(activateAudioSession: (_) async => true);
+    await player.debugEnsureProxyRunning();
+    final port = player.debugProxyState.port!;
+    await player.debugKillProxy();
+    final ensuring = player.debugEnsureProxyRunning();
+    await player.dispose();
+    await ensuring.catchError((Object _) {});
+    expect(await accepts(port), isFalse);
+  });
+
   test('a taken old port falls back to a new answering port', () async {
     final player = await startedPlayer();
     final port = player.debugProxyState.port!;

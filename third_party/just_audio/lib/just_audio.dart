@@ -2784,6 +2784,7 @@ class _ProxyHttpServer {
   String _requestKey(Uri uri) => '${uri.path}?${uri.query}';
 
   Future<void>? _ensuring; // Navis (#527): shared by concurrent callers
+  bool _stopped = false; // Navis (#527): dispose wins over an in-flight rebind
   Stopwatch? _verified; // Navis (#527): time since the last good probe
 
   /// Starts the server, or rebinds it if it died unseen. Navis (#527): the
@@ -2846,6 +2847,10 @@ class _ProxyHttpServer {
       } catch (_) {}
     }
     server ??= await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    if (_stopped) {
+      await server.close(force: true);
+      return;
+    }
     _server = server;
     _boundPort = server.port;
     _subscription = server.listen((request) async {
@@ -2869,6 +2874,7 @@ class _ProxyHttpServer {
 
   /// Stops the server
   Future<dynamic> stop() async {
+    _stopped = true;
     if (!_running) return;
     _running = false;
     for (final socket in _streamSockets.toList()) {
