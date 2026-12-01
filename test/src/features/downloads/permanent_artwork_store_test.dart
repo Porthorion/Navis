@@ -310,4 +310,51 @@ void main() {
     expect(await artwork.fileFor('al-1'), isNull);
     expect(await artwork.count(), 0);
   });
+
+  test('default cover transport bounds connect and receive waits', () {
+    final artwork = PermanentArtworkStore(
+      readApplicationSupportDirectory: () async => support,
+    );
+    expect(artwork.dio.options.connectTimeout, const Duration(seconds: 15));
+    expect(artwork.dio.options.receiveTimeout, const Duration(seconds: 30));
+  });
+
+  test(
+    'a cover server that accepts but never answers fails at the timeout',
+    () async {
+      final previousHttp = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = previousHttp);
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final requests = <Uri>[];
+      final subscription = server.listen((request) {
+        requests.add(request.uri);
+        // Accept the request and never respond.
+      });
+      addTearDown(() async {
+        await subscription.cancel();
+        await server.close(force: true);
+      });
+      final stalledApi = SubsonicApiClient(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        authConfig: const SubsonicAuthConfig(
+          username: 'alice',
+          password: 'secret',
+          apiVersion: '1.16.1',
+        ),
+        enableLogging: false,
+      );
+      final artwork = PermanentArtworkStore(
+        readApplicationSupportDirectory: () async => support,
+        connectTimeout: const Duration(milliseconds: 300),
+        receiveTimeout: const Duration(milliseconds: 300),
+      );
+      addTearDown(() => artwork.dio.close(force: true));
+      final result = await artwork
+          .ensureWithResult('stalled', stalledApi)
+          .timeout(const Duration(seconds: 5));
+      expect(result, ArtworkEnsureResult.failed);
+      expect(requests, hasLength(1));
+    },
+  );
 }
