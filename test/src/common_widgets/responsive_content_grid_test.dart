@@ -178,6 +178,204 @@ void main() {
     },
   );
 
+  group('rebuild economy', () {
+    Future<ScrollController> pumpGrid(
+      WidgetTester tester, {
+      required int itemCount,
+      required IndexedWidgetBuilder itemBuilder,
+      Size size = const Size(1040, 800),
+      double trailingInset = 0,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            gridArtworkSizeProvider.overrideWithValue(GridArtworkSize.auto),
+          ],
+          child: MaterialApp(
+            theme: testTheme(),
+            home: Scaffold(
+              body: CustomScrollView(
+                controller: controller,
+                slivers: [
+                  ResponsiveContentSliverGrid(
+                    itemCount: itemCount,
+                    trailingInset: trailingInset,
+                    itemBuilder: itemBuilder,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      return controller;
+    }
+
+    testWidgets('scrolling without new rows does not rebuild tiles', (
+      tester,
+    ) async {
+      final calls = <int>[];
+      final controller = await pumpGrid(
+        tester,
+        itemCount: 240,
+        itemBuilder: (_, index) {
+          calls.add(index);
+          return ColoredBox(key: ValueKey(index), color: Colors.blue);
+        },
+      );
+      expect(calls, isNotEmpty);
+      calls.clear();
+      for (final offset in <double>[2, 4, 6]) {
+        controller.jumpTo(offset);
+        await tester.pump();
+      }
+      expect(calls, isEmpty);
+
+      final gesture = await tester.startGesture(const Offset(300, 400));
+      await gesture.moveBy(const Offset(0, -3));
+      await tester.pump();
+      await gesture.up();
+      await tester.pump();
+      expect(calls, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('scrolling into new rows builds only the new indices', (
+      tester,
+    ) async {
+      final calls = <int>[];
+      final controller = await pumpGrid(
+        tester,
+        itemCount: 240,
+        itemBuilder: (_, index) {
+          calls.add(index);
+          return ColoredBox(key: ValueKey(index), color: Colors.blue);
+        },
+      );
+      final live = calls.toSet();
+      calls.clear();
+      controller.jumpTo(700);
+      await tester.pump();
+      expect(calls, isNotEmpty);
+      expect(calls.where(live.contains), isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a resize still changes the column count', (tester) async {
+      final controller = await pumpGrid(
+        tester,
+        itemCount: 240,
+        itemBuilder: (_, index) =>
+            ColoredBox(key: ValueKey(index), color: Colors.blue),
+      );
+      expect(controller.offset, 0);
+      int columns() {
+        final top = tester.getTopLeft(find.byKey(const ValueKey(0))).dy;
+        var n = 0;
+        while (find.byKey(ValueKey(n)).evaluate().isNotEmpty &&
+            tester.getTopLeft(find.byKey(ValueKey(n))).dy == top) {
+          n++;
+        }
+        return n;
+      }
+
+      final narrow = columns();
+      tester.view.physicalSize = const Size(2000, 800);
+      await tester.pumpAndSettle();
+      expect(columns(), greaterThan(narrow));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a trailing inset change re-lays out the tiles', (
+      tester,
+    ) async {
+      Widget app(double inset) => ProviderScope(
+        overrides: [
+          gridArtworkSizeProvider.overrideWithValue(GridArtworkSize.auto),
+        ],
+        child: MaterialApp(
+          theme: testTheme(),
+          home: Scaffold(
+            body: CustomScrollView(
+              slivers: [
+                ResponsiveContentSliverGrid(
+                  itemCount: 12,
+                  trailingInset: inset,
+                  itemBuilder: (_, index) =>
+                      ColoredBox(key: ValueKey(index), color: Colors.blue),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      setAdaptiveTestViewport(tester, const Size(1040, 800));
+      await tester.pumpWidget(app(0));
+      await tester.pumpAndSettle();
+      List<double> lefts() => [
+        for (var i = 0; i < 12; i++)
+          tester.getTopLeft(find.byKey(ValueKey(i))).dx,
+      ];
+      final before = lefts();
+      await tester.pumpWidget(app(300));
+      await tester.pumpAndSettle();
+      expect(lefts(), isNot(before));
+    });
+
+    testWidgets('paging appends and the empty/loading states transition', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1040, 800));
+      final controller = ScrollController();
+      addTearDown(controller.dispose);
+      Widget app(int count) => ProviderScope(
+        overrides: [
+          gridArtworkSizeProvider.overrideWithValue(GridArtworkSize.auto),
+        ],
+        child: MaterialApp(
+          theme: testTheme(),
+          home: Scaffold(
+            body: CustomScrollView(
+              controller: controller,
+              slivers: [
+                ResponsiveContentSliverGrid(
+                  itemCount: count,
+                  itemBuilder: (_, index) =>
+                      ColoredBox(key: ValueKey(index), color: Colors.blue),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pumpWidget(app(0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey(0)), findsNothing);
+      await tester.pumpWidget(app(240));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey(0)), findsOneWidget);
+      await tester.pumpWidget(app(300));
+      await tester.pumpAndSettle();
+      // The extent settles one layout after the append.
+      for (var i = 0; i < 2; i++) {
+        controller.jumpTo(controller.position.maxScrollExtent);
+        await tester.pumpAndSettle();
+      }
+      expect(find.byKey(const ValueKey(299)), findsOneWidget);
+      await tester.pumpWidget(app(0));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey(299)), findsNothing);
+      await tester.pumpWidget(app(12));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey(0)), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   group('scroll anchor', () {
     Future<ScrollController> pumpGrids(
       WidgetTester tester, {

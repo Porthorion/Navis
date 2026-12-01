@@ -157,7 +157,7 @@ class GridScrollAnchor {
 /// With an [anchor], the item leading the viewport stays in the first row
 /// when the geometry changes. [anchorId] tells the sections of one scroll view
 /// apart.
-class ResponsiveContentSliverGrid extends ConsumerWidget {
+class ResponsiveContentSliverGrid extends ConsumerStatefulWidget {
   const new({
     required this.itemCount,
     required this.itemBuilder,
@@ -176,44 +176,75 @@ class ResponsiveContentSliverGrid extends ConsumerWidget {
   final Object anchorId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ResponsiveContentSliverGrid> createState() =>
+      _ResponsiveContentSliverGridState();
+}
+
+class _ResponsiveContentSliverGridState
+    extends ConsumerState<ResponsiveContentSliverGrid> {
+  // SliverLayoutBuilder re-runs on every scroll frame (the constraints carry
+  // the scroll offset) and a fresh SliverChildBuilderDelegate always asks its
+  // tiles to rebuild. Handing back the same sliver while the geometry holds
+  // keeps scrolling from rebuilding every live tile.
+  Object? _key;
+  Widget? _sliver;
+
+  @override
+  Widget build(BuildContext context) {
+    final w = widget;
+    final anchor = w.anchor;
     final size = ref.watch(gridArtworkSizeProvider);
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         final padding = ContentLayout.padding(constraints.crossAxisExtent);
         final width =
-            (constraints.crossAxisExtent - padding * 2 - trailingInset).clamp(
+            (constraints.crossAxisExtent - padding * 2 - w.trailingInset).clamp(
               0.0,
               double.infinity,
             );
-        if (width <= 0 || itemCount == 0) {
-          anchor?.releaseWhere((owner) => owner == anchorId);
+        if (width <= 0 || w.itemCount == 0) {
+          anchor?.releaseWhere((owner) => owner == w.anchorId);
+          _key = _sliver = null;
           return const SliverToBoxAdapter(child: SizedBox.shrink());
         }
-        final grid = artists
+        final grid = w.artists
             ? ContentLayout.artists(width, size)
             : ContentLayout.albums(width, size);
         final remainder = (width - grid.occupiedWidth) / 2;
-        final mainAxisExtent = artists
+        final mainAxisExtent = w.artists
             ? artistTileHeight(context, grid.extent)
             // Flat text over artwork puts the album caption under the
             // square cover, so the album cell grows by its height.
             : grid.extent + albumCardExtraHeight(context);
         anchor?._track(
           context,
-          anchorId,
+          w.anchorId,
           constraints,
-          itemCount: itemCount,
+          itemCount: w.itemCount,
           columns: grid.columns,
           stride: mainAxisExtent + grid.gap,
           gap: grid.gap,
           bottomPadding: padding,
         );
-        return SliverPadding(
+        final key = (
+          padding,
+          remainder,
+          grid.columns,
+          mainAxisExtent,
+          grid.gap,
+          w.trailingInset,
+          w.itemCount,
+          w.itemBuilder,
+        );
+        if (key == _key) {
+          return _sliver!;
+        }
+        _key = key;
+        return _sliver = SliverPadding(
           padding: EdgeInsets.fromLTRB(
             padding + remainder,
             0,
-            padding + remainder + trailingInset,
+            padding + remainder + w.trailingInset,
             padding,
           ),
           sliver: SliverGrid(
@@ -224,8 +255,8 @@ class ResponsiveContentSliverGrid extends ConsumerWidget {
               mainAxisSpacing: grid.gap,
             ),
             delegate: SliverChildBuilderDelegate(
-              itemBuilder,
-              childCount: itemCount,
+              w.itemBuilder,
+              childCount: w.itemCount,
             ),
           ),
         );

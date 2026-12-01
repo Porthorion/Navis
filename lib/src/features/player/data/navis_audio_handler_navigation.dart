@@ -372,7 +372,14 @@ extension _NavisNavigation on NavisAudioHandler {
                     ? null
                     : _queueItems.elementAtOrNull(playing)?.id;
                 try {
-                  final swapped = await _repairOffsetEntry(target!, token);
+                  // The captured [target] may have been replaced by a copyWith
+                  // during the wait (cover cached, like): swap the live one.
+                  final head = _deferredHead.length;
+                  final at = _locateQueueTarget(targetId, index + head) - head;
+                  if (at < 0) return false;
+                  final live = _queueItems.elementAtOrNull(at);
+                  if (live == null || live.id != targetId) return false;
+                  final swapped = await _repairOffsetEntry(live, token);
                   if (swapped) _afterQueueEdit(context: 'offset entry repair');
                   return swapped;
                 } finally {
