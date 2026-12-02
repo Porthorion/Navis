@@ -5312,4 +5312,193 @@ void main() {
       expect(engine.explicitCatalogRequests, isEmpty);
     });
   });
+
+  group('last-sync stamps in settings (#949)', () {
+    final checked = DateTime.utc(2026, 12, 1, 8);
+    final catalog = DateTime.utc(2026, 12, 1, 7);
+    final aux = DateTime.utc(2026, 12, 1, 6);
+
+    Future<ServerConfigModel> seeded(NavisDatabase database) async {
+      final config = await _saveAuthenticatedServer(database);
+      await database.librarySyncDao.writeState(
+        LibrarySyncStateTableCompanion(
+          serverId: Value(config.id!),
+          lastCheckedAt: Value(checked),
+          lastCatalogSyncedAt: Value(catalog),
+          lastAuxiliarySyncedAt: Value(aux),
+        ),
+      );
+      return config;
+    }
+
+    void expectSeeded(LibrarySyncState s) {
+      expect(s.lastCheckedAt?.toUtc(), checked);
+      expect(s.lastCatalogUpdatedAt?.toUtc(), catalog);
+      expect(s.lastAuxiliarySyncedAt?.toUtc(), aux);
+    }
+
+    test('a running progress frame keeps the stamps', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await seeded(database);
+      final parked = await _parkedCheck(database, config);
+      await _settle();
+
+      expectSeeded(parked.container.read(librarySyncControllerProvider));
+
+      parked.release.complete(_done());
+      await parked.automatic;
+      await parked.drain();
+    });
+
+    test('a run that never publishes still shows the stamps', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await seeded(database);
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: DateTime.now().subtract(
+          const Duration(minutes: 1),
+        ),
+      );
+      final entered = Completer<void>();
+      final release = Completer<LibrarySyncState>();
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (!request.isAutomatic) return const LibrarySyncState.idle();
+        entered.complete();
+        return release.future;
+      });
+      final container = _container(
+        engine,
+        database: database,
+        reachability: ServerReachabilityStatus.offline,
+        interval: _hourlyInterval,
+        serverConfig: [
+          serverConfigStateProvider.overrideWith(
+            (ref) => ref.watch(_serverConfigSource),
+          ),
+        ],
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      container.read(_serverConfigSource.notifier).set(AsyncData(config));
+      final automatic = container
+          .read(librarySyncControllerProvider.notifier)
+          .syncIfStale();
+      await entered.future;
+      await _settle();
+
+      final state = container.read(librarySyncControllerProvider);
+      expect(state.isRunning, isTrue);
+      expectSeeded(state);
+
+      release.complete(_done());
+      await automatic;
+      await container
+          .read(librarySyncControllerProvider.notifier)
+          .cancelAndWait();
+    });
+
+    test('a lease-held deferral keeps the stamps', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await seeded(database);
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: DateTime.now().subtract(
+          const Duration(minutes: 1),
+        ),
+      );
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (!request.isAutomatic) return const LibrarySyncState.idle();
+        return LibrarySyncState(
+          status: LibrarySyncStatus.deferred,
+          stage: LibrarySyncStage.completed,
+          completedAt: DateTime.now(),
+          planReason: 'leaseHeld',
+        );
+      });
+      final container = _container(
+        engine,
+        database: database,
+        server: config,
+        reachability: ServerReachabilityStatus.offline,
+        interval: _hourlyInterval,
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      final controller = container.read(librarySyncControllerProvider.notifier);
+      addTearDown(controller.cancelAndWait);
+
+      await controller.syncIfStale();
+
+      final state = container.read(librarySyncControllerProvider);
+      expect(state.status, LibrarySyncStatus.deferred);
+      expectSeeded(state);
+    });
+
+    test('a result stamp beats the persisted one', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await seeded(database);
+      await database.librarySyncDao.setNextAutomaticCheckAt(
+        serverId: config.id!,
+        nextAutomaticCheckAt: DateTime.now().subtract(
+          const Duration(minutes: 1),
+        ),
+      );
+      final newer = DateTime.utc(2026, 12, 3, 9);
+      final engine = StubLibrarySyncEngine((request, {onProgress}) async {
+        if (!request.isAutomatic) return const LibrarySyncState.idle();
+        return LibrarySyncState(
+          status: LibrarySyncStatus.succeeded,
+          stage: LibrarySyncStage.completed,
+          completedAt: newer,
+          lastCheckedAt: newer,
+          lastCatalogUpdatedAt: newer,
+          lastAuxiliarySyncedAt: newer,
+        );
+      });
+      final container = _container(
+        engine,
+        database: database,
+        server: config,
+        reachability: ServerReachabilityStatus.offline,
+        interval: _hourlyInterval,
+      );
+      addTearDown(container.dispose);
+      container.listen(librarySyncControllerProvider, (_, _) {});
+      final controller = container.read(librarySyncControllerProvider.notifier);
+      addTearDown(controller.cancelAndWait);
+
+      await controller.syncIfStale();
+
+      final state = container.read(librarySyncControllerProvider);
+      expect(state.lastCheckedAt?.toUtc(), newer);
+      expect(state.lastCatalogUpdatedAt?.toUtc(), newer);
+      expect(state.lastAuxiliarySyncedAt?.toUtc(), newer);
+    });
+
+    test('sign-out clears the stamps', () async {
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      final config = await seeded(database);
+      final container = _signInContainer(
+        database,
+        StubLibrarySyncEngine.returning(const LibrarySyncState.idle()),
+        reachability: ServerReachabilityStatus.offline,
+      );
+      await _setSession(container, config);
+      await _settle();
+      expectSeeded(container.read(librarySyncControllerProvider));
+
+      await _setSession(container, null);
+      await _settle();
+
+      final state = container.read(librarySyncControllerProvider);
+      expect(state.lastCheckedAt, isNull);
+      expect(state.lastCatalogUpdatedAt, isNull);
+      expect(state.lastAuxiliarySyncedAt, isNull);
+    });
+  });
 }
