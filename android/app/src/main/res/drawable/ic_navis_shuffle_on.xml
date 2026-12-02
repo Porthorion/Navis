@@ -1,9 +1,12 @@
+<!-- Material Symbols Outlined 'shuffle_on' (Apache-2.0), weight 400. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="960"
     android:viewportHeight="960">
-    <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M560,800v-80h117L120,164l56,-56 504,504v-84l-56,-56 56,-56 56,56v-116h80v240L560,800ZM120,800l-56,-56 616,-616 56,56L120,800Z" />
+    <group android:translateY="960">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M100-40q-24 0-42-18t-18-42v-761q0-23 18-41.5t42-18.5h761q23 0 41.5 18.5T921-861v761q0 24-18.5 42T861-40H100Zm476-120h224v-223h-60v121L564-436l-42 43 174 173H576v60Zm-374 0 538-537v120h60v-223H576v60h122L160-203l42 43Zm193-363 43-43-235-234-43 43 235 234Z" />
+    </group>
 </vector>

@@ -134,19 +134,11 @@ final playlistLibraryItemsProvider =
 
       final playlists = playlistsAsync.value;
       if (playlists != null) {
-        final yours = <PlaylistsTableData>[];
-        final other = <PlaylistsTableData>[];
-        for (final playlist in playlists) {
-          (isOwnPlaylist(playlist, me) ? yours : other).add(playlist);
-        }
-        int byName(PlaylistsTableData a, PlaylistsTableData b) =>
-            a.name.toLowerCase().compareTo(b.name.toLowerCase());
-        yours.sort(byName);
-        other.sort(byName);
+        final (:yours, :others) = splitPlaylistsByOwnership(playlists, me);
         return AsyncData(<PlaylistLibraryItem>[
           for (final playlist in yours) PlaylistLibraryItem.normal(playlist),
           ...virtualItems,
-          for (final playlist in other)
+          for (final playlist in others)
             PlaylistLibraryItem.normal(
               playlist,
               section: PlaylistLibrarySection.other,

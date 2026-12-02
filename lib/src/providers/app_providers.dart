@@ -1545,6 +1545,8 @@ final audioHandlerInitializerProvider = Provider<AudioHandlerInitializer>((
             ),
       ),
       readApiClient: () => ref.read(subsonicApiProvider),
+      readPlaylistViewer: () =>
+          ref.read(serverConfigProvider).asData?.value?.username,
       readSystemArtworkCacheManager: () =>
           ref.read(systemArtworkCacheManagerProvider),
       rollingCacheManager: ref.read(rollingCacheManagerProvider),
