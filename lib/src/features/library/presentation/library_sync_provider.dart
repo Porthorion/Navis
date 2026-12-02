@@ -1199,8 +1199,17 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     final pending = await database.librarySyncDao.countPendingWork(serverId);
     if (!ref.mounted ||
         _startupSyncSuppressed ||
-        generation != _sessionGeneration ||
-        state.isRunning) {
+        generation != _sessionGeneration) {
+      return;
+    }
+    if (state.isRunning) {
+      // The run owns the rest, but the stamps must not wait for its result.
+      state = _withStamps(
+        state,
+        checked: persisted.lastCheckedAt,
+        catalog: persisted.lastCatalogSyncedAt,
+        auxiliary: persisted.lastAuxiliarySyncedAt,
+      );
       return;
     }
     final storedPlan = LibrarySyncPlanKind.values.where(
@@ -1224,6 +1233,19 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
     );
     if (schedule) _schedulePeriodicSync(ref.read(syncIntervalMinutesProvider));
   }
+
+  /// Fills the settings stamps [from] lacks; a value [from] carries wins.
+  /// Engine progress and deferral results never carry them.
+  LibrarySyncState _withStamps(
+    LibrarySyncState from, {
+    required DateTime? checked,
+    required DateTime? catalog,
+    required DateTime? auxiliary,
+  }) => from.copyWith(
+    lastCheckedAt: from.lastCheckedAt ?? checked,
+    lastCatalogUpdatedAt: from.lastCatalogUpdatedAt ?? catalog,
+    lastAuxiliarySyncedAt: from.lastAuxiliarySyncedAt ?? auxiliary,
+  );
 
   void _onReachabilityChanged(ServerReachabilityState next) {
     final previous = _lastReachabilityStatus;
@@ -2010,10 +2032,20 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
       return shown;
     }
     state = persisted == null
-        ? shown.copyWith(
+        ? _withStamps(
+            shown,
+            checked: state.lastCheckedAt,
+            catalog: state.lastCatalogUpdatedAt,
+            auxiliary: state.lastAuxiliarySyncedAt,
+          ).copyWith(
             nextAutomaticCheckAt: busyRetryAt ?? state.nextAutomaticCheckAt,
           )
-        : shown.copyWith(
+        : _withStamps(
+            shown,
+            checked: persisted.lastCheckedAt,
+            catalog: persisted.lastCatalogSyncedAt,
+            auxiliary: persisted.lastAuxiliarySyncedAt,
+          ).copyWith(
             nextAutomaticCheckAt: busyRetryAt ?? persisted.nextAutomaticCheckAt,
             clearNextAutomaticCheckAt:
                 busyRetryAt == null && persisted.nextAutomaticCheckAt == null,
@@ -2084,8 +2116,11 @@ class LibrarySyncController extends Notifier<LibrarySyncState> {
         if (ref.mounted && generation == _sessionGeneration) {
           // Engine progress never carries the controller-owned automatic
           // deadline; keep it visible while the run is active.
-          state = progress.copyWith(
-            nextAutomaticCheckAt: state.nextAutomaticCheckAt,
+          state = _withStamps(
+            progress.copyWith(nextAutomaticCheckAt: state.nextAutomaticCheckAt),
+            checked: state.lastCheckedAt,
+            catalog: state.lastCatalogUpdatedAt,
+            auxiliary: state.lastAuxiliarySyncedAt,
           );
         }
       },
