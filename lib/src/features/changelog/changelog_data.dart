@@ -306,9 +306,9 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Library sync status stays on Running during the repair that follows '
+        'Library sync keeps showing as syncing during the repair that follows '
         'startup sync, and cancelling a queued sync no longer leaves it stuck '
-        'on Running',
+        'on syncing',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
