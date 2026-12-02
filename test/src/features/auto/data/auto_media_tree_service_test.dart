@@ -426,6 +426,47 @@ void main() {
       expect(items.single.id, 'playlist/pl1');
     }, skip: !sqliteAvailable);
 
+    test('lists own playlists first, then others, each by name', () async {
+      service = AutoMediaTreeService(
+        libraryDao: database.libraryDao,
+        playlistDao: database.playlistDao,
+        playQueueDao: database.playQueueDao,
+        historyDao: database.historyDao,
+        readApiClient: () => null,
+        readPlaylistViewer: () => 'Alice',
+      );
+      await database.playlistDao.upsertPlaylists([
+        PlaylistsTableCompanion.insert(
+          id: 'o1',
+          name: 'Zed',
+          owner: const Value('bob'),
+        ),
+        PlaylistsTableCompanion.insert(
+          id: 'm1',
+          name: 'beta',
+          owner: const Value('alice'),
+        ),
+        PlaylistsTableCompanion.insert(
+          id: 'o2',
+          name: 'Alpha',
+          owner: const Value('carol'),
+        ),
+        PlaylistsTableCompanion.insert(
+          id: 'm2',
+          name: 'Gamma',
+          owner: const Value('ALICE'),
+        ),
+      ]);
+
+      final items = await service.getChildren(AutoMediaRoot.playlists);
+      expect(items.map((i) => i.id), [
+        'playlist/m1',
+        'playlist/m2',
+        'playlist/o2',
+        'playlist/o1',
+      ]);
+    }, skip: !sqliteAvailable);
+
     test('returns placeholder when no playlists', () async {
       final items = await service.getChildren(AutoMediaRoot.playlists);
       expect(items, hasLength(1));

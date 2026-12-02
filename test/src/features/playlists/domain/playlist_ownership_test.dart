@@ -90,4 +90,32 @@ void main() {
       expect(isOwnPlaylist(playlist, me), own);
     });
   }
+
+  test('splitPlaylistsByOwnership puts own first, each sorted by name', () {
+    PlaylistsTableData p(String id, String name, {String? owner, String? c}) =>
+        base.copyWith(
+          id: id,
+          name: name,
+          owner: Value(owner),
+          comment: Value(c),
+        );
+    final split = splitPlaylistsByOwnership([
+      p('1', 'zeta', owner: 'bob'),
+      p('2', 'Beta', owner: 'ALICE'),
+      p('3', 'alpha', owner: 'alice'),
+      p('4', 'Gamma', owner: 'carol'),
+      p('5', 'imported', c: "Auto-imported from 'a.m3u'"),
+      base.copyWith(id: '6', name: 'Device', isLocal: true),
+    ], 'alice');
+    expect(split.yours.map((e) => e.id), ['3', '2', '6']);
+    expect(split.others.map((e) => e.id), ['4', '5', '1']);
+
+    // Unknown viewer: only owner-less and local playlists are "yours".
+    final noMe = splitPlaylistsByOwnership([
+      p('1', 'b', owner: 'bob'),
+      p('2', 'a'),
+    ], null);
+    expect(noMe.yours.map((e) => e.id), ['2']);
+    expect(noMe.others.map((e) => e.id), ['1']);
+  });
 }

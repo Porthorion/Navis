@@ -23,6 +23,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auto/data/auto_media_id.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
 import 'package:navis/src/features/auto/domain/auto_content_style.dart';
+import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
 import 'package:navis/src/utils/app_logger.dart';
 
 /// Maximum number of items returned per browse level.
@@ -55,9 +56,11 @@ class AutoMediaTreeService {
     required this._historyDao,
     required this._readApiClient,
     Future<Set<String>> Function()? readDownloadedSongIds,
+    String? Function()? readPlaylistViewer,
     this._remoteSearchTimeout = _kRemoteSearchTimeout,
   }) : _readDownloadedSongIds =
-           readDownloadedSongIds ?? (() async => const <String>{});
+           readDownloadedSongIds ?? (() async => const <String>{}),
+       _readPlaylistViewer = readPlaylistViewer ?? (() => null);
 
   final LibraryDao _libraryDao;
   final PlaylistDao _playlistDao;
@@ -66,6 +69,9 @@ class AutoMediaTreeService {
   final SubsonicApiClient? Function() _readApiClient;
   final Duration _remoteSearchTimeout;
   final Future<Set<String>> Function() _readDownloadedSongIds;
+
+  /// The signed-in username, so own playlists list first as in the app.
+  final String? Function() _readPlaylistViewer;
 
   // ── getChildren ───────────────────────────────────────────────────────────
 
@@ -138,9 +144,12 @@ class AutoMediaTreeService {
   ];
 
   Future<List<MediaItem>> _getPlaylists() async {
-    final playlists = await _playlistDao.watchPlaylists().first;
+    final (:yours, :others) = splitPlaylistsByOwnership(
+      await _playlistDao.watchPlaylists().first,
+      _readPlaylistViewer(),
+    );
     return _projectBrowse(
-      playlists,
+      [...yours, ...others],
       _playlistToMediaItem,
       AutoMediaRoot.playlists,
       'No playlists',
