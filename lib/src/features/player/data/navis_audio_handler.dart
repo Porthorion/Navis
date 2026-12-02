@@ -113,6 +113,7 @@ class NavisAudioHandler extends BaseAudioHandler
     required this._historyDao,
     required this._sourceResolver,
     required this._readApiClient,
+    this._readPlaylistViewer,
     required this._rollingCacheManager,
     required this._readRollingCacheBudgetBytes,
     required this._scrobbleService,
@@ -217,6 +218,7 @@ class NavisAudioHandler extends BaseAudioHandler
       historyDao: _historyDao,
       readApiClient: _readApiClient,
       readDownloadedSongIds: _rollingCacheManager.getPermanentlyCachedSongIds,
+      readPlaylistViewer: _readPlaylistViewer,
     );
   }
 
@@ -340,6 +342,7 @@ class NavisAudioHandler extends BaseAudioHandler
   final HistoryDao _historyDao;
   final PlaybackSourceResolver _sourceResolver;
   final SubsonicApiClient? Function() _readApiClient;
+  final String? Function()? _readPlaylistViewer;
   final RollingCacheManager _rollingCacheManager;
   final int Function() _readRollingCacheBudgetBytes;
   final ScrobbleService _scrobbleService;
