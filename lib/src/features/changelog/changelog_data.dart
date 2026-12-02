@@ -269,8 +269,14 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Android Auto and the Android 13+ media notification now have '
-        'shuffle and repeat buttons',
+        'shuffle and repeat buttons, drawn with clean Material icons',
         type: ChangelogEntryType.newFeature,
+        platforms: {ChangelogPlatform.android},
+      ),
+      ChangelogEntry(
+        "Android Auto's Playlists tab lists your own playlists first, then "
+        'the others, like the app',
+        type: ChangelogEntryType.improvement,
         platforms: {ChangelogPlatform.android},
       ),
       ChangelogEntry(
@@ -288,8 +294,53 @@ const List<ChangelogVersion> changelogs = [
         'outline instead of "No Tracks" for a few seconds',
         type: ChangelogEntryType.fix,
       ),
+      ChangelogEntry(
+        'Streaming no longer stops working until you restart Navis when the '
+        'system closes its local streaming connection',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Navis re-checks what your server supports once per session, so '
+        'features such as Fast Seeking turn on after a server upgrade '
+        'without signing in again',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Library sync keeps showing as syncing during the repair that follows '
+        'startup sync, and cancelling a queued sync no longer leaves it stuck '
+        'on syncing',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        "Home's Deezer sections now wait until the startup sync ends instead "
+        'of starting while the library is still syncing',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Library grids scroll more smoothly',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Skipping to a song that is not downloaded yet waits for its single '
+        'download instead of requesting it from your server several times',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        "Crossfade keeps each song's own Smart ReplayGain level",
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'On a gapless change to the next song, the loudness boost now applies '
+        'at once instead of a moment late',
+        type: ChangelogEntryType.fix,
+        platforms: {ChangelogPlatform.ios},
+      ),
     ],
-    specialThanks: ['To Tas for the theming and color suggestions.'],
+    specialThanks: [
+      'To Tas for the theming and color suggestions.',
+      'To Vex90x for suggesting the second server address and the Android Auto shuffle and repeat buttons.',
+    ],
   ),
   ChangelogVersion(
     version: '1.5.2',
