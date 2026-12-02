@@ -231,6 +231,7 @@ Once the DHU is running, use these commands in the DHU terminal:
 ### Browse Tree — Playlists
 
 - [ ] All user playlists appear
+- [ ] Your own playlists are listed first, then the others, each sorted by name
 - [ ] Playlist songs load in correct playback order
 - [ ] Tapping a song starts playback from that position
 
