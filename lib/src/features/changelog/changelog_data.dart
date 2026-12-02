@@ -269,8 +269,7 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Android Auto and the Android 13+ media notification now have '
-        'shuffle and repeat buttons, drawn with clean Material icons that '
-        'stay sharp on the car screen',
+        'shuffle and repeat buttons, drawn with clean Material icons',
         type: ChangelogEntryType.newFeature,
         platforms: {ChangelogPlatform.android},
       ),
@@ -307,8 +306,9 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Library sync no longer shows as running after it has finished, or '
-        'after it timed out waiting on the database',
+        'Library sync status stays on Running during the repair that follows '
+        'startup sync, and cancelling a queued sync no longer leaves it stuck '
+        'on Running',
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
@@ -317,8 +317,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.fix,
       ),
       ChangelogEntry(
-        'Library album grids scroll more smoothly',
+        'Library grids scroll more smoothly',
         type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
+        'Skipping to a song that is not downloaded yet waits for its single '
+        'download instead of requesting it from your server several times',
+        type: ChangelogEntryType.fix,
+        platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
         "Crossfade keeps each song's own Smart ReplayGain level",
