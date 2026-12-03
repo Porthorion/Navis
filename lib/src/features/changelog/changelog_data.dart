@@ -199,6 +199,13 @@ enum ChangelogHighlightIcon {
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
     version: '1.5.3',
+    summary:
+        'Navis 1.5.3 adds a Loudness setting that controls how loud '
+        'ReplayGain plays your songs, with an optional limiter, a second '
+        'server address for home and away, Siri on iPhone, shuffle and '
+        'repeat buttons in Android Auto, and Save Recent Logs for bug '
+        'reports. It also brings background scrobble catch-up on Android '
+        'and a round of streaming, sync and playback fixes.',
     entries: [
       ChangelogEntry(
         'New Save Recent Logs in Settings > About: save your recent warnings '
@@ -233,8 +240,8 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'Choose how fast You Might Like moves on by itself: every 3, 5, 8 or '
-        '12 seconds, under Settings > Interface > Automatically Advance '
-        'Recommendations',
+        '12 seconds, under Settings > Home & Library > Automatically '
+        'Advance Recommendations',
         type: ChangelogEntryType.newFeature,
         platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
       ),
