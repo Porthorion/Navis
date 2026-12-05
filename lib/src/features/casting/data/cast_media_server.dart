@@ -1,0 +1,566 @@
+// ignore_for_file: experimental_member_use, StreamAudioSource is the contract this server serves.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/utils/file_utils.dart';
+import 'package:navis/src/utils/lan_http.dart';
+
+/// Why [CastMediaServer.openSession] refused.
+enum CastServerFailure {
+  /// Only IPv4 renderers are supported in 1.6.
+  ipv6Unsupported,
+
+  /// The renderer did not accept a TCP connection.
+  rendererUnreachable,
+
+  /// The route to the renderer leaves through a non-private address (for
+  /// example cellular), which must never carry a listener.
+  publicBindAddress,
+}
+
+class CastServerException implements Exception {
+  const new(this.failure);
+  final CastServerFailure failure;
+
+  @override
+  String toString() => 'CastServerException(${failure.name})';
+}
+
+/// Why a [CastMediaSession] ended.
+enum CastMediaSessionEnd {
+  /// [CastMediaSession.close] was called.
+  closed,
+
+  /// The listener died underneath the session.
+  sessionLost,
+}
+
+typedef _Fetch = Future<StreamAudioResponse> Function(
+  int? start,
+  int? endExclusive,
+  Future<void> cancelled,
+);
+
+class _Entry {
+  const new(this.mime, this.fetch);
+  final String mime;
+  final _Fetch fetch;
+}
+
+class _RangeNotSatisfiable implements Exception {
+  const new(this.length);
+  final int? length;
+}
+
+/// Serves a cast session's registered media to one renderer on the LAN.
+abstract final class CastMediaServer {
+  /// Binds the address the OS routes to [renderer] (never a wildcard), on an
+  /// ephemeral port. [advertiseHost] only changes the host in minted URLs
+  /// (an emulator reaching the host through a port redirect).
+  ///
+  /// Throws [CastServerException] for an IPv6 or unreachable renderer, or a
+  /// route through a public address.
+  static Future<CastMediaSession> openSession({
+    required InternetAddress renderer,
+    required int rendererPort,
+    InternetAddress? advertiseHost,
+    int maxConnections = 8,
+    Duration headerTimeout = const Duration(seconds: 10),
+    @visibleForTesting
+    Future<InternetAddress> Function(InternetAddress renderer, int port)?
+    localAddressOf,
+  }) async {
+    if (renderer.type != InternetAddressType.IPv4) {
+      throw const CastServerException(CastServerFailure.ipv6Unsupported);
+    }
+    final InternetAddress local;
+    try {
+      local = await (localAddressOf ?? _routedAddress)(renderer, rendererPort);
+    } on Exception {
+      throw const CastServerException(CastServerFailure.rendererUnreachable);
+    }
+    if (local.type != InternetAddressType.IPv4 || !isPrivateLanAddress(local)) {
+      throw const CastServerException(CastServerFailure.publicBindAddress);
+    }
+    final session = CastMediaSession._(
+      renderer: renderer,
+      advertiseHost: advertiseHost ?? local,
+      maxConnections: maxConnections,
+      headerTimeout: headerTimeout,
+    );
+    await session._listen(local);
+    return session;
+  }
+}
+
+/// The local address the OS routes to the renderer (multi-NIC, VPN, cellular).
+Future<InternetAddress> _routedAddress(
+  InternetAddress renderer,
+  int port,
+) async {
+  final probe = await Socket.connect(
+    renderer,
+    port,
+    timeout: const Duration(seconds: 5),
+  );
+  final local = probe.address;
+  probe.destroy();
+  return local;
+}
+
+/// The accept loop of one session: admits or drops each raw connection
+/// before any HTTP parsing.
+class _AdmittingServerSocket extends StreamView<Socket>
+    implements ServerSocket {
+  new(this._socket, bool Function(Socket) admit) : super(_socket.where(admit));
+  final ServerSocket _socket;
+
+  @override
+  int get port => _socket.port;
+
+  @override
+  InternetAddress get address => _socket.address;
+
+  @override
+  Future<ServerSocket> close() => _socket.close();
+}
+
+/// One open cast session: its token, its registered entries, its listener.
+///
+/// The peer-IP check against the renderer is the security barrier: the path
+/// token is readable by anyone on the LAN who asks the renderer for its URL.
+/// Every denial (wrong peer, token, entry or method) is the same empty 404.
+class CastMediaSession {
+  new _({
+    required this._renderer,
+    required this._advertiseHost,
+    required this._maxConnections,
+    required this._headerTimeout,
+  });
+
+  final InternetAddress _renderer;
+  final InternetAddress _advertiseHost;
+  final int _maxConnections;
+  final Duration _headerTimeout;
+  final _random = Random.secure();
+  final _entries = <String, _Entry>{};
+  final _detached = <Socket>{};
+  final _headerTimers = <int, Timer>{};
+  final _ended = Completer<CastMediaSessionEnd>();
+  late final String _token = _randomId(32);
+  late final HttpServer _server;
+  late final ServerSocket _socket;
+  late final int _port;
+  // autoUncompress would add Accept-Encoding and break byte ranges.
+  final HttpClient _client = createNavisHttpClient()
+    ..autoUncompress = false
+    ..connectionTimeout = const Duration(seconds: 15);
+  bool _closed = false;
+  Future<void>? _closing;
+
+  /// Closes the listener without [close], as an OS reclaim would.
+  @visibleForTesting
+  Future<void> debugLoseListener() => _socket.close();
+
+  /// Completes once, when the session ends.
+  Future<CastMediaSessionEnd> get ended => _ended.future;
+
+  String _randomId(int bytes) => base64Url
+      .encode(List<int>.generate(bytes, (_) => _random.nextInt(256)))
+      .replaceAll('=', '');
+
+  Future<void> _listen(InternetAddress local) async {
+    final socket = _socket = await ServerSocket.bind(local, 0);
+    _port = socket.port;
+    _server = HttpServer.listenOn(_AdmittingServerSocket(socket, _admit))
+      ..serverHeader = null;
+    _server.defaultResponseHeaders.clear();
+    _server.listen(
+      _onRequest,
+      onDone: _lost,
+      // An accept or connection error (a reset client) is not a lost listener.
+      onError: (Object _) {},
+    );
+  }
+
+  void _lost() {
+    if (!_closed) unawaited(close(CastMediaSessionEnd.sessionLost));
+  }
+
+  bool _admit(Socket socket) {
+    // The security barrier: any other host is dropped before it can use a
+    // connection slot, a timer or the HTTP parser. (Not Socket.done for the
+    // count: it never completes for sockets HttpServer owns.)
+    final int port;
+    try {
+      if (_closed ||
+          socket.remoteAddress.address != _renderer.address ||
+          _server.connectionsInfo().total + _detached.length >=
+              _maxConnections) {
+        socket.destroy();
+        return false;
+      }
+      port = socket.remotePort;
+    } on SocketException {
+      socket.destroy();
+      return false;
+    }
+    _headerTimers[port] = Timer(_headerTimeout, () {
+      _headerTimers.remove(port);
+      socket.destroy();
+    });
+    return true;
+  }
+
+  Uri _mint(String key) => Uri(
+    scheme: 'http',
+    host: _advertiseHost.address,
+    port: _port,
+    path: '/c/$_token/$key',
+  );
+
+  Uri _register(String name, String format, String mime, _Fetch fetch) {
+    if (_closed) throw StateError('Cast media session is closed');
+    final key = '${_randomId(16)}.${safeFileExtension(format)}';
+    final entryKey = name.isEmpty ? key : '$name/$key';
+    _entries[entryKey] = _Entry(mime, fetch);
+    return _mint(entryKey);
+  }
+
+  /// Serves [file] (opened per request, closed as soon as the response ends).
+  Uri registerFile(File file, {required String format}) {
+    final mime = audioMimeTypeFor(format);
+    return _register('', format, mime, (start, endEx, _) async {
+      final length = await file.length();
+      final from = start ?? 0;
+      final to = min(endEx ?? length, length);
+      if (start != null && (from >= length || to <= from)) {
+        throw _RangeNotSatisfiable(length);
+      }
+      return StreamAudioResponse(
+        sourceLength: length,
+        contentLength: to - from,
+        offset: start == null ? null : from,
+        stream: file.openRead(from, to),
+        contentType: mime,
+      );
+    });
+  }
+
+  /// Serves a `request()` source. The entry stays bound to this very object
+  /// until [unregister], so a URL handed out earlier keeps working.
+  Uri registerSource(StreamAudioSource source, {required String format}) =>
+      _register(
+        '',
+        format,
+        audioMimeTypeFor(format),
+        (start, endEx, cancelled) => navisRunWithRequestCancellation(
+          cancelled,
+          () => source.request(start, endEx),
+        ),
+      );
+
+  /// Relays one fixed origin [uri] (credentials stay on the device). Only the
+  /// status, length and `Content-Range` of the origin answer are used.
+  Uri registerUpstream(Uri uri, {required String format}) {
+    if (uri.scheme != 'http' && uri.scheme != 'https') {
+      throw ArgumentError.value(uri.scheme, 'uri', 'must be http or https');
+    }
+    final mime = audioMimeTypeFor(format);
+    return _register(
+      '',
+      format,
+      mime,
+      (start, endEx, cancelled) => _fetchUpstream(uri, start, endEx, cancelled),
+    );
+  }
+
+  /// Serves a cached cover image.
+  Uri registerArt(File file, {String mime = 'image/jpeg'}) =>
+      _register('art', 'jpg', mime, (start, endEx, _) async {
+        final bytes = await file.readAsBytes();
+        return StreamAudioResponse(
+          sourceLength: bytes.length,
+          contentLength: bytes.length,
+          offset: null,
+          stream: Stream.value(bytes),
+          contentType: mime,
+        );
+      });
+
+  /// Stops serving [url]; in-flight responses finish.
+  void unregister(Uri url) {
+    final segments = url.pathSegments;
+    if (segments.length > 2 && segments[1] == _token) {
+      _entries.remove(segments.skip(2).join('/'));
+    }
+  }
+
+  /// Ends the session: nothing is served after this, in-flight responses are
+  /// cut and the listener is closed.
+  Future<void> close([
+    CastMediaSessionEnd reason = CastMediaSessionEnd.closed,
+  ]) => _closing ??= () async {
+    _closed = true;
+    _entries.clear();
+    for (final timer in _headerTimers.values) {
+      timer.cancel();
+    }
+    _headerTimers.clear();
+    for (final socket in _detached.toList()) {
+      socket.destroy();
+    }
+    _client.close(force: true);
+    try {
+      // listenOn leaves the server socket open.
+      await _socket.close();
+      await _server.close(force: true);
+    } on Exception {
+      // The listener is already gone.
+    }
+    if (!_ended.isCompleted) _ended.complete(reason);
+  }();
+
+  Future<StreamAudioResponse> _fetchUpstream(
+    Uri uri,
+    int? start,
+    int? endExclusive,
+    Future<void> cancelled,
+  ) async {
+    final request = await _client.getUrl(uri);
+    unawaited(cancelled.then((_) => request.abort()));
+    request.maxRedirects = 10;
+    if (start != null) {
+      request.headers.set(
+        HttpHeaders.rangeHeader,
+        'bytes=$start-${endExclusive == null ? '' : endExclusive - 1}',
+      );
+    }
+    final response = await request.close().timeout(const Duration(seconds: 15));
+    final status = response.statusCode;
+    final contentRange = RegExp(
+      r'^bytes (\d+)-(\d+)/(\d+|\*)$',
+    ).firstMatch(response.headers.value(HttpHeaders.contentRangeHeader) ?? '');
+    final length = response.contentLength < 0 ? null : response.contentLength;
+    if (status == HttpStatus.partialContent && contentRange != null) {
+      final first = int.parse(contentRange[1]!);
+      return StreamAudioResponse(
+        sourceLength: int.tryParse(contentRange[3]!),
+        contentLength: int.parse(contentRange[2]!) - first + 1,
+        offset: first,
+        stream: response,
+        contentType: '',
+      );
+    }
+    if (status == HttpStatus.ok) {
+      return StreamAudioResponse(
+        rangeRequestsSupported:
+            response.headers.value(HttpHeaders.acceptRangesHeader) == 'bytes',
+        sourceLength: length,
+        contentLength: length,
+        offset: null,
+        stream: response,
+        contentType: '',
+      );
+    }
+    await response.listen(null).cancel();
+    throw status == HttpStatus.requestedRangeNotSatisfiable
+        ? const _RangeNotSatisfiable(null)
+        : HttpException('Origin answered $status');
+  }
+
+  Future<void> _onRequest(HttpRequest request) async {
+    // A reset client errors the request stream; nobody else listens to it.
+    request.listen(null, onError: (Object _) {});
+    final response = request.response;
+    final info = request.connectionInfo;
+    if (info != null) _headerTimers.remove(info.remotePort)?.cancel();
+    final segments = request.uri.pathSegments;
+    final entry =
+        !_closed &&
+            info?.remoteAddress.address == _renderer.address &&
+            (request.method == 'GET' || request.method == 'HEAD') &&
+            segments.length > 2 &&
+            segments[0] == 'c' &&
+            segments[1] == _token
+        ? _entries[segments.skip(2).join('/')]
+        : null;
+    if (entry == null) {
+      response
+        ..statusCode = HttpStatus.notFound
+        ..contentLength = 0
+        ..persistentConnection = false;
+      try {
+        await response.close();
+      } on Exception {
+        // The client left.
+      }
+      return;
+    }
+    ({int start, int? endExclusive})? range;
+    var unsatisfiable = false;
+    try {
+      range = navisParseRangeHeader(request.headers[HttpHeaders.rangeHeader]);
+      // Reversed: no adapter should be asked for it.
+      unsatisfiable =
+          range != null &&
+          range.endExclusive != null &&
+          range.endExclusive! <= range.start;
+    } on FormatException {
+      unsatisfiable = true; // a number too large for an int
+    }
+    await _serve(request, entry, range, unsatisfiable: unsatisfiable);
+  }
+
+  /// The one writer: status line and whitelisted headers, then the body with
+  /// the framing of the response ([StreamAudioResponse]'s contract).
+  Future<void> _serve(
+    HttpRequest request,
+    _Entry entry,
+    ({int start, int? endExclusive})? range, {
+    required bool unsatisfiable,
+  }) async {
+    final head = request.method == 'HEAD';
+    final Socket socket;
+    try {
+      // Own the read side from the start: HttpResponse.done cannot see a
+      // peer that hangs up while the origin is still preparing its headers.
+      socket = await request.response.detachSocket(writeHeaders: false);
+    } on Exception {
+      return;
+    }
+    _detached.add(socket);
+    socket.done.ignore();
+    final cancelled = Completer<void>();
+    StreamSubscription<List<int>>? body;
+    void cancel() {
+      if (cancelled.isCompleted) return;
+      cancelled.complete();
+      unawaited(body?.cancel());
+      socket.destroy();
+    }
+
+    final peer = socket.listen(
+      (_) {},
+      onDone: cancel,
+      onError: (Object _) => cancel(),
+    );
+    void send(String status, [Map<String, Object> headers = const {}]) {
+      final text = StringBuffer('HTTP/1.1 $status\r\nconnection: close\r\n');
+      headers.forEach((name, value) => text.write('$name: $value\r\n'));
+      socket.add(latin1.encode('$text\r\n'));
+    }
+
+    Future<void> reply(String status, Map<String, Object> headers) async {
+      if (cancelled.isCompleted) return;
+      try {
+        send(status, headers);
+        await socket.flush();
+        await socket.close();
+      } on Object {
+        // The peer left.
+      }
+    }
+
+    Stream<List<int>>? stream;
+    try {
+      if (unsatisfiable) throw const _RangeNotSatisfiable(null);
+      final r = await entry.fetch(
+        range?.start,
+        range?.endExclusive,
+        cancelled.future,
+      );
+      stream = r.stream;
+      if (cancelled.isCompleted) return;
+      final length = r.contentLength;
+      final ranged = range != null && r.offset != null;
+      if (ranged && length == null) {
+        throw StateError('A byte range needs a known length');
+      }
+      // HTTP/1.0 has no chunking: an unknown length ends with the close.
+      final chunked =
+          length == null && !head && request.protocolVersion != '1.0';
+      send(ranged ? '206 Partial Content' : '200 OK', {
+        'content-type': entry.mime,
+        if (r.rangeRequestsSupported) 'accept-ranges': 'bytes',
+        if (ranged)
+          'content-range':
+              'bytes ${r.offset}-${r.offset! + length! - 1}/${r.sourceLength ?? '*'}',
+        'content-length': ?length,
+        if (chunked) 'transfer-encoding': 'chunked',
+      });
+      if (head) {
+        await stream.listen(null).cancel();
+        stream = null;
+      } else {
+        final finished = Completer<void>();
+        var sent = 0;
+        body = stream.listen(
+          (bytes) {
+            if (bytes.isEmpty || cancelled.isCompleted) return;
+            sent += bytes.length;
+            if (length != null && sent > length) {
+              cancel();
+              return;
+            }
+            try {
+              if (chunked) {
+                socket.add(
+                  ascii.encode('${bytes.length.toRadixString(16)}\r\n'),
+                );
+              }
+              socket.add(bytes);
+              if (chunked) socket.add(const [13, 10]);
+            } on Object {
+              cancel();
+              return;
+            }
+            // Backpressure: one chunk in flight.
+            body!.pause();
+            unawaited(
+              socket.flush().then<void>(
+                (_) => body?.resume(),
+                onError: (Object _) => cancel(),
+              ),
+            );
+          },
+          onError: (Object _) => cancel(),
+          onDone: () {
+            // A body that ends short is a cut, never an end of file.
+            if (length != null && sent != length) {
+              cancel();
+            } else if (!finished.isCompleted) {
+              finished.complete();
+            }
+          },
+          cancelOnError: true,
+        );
+        await Future.any([finished.future, cancelled.future]);
+        if (cancelled.isCompleted) return;
+        if (chunked) socket.add(ascii.encode('0\r\n\r\n'));
+      }
+      await socket.flush();
+      await socket.close();
+    } on _RangeNotSatisfiable catch (e) {
+      await reply('416 Range Not Satisfiable', {
+        'content-length': 0,
+        if (e.length != null) 'content-range': 'bytes */${e.length}',
+      });
+    } on Object {
+      // Never the cause: it may carry the credentialed origin URL.
+      await reply('502 Bad Gateway', {'content-length': 0});
+    } finally {
+      cancel();
+      if (stream != null && body == null) {
+        await stream.listen(null).cancel();
+      }
+      await body?.cancel();
+      await peer.cancel();
+      _detached.remove(socket);
+    }
+  }
+}

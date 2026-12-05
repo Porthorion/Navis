@@ -2169,7 +2169,7 @@ class DownloadService {
               treeUri: treeUri,
               relativePath: relativePath,
               source: target,
-              mimeType: _mimeTypeFor(format),
+              mimeType: audioMimeTypeFor(format),
               replace: false,
             );
             writingProvider = false;
@@ -3474,7 +3474,7 @@ class DownloadService {
           treeUri: treeUri,
           relativePath: relativePath,
           source: source,
-          mimeType: _mimeTypeFor(format),
+          mimeType: audioMimeTypeFor(format),
           replace: false,
         );
         newLocators.add(target);
@@ -3945,16 +3945,6 @@ class DownloadService {
         .substring(0, 8);
     return '$artist/$title [$identity].${safeFileExtension(format)}';
   }
-
-  String _mimeTypeFor(String format) => switch (format.toLowerCase()) {
-    'flac' => 'audio/flac',
-    'mp3' => 'audio/mpeg',
-    'm4a' || 'mp4' => 'audio/mp4',
-    'aac' => 'audio/aac',
-    'ogg' || 'opus' => 'audio/ogg',
-    'wav' => 'audio/wav',
-    _ => 'application/octet-stream',
-  };
 
   Uri _resolveDownloadUri({
     required SubsonicApiClient api,

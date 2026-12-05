@@ -2912,6 +2912,19 @@ class _HttpRangeRequest {
   }
 }
 
+/// Navis: parses a request's `Range` header exactly as the loopback proxy does
+/// (first range only, no suffix ranges), for servers outside this library.
+({int start, int? endExclusive})? navisParseRangeHeader(List<String>? header) {
+  final range = _HttpRangeRequest.parse(header);
+  return range == null ? null : (start: range.start, endExclusive: range.endEx);
+}
+
+/// Navis: runs [body] so that [StreamAudioSource.requestCancellation] inside it
+/// completes with [cancelled], for servers outside this library.
+Future<T> navisRunWithRequestCancellation<T>(
+        Future<void> cancelled, Future<T> Function() body) =>
+    runZoned(body, zoneValues: {_proxyRequestCancellation: cancelled});
+
 /// Encapsulates the range information in an HTTP range response.
 class _HttpRangeResponse {
   _HttpRangeResponse(this.start, this.end, this.fullLength);
@@ -3913,9 +3926,11 @@ class LockCachingAudioSource extends StreamAudioSource {
     this.failureCooldown = const Duration(seconds: 30),
     this.continuationUri,
     this.onOggSplice,
+    String? userAgent,
     dynamic tag,
   })  : cacheFile =
             cacheFile != null ? Future.value(cacheFile) : _getCacheFile(uri),
+        _attachedUserAgent = userAgent,
         super(tag: tag) {
     _init();
   }
@@ -4013,7 +4028,9 @@ class LockCachingAudioSource extends StreamAudioSource {
   }
 
   /// Navis: the user agent of the player this source was last attached to, so
-  /// its fetches keep it once that player is disposed.
+  /// its fetches keep it once that player is disposed. The constructor's
+  /// `userAgent` is the value until a player is attached, for a source that
+  /// is served without one (a cast session).
   String? _attachedUserAgent;
 
   @override
