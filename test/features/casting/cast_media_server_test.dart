@@ -202,6 +202,22 @@ void main() {
       expect((await _request(url, headers: {'range': 'bytes=-0'})).status, 416);
     });
 
+    test('a Range header with trailing junk is not a range', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      for (final range in [
+        'bytes=-5,10-20',
+        'bytes=-5-',
+        'bytes=-5x',
+        'bytes=5-9223372036854775807x',
+      ]) {
+        final r = await _request(url, headers: {'range': range});
+        expect(r.status, 200, reason: range);
+        expect(r.body, _body, reason: range);
+        expect(r.headers.containsKey('content-range'), isFalse, reason: range);
+      }
+    });
+
     test(
       'an end past the file (even past int64) is clamped, not a 416',
       () async {
@@ -398,6 +414,20 @@ void main() {
       expect(r.headers['content-range'], 'bytes 10-19/${_body.length}');
       expect(o.ranges.single, 'bytes=10-19');
       expect(o.userAgents.single, AppConstants.userAgent);
+    });
+
+    test('a suffix range probes with bytes=0-0 and serves the tail', () async {
+      final o = await origin();
+      await open();
+      final url = session.registerUpstream(o.uri, format: 'mp3');
+      final r = await _request(url, headers: {'range': 'bytes=-100'});
+      expect(o.ranges, ['bytes=0-0', 'bytes=${_body.length - 100}-']);
+      expect(r.status, 206);
+      expect(r.body, _body.sublist(_body.length - 100));
+      expect(
+        r.headers['content-range'],
+        'bytes ${_body.length - 100}-${_body.length - 1}/${_body.length}',
+      );
     });
 
     test('an origin without range support answers 200 whole', () async {
@@ -1012,6 +1042,27 @@ void main() {
       await _request(up);
       s = session.stats;
       expect((s.upstreamRequests, s.bytes), (1, _body.length * 2));
+    });
+
+    test('the byte counter only counts bytes written', () async {
+      await open();
+      final source = _FakeSource(
+        (start, end) async => StreamAudioResponse(
+          sourceLength: 5,
+          contentLength: 5,
+          offset: null,
+          stream: Stream.fromIterable([
+            [1, 2, 3],
+            [4, 5, 6],
+          ]),
+          contentType: 'audio/mpeg',
+        ),
+      );
+      await expectLater(
+        _request(session.registerSource(source, format: 'mp3')),
+        throwsA(anything),
+      );
+      expect(session.stats.bytes, 3);
     });
 
     test('a wrong peer is counted', () async {

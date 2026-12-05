@@ -500,19 +500,23 @@ class CastMediaSession {
     try {
       final header = request.headers[HttpHeaders.rangeHeader];
       final first = header == null || header.isEmpty ? '' : header.first;
-      final tail = RegExp(r'^bytes=-(\d+)').firstMatch(first);
+      final tail = RegExp(r'^bytes=-(\d+)$').firstMatch(first);
       if (tail != null) {
         // A suffix is resolved against the length in _serve; one too large for
         // an int simply asks for the whole file.
         suffix = int.tryParse(tail[1]!) ?? 1 << 62;
       } else {
-        // An end past the file clamps; 19+ digits is beyond any real file.
-        range = navisParseRangeHeader([
-          first.replaceFirstMapped(
-            RegExp(r'^(bytes=\d+-)\d{19,}'),
-            (m) => m[1]!,
-          ),
-        ]);
+        // Only a whole, anchored range parses; trailing junk is ignored like
+        // any other unparseable Range header. An end past the file clamps;
+        // 19+ digits is beyond any real file.
+        range = RegExp(r'^bytes=\d+(-\d*)?$').hasMatch(first)
+            ? navisParseRangeHeader([
+                first.replaceFirstMapped(
+                  RegExp(r'^(bytes=\d+-)\d{19,}$'),
+                  (m) => m[1]!,
+                ),
+              ])
+            : null;
       }
       // Reversed: no adapter should be asked for it.
       unsatisfiable =
@@ -587,8 +591,10 @@ class CastMediaSession {
     try {
       if (unsatisfiable) throw const _RangeNotSatisfiable(null);
       if (suffix != null) {
-        // The tail needs the length: ask for the entry whole and drop the body.
-        final probe = await entry.fetch(null, null, cancelled.future);
+        // The tail needs the length: probe one byte and drop the body. A
+        // ranged answer carries the total in Content-Range; an origin that
+        // ignores Range answers 200 and keeps its Content-Length.
+        final probe = await entry.fetch(0, 1, cancelled.future);
         await probe.stream.listen(null).cancel();
         final total = probe.sourceLength;
         if (total != null) {
@@ -633,11 +639,11 @@ class CastMediaSession {
           (bytes) {
             if (bytes.isEmpty || cancelled.isCompleted) return;
             sent += bytes.length;
-            _bytes += bytes.length;
             if (length != null && sent > length) {
               cancel();
               return;
             }
+            _bytes += bytes.length;
             try {
               if (chunked) {
                 socket.add(
