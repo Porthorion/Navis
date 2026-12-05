@@ -8443,7 +8443,10 @@ void main() {
       fake.emitNotice(const FirstDirectTokenCast());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('Casting with a password token'), findsOneWidget);
+      expect(
+        find.textContaining('Casting with a password token'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Settings'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));

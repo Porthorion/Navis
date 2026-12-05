@@ -69,6 +69,9 @@ class _CastButtonState extends ConsumerState<CastButton> {
     final radio = ref.watch(playerStateProvider.select((p) => p.isRadioMode));
     final blocked = radio && session.status == CastStatus.idle;
     final device = session.device?.name ?? '';
+    final connecting = session.device == null
+        ? l10n.loginConnecting
+        : l10n.castConnectingTo(device);
     final (tooltip, icon) = switch (session.status) {
       CastStatus.idle => (
         blocked ? l10n.castRadioUnavailable : l10n.castButtonTooltip,
@@ -81,8 +84,8 @@ class _CastButtonState extends ConsumerState<CastButton> {
       CastStatus.connecting ||
       CastStatus.reconnecting ||
       CastStatus.handingBack => (
-        l10n.castConnectingTo(device),
-        CastBusyIndicator(semanticsLabel: l10n.castConnectingTo(device)),
+        connecting,
+        CastBusyIndicator(semanticsLabel: connecting),
       ),
     };
     final onPressed = blocked

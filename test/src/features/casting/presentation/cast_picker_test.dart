@@ -226,6 +226,13 @@ void main() {
       fake.forceSession(_session(CastStatus.connecting, device: living));
       await tester.pump();
       expect(live(), isFalse);
+      // Without a device name it never reads "Connecting to ".
+      fake.forceSession(_session(CastStatus.connecting));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.byType(CastButton)).label,
+        'Connecting...',
+      );
       handle.dispose();
     });
 
