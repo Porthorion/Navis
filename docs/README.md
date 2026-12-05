@@ -28,6 +28,7 @@ product contracts.
 | Android Auto | [platforms/android-auto-testing.md](platforms/android-auto-testing.md) and [platforms/android-auto-real-car-testing.md](platforms/android-auto-real-car-testing.md) |
 | Platform certification and readiness | [platforms/android-certification-checklist.md](platforms/android-certification-checklist.md), [platforms/flathub-readiness.md](platforms/flathub-readiness.md), [platforms/google-play-readiness.md](platforms/google-play-readiness.md), [platforms/macos-testing-playbook.md](platforms/macos-testing-playbook.md) and [platforms/ios-testing-playbook.md](platforms/ios-testing-playbook.md) |
 | Equalizer, AutoEQ, presets, DSP, and platform limits | [features/equalizer.md](features/equalizer.md) and [features/equalizer-phone-checklist.md](features/equalizer-phone-checklist.md) |
+| Casting contract and the `NAVIS_CASTING` flag | [features/casting.md](features/casting.md) |
 | Sync stability validation and Android background sync | [features/sync-stability-validation.md](features/sync-stability-validation.md) and [features/android-background-sync-recovery-plan.md](features/android-background-sync-recovery-plan.md) |
 
 ## Document status

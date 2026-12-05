@@ -54,6 +54,10 @@ abstract final class AppConstants {
   /// App Store, TestFlight, dev and simulator builds leave it `false`.
   static const bool iosSideload = bool.fromEnvironment('NAVIS_IOS_SIDELOAD');
 
+  /// Whether casting is available; all cast UI stays hidden unless a build
+  /// sets `--dart-define=NAVIS_CASTING=true`.
+  static const bool castingEnabled = bool.fromEnvironment('NAVIS_CASTING');
+
   /// Google Play listing for the stable Android package.
   static const String playStorePackageName = 'com.navis.app.navis';
 

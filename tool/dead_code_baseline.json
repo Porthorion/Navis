@@ -71,6 +71,114 @@
       "path": "pubspec.yaml",
       "name": "navis_android_storage",
       "reason": "deliberate: engine-registered Android SAF playback plugin is called via a method channel"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/fake_cast_controller.dart",
+      "name": "FakeCastController.forceSession",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/fake_cast_controller.dart",
+      "name": "FakeCastController.setBlock",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "CastDiscoveryBlock.localNetworkDenied",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "CastDiscoveryBlock.multicastUnavailable",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "CastDiscoveryBlock.noWifi",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "CastStatus.reconnecting",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "CastStreamMode.directApiKey",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "ManualDeviceResult.invalidAddress",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "ManualDeviceResult.notARenderer",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/casting_providers.dart",
+      "name": "castApiKeyControllerProvider",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/casting_providers.dart",
+      "name": "castDeviceSettingsStoreProvider",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/casting_providers.dart",
+      "name": "castDiscoveryProvider",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/casting_providers.dart",
+      "name": "castNoticesProvider",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/casting_providers.dart",
+      "name": "castSessionProvider",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/casting_providers.dart",
+      "name": "castingEnabledProvider",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/fake_cast_controller.dart",
+      "name": "FakeCastController.removeDevice",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "ApiKeyNeeded",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/domain/cast_models.dart",
+      "name": "CastApiKeyState.rejected",
+      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
     }
   ],
   "dependencyUses": [

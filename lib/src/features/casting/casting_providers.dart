@@ -1,0 +1,68 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/utils/constants.dart';
+
+/// All cast UI is hidden unless the build sets `--dart-define=NAVIS_CASTING=true`.
+final castingEnabledProvider = Provider<bool>(
+  (ref) => AppConstants.castingEnabled,
+);
+
+/// One fake backs the controller, settings store and API-key providers until
+/// the real implementations override them.
+final _fakeCastProvider = Provider<FakeCastController>((ref) {
+  final fake = FakeCastController();
+  ref.onDispose(fake.dispose);
+  return fake;
+});
+
+final castControllerProvider = Provider<CastController>(
+  (ref) => ref.watch(_fakeCastProvider),
+);
+
+final castDeviceSettingsStoreProvider = Provider<CastDeviceSettingsStore>(
+  (ref) => ref.watch(_fakeCastProvider),
+);
+
+final castApiKeyControllerProvider = Provider<CastApiKeyController>(
+  (ref) => ref.watch(_fakeCastProvider),
+);
+
+/// Synchronous mirror of the controller's session.
+class CastSessionNotifier extends Notifier<CastSessionState> {
+  @override
+  CastSessionState build() {
+    final controller = ref.watch(castControllerProvider);
+    final sub = controller.sessionChanges.listen((s) => state = s);
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return controller.session;
+  }
+}
+
+final castSessionProvider =
+    NotifierProvider<CastSessionNotifier, CastSessionState>(
+      CastSessionNotifier.new,
+    );
+
+/// Synchronous mirror of the controller's discovery state.
+class CastDiscoveryNotifier extends Notifier<CastDiscoveryState> {
+  @override
+  CastDiscoveryState build() {
+    final controller = ref.watch(castControllerProvider);
+    final sub = controller.discoveryChanges.listen((d) => state = d);
+    ref.onDispose(() => unawaited(sub.cancel()));
+    return controller.discovery;
+  }
+}
+
+final castDiscoveryProvider =
+    NotifierProvider<CastDiscoveryNotifier, CastDiscoveryState>(
+      CastDiscoveryNotifier.new,
+    );
+
+final castNoticesProvider = StreamProvider<CastNotice>(
+  (ref) => ref.watch(castControllerProvider).notices,
+);
