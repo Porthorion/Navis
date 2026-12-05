@@ -546,3 +546,10 @@ load fails natively once and the player recovery reloads it). `stop()` (dispose)
 over an in-flight rebind: the new listener is closed at once. Diagnostics hooks (`@visibleForTesting`): `AudioPlayer.debugProxyState`,
 `debugEnsureProxyRunning()` and `debugKillProxy({notified})` (a plain `close()`, not
 forced, like an OS reclaim), plus `debugAudioFocusDenialsRemaining`.
+
+Cast server hooks. `navisParseRangeHeader` (the proxy's `Range` parser, returns a record)
+and `navisRunWithRequestCancellation` (runs a body in the `requestCancellation` zone) let
+the LAN cast server serve a `StreamAudioSource` outside the loopback proxy.
+`LockCachingAudioSource` takes an optional `userAgent` that its origin requests use until a
+player is attached, so a source served without a player does not send Dart's default
+agent. All three are additive; the local playback path is unchanged.

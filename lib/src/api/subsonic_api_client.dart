@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:dio/io.dart';
+import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
 import 'package:navis/src/api/subsonic_error.dart';
@@ -97,9 +98,7 @@ class SubsonicApiClient {
     }
     _dio.httpClientAdapter = IOHttpClientAdapter(
       createHttpClient: () {
-        final client = HttpClient();
-        client.maxConnectionsPerHost = maxConnections;
-        return client;
+        return createNavisHttpClient()..maxConnectionsPerHost = maxConnections;
       },
     );
   }

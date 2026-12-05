@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/auth/data/server_address_probe.dart';
 import 'package:navis/src/features/auth/domain/server_identity_url.dart';
+import 'package:navis/src/utils/lan_http.dart';
 
 String normalizeServerUrl(String rawUrl) {
   final trimmed = rawUrl.trim();
@@ -79,15 +80,7 @@ String? validateAlternateServerUrl(
 bool looksInternal(String host) {
   final h = host.toLowerCase().replaceAll(RegExp(r'^\[|\]$'), '');
   final ip = InternetAddress.tryParse(h);
-  if (ip != null) {
-    if (ip.isLoopback || ip.isLinkLocal) return true;
-    final b = ip.rawAddress;
-    return ip.type == InternetAddressType.IPv4
-        ? b[0] == 10 ||
-              (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
-              (b[0] == 192 && b[1] == 168)
-        : (b[0] & 0xfe) == 0xfc; // fc00::/7
-  }
+  if (ip != null) return isPrivateLanAddress(ip);
   return !h.contains('.') ||
       ['.local', '.lan', '.home.arpa', '.internal'].any(h.endsWith);
 }

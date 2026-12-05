@@ -186,3 +186,14 @@ String safeFileExtension(String? extension) {
       ? extension.toLowerCase()
       : 'bin';
 }
+
+/// The audio MIME type for a container or codec name such as `flac`.
+String audioMimeTypeFor(String format) => switch (format.toLowerCase()) {
+  'flac' => 'audio/flac',
+  'mp3' => 'audio/mpeg',
+  'm4a' || 'mp4' => 'audio/mp4',
+  'aac' => 'audio/aac',
+  'ogg' || 'opus' => 'audio/ogg',
+  'wav' => 'audio/wav',
+  _ => 'application/octet-stream',
+};
