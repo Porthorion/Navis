@@ -11,6 +11,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_notices.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -142,13 +143,8 @@ class _CastDeviceSettingsScreenState
     return null;
   }
 
-  String _serverLabel() {
-    final config = ref.watch(serverConfigStateProvider).asData?.value;
-    if (config == null) return '';
-    final name = config.name;
-    if (name != null && name.isNotEmpty) return name;
-    return Uri.tryParse(config.url)?.host ?? config.url;
-  }
+  String _serverLabel() =>
+      castServerLabel(ref.watch(serverConfigStateProvider).asData?.value) ?? '';
 
   @override
   Widget build(BuildContext context) {

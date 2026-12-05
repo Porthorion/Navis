@@ -86,20 +86,8 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/casting_providers.dart",
-      "name": "castNoticesProvider",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/casting/data/fake_cast_controller.dart",
       "name": "FakeCastController.removeDevice",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "ApiKeyNeeded",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
     }
   ],

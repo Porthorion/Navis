@@ -9,13 +9,16 @@ import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
 
 /// Receiver volume before a mute, restored by the next unmute. One value for
-/// every volume control; it resets when casting ends or the device changes.
+/// every volume control; it resets when casting stops or the device changes,
+/// not when the same device reconnects.
 class CastRestoreVolume extends Notifier<double?> {
   @override
   double? build() {
     ref.watch(
       castSessionProvider.select(
-        (s) => s.status == CastStatus.casting ? s.device?.id : null,
+        // A reconnect to the same device keeps the level; stopping or another
+        // device resets it.
+        (s) => s.status == CastStatus.idle ? null : s.device?.id,
       ),
     );
     return null;
@@ -43,8 +46,9 @@ class CastVolumeView {
   final double volume;
   final bool enabled;
 
-  /// "Volume is set on {device}" when the receiver has no volume control;
-  /// null when the control is usable or merely waiting for the connection.
+  /// "Volume is set on {device}" when the receiver has no volume control,
+  /// "Connecting to {device}" while the session is not ready; null when the
+  /// control is usable.
   final String? disabledReason;
   final ValueChanged<double> onChanged;
   final ValueChanged<double> onChangeEnd;
@@ -84,9 +88,13 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
   double? _pending;
   Timer? _timer;
 
+  /// The thumb is being dragged: the receiver's reports must not move it.
+  bool _dragging = false;
+
   void _hold(double volume, {bool expires = false}) {
     _timer?.cancel();
     _timer = expires ? Timer(_holdFor, _release) : null;
+    _dragging = !expires;
     setState(() => _pending = volume);
   }
 
@@ -119,13 +127,16 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
       _timer?.cancel();
       _timer = null;
       _pending = null;
+      _dragging = false;
       return widget.builder(
         context,
         active
             ? CastVolumeView(
                 volume: widget.volume,
                 enabled: false,
-                disabledReason: null,
+                disabledReason: AppLocalizations.of(context)!.castConnectingTo(
+                  ref.watch(castActiveDeviceNameProvider) ?? '',
+                ),
                 onChanged: (_) {},
                 onChangeEnd: (_) {},
                 onMuteToggle: () {},
@@ -141,7 +152,7 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
       );
     }
     ref.listen(castSessionProvider.select((s) => s.volume), (_, _) {
-      _release();
+      if (!_dragging) _release();
     });
     final session = ref.watch(castSessionProvider);
     final supported = !ref.watch(

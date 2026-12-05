@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider;
@@ -21,7 +22,7 @@ typedef CastButtonBuilder = Widget Function(
 /// "connected" icon while casting. Renders nothing unless casting is enabled.
 /// Tapping opens the device picker anchored to this button. While a radio
 /// station plays and nothing is cast, it is disabled (radio cannot be cast).
-class CastButton extends ConsumerWidget {
+class CastButton extends ConsumerStatefulWidget {
   const new({this.builder, this.onlyWhileActive = false, super.key});
 
   /// Renders nothing while idle, for surfaces (the phone mini bar) that show
@@ -32,12 +33,32 @@ class CastButton extends ConsumerWidget {
   final CastButtonBuilder? builder;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CastButton> createState() => _CastButtonState();
+}
+
+class _CastButtonState extends ConsumerState<CastButton> {
+  /// Casting was seen since the last idle; its end is announced once.
+  late bool _sawCasting =
+      ref.read(castSessionProvider).status == CastStatus.casting;
+  bool _announceEnd = false;
+
+  @override
+  Widget build(BuildContext context) {
     if (!ref.watch(castingEnabledProvider)) return const SizedBox.shrink();
+    ref.listen(castSessionProvider.select((s) => s.status), (_, status) {
+      if (status == CastStatus.casting) {
+        _sawCasting = true;
+      } else if (status == CastStatus.idle) {
+        setState(() => _announceEnd = _sawCasting);
+        _sawCasting = false;
+      } else if (_announceEnd) {
+        setState(() => _announceEnd = false);
+      }
+    });
     final l10n = AppLocalizations.of(context)!;
     final primary = Theme.of(context).colorScheme.primary;
     final session = ref.watch(castSessionProvider);
-    if (onlyWhileActive && session.status == CastStatus.idle) {
+    if (widget.onlyWhileActive && session.status == CastStatus.idle) {
       return const SizedBox.shrink();
     }
     final radio = ref.watch(playerStateProvider.select((p) => p.isRadioMode));
@@ -56,13 +77,7 @@ class CastButton extends ConsumerWidget {
       CastStatus.reconnecting ||
       CastStatus.handingBack => (
         l10n.castConnectingTo(device),
-        SizedBox.square(
-          dimension: 20,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            semanticsLabel: l10n.castConnectingTo(device),
-          ),
-        ),
+        CastBusyIndicator(semanticsLabel: l10n.castConnectingTo(device)),
       ),
     };
     final onPressed = blocked
@@ -75,11 +90,11 @@ class CastButton extends ConsumerWidget {
       onTap: onPressed,
       enabled: !blocked,
       excludeSemantics: true,
-      // Announce only once casting has started, never while idle (a failed
-      // connect returns to idle) or while connecting.
-      liveRegion: session.status == CastStatus.casting,
+      // Announce only when casting starts or ends, never for a failed connect
+      // or while connecting, reconnecting or handing back.
+      liveRegion: session.status == CastStatus.casting || _announceEnd,
       child:
-          builder?.call(
+          widget.builder?.call(
             context,
             tooltip: tooltip,
             icon: icon,

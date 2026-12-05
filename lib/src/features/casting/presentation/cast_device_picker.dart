@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/quick_panel.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 
@@ -259,9 +260,8 @@ class _DeviceRow extends StatelessWidget {
         title: Text(device.name),
         subtitle: device.manual ? Text(l10n.castDeviceAddedManually) : null,
         trailing: connecting
-            ? const SizedBox.square(
-                dimension: 20,
-                child: CircularProgressIndicator(strokeWidth: 2),
+            ? CastBusyIndicator(
+                semanticsLabel: l10n.castConnectingTo(device.name),
               )
             : null,
         enabled: enabled,
@@ -374,9 +374,9 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
             key: const ValueKey<String>('castAddAddress'),
             onPressed: _adding ? null : () => unawaited(_add()),
             child: _adding
-                ? const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                ? CastBusyIndicator(
+                    semanticsLabel: l10n.castAddAddress,
+                    size: 16,
                   )
                 : Text(l10n.castAddAddress),
           ),

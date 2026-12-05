@@ -24,8 +24,11 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/notice_icon_disc.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -8224,6 +8227,14 @@ void main() {
         ),
         findsOneWidget,
       );
+      // Dimmed like the disabled label, not left at full contrast.
+      expect(
+        tester
+            .widget<Text>(find.text('Not available while casting'))
+            .style
+            ?.color,
+        Theme.of(tester.element(entry)).disabledColor,
+      );
       expect(tester.takeException(), isNull);
     });
 
@@ -8285,5 +8296,181 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+  });
+
+  group('cast notices', () {
+    CastDevice device0(String id, String name) => CastDevice(
+      id: id,
+      name: name,
+      kind: CastDeviceKind.upnp,
+      lastSeen: DateTime(2026),
+    );
+
+    Future<(ProviderContainer, FakeCastController)> pumpShell(
+      WidgetTester tester, {
+      bool enabled = true,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1000, 700);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      final container = _createContainerWithDatabase(
+        overrides: [
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          castingEnabledProvider.overrideWithValue(enabled),
+          castControllerProvider.overrideWithValue(fake),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return (container, fake);
+    }
+
+    Finder noticePills() => find.descendant(
+      of: find.byType(AppNoticeHost),
+      matching: find.byType(NoticeIconDisc),
+    );
+
+    String? openedDevice(WidgetTester tester) => tester
+        .widgetList<CastDeviceSettingsScreen>(
+          find.byType(CastDeviceSettingsScreen),
+        )
+        .map((w) => w.deviceId)
+        .firstOrNull;
+
+    testWidgets('a failed hand back says where playback went, once', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpShell(tester);
+      fake.emitNotice(const HandedBackAfterFailure('Living Room TV'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text(
+          'Lost connection to Living Room TV. '
+          'Playback moved back to this device.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Fix'), findsNothing);
+      expect(find.text('Settings'), findsNothing);
+      await tester.pump(const Duration(seconds: 10));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a rejected key names the server and Fix opens the active '
+        'device settings', (tester) async {
+      final (_, fake) = await pumpShell(tester);
+      fake.addDevice(device0('tv', 'Living Room TV'));
+      await fake.connect('tv');
+      await tester.pump();
+      fake.emitNotice(const ApiKeyNeeded('server-1'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text('example.com no longer accepts the cast key.'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Fix'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(openedDevice(tester), 'tv');
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('Fix reaches the most recent device after casting ended, '
+        'else the picker', (tester) async {
+      final (_, fake) = await pumpShell(tester);
+      // The real controller emits a new instance per event.
+      var serverId = 'server-1';
+      fake.emitNotice(ApiKeyNeeded(serverId));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Fix'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey('castDevicePicker')), findsOneWidget);
+      expect(openedDevice(tester), isNull);
+      Navigator.of(
+        tester.element(find.byKey(const ValueKey('castDevicePicker'))),
+      ).pop();
+      await tester.pumpAndSettle();
+
+      serverId = 'server-2';
+      fake.addDevice(device0('tv', 'Living Room TV'));
+      await fake.connect('tv');
+      await tester.pump();
+      await fake.disconnect();
+      await tester.pump();
+      fake.emitNotice(ApiKeyNeeded(serverId));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.tap(find.text('Fix'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(openedDevice(tester), 'tv');
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('the first direct-token cast warns once and Settings opens '
+        'the active device', (tester) async {
+      final (_, fake) = await pumpShell(tester);
+      fake.addDevice(device0('tv', 'Living Room TV'));
+      await fake.connect('tv');
+      await tester.pump();
+      fake.emitNotice(const FirstDirectTokenCast());
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Casting in direct mode'), findsOneWidget);
+      await tester.tap(find.text('Settings'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(openedDevice(tester), 'tv');
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('session changes alone show nothing', (tester) async {
+      final (_, fake) = await pumpShell(tester);
+      fake.addDevice(device0('tv', 'Living Room TV'));
+      await fake.connect('tv');
+      await tester.pump();
+      fake.forceSession(
+        CastSessionState(
+          status: CastStatus.reconnecting,
+          device: fake.session.device,
+          capabilities: fake.session.capabilities,
+          volume: 0.3,
+          volumeStep: 5,
+          streamMode: CastStreamMode.proxy,
+          queueOnReceiver: false,
+        ),
+      );
+      await tester.pump();
+      await fake.disconnect();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.textContaining('Lost connection'), findsNothing);
+      expect(find.textContaining('cast key'), findsNothing);
+      expect(find.textContaining('direct mode'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('appNoticeDismissAction')),
+        findsNothing,
+      );
+      expect(noticePills(), findsNothing);
+    });
+
+    testWidgets('flag off ignores notices', (tester) async {
+      final (_, fake) = await pumpShell(tester, enabled: false);
+      fake.emitNotice(const HandedBackAfterFailure('Living Room TV'));
+      fake.emitNotice(const ApiKeyNeeded('server-1'));
+      fake.emitNotice(const FirstDirectTokenCast());
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(noticePills(), findsNothing);
+    });
   });
 }

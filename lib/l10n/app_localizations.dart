@@ -11940,6 +11940,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Radio can\'t be cast yet'**
   String get castRadioUnavailable;
+
+  /// No description provided for @castNoticeHandedBack.
+  ///
+  /// In en, this message translates to:
+  /// **'Lost connection to {device}. Playback moved back to this device.'**
+  String castNoticeHandedBack(String device);
+
+  /// No description provided for @castNoticeApiKeyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'{server} no longer accepts the cast key.'**
+  String castNoticeApiKeyRejected(String server);
+
+  /// No description provided for @castNoticeFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Fix'**
+  String get castNoticeFix;
+
+  /// No description provided for @castNoticeDirectToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Casting in direct mode with a sign-in token. It\'s not the most secure method; you can change this in device settings.'**
+  String get castNoticeDirectToken;
+
+  /// No description provided for @castServerFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server'**
+  String get castServerFallback;
 }
 
 class _AppLocalizationsDelegate

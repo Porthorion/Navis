@@ -275,6 +275,92 @@ void main() {
       expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNotNull);
     });
 
+    testWidgets('while connecting the disabled controls say why', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      for (final status in <CastStatus>[
+        CastStatus.connecting,
+        CastStatus.reconnecting,
+        CastStatus.handingBack,
+      ]) {
+        fake.forceSession(_casting(status: status));
+        await tester.pumpWidget(_app(_container(fake), slider()));
+        // The mute button and the slider both explain the wait.
+        expect(
+          find.byTooltip('Connecting to Living Room TV'),
+          findsNWidgets(2),
+          reason: '$status',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('a receiver report mid-drag does not move the thumb', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      late CastVolumeView view;
+      await tester.pumpWidget(
+        _app(
+          _container(fake),
+          CastVolumeBuilder(
+            volume: 0.9,
+            onChanged: (_) {},
+            onChangeEnd: (_) {},
+            onMuteToggle: () {},
+            builder: (context, v) {
+              view = v;
+              return Text('${v.volume}');
+            },
+          ),
+        ),
+      );
+      view.onChanged(0.7);
+      await tester.pump();
+      expect(find.text('0.7'), findsOneWidget);
+      // The receiver reports its own level while the thumb is still held.
+      fake.forceSession(_casting(volume: 0.2));
+      await tester.pump();
+      expect(find.text('0.7'), findsOneWidget);
+      // Letting go sends the held value; the receiver then owns the thumb.
+      view.onChangeEnd(0.7);
+      await tester.pump();
+      expect(fake.session.volume, closeTo(0.7, 0.001));
+      expect(find.text('0.7'), findsOneWidget);
+    });
+
+    testWidgets('a reconnect blip keeps the unmute level', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      await tester.pumpWidget(_app(_container(fake), slider()));
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.pump();
+      expect(fake.session.volume, 0);
+      // The same receiver drops out and comes back.
+      fake.forceSession(_casting(status: CastStatus.reconnecting, volume: 0));
+      await tester.pump();
+      fake.forceSession(_casting(volume: 0));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Unmute'));
+      await tester.pump();
+      expect(fake.session.volume, 0.4);
+      // Stopping forgets it.
+      await tester.tap(find.byTooltip('Mute'));
+      await tester.pump();
+      fake.forceSession(const CastSessionState.idle());
+      await tester.pump();
+      fake.forceSession(_casting(volume: 0));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Unmute'));
+      await tester.pump();
+      expect(fake.session.volume, 0.5);
+    });
+
     testWidgets('a dragged value holds until the receiver answers', (
       tester,
     ) async {
