@@ -167,6 +167,7 @@ abstract final class AppRoutes {
   static const settingsDesktopSegment = 'desktop';
   static const settingsShortcutsSegment = 'shortcuts';
   static const settingsUnavailableItemsSegment = 'unavailable-items';
+  static const castDeviceSettingsSegment = 'cast-device/:deviceId';
   static const matchFlowSegment = 'match-flow';
   static const matchFlowSearchSegment = ':flowId/search';
   static const changelogSegment = 'changelog';
@@ -186,6 +187,8 @@ abstract final class AppRoutes {
       '${SettingsPage.playback.location}/$matchFlowSegment';
   static String matchFlowSearch(String flowId) =>
       '$matchFlow/${_encode(flowId)}/search';
+  static String castDeviceSettings(String deviceId) =>
+      '$settings/cast-device/${_encode(deviceId)}';
   static String get changelog =>
       '${SettingsPage.about.location}/$changelogSegment';
   static String get privacy => '${SettingsPage.about.location}/$privacySegment';

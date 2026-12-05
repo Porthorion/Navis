@@ -7239,6 +7239,101 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingHoldForSpeedPitch => 'Hold for Speed & Pitch';
 
   @override
+  String get castDeviceSettings => 'Device Settings';
+
+  @override
+  String get castDeviceSettingsLoadError => 'Couldn\'t load device settings.';
+
+  @override
+  String get castDeviceSettingsSaveError => 'Couldn\'t save that change.';
+
+  @override
+  String get castGaplessTitle => 'Gapless Playback';
+
+  @override
+  String get castGaplessSubtitle => 'Preload the next track on the device.';
+
+  @override
+  String get castGaplessUnsupported =>
+      'This device can\'t do gapless playback.';
+
+  @override
+  String get castCompatibilityHeader => 'Compatibility';
+
+  @override
+  String get castVolumeStepTitle => 'Volume Step';
+
+  @override
+  String castVolumeStepOption(int percent) {
+    return '$percent%';
+  }
+
+  @override
+  String get castStreamModeTitle => 'Stream Mode';
+
+  @override
+  String get castStreamModeProxy => 'Proxy';
+
+  @override
+  String get castStreamModeDirectApiKey => 'Direct (API Key)';
+
+  @override
+  String get castStreamModeDirectToken => 'Direct (Password Token)';
+
+  @override
+  String get castStreamModeProxyDescription =>
+      'Navis relays the music, so the device never talks to your server.';
+
+  @override
+  String get castStreamModeDirectApiKeyDescription =>
+      'The device streams from your server with a key made for casting.';
+
+  @override
+  String get castStreamModeDirectTokenDescription =>
+      'The TV gets a sign-in token that can replay your account access. It\'s not the most secure method; use it only on networks you trust.';
+
+  @override
+  String get castApiKeyHeader => 'API Key';
+
+  @override
+  String castApiKeyManaged(String server) {
+    return 'Navis manages a cast key on $server.';
+  }
+
+  @override
+  String castApiKeyNeeded(String server) {
+    return 'Direct casting needs an API key for $server.';
+  }
+
+  @override
+  String get castApiKeyUnsupported => 'This server doesn\'t support API keys.';
+
+  @override
+  String get castApiKeyRejected => 'The server no longer accepts this key.';
+
+  @override
+  String get castApiKeyRemove => 'Remove Key';
+
+  @override
+  String get castApiKeyRemoveMessage =>
+      'Direct casting stops working until you create or paste a new key.';
+
+  @override
+  String get castApiKeyCreate => 'Create Key';
+
+  @override
+  String get castApiKeyPasteLabel => 'Paste an API Key';
+
+  @override
+  String get castApiKeySave => 'Save';
+
+  @override
+  String get castApiKeyEmpty => 'Enter a key to save.';
+
+  @override
+  String get castApiKeyError => 'Couldn\'t update the key. Try again.';
+
+  @override
   String get castButtonTooltip => 'Cast to Device';
 
   @override

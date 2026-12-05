@@ -296,6 +296,13 @@ abstract final class NavService {
   static void openLibraryPagesSettings(BuildContext context, WidgetRef ref) =>
       _drillIn(context, ref, AppRoutes.interfaceLibraryPages);
 
+  /// Open the per-device cast settings for [deviceId].
+  static void openCastDeviceSettings(
+    BuildContext context,
+    WidgetRef ref,
+    String deviceId,
+  ) => _drillIn(context, ref, AppRoutes.castDeviceSettings(deviceId));
+
   /// Open the Match Flow list from Playback settings.
   static void openMatchFlow(BuildContext context, WidgetRef ref) {
     _drillIn(context, ref, AppRoutes.matchFlow);

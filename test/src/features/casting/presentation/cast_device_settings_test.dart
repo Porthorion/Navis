@@ -1,0 +1,457 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/test_theme.dart';
+
+final _tokenCopy =
+    'The TV gets a sign-in token that can replay your account access. '
+    'It${String.fromCharCode(39)}s not the most secure method; use it only on networks you trust.';
+
+/// Scripts the API key state and the calls made to it.
+class _KeyFake extends FakeCastController {
+  new();
+
+  CastApiKeyState? seed;
+  bool failCalls = false;
+  final calls = <String>[];
+
+  @override
+  CastApiKeyState stateFor(String serverId) => seed ?? super.stateFor(serverId);
+
+  Future<void> _call(String call, Future<void> Function() act) async {
+    calls.add(call);
+    if (failCalls) throw StateError('nope');
+    seed = null;
+    await act();
+  }
+
+  @override
+  Future<void> createNavisCastKey(String serverId) =>
+      _call('create', () => super.createNavisCastKey(serverId));
+
+  @override
+  Future<void> pasteKey(String serverId, String key) =>
+      _call('paste:$key', () => super.pasteKey(serverId, key));
+
+  @override
+  Future<void> revokeKey(String serverId) =>
+      _call('revoke', () => super.revokeKey(serverId));
+
+  @override
+  Future<void> write(CastDeviceSettings settings) {
+    if (failCalls) throw StateError('disk');
+    return super.write(settings);
+  }
+}
+
+const _flags = [
+  CastCompatibilityFlag(id: 'noSeek', labelKey: 'castFlagNoSeek'),
+];
+
+final _config = ServerConfigModel(
+  url: 'https://music.example.com',
+  username: 'alice',
+  password: 'secret',
+  apiVersion: '1.16.1',
+);
+
+List<Override> _overrides(_KeyFake fake) => [
+  castingEnabledProvider.overrideWithValue(true),
+  castControllerProvider.overrideWithValue(fake),
+  castDeviceSettingsStoreProvider.overrideWithValue(fake),
+  castApiKeyControllerProvider.overrideWithValue(fake),
+  integrationAccountScopeProvider.overrideWithValue('srv-1'),
+  serverConfigStateProvider.overrideWithValue(AsyncData(_config)),
+];
+
+Widget _app(Widget home, {GoRouter? router}) {
+  Widget adaptive(BuildContext context, Widget? child) => AdaptiveContextScope(
+    adaptiveContext: resolveAdaptiveContext(
+      desktopRuntime: false,
+      viewportSize: MediaQuery.sizeOf(context),
+      safePadding: EdgeInsets.zero,
+    ),
+    child: child!,
+  );
+  return router == null
+      ? MaterialApp(
+          theme: testTheme(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: adaptive,
+          home: home,
+        )
+      : MaterialApp.router(
+          theme: testTheme(),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: adaptive,
+          routerConfig: router,
+        );
+}
+
+void main() {
+  late _KeyFake fake;
+
+  Future<void> pump(
+    WidgetTester tester, {
+    CastDeviceSettings? settings,
+    CastApiKeyState? keyState,
+  }) async {
+    fake = _KeyFake()..seed = keyState;
+    addTearDown(fake.dispose);
+    if (settings != null) await fake.write(settings);
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: _overrides(fake),
+        child: _app(const CastDeviceSettingsScreen(deviceId: 'tv')),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  Future<CastDeviceSettings> stored() => fake.read('tv');
+
+  Finder key(String k) => find.byKey(ValueKey<String>(k));
+
+  group('settings', () {
+    testWidgets('loads from the store and shows the device name', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          volumeStep: 10,
+          streamMode: CastStreamMode.directToken,
+          enabledFlagIds: {'noSeek'},
+          availableFlags: _flags,
+        ),
+      );
+      expect(find.text('Device Settings'), findsOneWidget);
+      expect(find.text('tv'), findsOneWidget);
+      expect(
+        tester.widget<SegmentedButton<int>>(key('castVolumeStep')).selected,
+        {10},
+      );
+      expect(
+        tester
+            .widget<SegmentedButton<CastStreamMode>>(key('castStreamMode'))
+            .selected,
+        {CastStreamMode.directToken},
+      );
+      expect(
+        tester
+            .widget<Switch>(
+              find.descendant(
+                of: key('castFlag-noSeek'),
+                matching: find.byType(Switch),
+              ),
+            )
+            .value,
+        isTrue,
+      );
+    });
+
+    testWidgets('every change is written through the store', (tester) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: _flags,
+        ),
+      );
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pumpAndSettle();
+      expect((await stored()).gapless, isFalse);
+
+      await tester.tap(key('castFlag-noSeek'));
+      await tester.pumpAndSettle();
+      expect((await stored()).enabledFlagIds, {'noSeek'});
+
+      await tester.tap(find.text('10%'));
+      await tester.pumpAndSettle();
+      expect((await stored()).volumeStep, 10);
+
+      await tester.tap(find.text('Direct (Password Token)'));
+      await tester.pumpAndSettle();
+      final s = await stored();
+      expect(s.streamMode, CastStreamMode.directToken);
+      // Untouched fields survive the write.
+      expect(s.gapless, isFalse);
+      expect(s.availableFlags, _flags);
+    });
+
+    testWidgets('gapless is disabled when the device cannot set next', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          supportsSetNext: false,
+        ),
+      );
+      expect(find.text("This device can't do gapless playback."), findsOne);
+      final tile = tester.widget<Switch>(
+        find.descendant(
+          of: key('castGaplessSwitch'),
+          matching: find.byType(Switch),
+        ),
+      );
+      expect(tile.onChanged, isNull);
+    });
+
+    testWidgets('gapless is enabled while support is unknown', (tester) async {
+      await pump(tester);
+      expect(find.text("This device can't do gapless playback."), findsNothing);
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pumpAndSettle();
+      expect((await stored()).gapless, isFalse);
+    });
+
+    testWidgets('a failed write puts the old value back and says so', (
+      tester,
+    ) async {
+      await pump(tester);
+      fake.failCalls = true;
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't save that change."), findsOneWidget);
+      expect(
+        tester
+            .widget<Switch>(
+              find.descendant(
+                of: key('castGaplessSwitch'),
+                matching: find.byType(Switch),
+              ),
+            )
+            .value,
+        isTrue,
+      );
+    });
+
+    testWidgets('token mode shows the calm copy', (tester) async {
+      await pump(tester);
+      expect(find.text(_tokenCopy), findsNothing);
+      await tester.tap(find.text('Direct (Password Token)'));
+      await tester.pumpAndSettle();
+      expect(find.text(_tokenCopy), findsOneWidget);
+      final style = tester.widget<Text>(find.text(_tokenCopy)).style!;
+      final scheme = Theme.of(tester.element(find.text(_tokenCopy)))
+          .colorScheme;
+      expect(style.color, scheme.onSurfaceVariant);
+    });
+  });
+
+  group('API key', () {
+    const directKey = CastDeviceSettings(
+      deviceId: 'tv',
+      streamMode: CastStreamMode.directApiKey,
+    );
+
+    testWidgets('unsupported disables the segment and explains', (
+      tester,
+    ) async {
+      await pump(tester, settings: directKey);
+      expect(find.text("This server doesn't support API keys."), findsOne);
+      expect(key('castApiKeyRemove'), findsNothing);
+      await tester.tap(find.text('Direct (API Key)'));
+      await tester.pumpAndSettle();
+      expect(fake.calls, isEmpty);
+      expect((await stored()).streamMode, CastStreamMode.directApiKey);
+      await tester.tap(find.text('Proxy'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Direct (API Key)'));
+      await tester.pumpAndSettle();
+      expect((await stored()).streamMode, CastStreamMode.proxy);
+    });
+
+    testWidgets('hidden unless the mode is Direct (API Key)', (tester) async {
+      await pump(tester, keyState: CastApiKeyState.navisManaged);
+      expect(find.textContaining('cast key'), findsNothing);
+      await tester.tap(find.text('Direct (API Key)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Navis manages a cast key on music.example.com.'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('navisManaged removes after confirming', (tester) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.navisManaged,
+      );
+      await tester.tap(key('castApiKeyRemove'));
+      await tester.pumpAndSettle();
+      // Cancelling does nothing.
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(fake.calls, isEmpty);
+
+      await tester.tap(key('castApiKeyRemove'));
+      await tester.pumpAndSettle();
+      await tester.tap(key('castApiKeyRemoveConfirm'));
+      await tester.pumpAndSettle();
+      expect(fake.calls, ['revoke']);
+      // The controller moved to pasteRequired and the UI follows.
+      expect(key('castApiKeyCreate'), findsOneWidget);
+    });
+
+    testWidgets('pasteRequired creates a key', (tester) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      expect(
+        find.text('Direct casting needs an API key for music.example.com.'),
+        findsOneWidget,
+      );
+      await tester.tap(key('castApiKeyCreate'));
+      await tester.pumpAndSettle();
+      expect(fake.calls, ['create']);
+      expect(key('castApiKeyRemove'), findsOneWidget);
+    });
+
+    testWidgets('paste trims, obscures and rejects empty input', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      final field = tester.widget<TextField>(key('castApiKeyField'));
+      expect(field.obscureText, isTrue);
+      expect(find.text('Paste an API Key'), findsOneWidget);
+
+      await tester.enterText(key('castApiKeyField'), '   ');
+      await tester.tap(key('castApiKeySave'));
+      await tester.pumpAndSettle();
+      expect(find.text('Enter a key to save.'), findsOneWidget);
+      expect(fake.calls, isEmpty);
+
+      await tester.enterText(key('castApiKeyField'), '  abc123 ');
+      await tester.tap(key('castApiKeySave'));
+      await tester.pumpAndSettle();
+      expect(fake.calls, ['paste:abc123']);
+      expect(key('castApiKeyRemove'), findsOneWidget);
+    });
+
+    testWidgets('rejected says so and offers the same actions', (tester) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.rejected,
+      );
+      expect(find.text('The server no longer accepts this key.'), findsOne);
+      expect(key('castApiKeyCreate'), findsOneWidget);
+      expect(key('castApiKeyField'), findsOneWidget);
+      expect(key('castApiKeySave'), findsOneWidget);
+    });
+
+    testWidgets('controller errors show inline', (tester) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      fake.failCalls = true;
+      await tester.tap(key('castApiKeyCreate'));
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't update the key. Try again."), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('picker entry', () {
+    Future<GoRouter> pumpPicker(
+      WidgetTester tester, {
+      required bool casting,
+    }) async {
+      final controller = FakeCastController();
+      addTearDown(controller.dispose);
+      final tv = CastDevice(
+        id: 'tv/1',
+        name: 'Living Room TV',
+        kind: CastDeviceKind.upnp,
+        lastSeen: DateTime(2026),
+      );
+      controller.addDevice(tv);
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final router = GoRouter(
+        routes: [
+          GoRoute(
+            path: '/',
+            builder: (_, _) => const Scaffold(
+              body: Align(
+                alignment: Alignment.topRight,
+                child: CastButton(key: ValueKey('cast')),
+              ),
+            ),
+          ),
+          GoRoute(
+            path: '${AppRoutes.settings}/cast-device/:deviceId',
+            builder: (_, state) =>
+                Text('Settings ${state.pathParameters['deviceId']}'),
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(controller),
+          ],
+          child: _app(const SizedBox(), router: router),
+        ),
+      );
+      await tester.pump();
+      if (casting) {
+        await controller.connect('tv/1');
+        await tester.pump();
+      }
+      await tester.tap(find.byKey(const ValueKey('cast')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      return router;
+    }
+
+    testWidgets('Device Settings closes the panel and opens the page', (
+      tester,
+    ) async {
+      final router = await pumpPicker(tester, casting: true);
+      await tester.tap(key('castDeviceSettingsAction'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(router.state.uri.path, AppRoutes.castDeviceSettings('tv/1'));
+      expect(find.text('Settings tv/1'), findsOneWidget);
+      expect(find.byKey(const ValueKey('castDevicePicker')), findsNothing);
+    });
+
+    testWidgets('not shown while idle', (tester) async {
+      await pumpPicker(tester, casting: false);
+      expect(key('castDeviceSettingsAction'), findsNothing);
+    });
+  });
+}

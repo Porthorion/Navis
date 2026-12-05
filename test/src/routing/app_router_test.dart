@@ -1777,6 +1777,7 @@ void main() {
       AppRoutes.likedArtists,
       AppRoutes.matchFlow,
       AppRoutes.matchFlowSearch('flow-1'),
+      AppRoutes.castDeviceSettings('tv/1'),
       AppRoutes.changelog,
       AppRoutes.privacy,
       for (final page in SettingsPage.values) page.location,
