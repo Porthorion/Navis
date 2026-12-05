@@ -1,0 +1,376 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_platform_interface/just_audio_platform_interface.dart'
+    as platform;
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/utils/constants.dart';
+
+/// Scripts what the "native side" of a player under test reports, so the
+/// handler-consumed semantics can be checked without a real backend.
+class NavisPlayerScript {
+  NavisPlayerScript({required this.emit, required this.failNextLoad});
+
+  /// Reports a playback event as the backend would.
+  final void Function({
+    int? index,
+    ProcessingState state,
+    Duration position,
+    Duration? duration,
+  })
+  emit;
+
+  /// Makes the next load fail with a backend error.
+  final void Function() failNextLoad;
+}
+
+UriAudioSource _song(String name) =>
+    AudioSource.uri(Uri.parse('https://music.example.invalid/$name'));
+
+/// What `NavisAudioHandler` relies on from any [NavisPlayer]. Run it against
+/// every implementation: [create] builds a fresh idle player; [script] drives
+/// backend events and is null where an implementation has no scriptable
+/// backend (its scripted cases are then skipped with a reason).
+void navisPlayerContract(
+  NavisPlayer Function() create, {
+  NavisPlayerScript Function()? script,
+}) {
+  late NavisPlayer player;
+  setUp(() => player = create());
+
+  group('idle player (no source loaded)', () {
+    test('initial getters', () {
+      expect(player.sequence, isEmpty);
+      expect(player.audioSources, isEmpty);
+      expect(player.currentIndex, isNull);
+      expect(player.playing, isFalse);
+      expect(player.processingState, ProcessingState.idle);
+      expect(player.position, Duration.zero);
+      expect(player.bufferedPosition, Duration.zero);
+      expect(player.duration, isNull);
+      expect(player.volume, 1.0);
+      expect(player.speed, 1.0);
+      expect(player.pitch, 1.0);
+      expect(player.loopMode, LoopMode.off);
+      expect(player.shuffleModeEnabled, isFalse);
+      expect(player.effectiveIndices, isEmpty);
+      expect(player.icyMetadata, isNull);
+      expect(player.playbackEvent.processingState, ProcessingState.idle);
+    });
+
+    test('createPositionStream shows no progress before load', () async {
+      final seen = <Duration>[];
+      final sub = player.createPositionStream().listen(seen.add);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      await sub.cancel();
+      expect(seen, everyElement(Duration.zero));
+    });
+
+    test('dispose is idempotent', () async {
+      await player.dispose();
+      await player.dispose();
+    });
+  });
+
+  group('scripted backend', () {
+    final s = script;
+    final skip = s == null
+        ? 'this implementation has no scriptable backend'
+        : null;
+    late NavisPlayerScript native;
+    setUp(() {
+      if (s != null) native = s();
+    });
+
+    test(
+      'playlist edits are reflected in sequence and audioSources',
+      skip: skip,
+      () async {
+        final a = _song('a');
+        final b = _song('b');
+        final c = _song('c');
+        final d = _song('d');
+        await player.setAudioSources([a, b]);
+        await player.insertAudioSources(1, [c]);
+        expect(player.audioSources, [a, c, b]);
+        await player.addAudioSources([d]);
+        await player.moveAudioSource(0, 2);
+        expect(player.audioSources, [c, b, a, d]);
+        await player.removeAudioSourceAt(0);
+        await player.removeAudioSourceRange(1, 2);
+        expect(player.audioSources, [b, d]);
+        expect(player.sequence.map((e) => e.tag), everyElement(isNull));
+        expect(player.sequence, hasLength(2));
+        expect(identical(player.audioSources.first, b), isTrue);
+      },
+    );
+
+    test(
+      'auto-advance: index change reaches currentIndexStream and the '
+      'discontinuity stream, in that order',
+      skip: skip,
+      () async {
+        await player.setAudioSources([_song('a'), _song('b')]);
+        final order = <String>[];
+        final sub1 = player.currentIndexStream.listen(
+          (i) => order.add('index:$i'),
+        );
+        final sub2 = player.positionDiscontinuityStream.listen(
+          (d) => order.add('discontinuity:${d.reason.name}'),
+        );
+        native.emit(
+          index: 0,
+          state: ProcessingState.ready,
+          position: const Duration(seconds: 99),
+        );
+        await Future<void>.delayed(Duration.zero);
+        order.clear();
+        native.emit(
+          index: 1,
+          state: ProcessingState.ready,
+          position: const Duration(milliseconds: 20),
+        );
+        await Future<void>.delayed(Duration.zero);
+        await sub1.cancel();
+        await sub2.cancel();
+        expect(player.currentIndex, 1);
+        expect(
+          order,
+          containsAllInOrder(['discontinuity:autoAdvance', 'index:1']),
+          reason: 'the handler reads currentIndex when the discontinuity fires',
+        );
+      },
+    );
+
+    test(
+      'LoopMode.one wrap is reported as an auto-advance discontinuity',
+      skip: skip,
+      () async {
+        await player.setAudioSources([_song('a')]);
+        await player.setLoopMode(LoopMode.one);
+        native.emit(
+          index: 0,
+          state: ProcessingState.ready,
+          position: const Duration(seconds: 200),
+        );
+        await Future<void>.delayed(Duration.zero);
+        final reasons = <PositionDiscontinuityReason>[];
+        final sub = player.positionDiscontinuityStream.listen(
+          (d) => reasons.add(d.reason),
+        );
+        native.emit(
+          index: 0,
+          state: ProcessingState.ready,
+          position: const Duration(milliseconds: 10),
+        );
+        await Future<void>.delayed(Duration.zero);
+        await sub.cancel();
+        expect(reasons, [PositionDiscontinuityReason.autoAdvance]);
+        expect(player.currentIndex, 0);
+      },
+    );
+
+    test(
+      'end of the last item reports completed and keeps playing set',
+      skip: skip,
+      () async {
+        await player.setAudioSources([_song('a'), _song('b')]);
+        native.emit(index: 1, state: ProcessingState.ready);
+        await Future<void>.delayed(Duration.zero);
+        native.emit(
+          index: 1,
+          state: ProcessingState.completed,
+          position: const Duration(minutes: 3),
+        );
+        await Future<void>.delayed(Duration.zero);
+        expect(player.processingState, ProcessingState.completed);
+        expect(player.currentIndex, 1);
+        expect(player.sequence, hasLength(2));
+      },
+    );
+
+    test(
+      'a failed setAudioSources throws and leaves a consistent state',
+      skip: skip,
+      () async {
+        native.failNextLoad();
+        await expectLater(
+          player.setAudioSources([_song('a'), _song('b')]),
+          throwsA(anything),
+        );
+        expect(player.processingState, isNot(ProcessingState.ready));
+        expect(
+          player.currentIndex == null ||
+              player.currentIndex! < player.sequence.length,
+          isTrue,
+        );
+        // The player stays usable for the handler's retry.
+        await player.setAudioSources([_song('c')]);
+        expect(player.audioSources, hasLength(1));
+      },
+    );
+  });
+
+  group('phase-3 remote only', () {
+    test(
+      'currentIndex after insert/remove/move before, at and after the current '
+      'item',
+      () {},
+      skip:
+          'local indices are shifted by the native backend (ExoPlayer/AVPlayer/'
+          'libmpv); there is no headless backend to assert it on, so only a '
+          'remote player (which emulates the window in Dart) can run it',
+    );
+  });
+}
+
+class _Native extends platform.JustAudioPlatform {
+  late _NativePlayer player;
+  bool failLoad = false;
+
+  @override
+  Future<platform.AudioPlayerPlatform> init(
+    platform.InitRequest request,
+  ) async => player = _NativePlayer(request.id, this);
+
+  @override
+  Future<platform.DisposeAllPlayersResponse> disposeAllPlayers(
+    platform.DisposeAllPlayersRequest request,
+  ) async => platform.DisposeAllPlayersResponse();
+
+  @override
+  Future<platform.DisposePlayerResponse> disposePlayer(
+    platform.DisposePlayerRequest request,
+  ) async => platform.DisposePlayerResponse();
+}
+
+class _NativePlayer extends platform.AudioPlayerPlatform {
+  _NativePlayer(super.id, this._owner);
+  final _Native _owner;
+  final events = StreamController<platform.PlaybackEventMessage>.broadcast();
+
+  @override
+  Stream<platform.PlaybackEventMessage> get playbackEventMessageStream =>
+      events.stream;
+
+  void emit(
+    int? index,
+    ProcessingState state,
+    Duration position,
+    Duration? duration,
+  ) => events.add(
+    platform.PlaybackEventMessage(
+      processingState: platform.ProcessingStateMessage.values[state.index],
+      updateTime: DateTime.now(),
+      updatePosition: position,
+      bufferedPosition: position,
+      duration: duration,
+      icyMetadata: null,
+      currentIndex: index,
+      androidAudioSessionId: null,
+    ),
+  );
+
+  @override
+  Future<platform.LoadResponse> load(platform.LoadRequest request) async {
+    if (_owner.failLoad) {
+      _owner.failLoad = false;
+      throw PlatformException(code: '0', message: 'source error');
+    }
+    emit(request.initialIndex ?? 0, ProcessingState.ready, Duration.zero, null);
+    return platform.LoadResponse(duration: null);
+  }
+
+  @override
+  Future<platform.ConcatenatingInsertAllResponse> concatenatingInsertAll(
+    platform.ConcatenatingInsertAllRequest request,
+  ) async => platform.ConcatenatingInsertAllResponse();
+
+  @override
+  Future<platform.ConcatenatingRemoveRangeResponse> concatenatingRemoveRange(
+    platform.ConcatenatingRemoveRangeRequest request,
+  ) async => platform.ConcatenatingRemoveRangeResponse();
+
+  @override
+  Future<platform.ConcatenatingMoveResponse> concatenatingMove(
+    platform.ConcatenatingMoveRequest request,
+  ) async => platform.ConcatenatingMoveResponse();
+
+  @override
+  Future<platform.SetLoopModeResponse> setLoopMode(
+    platform.SetLoopModeRequest request,
+  ) async => platform.SetLoopModeResponse();
+
+  @override
+  Future<platform.SetVolumeResponse> setVolume(
+    platform.SetVolumeRequest request,
+  ) async => platform.SetVolumeResponse();
+
+  @override
+  Future<platform.SetSpeedResponse> setSpeed(
+    platform.SetSpeedRequest request,
+  ) async => platform.SetSpeedResponse();
+
+  @override
+  Future<platform.SetShuffleModeResponse> setShuffleMode(
+    platform.SetShuffleModeRequest request,
+  ) async => platform.SetShuffleModeResponse();
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('LocalNavisPlayer', () {
+    test('is both an AudioPlayer and a NavisPlayer', () {
+      final player = LocalNavisPlayer(activateAudioSession: (_) async => true);
+      addTearDown(player.dispose);
+      expect(player, isA<AudioPlayer>());
+      expect(player, isA<NavisPlayer>());
+    });
+
+    test('buildBaseAudioPlayer builds it with today\'s request policy', () {
+      final mobile = NavisAudioHandler.buildBaseAudioPlayer(desktop: false);
+      addTearDown(mobile.dispose);
+      expect(mobile, isA<LocalNavisPlayer>());
+      expect(mobile.useProxyForRequestHeaders, isTrue);
+      expect(mobile.userAgent, AppConstants.userAgent);
+      final desktop = NavisAudioHandler.buildBaseAudioPlayer(desktop: true);
+      addTearDown(desktop.dispose);
+      expect(desktop, isA<LocalNavisPlayer>());
+      expect(desktop.useProxyForRequestHeaders, isFalse);
+      expect(desktop.userAgent, 'Navis Desktop');
+    });
+
+    group('contract', () {
+      late _Native native;
+      setUp(() {
+        native = _Native();
+        final previous = platform.JustAudioPlatform.instance;
+        platform.JustAudioPlatform.instance = native;
+        addTearDown(() => platform.JustAudioPlatform.instance = previous);
+      });
+
+      navisPlayerContract(
+        () {
+          final player = LocalNavisPlayer(
+            activateAudioSession: (_) async => true,
+          );
+          addTearDown(player.dispose);
+          return player;
+        },
+        script: () => NavisPlayerScript(
+          emit: ({
+            int? index,
+            ProcessingState state = ProcessingState.ready,
+            Duration position = Duration.zero,
+            Duration? duration,
+          }) => native.player.emit(index, state, position, duration),
+          failNextLoad: () => native.failLoad = true,
+        ),
+      );
+    });
+  });
+}

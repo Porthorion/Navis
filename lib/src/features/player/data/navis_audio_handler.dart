@@ -35,6 +35,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/auto/data/android_auto_browse_notifier.dart';
 import 'package:navis/src/features/auto/data/auto_media_tree_service.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
@@ -1094,7 +1095,7 @@ class NavisAudioHandler extends BaseAudioHandler
     // is why cleartext http server addresses work despite Android's
     // network_security_config (#847). See docs/architecture.md.
     final policy = playerRequestPolicy(desktop: desktop);
-    return AudioPlayer(
+    return LocalNavisPlayer(
       handleInterruptions: false,
       audioLoadConfiguration: androidLoadConfiguration,
       audioPipeline: audioPipeline,
