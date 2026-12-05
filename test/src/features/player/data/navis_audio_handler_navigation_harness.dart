@@ -1918,6 +1918,9 @@ createHandler(
       PlaybackAdjustmentCapabilities.android,
   EqCapabilities? equalizerCapabilities,
   ControllableAudioPlayer? initialPlayer,
+  // Replaces the handler's native deck with another NavisPlayer; the fake stays
+  // as `player` in the result.
+  NavisPlayer? deck,
   bool waitForReady = true,
   NavisDatabase? sharedDatabase,
   LibraryDao Function(NavisDatabase)? createLibraryDao,
@@ -2075,7 +2078,7 @@ createHandler(
       return deck;
     },
     starSyncDao: database.starSyncDao,
-    player: player,
+    player: deck ?? player,
     queueWindow: queueWindow,
     timeouts: timeouts,
     desktopRuntimeOverride: desktopRuntimeOverride,

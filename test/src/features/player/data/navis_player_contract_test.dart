@@ -1,5 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
+    show AudioServicePlatform;
+import 'package:audio_service_platform_interface/no_op_audio_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -8,6 +12,9 @@ import 'package:just_audio_platform_interface/just_audio_platform_interface.dart
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
+
+import 'navis_audio_handler_navigation_harness.dart'
+    show ControllableAudioPlayer, createHandler;
 
 /// Scripts what the "native side" of a player under test reports, so the
 /// handler-consumed semantics can be checked without a real backend.
@@ -27,8 +34,9 @@ class NavisPlayerScript {
   final void Function() failNextLoad;
 }
 
+// The `id` query is the song identity the handler harness's fake deck reads.
 UriAudioSource _song(String name) =>
-    AudioSource.uri(Uri.parse('https://music.example.invalid/$name'));
+    AudioSource.uri(Uri.parse('https://music.example.invalid/$name?id=$name'));
 
 /// What `NavisAudioHandler` relies on from any [NavisPlayer]. Run it against
 /// every implementation: [create] builds a fresh idle player; [script] drives
@@ -186,6 +194,10 @@ void navisPlayerContract(
         await player.setAudioSources([_song('a'), _song('b')]);
         native.emit(index: 1, state: ProcessingState.ready);
         await Future<void>.delayed(Duration.zero);
+        // play() completes only when playback pauses, so it is not awaited.
+        unawaited(player.play());
+        await Future<void>.delayed(Duration.zero);
+        expect(player.playing, isTrue);
         native.emit(
           index: 1,
           state: ProcessingState.completed,
@@ -193,6 +205,7 @@ void navisPlayerContract(
         );
         await Future<void>.delayed(Duration.zero);
         expect(player.processingState, ProcessingState.completed);
+        expect(player.playing, isTrue);
         expect(player.currentIndex, 1);
         expect(player.sequence, hasLength(2));
       },
@@ -291,6 +304,14 @@ class _NativePlayer extends platform.AudioPlayerPlatform {
   }
 
   @override
+  Future<platform.PlayResponse> play(platform.PlayRequest request) async =>
+      platform.PlayResponse();
+
+  @override
+  Future<platform.PauseResponse> pause(platform.PauseRequest request) async =>
+      platform.PauseResponse();
+
+  @override
   Future<platform.ConcatenatingInsertAllResponse> concatenatingInsertAll(
     platform.ConcatenatingInsertAllRequest request,
   ) async => platform.ConcatenatingInsertAllResponse();
@@ -377,6 +398,50 @@ void main() {
           failNextLoad: () => native.failLoad = true,
         ),
       );
+    });
+
+    // The handler's diagnostics reach the loopback proxy only through
+    // `case LocalNavisPlayer`; any other deck reports none.
+    group('handler debug paths', () {
+      late _Native native;
+      setUpAll(() => AudioServicePlatform.instance = NoOpAudioService());
+      setUp(() {
+        native = _Native();
+        final previous = platform.JustAudioPlatform.instance;
+        platform.JustAudioPlatform.instance = native;
+        addTearDown(() => platform.JustAudioPlatform.instance = previous);
+      });
+
+      Future<Map<String, Object?>> proxyStatus(NavisPlayer deck) async {
+        final directory = await Directory.systemTemp.createTemp('navis-deck-');
+        final (handler, _, database) = await createHandler(
+          directory,
+          1,
+          deck: deck,
+        );
+        addTearDown(() async {
+          await handler.disposeHandler();
+          await database.close();
+          await directory.delete(recursive: true);
+        });
+        return handler.collectPlaybackDiagnostics()['proxy']!
+            as Map<String, Object?>;
+      }
+
+      test('a LocalNavisPlayer deck reports its real loopback proxy', () async {
+        final deck = LocalNavisPlayer(activateAudioSession: (_) async => true);
+        await deck.debugEnsureProxyRunning();
+        final state = deck.debugProxyState;
+        expect(state.running, isTrue);
+        expect(await proxyStatus(deck), {'running': true, 'port': state.port});
+      });
+
+      test('any other deck reports no proxy', () async {
+        expect(await proxyStatus(ControllableAudioPlayer()), {
+          'running': false,
+          'port': null,
+        });
+      });
     });
   });
 }
