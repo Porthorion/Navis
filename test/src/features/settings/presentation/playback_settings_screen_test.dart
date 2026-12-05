@@ -6,6 +6,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/player/presentation/playback_adjustment_panel.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
@@ -148,11 +154,13 @@ void main() {
         WidgetTester tester, {
         Size viewport = const Size(800, 6000),
         bool focusReplayGain = false,
+        List<Override> extra = const <Override>[],
       }) async {
         setAdaptiveTestViewport(tester, viewport);
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              ...extra,
               replayGainLibraryGainsProvider.overrideWith(
                 (ref) async => (count: 0, median: null, total: 0, withData: 0),
               ),
@@ -222,6 +230,65 @@ void main() {
             reason: 'control $i below control ${i - 1}',
           );
         }
+      });
+
+      testWidgets('crossfade, ReplayGain and speed are disabled while casting '
+          'to a receiver without them', (tester) async {
+        final fake = FakeCastController()
+          ..forceSession(
+            CastSessionState(
+              status: CastStatus.casting,
+              device: CastDevice(
+                id: 'tv',
+                name: 'TV',
+                kind: CastDeviceKind.upnp,
+                lastSeen: DateTime(2026),
+              ),
+              capabilities: const CastCapabilities(seek: true, volume: true),
+              volume: 1,
+              volumeStep: 5,
+              streamMode: CastStreamMode.proxy,
+              queueOnReceiver: false,
+            ),
+          );
+        addTearDown(fake.dispose);
+        await pumpPlayback(
+          tester,
+          extra: <Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+          ],
+        );
+        // Crossfade subtitle, ReplayGain intro and the speed section.
+        expect(find.text('Not available while casting'), findsNWidgets(3));
+        final crossfade = tester.widget<NavisSwitchListTile>(
+          find.widgetWithText(NavisSwitchListTile, 'Enable Cross-Fade'),
+        );
+        expect(crossfade.onChanged, isNull);
+        expect(find.byType(PlaybackAdjustmentPanel), findsNothing);
+        // Gapless is not a cast-capability row here and stays editable.
+        expect(
+          tester
+              .widget<NavisSwitchListTile>(
+                find.widgetWithText(
+                  NavisSwitchListTile,
+                  'Enable Gapless Playback',
+                ),
+              )
+              .onChanged,
+          isNotNull,
+        );
+      });
+
+      testWidgets('with the flag off the same screen is unchanged', (
+        tester,
+      ) async {
+        await pumpPlayback(
+          tester,
+          extra: <Override>[castingEnabledProvider.overrideWithValue(false)],
+        );
+        expect(find.text('Not available while casting'), findsNothing);
+        expect(find.byType(PlaybackAdjustmentPanel), findsOneWidget);
       });
 
       testWidgets('?focus=replayGain scrolls to the Volume section', (

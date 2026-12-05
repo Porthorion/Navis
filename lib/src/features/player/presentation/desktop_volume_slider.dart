@@ -21,6 +21,8 @@ class DesktopVolumeSlider extends StatefulWidget {
     this.compact = false,
     this.expanded = false,
     this.dense = false,
+    this.enabled = true,
+    this.disabledTooltip,
   });
 
   /// Current volume in the range [0, 1].
@@ -47,6 +49,11 @@ class DesktopVolumeSlider extends StatefulWidget {
 
   /// When true, the mute button is 36 px square instead of 40 (short windows).
   final bool dense;
+
+  /// When false the slider and mute button are inert (the volume is owned
+  /// elsewhere, such as a cast receiver); [disabledTooltip] explains why.
+  final bool enabled;
+  final String? disabledTooltip;
 
   @override
   State<DesktopVolumeSlider> createState() => _DesktopVolumeSliderState();
@@ -134,10 +141,12 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
                   tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 )
               : null,
-          tooltip: widget.volume <= 0.001
+          tooltip: !widget.enabled && widget.disabledTooltip != null
+              ? widget.disabledTooltip
+              : widget.volume <= 0.001
               ? widget.unmuteTooltip
               : widget.muteTooltip,
-          onPressed: widget.onMuteToggle,
+          onPressed: widget.enabled ? widget.onMuteToggle : null,
           icon: Icon(
             widget.volume <= 0.01
                 ? Icons.volume_off_rounded
@@ -181,9 +190,9 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
                           max: 1,
                           semanticFormatterCallback: (value) =>
                               '${(value * 100).round()}%',
-                          onChangeStart: _onChangeStart,
-                          onChanged: _onChanged,
-                          onChangeEnd: _onChangeEnd,
+                          onChangeStart: widget.enabled ? _onChangeStart : null,
+                          onChanged: widget.enabled ? _onChanged : null,
+                          onChangeEnd: widget.enabled ? _onChangeEnd : null,
                         ),
                       ),
                     ),

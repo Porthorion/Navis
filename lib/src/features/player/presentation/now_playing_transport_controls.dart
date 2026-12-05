@@ -293,7 +293,7 @@ class _TransportControls extends ConsumerWidget {
               ),
             if (effectiveShowVolume) ...<Widget>[
               SizedBox(width: compact ? 6 : 10),
-              DesktopVolumeSlider(
+              CastAwareVolumeSlider(
                 key: const ValueKey<String>('nowPlayingDesktopVolumeSlider'),
                 volume: volume,
                 compact: compact,

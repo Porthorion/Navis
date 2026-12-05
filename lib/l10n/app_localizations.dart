@@ -11922,6 +11922,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{name}, {kind}, connecting'**
   String castDeviceRowConnectingLabel(String name, String kind);
+
+  /// No description provided for @castVolumeSetOnDevice.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume is set on {device}'**
+  String castVolumeSetOnDevice(String device);
+
+  /// No description provided for @castNotAvailableWhileCasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Not available while casting'**
+  String get castNotAvailableWhileCasting;
+
+  /// No description provided for @castRadioUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Radio can\'t be cast yet'**
+  String get castRadioUnavailable;
 }
 
 class _AppLocalizationsDelegate

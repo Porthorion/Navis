@@ -34,6 +34,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
   @override
   Widget build(BuildContext context) {
     final position = watchDisplayedPlaybackPosition(ref, widget.playback);
+    final seekOk = !ref.watch(castFeatureUnavailableProvider(CastFeature.seek));
     final bufferState =
         ref.watch(playbackBufferStateProvider).asData?.value ??
         const PlaybackBufferState.idle();
@@ -86,34 +87,38 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                 '${formatDuration(Duration(milliseconds: increasedMs))} of ${formatDuration(duration)}',
             decreasedValue:
                 '${formatDuration(Duration(milliseconds: decreasedMs))} of ${formatDuration(duration)}',
-            onIncrease: () {
-              final handler = ref.read(audioHandlerProvider);
-              if (handler == null) {
-                return;
-              }
-              final currentMs = (_draggingValue ?? sliderValue).round();
-              final targetMs = (currentMs + _kSeekSemanticsStepMs).clamp(
-                0,
-                durationMs,
-              );
-              _seekDrag.cancel();
-              setState(() => _draggingValue = null);
-              unawaited(handler.seek(Duration(milliseconds: targetMs)));
-            },
-            onDecrease: () {
-              final handler = ref.read(audioHandlerProvider);
-              if (handler == null) {
-                return;
-              }
-              final currentMs = (_draggingValue ?? sliderValue).round();
-              final targetMs = (currentMs - _kSeekSemanticsStepMs).clamp(
-                0,
-                durationMs,
-              );
-              _seekDrag.cancel();
-              setState(() => _draggingValue = null);
-              unawaited(handler.seek(Duration(milliseconds: targetMs)));
-            },
+            onIncrease: !seekOk
+                ? null
+                : () {
+                    final handler = ref.read(audioHandlerProvider);
+                    if (handler == null) {
+                      return;
+                    }
+                    final currentMs = (_draggingValue ?? sliderValue).round();
+                    final targetMs = (currentMs + _kSeekSemanticsStepMs).clamp(
+                      0,
+                      durationMs,
+                    );
+                    _seekDrag.cancel();
+                    setState(() => _draggingValue = null);
+                    unawaited(handler.seek(Duration(milliseconds: targetMs)));
+                  },
+            onDecrease: !seekOk
+                ? null
+                : () {
+                    final handler = ref.read(audioHandlerProvider);
+                    if (handler == null) {
+                      return;
+                    }
+                    final currentMs = (_draggingValue ?? sliderValue).round();
+                    final targetMs = (currentMs - _kSeekSemanticsStepMs).clamp(
+                      0,
+                      durationMs,
+                    );
+                    _seekDrag.cancel();
+                    setState(() => _draggingValue = null);
+                    unawaited(handler.seek(Duration(milliseconds: targetMs)));
+                  },
             child: ExcludeSemantics(
               child: NavisSlider(
                 sliderKey: const ValueKey('nowPlayingSeekSlider'),
@@ -125,10 +130,12 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                   final pos = Duration(milliseconds: value.round());
                   return '${formatDuration(pos)} of ${formatDuration(widget.playback.duration)}';
                 },
-                onChanged: (value) {
-                  _seekDrag.changed(value);
-                  setState(() => _draggingValue = value);
-                },
+                onChanged: !seekOk
+                    ? null
+                    : (value) {
+                        _seekDrag.changed(value);
+                        setState(() => _draggingValue = value);
+                      },
                 onChangeEnd: (value) {
                   _seekDrag.finish();
                   setState(() => _draggingValue = null);

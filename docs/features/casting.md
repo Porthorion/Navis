@@ -17,3 +17,17 @@ implementations land, every provider defaults to the in-memory
 directly. A real implementation must override `castControllerProvider`,
 `castDeviceSettingsStoreProvider` and `castApiKeyControllerProvider` together;
 the last two otherwise keep pointing at the fake. The only user-visible events are the three `CastNotice` types.
+
+## Casting state on player surfaces
+
+While the session is not idle (flag on), `presentation/cast_availability.dart`
+is the single gate: `castActiveDeviceNameProvider`, `castActiveProvider` and
+`castFeatureUnavailableProvider(CastFeature)`, which is true only when casting
+and the receiver's `CastCapabilities` lacks the feature. Surfaces: the "Playing
+on {device}" Now Playing line and queue subtitle (`CastTitleWithStatus`), the
+phone mini-bar `CastButton(onlyWhileActive: true)`, `CastAwareVolumeSlider`
+(every desktop volume slider; drives `setVolume` on the receiver, never the
+local player), the desktop mini-window "Cast to Device" overflow entry, and the
+EQ/speed quick buttons, EQ/speed/crossfade/ReplayGain settings rows ("Not
+available while casting") and seek bars. `CastButton` is disabled with "Radio
+can't be cast yet" while a radio station plays and nothing is cast.

@@ -9,7 +9,9 @@ import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
@@ -60,7 +62,7 @@ import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_lyrics_screen.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
-import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
+import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';

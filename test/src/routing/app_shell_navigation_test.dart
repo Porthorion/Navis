@@ -25,6 +25,8 @@ import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
@@ -7990,5 +7992,152 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
+  });
+
+  group('casting state on the shell', () {
+    CastSessionState casting({CastCapabilities? caps}) => CastSessionState(
+      status: CastStatus.casting,
+      device: CastDevice(
+        id: 'tv',
+        name: 'Living Room TV',
+        kind: CastDeviceKind.upnp,
+        lastSeen: DateTime(2026),
+      ),
+      capabilities: caps ?? const CastCapabilities(seek: true, volume: true),
+      volume: 0.3,
+      volumeStep: 5,
+      streamMode: CastStreamMode.proxy,
+      queueOnReceiver: false,
+    );
+
+    for (final enabled in <bool>[false, true]) {
+      testWidgets(
+        'phone mini player cast button: flag ${enabled ? 'on' : 'off'}',
+        (tester) async {
+          final fake = FakeCastController();
+          addTearDown(fake.dispose);
+          final container = _createContainerWithDatabase(
+            overrides: <Override>[
+              ..._authenticatedShellOverrides(),
+              castingEnabledProvider.overrideWithValue(enabled),
+              castControllerProvider.overrideWithValue(fake),
+            ],
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: testNavisApp,
+            ),
+          );
+          await tester.pumpAndSettle();
+          // Idle strip is unchanged: no cast button even with the flag on.
+          expect(find.byTooltip('Cast to Device'), findsNothing);
+          expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
+
+          fake.forceSession(casting());
+          await tester.pumpAndSettle();
+          expect(
+            find.byTooltip('Casting to Living Room TV'),
+            enabled ? findsOneWidget : findsNothing,
+          );
+
+          fake.forceSession(const CastSessionState.idle());
+          await tester.pumpAndSettle();
+          expect(find.byTooltip('Casting to Living Room TV'), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets(
+      'desktop bar volume drives the receiver, not the local player',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1280, 800);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        fake.forceSession(casting());
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(desktopRuntime: true),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        final localBefore = container.read(playbackVolumeProvider);
+        final slider = find.descendant(
+          of: find.byKey(const ValueKey('desktopPlayerVolumeSlider')),
+          matching: find.byType(Slider),
+        );
+        expect(tester.widget<Slider>(slider).value, closeTo(0.3, 0.001));
+        await tester.drag(slider, const Offset(40, 0));
+        await tester.pumpAndSettle();
+        expect(fake.session.volume, greaterThan(0.3));
+        expect(container.read(playbackVolumeProvider), localBefore);
+
+        fake.forceSession(casting(caps: const CastCapabilities(seek: true)));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(slider).onChanged, isNull);
+        expect(
+          find.byTooltip('Volume is set on Living Room TV'),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    for (final enabled in <bool>[false, true]) {
+      testWidgets('desktop mini window overflow: cast entry flag '
+          '${enabled ? 'on' : 'off'}', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(560, 360);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final windowController = DesktopWindowController.fallback(
+          desktopRuntime: true,
+        );
+        await windowController.setMiniPlayerMode(true);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(desktopRuntime: true),
+            desktopWindowControllerProvider.overrideWith(
+              (ref) => windowController,
+            ),
+            castingEnabledProvider.overrideWithValue(enabled),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('desktopMiniPlayerMoreButton')),
+        );
+        await tester.pumpAndSettle();
+        final entry = find.byKey(
+          const ValueKey<String>('desktopMiniPlayerMenu-cast'),
+        );
+        expect(entry, enabled ? findsOneWidget : findsNothing);
+        if (enabled) {
+          await tester.tap(entry);
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(
+            find.byKey(const ValueKey<String>('castDevicePicker')),
+            findsOneWidget,
+          );
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

@@ -3436,5 +3436,9 @@
   "castDeviceRowLabel": "{name}, {kind}",
   "@castDeviceRowLabel": {"placeholders": {"name": {"type": "String"}, "kind": {"type": "String"}}},
   "castDeviceRowConnectingLabel": "{name}, {kind}, connecting",
-  "@castDeviceRowConnectingLabel": {"placeholders": {"name": {"type": "String"}, "kind": {"type": "String"}}}
+  "@castDeviceRowConnectingLabel": {"placeholders": {"name": {"type": "String"}, "kind": {"type": "String"}}},
+  "castVolumeSetOnDevice": "Volume is set on {device}",
+  "@castVolumeSetOnDevice": {"placeholders": {"device": {"type": "String"}}},
+  "castNotAvailableWhileCasting": "Not available while casting",
+  "castRadioUnavailable": "Radio can't be cast yet"
 }

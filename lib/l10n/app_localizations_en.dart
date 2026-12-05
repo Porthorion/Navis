@@ -7421,4 +7421,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String castDeviceRowConnectingLabel(String name, String kind) {
     return '$name, $kind, connecting';
   }
+
+  @override
+  String castVolumeSetOnDevice(String device) {
+    return 'Volume is set on $device';
+  }
+
+  @override
+  String get castNotAvailableWhileCasting => 'Not available while casting';
+
+  @override
+  String get castRadioUnavailable => 'Radio can\'t be cast yet';
 }

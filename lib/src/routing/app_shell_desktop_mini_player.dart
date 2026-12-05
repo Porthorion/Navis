@@ -210,6 +210,7 @@ enum _DesktopMiniPlayerAction {
   repeat,
   speedPitch,
   equalizer,
+  cast,
   queue,
   lyrics,
 }
@@ -270,6 +271,16 @@ class _DesktopMiniPlayerTightPlaybackState
     // Only the seek slider below watches position ticks.
     final durationMs = playback.duration.inMilliseconds;
     final canSeek = !playback.isRadioMode && durationMs > 0;
+    final castSeekOk = !ref.watch(
+      castFeatureUnavailableProvider(CastFeature.seek),
+    );
+    final castSpeedOk = !ref.watch(
+      castFeatureUnavailableProvider(CastFeature.speed),
+    );
+    final castEqOk = !ref.watch(castFeatureUnavailableProvider(CastFeature.eq));
+    final castingEnabled = ref.watch(castingEnabledProvider);
+    final castBlockedByRadio =
+        playback.isRadioMode && !ref.watch(castActiveProvider);
     final title = (songTitle ?? '').trim().isEmpty
         ? l10n.miniPlayerUnknownTrack
         : songTitle!.trim();
@@ -303,6 +314,8 @@ class _DesktopMiniPlayerTightPlaybackState
           unawaited(showPlaybackAdjustmentQuickPanel(menuContext));
         case _DesktopMiniPlayerAction.equalizer:
           unawaited(showEqualizerQuickPanel(menuContext));
+        case _DesktopMiniPlayerAction.cast:
+          unawaited(showCastDevicePicker(menuContext, ref));
         case _DesktopMiniPlayerAction.shuffle:
           unawaited(
             handler?.setShuffleMode(
@@ -395,14 +408,25 @@ class _DesktopMiniPlayerTightPlaybackState
                       action: _DesktopMiniPlayerAction.speedPitch,
                       icon: Icons.speed,
                       label: l10n.desktopMiniPlayerSpeedPitchAction,
+                      enabled: castSpeedOk,
                     ),
                   ],
-                  if (eqSupported)
+                  if (eqSupported && castEqOk)
                     _miniPlayerMenuItem(
                       context,
                       action: _DesktopMiniPlayerAction.equalizer,
                       icon: Icons.equalizer,
                       label: l10n.eqTitle,
+                    ),
+                  if (castingEnabled)
+                    _miniPlayerMenuItem(
+                      context,
+                      action: _DesktopMiniPlayerAction.cast,
+                      icon: Icons.cast,
+                      label: castBlockedByRadio
+                          ? l10n.castRadioUnavailable
+                          : l10n.castPickerTitle,
+                      enabled: !castBlockedByRadio,
                     ),
                   if (!playback.isRadioMode) ...[
                     _miniPlayerMenuItem(
@@ -496,13 +520,13 @@ class _DesktopMiniPlayerTightPlaybackState
                                           .toDouble()
                                     : 0.0,
                                 max: canSeek ? durationMs.toDouble() : 1,
-                                onChanged: canSeek
+                                onChanged: canSeek && castSeekOk
                                     ? (value) {
                                         _seekDrag.changed(value);
                                         setState(() => _dragSeekValue = value);
                                       }
                                     : null,
-                                onChangeEnd: canSeek
+                                onChangeEnd: canSeek && castSeekOk
                                     ? (value) {
                                         _seekDrag.finish();
                                         setState(() => _dragSeekValue = null);
@@ -589,7 +613,7 @@ class _DesktopMiniPlayerInlineVolumeControl extends ConsumerWidget {
     return SizedBox(
       key: const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
       height: 44,
-      child: DesktopVolumeSlider(
+      child: CastAwareVolumeSlider(
         volume: volume,
         compact: true,
         expanded: true,
@@ -649,7 +673,7 @@ class _DesktopMiniPlayerEmptyState extends ConsumerWidget {
                 const SizedBox(height: 20),
                 SizedBox(
                   width: 280,
-                  child: DesktopVolumeSlider(
+                  child: CastAwareVolumeSlider(
                     key: const ValueKey<String>(
                       'desktopMiniPlayerVolumeSlider',
                     ),
@@ -848,11 +872,13 @@ PopupMenuItem<_DesktopMiniPlayerAction> _miniPlayerMenuItem(
   required IconData icon,
   required String label,
   bool active = false,
+  bool enabled = true,
 }) {
   final primary = Theme.of(context).colorScheme.primary;
   return PopupMenuItem<_DesktopMiniPlayerAction>(
     key: ValueKey<String>('desktopMiniPlayerMenu-${action.name}'),
     value: action,
+    enabled: enabled,
     child: Row(
       children: <Widget>[
         Icon(icon, size: 20, color: active ? primary : null),

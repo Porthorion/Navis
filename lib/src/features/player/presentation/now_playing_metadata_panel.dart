@@ -344,6 +344,7 @@ class _NowPlayingInfoPanelState extends ConsumerState<_NowPlayingInfoPanel> {
       adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
       replayGain: ref.watch(nowPlayingReplayGainProvider),
       untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
+      castDevice: ref.watch(castActiveDeviceNameProvider),
     );
     final labelIndex = pages.indexWhere((p) => p.semanticLabel == _pageLabel);
     final activeIndex = labelIndex >= 0
@@ -513,6 +514,9 @@ Future<void> Function()? _infoPageOpen(
   required bool hasQueue,
   VoidCallback? onOpenQueue,
 }) {
+  if (page.isCastPage) {
+    return () => showCastDevicePicker(context, ref);
+  }
   if (page.isQualityPage) {
     return canOpenTrackInfo ? () => showMediaInfo(context) : null;
   }
@@ -536,6 +540,9 @@ Future<void> Function()? _infoPageOpen(
   AppLocalizations l10n,
   _NowPlayingInfoPage page,
 ) {
+  if (page.isCastPage) {
+    return (hint: l10n.castButtonTooltip, action: l10n.castPickerTitle);
+  }
   if (page.isQualityPage) {
     return (
       hint: l10n.nowPlayingHoldForTrackInfo,
@@ -586,6 +593,7 @@ class _NowPlayingInfoPage {
     this.isReplayGainPage = false,
     this.isQueuePage = false,
     this.isSpeedPitchPage = false,
+    this.isCastPage = false,
   });
 
   final IconData icon;
@@ -606,6 +614,9 @@ class _NowPlayingInfoPage {
 
   /// The speed and pitch summary; holding it opens the Speed & Pitch panel.
   final bool isSpeedPitchPage;
+
+  /// "Playing on {device}"; opens the device picker.
+  final bool isCastPage;
 }
 
 /// Whether the untagged ReplayGain level follows the library (Automatic).
@@ -625,11 +636,19 @@ List<_NowPlayingInfoPage> _buildNowPlayingInfoPages({
   PlaybackAdjustments? adjustments,
   ReplayGainDecision? replayGain,
   bool untaggedAutomatic = true,
+  String? castDevice,
 }) {
   final transcodingApplied =
       currentMediaItem?.extras?['bridgeFormat'] != null ||
       currentMediaItem?.extras?['transcodingApplied'] == true;
   return <_NowPlayingInfoPage>[
+    if (castDevice != null)
+      _NowPlayingInfoPage(
+        icon: Icons.cast_connected,
+        semanticLabel: l10n.castPlayingOn(castDevice),
+        value: l10n.castPlayingOn(castDevice),
+        isCastPage: true,
+      ),
     _NowPlayingInfoPage(
       icon: Icons.info_outline,
       semanticLabel: l10n.nowPlayingAudioQuality,
@@ -712,6 +731,7 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
       adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
       replayGain: ref.watch(nowPlayingReplayGainProvider),
       untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
+      castDevice: ref.watch(castActiveDeviceNameProvider),
     );
     final infoPages = pages.where((page) => !page.isRatingPage).toList();
     _NowPlayingInfoPage? ratingPage;

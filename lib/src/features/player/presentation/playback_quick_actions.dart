@@ -1,3 +1,5 @@
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -148,12 +150,33 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final size = iconSize ?? IconTheme.of(context).size ?? 24;
+    if (ref.watch(castFeatureUnavailableProvider(CastFeature.speed))) {
+      // The receiver cannot change speed: keep the slot, drop the button.
+      return Visibility(
+        key: const ValueKey<String>('playbackSpeedQuickPlaceholder'),
+        visible: false,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: IconButton(
+          style: quickActionDenseStyle(style, dense: dense),
+          iconSize: size,
+          visualDensity: visualDensity,
+          onPressed: null,
+          icon: quickActionGlyphSlot(
+            size,
+            const SizedBox.shrink(),
+            dense: dense,
+          ),
+        ),
+      );
+    }
     final l10n = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final values = ref.watch(
       playbackAdjustmentsProvider.select((state) => state.asData?.value.values),
     );
-    final size = iconSize ?? IconTheme.of(context).size ?? 24;
     final active = values != null && !values.isNone;
     final speedChanged = values != null && (values.speed - 1).abs() > 1e-10;
     final tooltip = !enabled && disabledTooltip != null
@@ -250,7 +273,8 @@ class EqualizerQuickButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (!ref.watch(eqCapabilitiesProvider).supported) {
+    if (!ref.watch(eqCapabilitiesProvider).supported ||
+        ref.watch(castFeatureUnavailableProvider(CastFeature.eq))) {
       if (!placeholderWhenUnsupported) return const SizedBox.shrink();
       final size = iconSize ?? IconTheme.of(context).size ?? 24;
       return Visibility(
