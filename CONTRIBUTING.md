@@ -56,10 +56,9 @@ AI-assisted work is welcome; most of Navis is written with AI help. The person w
 
 ## Who gets credit
 
-Pull requests are merged on GitHub with a merge commit. To keep credit clear:
+Topic pull requests are squash-merged on GitHub; back-merges of `release/X.Y` into `dev` use a merge commit. To keep credit clear:
 
-- Maintainers keep your original commits and authorship by merging without rewriting them. You appear in the history and the contributor graph.
-- If a squash or rewrite is unavoidable, the resulting commit carries a `Co-authored-by: Name <email>` trailer for every contributor, and the pull request is closed with a comment linking that commit.
+- The squash commit keeps the pull request author as its author, so you appear in the history and the contributor graph, and its message carries one `Co-Authored-By: Name <email>` trailer for every other distinct contributor.
 - AI agents that wrote a substantial part of a commit are credited with a trailer in the form `Co-Authored-By: <Agent/Model> <noreply@...>`.
 - Release notes may thank contributors by GitHub handle.
 

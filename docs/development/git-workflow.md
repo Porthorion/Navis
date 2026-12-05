@@ -90,8 +90,21 @@ Keep the separate `github` remote: `tool/release.sh --github` pushes to it.
 - Title is a Conventional Commit. Fill in
   [the template](../../.github/pull_request_template.md).
 - CI (the `ci` job, see [ci-cd.md](ci-cd.md)) must be green.
-- Merge method: "Create a merge commit". It keeps each author's commits, which
-  matches the credit policy. Squash only for a maintainer's own messy branch.
+- Merge method: squash topic pull requests; use a merge commit only for
+  back-merges of `release/X.Y` into `dev`. Write the squash commit message
+  yourself, because GitHub's default concatenates every branch commit and
+  repeats each `Co-Authored-By` trailer once per commit. The subject is the
+  pull request title followed by `(#<N>)`; the body is a short summary of the
+  change followed by one `Co-Authored-By` trailer per distinct co-author or
+  agent model:
+
+  ```bash
+  gh pr merge <N> --squash --match-head-commit <full-head-sha> \
+    --subject "<PR title> (#<N>)" \
+    --body "$(printf '%s\n\n%s\n' '<one-paragraph summary>' '<deduplicated Co-Authored-By lines>')"
+  ```
+
+  Never rewrite history to fix an existing squash commit.
 - Delete the branch on merge.
 - Agents open a pull request only when the maintainer asks, and never merge.
 - Docs-only pull requests skip CI (`paths-ignore`), so the maintainer merges
@@ -131,6 +144,13 @@ git cherry-pick -x <sha>
 Push and open a pull request into `release/1.5`; `-x` records the original
 commit in the message.
 
+While a release line and `dev` move in parallel (for example 1.5.x fixes
+during 1.6 work), a fix on `release/X.Y` avoids database schema changes. If
+one is unavoidable, it takes a schema version above the highest on `dev`, and
+the back-merge into `dev` carries the matching migration step in the same
+merge, so no installed version ever sees two different meanings for one schema
+number.
+
 ## Quick reference
 
 | I want to... | Do this |
@@ -153,5 +173,5 @@ Configured by the maintainer, not by the repository:
   passed), block force-pushes and deletion. The release-day push by
   `tool/release.sh` and back-merges are done by the maintainer as admin.
 - "Automatically delete head branches" on.
-- Allowed merge methods: merge commit (default); squash allowed for
-  maintainer use; rebase off.
+- Allowed merge methods: squash (default for topic pull requests); merge
+  commit for back-merges; rebase off.

@@ -204,7 +204,8 @@ owner's backup; the maintainer clone's `origin` has two push URLs so one
 released; `dev` collects the next version; `release/X.Y` is cut from `dev` at
 feature freeze and stays as the X.Y.x maintenance line (fixes only, merged back
 into `dev`). Pull requests target `dev`, or `release/X.Y` for a fix to a shipped
-line, and merge with a merge commit. Never force-push `main`, `dev` or
+line, and are squash-merged (back-merges of `release/X.Y` into `dev` use a merge
+commit). Never force-push `main`, `dev` or
 `release/*`. Full rules: [docs/development/git-workflow.md](docs/development/git-workflow.md).
 Never print credential material.
 
