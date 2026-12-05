@@ -1135,6 +1135,7 @@ void main() {
         LibraryGainStats? stats,
         bool boost = false,
         bool limiter = false,
+        List<Override> extra = const <Override>[],
       }) async {
         setAdaptiveTestViewport(tester, const Size(1280, 1800));
         when(() => repository.getSettings())
@@ -1142,6 +1143,7 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              ...extra,
               settingsRepositoryProvider.overrideWithValue(repository),
               appSettingsProvider.overrideWithValue(
                 AsyncData(
@@ -1258,6 +1260,40 @@ void main() {
           ),
           findsOneWidget,
         );
+      });
+
+      testWidgets('coverage is hidden while casting to a receiver without '
+          'ReplayGain', (tester) async {
+        final fake = FakeCastController()
+          ..forceSession(
+            CastSessionState(
+              status: CastStatus.casting,
+              device: CastDevice(
+                id: 'tv',
+                name: 'TV',
+                kind: CastDeviceKind.upnp,
+                lastSeen: DateTime(2026),
+              ),
+              capabilities: const CastCapabilities(seek: true, volume: true),
+              volume: 1,
+              volumeStep: 5,
+              streamMode: CastStreamMode.proxy,
+              queueOnReceiver: false,
+            ),
+          );
+        addTearDown(fake.dispose);
+        await pump(
+          tester,
+          extra: <Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+          ],
+        );
+        expect(
+          find.textContaining('of your songs have ReplayGain'),
+          findsNothing,
+        );
+        expect(find.textContaining('The rest, and online songs'), findsNothing);
       });
 
       testWidgets('coverage names a fixed level', (tester) async {

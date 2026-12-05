@@ -167,6 +167,9 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                 final castSeekOk = !ref.watch(
                   castFeatureUnavailableProvider(CastFeature.seek),
                 );
+                final castEqHidden = ref.watch(
+                  castFeatureUnavailableProvider(CastFeature.eq),
+                );
                 final actionRegionWidth = (maxWidth * 0.20).clamp(228.0, 264.0);
                 final useCompactVolume = maxWidth < 1008;
                 // Keep transport sizes stable when text increases bar height.
@@ -753,8 +756,12 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                                           key: const ValueKey<String>(
                                             'desktopPlayerEqualizerButton',
                                           ),
+                                          // Casting without EQ keeps the
+                                          // slot, as the speed button does,
+                                          // so the transport stays centred.
                                           placeholderWhenUnsupported:
-                                              playback.isRadioMode,
+                                              playback.isRadioMode ||
+                                              castEqHidden,
                                           enabled: hasPlayback,
                                           disabledTooltip: l10n
                                               .desktopPlaybackUnavailableTooltip,

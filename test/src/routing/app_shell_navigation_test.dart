@@ -8088,7 +8088,7 @@ void main() {
         expect(tester.widget<Slider>(slider).onChanged, isNull);
         expect(
           find.byTooltip('Volume is set on Living Room TV'),
-          findsOneWidget,
+          findsNWidgets(2),
         );
         expect(tester.takeException(), isNull);
       },
@@ -8136,6 +8136,152 @@ void main() {
             findsOneWidget,
           );
         }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    Future<void> openMiniOverflow(
+      WidgetTester tester,
+      FakeCastController fake, {
+      required PlaybackSnapshot playback,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(560, 360);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final windowController = DesktopWindowController.fallback(
+        desktopRuntime: true,
+      );
+      await windowController.setMiniPlayerMode(true);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            desktopRuntime: true,
+            playback: playback,
+          ),
+          desktopWindowControllerProvider.overrideWith(
+            (ref) => windowController,
+          ),
+          castingEnabledProvider.overrideWithValue(true),
+          castControllerProvider.overrideWithValue(fake),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('desktopMiniPlayerMoreButton')),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('desktop mini window overflow: radio disables Cast to Device '
+        'and says why', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      await openMiniOverflow(
+        tester,
+        fake,
+        playback: _activePlayback.copyWith(
+          radioStation: const RadioStationMetadata(
+            stationId: 'radio-1',
+            stationName: 'Test Radio',
+            streamUrl: 'https://example.com/radio',
+          ),
+        ),
+      );
+      final entry = find.byKey(
+        const ValueKey<String>('desktopMiniPlayerMenu-cast'),
+      );
+      expect(entry, findsOneWidget);
+      expect(tester.widget<PopupMenuItem<Object?>>(entry).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: entry,
+          matching: find.text("Radio can't be cast yet"),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('desktop mini window overflow: Speed & Pitch says why it is '
+        'off while casting', (tester) async {
+      final fake = FakeCastController()..forceSession(casting());
+      addTearDown(fake.dispose);
+      await openMiniOverflow(tester, fake, playback: _activePlayback);
+      final entry = find.byKey(
+        const ValueKey<String>('desktopMiniPlayerMenu-speedPitch'),
+      );
+      expect(tester.widget<PopupMenuItem<Object?>>(entry).enabled, isFalse);
+      expect(
+        find.descendant(
+          of: entry,
+          matching: find.text('Not available while casting'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final eqAndSpeed in <bool>[false, true]) {
+      testWidgets('desktop bar keeps the transport centred casting '
+          '${eqAndSpeed ? 'with' : 'without'} EQ and speed', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(1280, 800);
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final fake = FakeCastController()
+          ..forceSession(
+            casting(
+              caps: CastCapabilities(
+                seek: true,
+                volume: true,
+                eq: eqAndSpeed,
+                speed: eqAndSpeed,
+              ),
+            ),
+          );
+        addTearDown(fake.dispose);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(desktopRuntime: true),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(FakeEqController.new),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        final eq = find.byKey(const ValueKey('desktopPlayerEqualizerButton'));
+        final speed = find.byKey(const ValueKey('desktopPlayerSpeedButton'));
+        // The seek slider spans the rail the transport row is centred in.
+        final rail = tester.getCenter(
+          find.byKey(const ValueKey('desktopPlayerSeekSlider')),
+        );
+        final play = tester.getCenter(
+          find.byKey(const ValueKey('desktopPlayerPlayPauseButton')),
+        );
+        expect(play.dx, closeTo(rail.dx, 0.5));
+        expect(
+          find.descendant(
+            of: eq,
+            matching: find.byKey(const ValueKey('equalizerQuickPlaceholder')),
+          ),
+          eqAndSpeed ? findsNothing : findsOneWidget,
+        );
+        expect(
+          find.descendant(of: speed, matching: find.byIcon(Icons.speed)),
+          eqAndSpeed ? findsOneWidget : findsNothing,
+        );
         expect(tester.takeException(), isNull);
       });
     }

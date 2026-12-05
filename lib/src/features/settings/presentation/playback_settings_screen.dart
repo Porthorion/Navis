@@ -434,7 +434,8 @@ class _PlaybackSettingsScreenState
                         color: Theme.of(context).colorScheme.outline,
                       ),
                     ),
-                    ..._buildReplayGainCoverage(context, l10n),
+                    if (!castNoReplayGain)
+                      ..._buildReplayGainCoverage(context, l10n),
                     if (_replayGainMode != 'off' && !castNoReplayGain) ...[
                       const SizedBox(height: 12),
                       ..._buildLoudness(

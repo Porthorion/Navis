@@ -168,34 +168,42 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
                 final thumbOffset = trackWidth * displayVolume;
                 final showTooltip = _isDragging || _isHovering;
 
+                final slider = SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: trackHeight,
+                    thumbShape: RoundSliderThumbShape(
+                      enabledThumbRadius: thumbRadius,
+                    ),
+                    overlayShape: RoundSliderOverlayShape(
+                      overlayRadius: overlayRadius,
+                    ),
+                  ),
+                  child: Semantics(
+                    label: widget.semanticLabel,
+                    value: '$percent%',
+                    child: NavisSlider(
+                      value: displayVolume,
+                      min: 0,
+                      max: 1,
+                      semanticFormatterCallback: (value) =>
+                          '${(value * 100).round()}%',
+                      onChangeStart: widget.enabled ? _onChangeStart : null,
+                      onChanged: widget.enabled ? _onChanged : null,
+                      onChangeEnd: widget.enabled ? _onChangeEnd : null,
+                    ),
+                  ),
+                );
+                final disabledReason = widget.enabled
+                    ? null
+                    : widget.disabledTooltip;
+
                 return Stack(
                   clipBehavior: Clip.none,
                   children: <Widget>[
-                    SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: trackHeight,
-                        thumbShape: RoundSliderThumbShape(
-                          enabledThumbRadius: thumbRadius,
-                        ),
-                        overlayShape: RoundSliderOverlayShape(
-                          overlayRadius: overlayRadius,
-                        ),
-                      ),
-                      child: Semantics(
-                        label: widget.semanticLabel,
-                        value: '$percent%',
-                        child: NavisSlider(
-                          value: displayVolume,
-                          min: 0,
-                          max: 1,
-                          semanticFormatterCallback: (value) =>
-                              '${(value * 100).round()}%',
-                          onChangeStart: widget.enabled ? _onChangeStart : null,
-                          onChanged: widget.enabled ? _onChanged : null,
-                          onChangeEnd: widget.enabled ? _onChangeEnd : null,
-                        ),
-                      ),
-                    ),
+                    if (disabledReason != null)
+                      Tooltip(message: disabledReason, child: slider)
+                    else
+                      slider,
                     // Floating percentage tooltip.
                     if (showTooltip)
                       Positioned(

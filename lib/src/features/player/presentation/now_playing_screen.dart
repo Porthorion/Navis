@@ -690,39 +690,54 @@ void _showNowPlayingSettingsSheet(
                 if (showVolume) ...<Widget>[
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    child: Row(
-                      children: <Widget>[
-                        Icon(
-                          sheetVolume <= 0.01
-                              ? Icons.volume_off_rounded
-                              : sheetVolume < 0.5
-                              ? Icons.volume_down_rounded
-                              : Icons.volume_up_rounded,
-                          size: 22,
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: NavisSlider(
-                            value: sheetVolume,
-                            min: 0,
-                            max: 1,
-                            onChanged: (v) {
-                              unawaited(
-                                sheetRef
-                                    .read(playbackVolumeProvider.notifier)
-                                    .setVolume(v),
-                              );
-                            },
-                            onChangeEnd: (v) => unawaited(
-                              sheetRef
-                                  .read(playbackVolumeProvider.notifier)
-                                  .setVolume(v, persistImmediately: true),
+                    child: CastVolumeBuilder(
+                      volume: sheetVolume,
+                      onChanged: (v) => unawaited(
+                        sheetRef
+                            .read(playbackVolumeProvider.notifier)
+                            .setVolume(v),
+                      ),
+                      onChangeEnd: (v) => unawaited(
+                        sheetRef
+                            .read(playbackVolumeProvider.notifier)
+                            .setVolume(v, persistImmediately: true),
+                      ),
+                      // The sheet has no mute button.
+                      onMuteToggle: () {},
+                      builder: (context, volume) {
+                        final slider = NavisSlider(
+                          value: volume.volume,
+                          min: 0,
+                          max: 1,
+                          onChanged: volume.enabled ? volume.onChanged : null,
+                          onChangeEnd: volume.enabled
+                              ? volume.onChangeEnd
+                              : null,
+                        );
+                        final reason = volume.disabledReason;
+                        return Row(
+                          children: <Widget>[
+                            Icon(
+                              volume.volume <= 0.01
+                                  ? Icons.volume_off_rounded
+                                  : volume.volume < 0.5
+                                  ? Icons.volume_down_rounded
+                                  : Icons.volume_up_rounded,
+                              size: 22,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                             ),
-                          ),
-                        ),
-                        _VolumePercentLabel(volume: sheetVolume),
-                      ],
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: reason == null
+                                  ? slider
+                                  : Tooltip(message: reason, child: slider),
+                            ),
+                            _VolumePercentLabel(volume: volume.volume),
+                          ],
+                        );
+                      },
                     ),
                   ),
                   const Divider(height: 1),

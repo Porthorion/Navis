@@ -409,6 +409,9 @@ class _DesktopMiniPlayerTightPlaybackState
                       icon: Icons.speed,
                       label: l10n.desktopMiniPlayerSpeedPitchAction,
                       enabled: castSpeedOk,
+                      subtitle: castSpeedOk
+                          ? null
+                          : l10n.castNotAvailableWhileCasting,
                     ),
                   ],
                   if (eqSupported && castEqOk)
@@ -873,6 +876,7 @@ PopupMenuItem<_DesktopMiniPlayerAction> _miniPlayerMenuItem(
   required String label,
   bool active = false,
   bool enabled = true,
+  String? subtitle,
 }) {
   final primary = Theme.of(context).colorScheme.primary;
   return PopupMenuItem<_DesktopMiniPlayerAction>(
@@ -884,11 +888,24 @@ PopupMenuItem<_DesktopMiniPlayerAction> _miniPlayerMenuItem(
         Icon(icon, size: 20, color: active ? primary : null),
         const SizedBox(width: 12),
         Flexible(
-          child: Text(
-            label,
-            style: active ? TextStyle(color: primary) : null,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: subtitle == null
+              ? Text(
+                  label,
+                  style: active ? TextStyle(color: primary) : null,
+                  overflow: TextOverflow.ellipsis,
+                )
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Text(label, overflow: TextOverflow.ellipsis),
+                    Text(
+                      subtitle,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ],
+                ),
         ),
       ],
     ),
