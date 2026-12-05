@@ -11605,6 +11605,174 @@ abstract class AppLocalizations {
   /// **'Hold for Speed & Pitch'**
   String get nowPlayingHoldForSpeedPitch;
 
+  /// No description provided for @castDeviceSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Device Settings'**
+  String get castDeviceSettings;
+
+  /// No description provided for @castDeviceSettingsLoadError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load device settings.'**
+  String get castDeviceSettingsLoadError;
+
+  /// No description provided for @castDeviceSettingsSaveError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save that change.'**
+  String get castDeviceSettingsSaveError;
+
+  /// No description provided for @castGaplessTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Gapless Playback'**
+  String get castGaplessTitle;
+
+  /// No description provided for @castGaplessSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Preload the next track on the device.'**
+  String get castGaplessSubtitle;
+
+  /// No description provided for @castGaplessUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device can\'t do gapless playback.'**
+  String get castGaplessUnsupported;
+
+  /// No description provided for @castCompatibilityHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Compatibility'**
+  String get castCompatibilityHeader;
+
+  /// No description provided for @castVolumeStepTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume Step'**
+  String get castVolumeStepTitle;
+
+  /// No description provided for @castVolumeStepOption.
+  ///
+  /// In en, this message translates to:
+  /// **'{percent}%'**
+  String castVolumeStepOption(int percent);
+
+  /// No description provided for @castStreamModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stream Mode'**
+  String get castStreamModeTitle;
+
+  /// No description provided for @castStreamModeProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Proxy'**
+  String get castStreamModeProxy;
+
+  /// No description provided for @castStreamModeDirectApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct (API Key)'**
+  String get castStreamModeDirectApiKey;
+
+  /// No description provided for @castStreamModeDirectToken.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct (Password Token)'**
+  String get castStreamModeDirectToken;
+
+  /// No description provided for @castStreamModeProxyDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis relays the music, so the device never talks to your server.'**
+  String get castStreamModeProxyDescription;
+
+  /// No description provided for @castStreamModeDirectApiKeyDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The device streams from your server with a key made for casting.'**
+  String get castStreamModeDirectApiKeyDescription;
+
+  /// No description provided for @castStreamModeDirectTokenDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The TV gets a sign-in token that can replay your account access. It\'s not the most secure method; use it only on networks you trust.'**
+  String get castStreamModeDirectTokenDescription;
+
+  /// No description provided for @castApiKeyHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'API Key'**
+  String get castApiKeyHeader;
+
+  /// No description provided for @castApiKeyManaged.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis manages a cast key on {server}.'**
+  String castApiKeyManaged(String server);
+
+  /// No description provided for @castApiKeyNeeded.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct casting needs an API key for {server}.'**
+  String castApiKeyNeeded(String server);
+
+  /// No description provided for @castApiKeyUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This server doesn\'t support API keys.'**
+  String get castApiKeyUnsupported;
+
+  /// No description provided for @castApiKeyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'The server no longer accepts this key.'**
+  String get castApiKeyRejected;
+
+  /// No description provided for @castApiKeyRemove.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove Key'**
+  String get castApiKeyRemove;
+
+  /// No description provided for @castApiKeyRemoveMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Direct casting stops working until you create or paste a new key.'**
+  String get castApiKeyRemoveMessage;
+
+  /// No description provided for @castApiKeyCreate.
+  ///
+  /// In en, this message translates to:
+  /// **'Create Key'**
+  String get castApiKeyCreate;
+
+  /// No description provided for @castApiKeyPasteLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste an API Key'**
+  String get castApiKeyPasteLabel;
+
+  /// No description provided for @castApiKeySave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get castApiKeySave;
+
+  /// No description provided for @castApiKeyEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a key to save.'**
+  String get castApiKeyEmpty;
+
+  /// No description provided for @castApiKeyError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t update the key. Try again.'**
+  String get castApiKeyError;
+
   /// No description provided for @castButtonTooltip.
   ///
   /// In en, this message translates to:

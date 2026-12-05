@@ -20,6 +20,8 @@ import 'package:navis/src/features/auth/presentation/server_reachability_provide
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/album_detail_screen.dart';
@@ -1255,6 +1257,99 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   });
 
+  testWidgets('a UPnP device id round-trips through the cast settings route', (
+    tester,
+  ) async {
+    const deviceId = 'uuid:2fac1234-31f8-11b4-a222-08002b34c003';
+    final container = await _createContainerWithDatabase(
+      overrides: [
+        serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+        librarySyncControllerProvider.overrideWith(
+          _StaticLibrarySyncController.new,
+        ),
+      ],
+    );
+    final match = container
+        .read(appRouterProvider)
+        .configuration
+        .findMatch(Uri.parse(AppRoutes.castDeviceSettings(deviceId)));
+    expect(match.isError, isFalse);
+    expect(match.pathParameters['deviceId'], deviceId);
+  });
+
+  for (final enabled in [true, false]) {
+    testWidgets(
+      'the cast settings route ${enabled ? 'opens' : 'redirects to Settings'} '
+      'when casting is ${enabled ? 'on' : 'off'}',
+      (tester) async {
+        const deviceId = 'uuid:2fac1234-31f8-11b4-a222-08002b34c003';
+        final container = await _createContainerWithDatabase(
+          overrides: [
+            castingEnabledProvider.overrideWithValue(enabled),
+            serverConfigStateProvider.overrideWithValue(
+              const AsyncData(
+                ServerConfigModel(
+                  url: 'https://example.com',
+                  username: 'alice',
+                  password: 'secret',
+                  apiVersion: '1.16.1',
+                ),
+              ),
+            ),
+            serverReachabilityControllerProvider.overrideWith(
+              () => _StaticReachabilityController(
+                const ServerReachabilityState(
+                  status: ServerReachabilityStatus.online,
+                ),
+              ),
+            ),
+            librarySyncControllerProvider.overrideWith(
+              _StaticLibrarySyncController.new,
+            ),
+            homeRecentlyPlayedProvider.overrideWithValue(
+              const AsyncData(<SongsTableData>[]),
+            ),
+            homeRecentlyAddedProvider.overrideWithValue(
+              const AsyncData(<Album>[]),
+            ),
+            homeFrequentAlbumsProvider.overrideWithValue(
+              const AsyncData(<Album>[]),
+            ),
+            homeRandomAlbumsProvider.overrideWithValue(
+              const AsyncData(<Album>[]),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: _testApp),
+        );
+        await tester.pumpAndSettle();
+
+        final router = container.read(appRouterProvider);
+        router.go(AppRoutes.castDeviceSettings(deviceId));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        if (enabled) {
+          expect(
+            tester
+                .widget<CastDeviceSettingsScreen>(
+                  find.byType(CastDeviceSettingsScreen),
+                )
+                .deviceId,
+            deviceId,
+          );
+        } else {
+          expect(find.byType(CastDeviceSettingsScreen), findsNothing);
+          expect(
+            router.routerDelegate.currentConfiguration.uri.path,
+            AppRoutes.settings,
+          );
+        }
+        await tester.pump(const Duration(milliseconds: 500));
+      },
+    );
+  }
+
   testWidgets('routes the ReplayGain deep link to the ReplayGain section', (
     tester,
   ) async {
@@ -1777,6 +1872,7 @@ void main() {
       AppRoutes.likedArtists,
       AppRoutes.matchFlow,
       AppRoutes.matchFlowSearch('flow-1'),
+      AppRoutes.castDeviceSettings('tv/1'),
       AppRoutes.changelog,
       AppRoutes.privacy,
       for (final page in SettingsPage.values) page.location,

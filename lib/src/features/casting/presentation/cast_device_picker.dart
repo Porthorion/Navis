@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/quick_panel.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/routing/navigation_service.dart';
 
 /// Opens the device picker: a sheet on touch, a popover anchored to the cast
 /// button on desktop. Discovery runs only while it is open.
@@ -180,17 +181,30 @@ class _CastingHeader extends ConsumerWidget {
                 ),
               ],
             ),
-          Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: TextButton.icon(
-              key: const ValueKey<String>('castStopCasting'),
-              onPressed: () {
-                unawaited(controller.disconnect());
-                Navigator.of(context).pop();
-              },
-              icon: const Icon(Icons.stop_circle_outlined),
-              label: Text(l10n.castStopCasting),
-            ),
+          Wrap(
+            children: [
+              if (session.device case final device?)
+                TextButton.icon(
+                  key: const ValueKey<String>('castDeviceSettingsAction'),
+                  // Navigation closes the panel itself.
+                  onPressed: () => NavService.openCastDeviceSettings(
+                    context,
+                    ref,
+                    device.id,
+                  ),
+                  icon: const Icon(Icons.tune),
+                  label: Text(l10n.castDeviceSettings),
+                ),
+              TextButton.icon(
+                key: const ValueKey<String>('castStopCasting'),
+                onPressed: () {
+                  unawaited(controller.disconnect());
+                  Navigator.of(context).pop();
+                },
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: Text(l10n.castStopCasting),
+              ),
+            ],
           ),
           const Divider(),
         ],
