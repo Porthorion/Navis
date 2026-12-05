@@ -56,8 +56,9 @@ abstract class CastApiKeyStore {
   Future<void> delete(String serverId);
 
   /// Deletes every stored key, whichever server it belongs to. Sign-out uses it
-  /// because the server row may already be gone.
-  Future<void> deleteAll();
+  /// because the server row may already be gone. [activeServerId] is deleted by
+  /// name first, so it goes even when listing the other entries fails.
+  Future<void> deleteAll({String? activeServerId});
 }
 
 /// Process-local storage for isolated diagnostics: clone runs never touch the
@@ -77,7 +78,7 @@ class CloneDiagnosticsCastApiKeyStore implements CastApiKeyStore {
   Future<void> delete(String serverId) async => _entries.remove(serverId);
 
   @override
-  Future<void> deleteAll() async => _entries.clear();
+  Future<void> deleteAll({String? activeServerId}) async => _entries.clear();
 }
 
 class FlutterCastApiKeyStore implements CastApiKeyStore {
@@ -131,14 +132,10 @@ class FlutterCastApiKeyStore implements CastApiKeyStore {
       deleteSecureEntry(_storage, '$_prefix$serverId', storageDeadline);
 
   @override
-  Future<void> deleteAll() async {
-    final all = await runSerializedSecureStorage(
-      _storage.readAll,
-      storageDeadline,
-    );
+  Future<void> deleteAll({String? activeServerId}) async {
     Object? failure;
     StackTrace? trace;
-    for (final name in all.keys.where((name) => name.startsWith(_prefix))) {
+    Future<void> deleteNamed(String name) async {
       try {
         await deleteSecureEntry(_storage, name, storageDeadline);
       } on Object catch (error, stackTrace) {
@@ -146,6 +143,22 @@ class FlutterCastApiKeyStore implements CastApiKeyStore {
         trace ??= stackTrace;
       }
     }
-    if (failure != null) Error.throwWithStackTrace(failure, trace!);
+
+    if (activeServerId != null) await deleteNamed('$_prefix$activeServerId');
+    try {
+      final all = await runSerializedSecureStorage(
+        _storage.readAll,
+        storageDeadline,
+      );
+      for (final name in all.keys.where(
+        (name) => name.startsWith(_prefix) && name != '$_prefix$activeServerId',
+      )) {
+        await deleteNamed(name);
+      }
+    } on Object catch (error, stackTrace) {
+      failure ??= error;
+      trace ??= stackTrace;
+    }
+    if (failure != null) Error.throwWithStackTrace(failure!, trace!);
   }
 }

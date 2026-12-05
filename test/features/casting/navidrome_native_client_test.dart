@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart';
 import 'package:navis/src/utils/constants.dart';
+import 'package:navis/src/utils/lan_http.dart';
 
 import 'fake_navidrome.dart';
 
@@ -27,7 +28,11 @@ void main() {
       'fe80::1',
       '::ffff:192.168.1.5',
     ]) {
-      expect(isPrivateAddress(InternetAddress(ip)), isTrue, reason: ip);
+      expect(
+        isPrivateLanAddress(InternetAddress(ip), includeCgnat: true),
+        isTrue,
+        reason: ip,
+      );
     }
     for (final ip in [
       '8.8.8.8',
@@ -40,7 +45,11 @@ void main() {
       'fe00::1',
       '::ffff:8.8.8.8',
     ]) {
-      expect(isPrivateAddress(InternetAddress(ip)), isFalse, reason: ip);
+      expect(
+        isPrivateLanAddress(InternetAddress(ip), includeCgnat: true),
+        isFalse,
+        reason: ip,
+      );
     }
   });
 

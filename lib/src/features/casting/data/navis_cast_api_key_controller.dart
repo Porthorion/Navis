@@ -35,7 +35,7 @@ class NavisCastApiKeyController implements CastApiKeyController {
   final _states = <String, CastApiKeyState>{};
   final _streams = <String, StreamController<CastApiKeyState>>{};
   final _canCreate = <String, bool>{};
-  final _loading = <String>{};
+  final _attempted = <String>{};
   final _tails = <String, Future<void>>{};
   bool _disposed = false;
 
@@ -71,18 +71,18 @@ class NavisCastApiKeyController implements CastApiKeyController {
   }
 
   void _ensureLoaded(String serverId) {
-    if (_disposed || _states.containsKey(serverId)) return;
-    if (_loading.add(serverId)) {
-      unawaited(
-        hydrate(serverId).whenComplete(() => _loading.remove(serverId)),
-      );
-    }
+    // ponytail: one automatic attempt per server, even when it ends with no
+    // state (signed out, other account, unreadable storage); a create, paste,
+    // revoke or explicit hydrate refreshes it. Retry on a timer if needed.
+    if (!_disposed && _attempted.add(serverId)) unawaited(hydrate(serverId));
   }
 
   /// Loads [serverId]'s state from the capabilities and the stored key. A
   /// failure, including unreadable secure storage, keeps the last state: it
-  /// never reads as "no key".
-  Future<void> hydrate(String serverId) async {
+  /// never reads as "no key". Queued with create, paste and revoke, so a stale
+  /// read never overwrites their result.
+  Future<void> hydrate(String serverId) => _exclusive(serverId, () async {
+    _attempted.add(serverId);
     try {
       final server = await _activeFor(serverId);
       if (server == null) return;
@@ -99,7 +99,7 @@ class NavisCastApiKeyController implements CastApiKeyController {
     } on Object catch (error) {
       AppLogger.warning('Cast key state load failed: ${error.runtimeType}');
     }
-  }
+  });
 
   @override
   Future<void> createNavisCastKey(
@@ -132,6 +132,12 @@ class NavisCastApiKeyController implements CastApiKeyController {
       if (await _client.verifyApiKey(base, apiKey) != ApiKeyCheck.ok) {
         await _deleteQuietly(base, jwt, playerId);
         return _set(serverId, CastApiKeyState.pasteRequired);
+      }
+      // Signed out or disposed while the server calls ran: no key may outlive
+      // the account, so the new player goes and nothing is stored.
+      if (_disposed || await _activeFor(serverId) == null) {
+        await _deleteQuietly(base, jwt, playerId);
+        return;
       }
       try {
         await _store.write(
@@ -170,12 +176,22 @@ class NavisCastApiKeyController implements CastApiKeyController {
         final existing = await _entryFor(serverId);
         switch (await _client.verifyApiKey(Uri.parse(server.url), trimmed)) {
           case ApiKeyCheck.ok:
-            // No player id: Navis did not create this key, so never revokes it.
+            if (existing?.key == trimmed) {
+              return _set(serverId, CastApiKeyState.navisManaged);
+            }
+            // The Navis player this replaces would be orphaned; if it cannot
+            // be deleted now its id stays, so a later revoke retries it.
+            final oldPlayer = existing?.playerId;
+            final revoked =
+                oldPlayer == null || await _revokePlayer(server, oldPlayer);
+            // No player id of its own: Navis did not create this key, so
+            // never revokes it.
             await _store.write(
               serverId,
               CastApiKeyEntry(
                 key: trimmed,
                 installId: existing?.installId ?? _installId(),
+                playerId: revoked ? null : oldPlayer,
               ),
             );
             _set(serverId, CastApiKeyState.navisManaged);
@@ -192,20 +208,19 @@ class NavisCastApiKeyController implements CastApiKeyController {
   @override
   Future<void> revokeKey(String serverId) => _exclusive(serverId, () async {
     final server = await _activeFor(serverId);
-    final entry = await _store.read(
-      serverId,
-    ); // unreadable: stop, change nothing
+    CastApiKeyEntry? entry;
+    try {
+      entry = await _store.read(serverId);
+    } on Object catch (error) {
+      // Unreadable: the server player cannot be found, but the local delete
+      // below must still run.
+      AppLogger.warning(
+        'Cast key read before revoke failed: ${error.runtimeType}',
+      );
+    }
     final playerId = entry?.playerId;
-    if (server != null && entry != null && playerId != null) {
-      try {
-        final base = Uri.parse(server.url);
-        final jwt = await _client.login(base, server.username, server.password);
-        await _client.deletePlayer(base, jwt, playerId);
-      } on Object catch (error) {
-        AppLogger.warning(
-          'Cast key server revoke failed: ${error.runtimeType}',
-        );
-      }
+    if (server != null && playerId != null) {
+      await _revokePlayer(server, playerId);
     }
     await _store.delete(serverId);
     _set(
@@ -215,6 +230,20 @@ class NavisCastApiKeyController implements CastApiKeyController {
           : CastApiKeyState.unsupported,
     );
   });
+
+  /// Deletes [playerId] on the server (best effort, so an offline revoke still
+  /// works); whether it is gone.
+  Future<bool> _revokePlayer(ServerConfigModel server, String playerId) async {
+    try {
+      final base = Uri.parse(server.url);
+      final jwt = await _client.login(base, server.username, server.password);
+      await _client.deletePlayer(base, jwt, playerId);
+      return true;
+    } on Object catch (error) {
+      AppLogger.warning('Cast key server revoke failed: ${error.runtimeType}');
+      return false;
+    }
+  }
 
   void dispose() {
     if (_disposed) return;

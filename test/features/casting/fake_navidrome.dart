@@ -33,6 +33,11 @@ class FakeNavidrome {
   final players = <String, ({String name, String key})>{};
   int? loginStatus; // forces a login answer (404, 302, 500)
   int connections = 0;
+
+  /// While set, a player create answers only after this completes;
+  /// [playerCreateSeen] completes once the first create has been stored.
+  Completer<void>? playerCreateGate;
+  final playerCreateSeen = Completer<void>();
   var _nextId = 1;
 
   late final Uri base = Uri.parse('http://127.0.0.1:${_server.port}$prefix');
@@ -114,6 +119,8 @@ class FakeNavidrome {
         }
         final id = 'player${_nextId++}';
         players[id] = (name: json['name'] as String, key: key);
+        if (!playerCreateSeen.isCompleted) playerCreateSeen.complete();
+        await playerCreateGate?.future;
         return reply(200, jsonEncode({'id': id}));
       }
       if (request.method == 'DELETE') {

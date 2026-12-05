@@ -73,6 +73,19 @@ void main() {
     },
   );
 
+  test('deleteAll deletes the active entry even when readAll fails', () async {
+    final storage = _Storage();
+    when(() => storage.readAll()).thenThrow(StateError('boom'));
+    final deleted = <String>[];
+    when(() => storage.delete(key: any(named: 'key')))
+        .thenAnswer((i) async => deleted.add(i.namedArguments[#key] as String));
+    await expectLater(
+      FlutterCastApiKeyStore(storage: storage).deleteAll(activeServerId: '7'),
+      throwsA(isA<StateError>()),
+    );
+    expect(deleted, ['navis.cast.api_key.7']);
+  });
+
   test('the clone store never touches secure storage', () async {
     var calls = 0;
     const channel = MethodChannel(

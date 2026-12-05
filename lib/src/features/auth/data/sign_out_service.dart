@@ -69,6 +69,7 @@ final serverDataResetServiceProvider = Provider<ServerDataResetService>((ref) {
 });
 
 final signOutServiceProvider = Provider<SignOutService>((ref) {
+  String? castKeyServerId; // set by the revoke step for the delete step
   return SessionLifecycleService(
     credentials: ref.watch(externalScrobbleCredentialStoreProvider),
     serverConfigRepository: ref.watch(serverConfigRepositoryProvider),
@@ -104,16 +105,27 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
     },
     clearCoverArt: () => ref.read(clearCoverArtCachesProvider)(),
     revokeCastApiKey: () async {
+      castKeyServerId = null;
       final server = await ref
           .read(serverConfigRepositoryProvider)
           .getActiveServer();
       if (server != null) {
+        castKeyServerId = integrationAccountScopeFor(
+          server.url,
+          server.username,
+        );
         await ref
             .read(castApiKeyControllerProvider)
-            .revokeKey(integrationAccountScopeFor(server.url, server.username));
+            .revokeKey(castKeyServerId!);
       }
     },
-    deleteCastApiKeys: () => ref.read(castApiKeyStoreProvider).deleteAll(),
+    deleteCastApiKeys: () {
+      // A create still in flight must not write after the delete below.
+      ref.invalidate(castApiKeyControllerProvider);
+      return ref
+          .read(castApiKeyStoreProvider)
+          .deleteAll(activeServerId: castKeyServerId);
+    },
     wipeServerData: () async {
       await ref.read(serverDataResetServiceProvider).reset(fenceSync: true);
       await ref.read(clearIntegrationLibraryCacheProvider)();

@@ -83,13 +83,21 @@ on one account never replace each other's players. Login 401/403/404, a
 redirect or a plain-http host that is not private fall back to `pasteRequired`.
 
 **Paste.** The key is verified first: ok is stored with no player id, 44 gives
-`rejected`, unreachable throws. A pasted key reports `navisManaged`.
+`rejected`, unreachable throws (so does a plain-http host that is not private:
+the key is never sent there). Pasting over a Navis-created entry first deletes
+that entry's player (its id stays if that fails, so a later revoke retries);
+pasting the stored key again changes nothing. A pasted key reports `navisManaged`.
 
 **Revoke.** `DELETE /api/player/{id}` (best effort, so an offline revoke still
-works), then the local key is deleted. A pasted key is only forgotten locally.
-Sign-out revokes before the password is cleared (`revoke cast API key`, 10 s)
-and deletes every stored cast key inside the `finally`, beside "clear
-authentication", so a timeout or an earlier failure cannot leave one behind.
+works), then the local key is deleted, even when the stored entry cannot be
+read. A pasted key is only forgotten locally. Sign-out revokes before the
+password is cleared (`revoke cast API key`, 10 s) and, inside the `finally`
+beside "clear authentication", disposes the controller and deletes every stored
+cast key (the active account's by name first, so an unreadable key listing
+cannot leave it behind). A create still running then finds the controller
+disposed or the account gone, deletes the player it made and stores nothing.
+`hydrate` runs on the same per-account queue as create, paste and revoke, and
+the automatic load happens once per account.
 
 **Security.** The password and JWT exist only inside one call and are never
 logged or stored; exceptions carry a reason and status, never a URI. Plain-http

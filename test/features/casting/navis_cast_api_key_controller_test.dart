@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
@@ -14,10 +16,17 @@ class _Store extends CloneDiagnosticsCastApiKeyStore {
   bool failRead = false;
   bool failWrite = false;
 
+  /// The next read returns its (stale) entry only once this completes.
+  Completer<void>? holdNextRead;
+
   @override
   Future<CastApiKeyEntry?> read(String serverId) async {
     if (failRead) throw const CredentialReadException();
-    return super.read(serverId);
+    final entry = await super.read(serverId);
+    final gate = holdNextRead;
+    holdNextRead = null;
+    if (gate != null) await gate.future;
+    return entry;
   }
 
   @override
@@ -33,10 +42,15 @@ void main() {
   late ServerConfigModel config;
   late NavisCastApiKeyController controller;
   late String id;
+  var signedOut = false;
+  var serverReads = 0;
 
   NavisCastApiKeyController build({bool Function(dynamic)? isPrivate}) =>
       NavisCastApiKeyController(
-        readServer: () async => config,
+        readServer: () async {
+          serverReads++;
+          return signedOut ? null : config;
+        },
         store: store,
         client: NavidromeNativeClient(
           isPrivate: isPrivate == null ? null : (a) => isPrivate(a),
@@ -45,6 +59,8 @@ void main() {
 
   setUp(() async {
     AppLogger.debugResetRecentLogs();
+    signedOut = false;
+    serverReads = 0;
     server = await FakeNavidrome.start();
     store = _Store();
     config = ServerConfigModel(
@@ -286,10 +302,6 @@ void main() {
         controller.pasteKey(id, 'nds_${'a' * 22}'),
         throwsA(isA<CredentialReadException>()),
       );
-      await expectLater(
-        controller.revokeKey(id),
-        throwsA(isA<CredentialReadException>()),
-      );
       await controller.hydrate(id);
       expect(server.requests.length, before);
       expect(controller.stateFor(id), CastApiKeyState.navisManaged);
@@ -317,4 +329,152 @@ void main() {
       expect(logs, isNot(contains(secret)));
     }
   });
+
+  Future<void> startHeldCreate() async {
+    server.playerCreateGate = Completer<void>();
+  }
+
+  test('K1: a create in flight when the controller is disposed writes nothing '
+      'and removes its player', () async {
+    await startHeldCreate();
+    final create = controller.createNavisCastKey(id);
+    await server.playerCreateSeen.future;
+    controller.dispose(); // sign-out invalidates the provider
+    await store.deleteAll();
+    server.playerCreateGate!.complete();
+    await create;
+    expect(await store.read(id), isNull);
+    expect(server.players, isEmpty);
+  });
+
+  test('K1: a create in flight when the account is signed out writes nothing '
+      'and removes its player', () async {
+    await startHeldCreate();
+    final create = controller.createNavisCastKey(id);
+    await server.playerCreateSeen.future;
+    signedOut = true;
+    server.playerCreateGate!.complete();
+    await create;
+    expect(await store.read(id), isNull);
+    expect(server.players, isEmpty);
+    expect(controller.stateFor(id), isNot(CastApiKeyState.navisManaged));
+  });
+
+  test(
+    'K2: revoke still deletes locally when the stored key is unreadable',
+    () async {
+      await controller.createNavisCastKey(id);
+      store.failRead = true;
+      await controller.revokeKey(id);
+      store.failRead = false;
+      expect(await store.read(id), isNull);
+      expect(controller.stateFor(id), CastApiKeyState.pasteRequired);
+    },
+  );
+
+  group('K3: pasting over a Navis-created key', () {
+    test(
+      'revokes the old player and stores the pasted key as pasted',
+      () async {
+        await controller.createNavisCastKey(id);
+        final old = (await store.read(id))!;
+        final pasted = 'nds_${'p' * 22}';
+        server.players['mine'] = (name: 'user made', key: pasted);
+        await controller.pasteKey(id, pasted);
+        expect(server.players.containsKey(old.playerId), isFalse);
+        expect(server.players.containsKey('mine'), isTrue);
+        final entry = (await store.read(id))!;
+        expect(entry.key, pasted);
+        expect(entry.playerId, isNull);
+        expect(entry.installId, old.installId);
+      },
+    );
+
+    test('pasting the same key again changes nothing', () async {
+      await controller.createNavisCastKey(id);
+      final old = (await store.read(id))!;
+      await controller.pasteKey(id, old.key);
+      expect(server.players, hasLength(1));
+      expect((await store.read(id))!.playerId, old.playerId);
+      expect(controller.stateFor(id), CastApiKeyState.navisManaged);
+    });
+
+    test('a rejected paste leaves the old player and key alone', () async {
+      await controller.createNavisCastKey(id);
+      final old = (await store.read(id))!;
+      await controller.pasteKey(id, 'nds_${'n' * 22}');
+      expect(server.players, hasLength(1));
+      expect((await store.read(id))!.key, old.key);
+    });
+
+    test(
+      'a failed old-player revoke keeps its id for a later revoke',
+      () async {
+        await controller.createNavisCastKey(id);
+        final old = (await store.read(id))!;
+        final pasted = 'nds_${'p' * 22}';
+        server.players['mine'] = (name: 'user made', key: pasted);
+        server.loginStatus = 500;
+        await controller.pasteKey(id, pasted);
+        expect((await store.read(id))!.playerId, old.playerId);
+        server.loginStatus = null;
+        await controller.revokeKey(id);
+        expect(server.players.containsKey(old.playerId), isFalse);
+        expect(server.players.containsKey('mine'), isTrue);
+      },
+    );
+  });
+
+  test('nit: a key is never sent over plain http to a public host', () async {
+    controller.dispose();
+    controller = build(isPrivate: (_) => false);
+    await expectLater(
+      controller.pasteKey(id, 'nds_${'a' * 22}'),
+      throwsA(isA<CastApiKeyException>()),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(server.requests, isEmpty);
+  });
+
+  test(
+    'nit: a state that stays unset is not re-hydrated on every read',
+    () async {
+      signedOut = true;
+      for (var i = 0; i < 4; i++) {
+        controller.stateFor(id);
+        controller.canCreateNavisKey(id);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(serverReads, 1);
+      store.failRead = true;
+      signedOut = false;
+      config = config.copyWith(
+        capabilitiesJson: FakeNavidrome.capabilitiesJson(),
+      );
+      final other = build();
+      addTearDown(other.dispose);
+      serverReads = 0;
+      for (var i = 0; i < 4; i++) {
+        other.stateFor(id);
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+      expect(serverReads, 1);
+    },
+  );
+
+  test(
+    'nit: hydrate is serialized with revoke, so a stale read never wins',
+    () async {
+      await controller.createNavisCastKey(id);
+      final gate = store.holdNextRead = Completer<void>();
+      final hydrated = controller.hydrate(id); // reads the entry, then waits
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final revoked = controller.revokeKey(id);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      gate.complete();
+      await Future.wait([hydrated, revoked]);
+      expect(await store.read(id), isNull);
+      expect(controller.stateFor(id), CastApiKeyState.pasteRequired);
+    },
+  );
 }

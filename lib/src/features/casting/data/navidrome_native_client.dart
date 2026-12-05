@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
+import 'package:navis/src/utils/lan_http.dart';
 
 /// A native-API or key-check failure. Carries a reason and an HTTP status
 /// only: dart:io exceptions print the request URI, which holds the API key.
@@ -25,32 +26,6 @@ const _insecureHost = 'insecure host';
 
 enum ApiKeyCheck { ok, rejected, unreachable }
 
-/// Whether [address] is loopback, RFC 1918, link-local, IPv6 ULA or
-/// carrier-grade NAT (100.64.0.0/10): somewhere a plaintext password stays on
-/// the user's own network.
-bool isPrivateAddress(InternetAddress address) {
-  var bytes = address.rawAddress;
-  if (bytes.length == 16 &&
-      bytes.take(10).every((b) => b == 0) &&
-      bytes[10] == 0xff &&
-      bytes[11] == 0xff) {
-    bytes = bytes.sublist(12); // IPv4-mapped ::ffff:a.b.c.d
-  }
-  if (bytes.length == 4) {
-    final [a, b, ...] = bytes;
-    return a == 127 ||
-        a == 10 ||
-        (a == 172 && b >= 16 && b <= 31) ||
-        (a == 192 && b == 168) ||
-        (a == 169 && b == 254) ||
-        (a == 100 && b >= 64 && b <= 127);
-  }
-  final isLoopback = bytes.take(15).every((b) => b == 0) && bytes[15] == 1;
-  return isLoopback ||
-      (bytes[0] & 0xfe) == 0xfc || // fc00::/7
-      (bytes[0] == 0xfe && (bytes[1] & 0xc0) == 0x80); // fe80::/10
-}
-
 /// Navidrome's native API (`/auth/login`, `/api/player`) and the bare
 /// API-key `ping`. One request per call, a fresh client each time; the JWT is
 /// a caller-held value for one flow and is never stored or logged here.
@@ -60,7 +35,8 @@ class NavidromeNativeClient {
     bool Function(InternetAddress)? isPrivate,
     this._timeout = const Duration(seconds: 10),
   }) : _createClient = createClient ?? createNavisHttpClient,
-       _isPrivate = isPrivate ?? isPrivateAddress;
+       _isPrivate =
+           isPrivate ?? ((a) => isPrivateLanAddress(a, includeCgnat: true));
 
   final HttpClient Function() _createClient;
   final bool Function(InternetAddress) _isPrivate;
@@ -117,7 +93,8 @@ class NavidromeNativeClient {
   }
 
   /// A bare `ping` with only the key: ok, 44 (rejected) or anything else
-  /// (unreachable; the key may still be fine).
+  /// (unreachable; the key may still be fine). Over plain http to a public
+  /// host nothing is sent, so that is unreachable too.
   Future<ApiKeyCheck> verifyApiKey(Uri base, String apiKey) async {
     try {
       final reply = await _send(
@@ -125,7 +102,6 @@ class NavidromeNativeClient {
         base,
         '/rest/ping.view',
         query: buildSubsonicApiKeyQuery(apiKey, '1.16.1'),
-        guardPlainHttp: false,
       );
       final root = _object(reply.body)?['subsonic-response'];
       if (root is! Map<String, dynamic>) return ApiKeyCheck.unreachable;
@@ -155,7 +131,6 @@ class NavidromeNativeClient {
     String? jwt,
     Map<String, Object?>? json,
     Map<String, String> query = const {},
-    bool guardPlainHttp = true,
   }) async {
     final plain = base.scheme == 'http';
     final client = _createClient();
@@ -173,7 +148,7 @@ class NavidromeNativeClient {
         jwt: jwt,
         json: json,
         query: query,
-        guardPlainHttp: guardPlainHttp && plain,
+        guardPlainHttp: plain,
       ).timeout(_timeout);
     } on CastApiKeyException {
       rethrow;
