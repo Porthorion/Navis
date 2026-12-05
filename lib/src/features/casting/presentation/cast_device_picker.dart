@@ -8,6 +8,7 @@ import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/quick_panel.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 
 /// Opens the device picker: a sheet on touch, a popover anchored to the cast
@@ -172,10 +173,19 @@ class _CastingHeader extends ConsumerWidget {
                 Expanded(
                   child: Semantics(
                     label: l10n.castVolume,
-                    child: NavisSlider(
-                      sliderKey: const ValueKey<String>('castVolumeSlider'),
-                      value: session.volume.clamp(0.0, 1.0),
-                      onChanged: (v) => unawaited(controller.setVolume(v)),
+                    // Casting only: the hold-until-answered logic is shared with
+                    // the other cast volume controls.
+                    child: CastVolumeBuilder(
+                      volume: session.volume,
+                      onChanged: (_) {},
+                      onChangeEnd: (_) {},
+                      onMuteToggle: () {},
+                      builder: (context, view) => NavisSlider(
+                        sliderKey: const ValueKey<String>('castVolumeSlider'),
+                        value: view.volume.clamp(0.0, 1.0),
+                        onChanged: view.enabled ? view.onChanged : null,
+                        onChangeEnd: view.enabled ? view.onChangeEnd : null,
+                      ),
                     ),
                   ),
                 ),

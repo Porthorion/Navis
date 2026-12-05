@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
+import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:navis/src/features/player/presentation/queue_current_row_centering.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
@@ -29,7 +30,7 @@ class QueueScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(l10n.queueTitle),
+        title: CastTitleWithStatus(title: l10n.queueTitle),
         actions: [
           if (queueIds.isNotEmpty)
             IconButton(

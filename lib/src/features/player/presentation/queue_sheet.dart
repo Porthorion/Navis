@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
+import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
@@ -210,9 +211,9 @@ class _QueueSheetHeader extends ConsumerWidget {
               ),
               const SizedBox(width: 4),
               Expanded(
-                child: Text(
-                  l10n.queueTitle,
-                  style: Theme.of(context).textTheme.titleMedium,
+                child: CastTitleWithStatus(
+                  title: l10n.queueTitle,
+                  titleStyle: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
               if (queueIds.isNotEmpty) const QueueShuffleToggle(),

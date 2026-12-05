@@ -436,6 +436,20 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                               onPressed: () => _miniStopRadio(ref),
                               icon: const Icon(Icons.stop_rounded, size: 28),
                             ),
+                          CastButton(
+                            onlyWhileActive: true,
+                            builder:
+                                (
+                                  context, {
+                                  required tooltip,
+                                  required icon,
+                                  required onPressed,
+                                }) => IconButton(
+                                  tooltip: tooltip,
+                                  onPressed: onPressed,
+                                  icon: icon,
+                                ),
+                          ),
                           if (!isRadio)
                             _remoteLikeSemantics(
                               playback.currentSongId,
@@ -587,6 +601,25 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                     size: 20,
                                   ),
                                 ),
+                              CastButton(
+                                onlyWhileActive: true,
+                                builder:
+                                    (
+                                      context, {
+                                      required tooltip,
+                                      required icon,
+                                      required onPressed,
+                                    }) => IconButton(
+                                      tooltip: tooltip,
+                                      constraints: const BoxConstraints(
+                                        minWidth: _miniTapTarget,
+                                        minHeight: _miniTapTarget,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      onPressed: onPressed,
+                                      icon: icon,
+                                    ),
+                              ),
                               if (!isRadio)
                                 _remoteLikeSemantics(
                                   playback.currentSongId,

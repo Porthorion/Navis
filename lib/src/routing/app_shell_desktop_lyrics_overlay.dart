@@ -147,6 +147,9 @@ class _DesktopLyricsContent extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     final colors = Theme.of(context).colorScheme;
     final lyricsAsync = ref.watch(lyricsProvider(songId));
+    final castSeekOk = !ref.watch(
+      castFeatureUnavailableProvider(CastFeature.seek),
+    );
     final lyrics = lyricsAsync.asData?.value.lyrics;
     // Rebuild on active-line changes only, not on every position tick.
     final position = ref.watch(
@@ -163,9 +166,11 @@ class _DesktopLyricsContent extends ConsumerWidget {
         lyrics: resolution.lyrics,
         instrumental: resolution.instrumental,
         currentPosition: position,
-        onSeek: (seekPosition) {
-          unawaited(ref.read(audioHandlerProvider)?.seek(seekPosition));
-        },
+        onSeek: castSeekOk
+            ? (seekPosition) {
+                unawaited(ref.read(audioHandlerProvider)?.seek(seekPosition));
+              }
+            : null,
       ),
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (error, _) {

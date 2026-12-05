@@ -1,3 +1,4 @@
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
@@ -153,6 +154,15 @@ class _PlaybackSettingsScreenState
     final handler = ref.watch(audioHandlerProvider);
     final boost = handler?.replayGainBoostSupported ?? false;
     final limiter = handler?.replayGainLimiterSupported ?? false;
+    final castNoCrossfade = ref.watch(
+      castFeatureUnavailableProvider(CastFeature.crossfade),
+    );
+    final castNoReplayGain = ref.watch(
+      castFeatureUnavailableProvider(CastFeature.replayGain),
+    );
+    final castNoSpeed = ref.watch(
+      castFeatureUnavailableProvider(CastFeature.speed),
+    );
     _saveRepository = ref.read(settingsRepositoryProvider);
     _saveHandler = handler;
     _scheduleAutosave();
@@ -275,17 +285,19 @@ class _PlaybackSettingsScreenState
                             NavisSwitchListTile(
                               contentPadding: EdgeInsets.zero,
                               value: _crossfadeEnabled,
-                              onChanged: _isSaving
+                              onChanged: _isSaving || castNoCrossfade
                                   ? null
                                   : _setCrossfadeEnabled,
                               title: Text(
                                 l10n.playbackSettingsCrossfadeEnableTitle,
                               ),
                               subtitle: Text(
-                                l10n.playbackSettingsCrossfadeEnableSubtitle,
+                                castNoCrossfade
+                                    ? l10n.castNotAvailableWhileCasting
+                                    : l10n.playbackSettingsCrossfadeEnableSubtitle,
                               ),
                             ),
-                            if (_crossfadeEnabled) ...[
+                            if (_crossfadeEnabled && !castNoCrossfade) ...[
                               Text(
                                 l10n.playbackSettingsCrossfadeDurationLabel(
                                   _crossfadeDurationSeconds,
@@ -359,7 +371,9 @@ class _PlaybackSettingsScreenState
                       key: _replayGainKey,
                     ),
                     Text(
-                      !boost
+                      castNoReplayGain
+                          ? l10n.castNotAvailableWhileCasting
+                          : !boost
                           ? l10n.playbackSettingsReplayGainIntro
                           : limiter
                           ? l10n.playbackSettingsReplayGainIntroBoost
@@ -393,7 +407,7 @@ class _PlaybackSettingsScreenState
                           child: Text(l10n.playbackSettingsReplayGainModeAlbum),
                         ),
                       ],
-                      onChanged: _isSaving
+                      onChanged: _isSaving || castNoReplayGain
                           ? null
                           : (value) {
                               if (value != null) {
@@ -420,8 +434,9 @@ class _PlaybackSettingsScreenState
                         color: Theme.of(context).colorScheme.outline,
                       ),
                     ),
-                    ..._buildReplayGainCoverage(context, l10n),
-                    if (_replayGainMode != 'off') ...[
+                    if (!castNoReplayGain)
+                      ..._buildReplayGainCoverage(context, l10n),
+                    if (_replayGainMode != 'off' && !castNoReplayGain) ...[
                       const SizedBox(height: 12),
                       ..._buildLoudness(
                         context,
@@ -440,7 +455,15 @@ class _PlaybackSettingsScreenState
                       ),
                     ],
                     _sectionHeader(l10n.playbackSpeedPitchTitle),
-                    const PlaybackAdjustmentPanel(showHeader: false),
+                    if (castNoSpeed)
+                      Text(
+                        l10n.castNotAvailableWhileCasting,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.outline,
+                        ),
+                      )
+                    else
+                      const PlaybackAdjustmentPanel(showHeader: false),
                     _sectionHeader(l10n.playbackSettingsStreamingSectionTitle),
                     Text(
                       l10n.playbackSettingsWifiSectionTitle,

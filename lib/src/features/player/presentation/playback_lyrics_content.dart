@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/subsonic_error.dart';
 import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
@@ -22,6 +23,9 @@ class PlaybackLyricsContent extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final lyricsAsync = ref.watch(lyricsProvider(songId));
+    final castSeekOk = !ref.watch(
+      castFeatureUnavailableProvider(CastFeature.seek),
+    );
     final lyrics = lyricsAsync.asData?.value.lyrics;
     // Rebuild on active-line changes only, not on every position tick.
     final position = ref.watch(
@@ -44,10 +48,13 @@ class PlaybackLyricsContent extends ConsumerWidget {
         attribution: _showExternalLyricsMeta(resolution)
             ? l10n.lyricsAttributionLrclib
             : null,
-        onSeek: (seekPosition) {
-          final handler = ref.read(audioHandlerProvider);
-          unawaited(handler?.seek(seekPosition));
-        },
+        // A receiver that cannot seek leaves the lines as plain text.
+        onSeek: castSeekOk
+            ? (seekPosition) {
+                final handler = ref.read(audioHandlerProvider);
+                unawaited(handler?.seek(seekPosition));
+              }
+            : null,
       );
     }
 

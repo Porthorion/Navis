@@ -45,7 +45,12 @@ List<Widget> _nowPlayingSettingsItems(
       : ref.watch(songDownloadStateProvider(song.id));
   final disabledColor = Theme.of(context).colorScheme.onSurface
       .withValues(alpha: 0.38);
-  final eqSupported = ref.watch(eqCapabilitiesProvider).supported;
+  final eqSupported =
+      ref.watch(eqCapabilitiesProvider).supported &&
+      !ref.watch(castFeatureUnavailableProvider(CastFeature.eq));
+  final castSpeedBlocked = ref.watch(
+    castFeatureUnavailableProvider(CastFeature.speed),
+  );
 
   return <Widget>[
     if (showSound) ...<Widget>[
@@ -55,9 +60,12 @@ List<Widget> _nowPlayingSettingsItems(
           key: const ValueKey('playbackAdjustmentEntryPoint'),
           leading: const Icon(Icons.speed),
           title: Text(l10n.playbackSpeedPitchTitle),
-          subtitle: const PlaybackAdjustmentSummary(),
+          enabled: !castSpeedBlocked,
+          subtitle: castSpeedBlocked
+              ? Text(l10n.castNotAvailableWhileCasting)
+              : const PlaybackAdjustmentSummary(),
           trailing: const Icon(Icons.chevron_right),
-          onTap: () => onOpenSpeedPitch(tileContext),
+          onTap: castSpeedBlocked ? null : () => onOpenSpeedPitch(tileContext),
         ),
       ),
       if (eqSupported)
