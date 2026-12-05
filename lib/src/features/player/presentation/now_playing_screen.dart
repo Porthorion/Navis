@@ -5,6 +5,8 @@ export 'now_playing_artwork_background.dart'
     show nowPlayingShowsArtworkLayer, nowPlayingSurfaceDecoration;
 
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';

@@ -11604,6 +11604,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hold for Speed & Pitch'**
   String get nowPlayingHoldForSpeedPitch;
+
+  /// No description provided for @castButtonTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast to Device'**
+  String get castButtonTooltip;
+
+  /// No description provided for @castPickerTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast to Device'**
+  String get castPickerTitle;
+
+  /// No description provided for @castConnectingTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Connecting to {device}'**
+  String castConnectingTo(String device);
+
+  /// No description provided for @castCastingTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Casting to {device}'**
+  String castCastingTo(String device);
+
+  /// No description provided for @castPlayingOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Playing on {device}'**
+  String castPlayingOn(String device);
+
+  /// No description provided for @castVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Volume'**
+  String get castVolume;
+
+  /// No description provided for @castStopCasting.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Casting'**
+  String get castStopCasting;
+
+  /// No description provided for @castLookingForDevices.
+  ///
+  /// In en, this message translates to:
+  /// **'Looking for devices on your network…'**
+  String get castLookingForDevices;
+
+  /// No description provided for @castNoDevicesFound.
+  ///
+  /// In en, this message translates to:
+  /// **'No devices found'**
+  String get castNoDevicesFound;
+
+  /// No description provided for @castNoDevicesHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Make sure the TV or speaker is on and on the same Wi-Fi.'**
+  String get castNoDevicesHint;
+
+  /// No description provided for @castSearchAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Search Again'**
+  String get castSearchAgain;
+
+  /// No description provided for @castBlockNoWifi.
+  ///
+  /// In en, this message translates to:
+  /// **'Connect to Wi-Fi to find devices.'**
+  String get castBlockNoWifi;
+
+  /// No description provided for @castBlockLocalNetworkDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow local network access for Navis in Settings to find devices.'**
+  String get castBlockLocalNetworkDenied;
+
+  /// No description provided for @castBlockMulticastUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'This network hides devices. Add one by address instead.'**
+  String get castBlockMulticastUnavailable;
+
+  /// No description provided for @castAddByAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Add by Address'**
+  String get castAddByAddress;
+
+  /// No description provided for @castAddressHint.
+  ///
+  /// In en, this message translates to:
+  /// **'192.168.1.20'**
+  String get castAddressHint;
+
+  /// No description provided for @castAddAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Add'**
+  String get castAddAddress;
+
+  /// No description provided for @castAddressInvalid.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter an address like 192.168.1.20.'**
+  String get castAddressInvalid;
+
+  /// No description provided for @castAddressUnreachable.
+  ///
+  /// In en, this message translates to:
+  /// **'No device answered at that address.'**
+  String get castAddressUnreachable;
+
+  /// No description provided for @castAddressNotRenderer.
+  ///
+  /// In en, this message translates to:
+  /// **'That device can\'t play music from Navis.'**
+  String get castAddressNotRenderer;
+
+  /// No description provided for @castDeviceAddedManually.
+  ///
+  /// In en, this message translates to:
+  /// **'Added manually'**
+  String get castDeviceAddedManually;
+
+  /// No description provided for @castDeviceKindUpnp.
+  ///
+  /// In en, this message translates to:
+  /// **'UPnP'**
+  String get castDeviceKindUpnp;
+
+  /// No description provided for @castDeviceKindCast.
+  ///
+  /// In en, this message translates to:
+  /// **'Google Cast'**
+  String get castDeviceKindCast;
+
+  /// No description provided for @castDeviceRowLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, {kind}'**
+  String castDeviceRowLabel(String name, String kind);
+
+  /// No description provided for @castDeviceRowConnectingLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, {kind}, connecting'**
+  String castDeviceRowConnectingLabel(String name, String kind);
 }
 
 class _AppLocalizationsDelegate

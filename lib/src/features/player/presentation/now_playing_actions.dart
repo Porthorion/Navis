@@ -149,6 +149,20 @@ class _ActionRowState extends ConsumerState<_ActionRow>
           widget.onOpenSettingsSheet?.call();
         },
       ),
+      if (ref.watch(castingEnabledProvider))
+        CastButton(
+          builder:
+              (
+                context, {
+                required tooltip,
+                required icon,
+                required onPressed,
+              }) => _NowPlayingActionButton(
+                icon: icon,
+                label: tooltip,
+                onTap: onPressed,
+              ),
+        ),
     ];
 
     return Row(

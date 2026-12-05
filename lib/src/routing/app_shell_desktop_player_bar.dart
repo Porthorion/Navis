@@ -163,6 +163,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                 final controlRailMaxWidth = math
                     .min(760, math.max(280, maxWidth * 0.58))
                     .toDouble();
+                final castingEnabled = ref.watch(castingEnabledProvider);
                 final actionRegionWidth = (maxWidth * 0.20).clamp(228.0, 264.0);
                 final useCompactVolume = maxWidth < 1008;
                 // Keep transport sizes stable when text increases bar height.
@@ -979,7 +980,10 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         ),
                       ),
                       SizedBox(
-                        width: actionRegionWidth,
+                        // One more button fits when the cast button is shown.
+                        width:
+                            actionRegionWidth +
+                            (castingEnabled ? actionButtonExtent : 0),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -989,6 +993,22 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: <Widget>[
+                                  if (castingEnabled)
+                                    CastButton(
+                                      builder:
+                                          (
+                                            context, {
+                                            required tooltip,
+                                            required icon,
+                                            required onPressed,
+                                          }) => persistentActionButton(
+                                            keyName: 'desktopPlayerCastButton',
+                                            tooltip: tooltip,
+                                            icon: Icons.cast,
+                                            decorateIcon: (_) => icon,
+                                            onPressed: onPressed,
+                                          ),
+                                    ),
                                   persistentActionButton(
                                     keyName: 'desktopPlayerFavoriteButton',
                                     semanticsEnabled: !_isRemoteSong(
