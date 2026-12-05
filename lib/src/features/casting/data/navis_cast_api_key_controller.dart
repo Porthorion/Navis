@@ -23,6 +23,7 @@ class NavisCastApiKeyController implements CastApiKeyController {
     required this._store,
     NavidromeNativeClient? client,
     Random? random,
+    this.retryAfter = const Duration(seconds: 30),
   }) : _client = client ?? NavidromeNativeClient(),
        _random = random ?? Random.secure();
 
@@ -31,6 +32,9 @@ class NavisCastApiKeyController implements CastApiKeyController {
   final CastApiKeyStore _store;
   final NavidromeNativeClient _client;
   final Random _random;
+
+  /// How long a failed automatic load waits before the next read retries it.
+  final Duration retryAfter;
 
   final _states = <String, CastApiKeyState>{};
   final _streams = <String, StreamController<CastApiKeyState>>{};
@@ -71,9 +75,9 @@ class NavisCastApiKeyController implements CastApiKeyController {
   }
 
   void _ensureLoaded(String serverId) {
-    // ponytail: one automatic attempt per server, even when it ends with no
-    // state (signed out, other account, unreadable storage); a create, paste,
-    // revoke or explicit hydrate refreshes it. Retry on a timer if needed.
+    // One automatic attempt per server, even when it ends with no state
+    // (signed out, other account); a create, paste, revoke or explicit
+    // hydrate refreshes it. A failed load allows a retry after [retryAfter].
     if (!_disposed && _attempted.add(serverId)) unawaited(hydrate(serverId));
   }
 
@@ -98,6 +102,7 @@ class NavisCastApiKeyController implements CastApiKeyController {
       );
     } on Object catch (error) {
       AppLogger.warning('Cast key state load failed: ${error.runtimeType}');
+      Timer(retryAfter, () => _attempted.remove(serverId));
     }
   });
 
@@ -135,7 +140,7 @@ class NavisCastApiKeyController implements CastApiKeyController {
       }
       // Signed out or disposed while the server calls ran: no key may outlive
       // the account, so the new player goes and nothing is stored.
-      if (_disposed || await _activeFor(serverId) == null) {
+      if (await _signedOutOrGone(serverId)) {
         await _deleteQuietly(base, jwt, playerId);
         return;
       }
@@ -184,6 +189,8 @@ class NavisCastApiKeyController implements CastApiKeyController {
             final oldPlayer = existing?.playerId;
             final revoked =
                 oldPlayer == null || await _revokePlayer(server, oldPlayer);
+            // Signed out while verifying: nothing may outlive the account.
+            if (await _signedOutOrGone(serverId)) return;
             // No player id of its own: Navis did not create this key, so
             // never revokes it.
             await _store.write(
@@ -257,6 +264,16 @@ class NavisCastApiKeyController implements CastApiKeyController {
       ServerCapabilities.supportsApiKeyAuthenticationIn(
         server.capabilitiesJson,
       );
+
+  /// Disposed, signed out, another account, or the account is unreadable.
+  Future<bool> _signedOutOrGone(String serverId) async {
+    if (_disposed) return true;
+    try {
+      return await _activeFor(serverId) == null;
+    } on Object {
+      return true;
+    }
+  }
 
   Future<ServerConfigModel?> _activeFor(String serverId) async {
     final server = await readServer();

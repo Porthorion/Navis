@@ -44,11 +44,13 @@ void main() {
   late String id;
   var signedOut = false;
   var serverReads = 0;
+  var readThrows = false;
 
   NavisCastApiKeyController build({bool Function(dynamic)? isPrivate}) =>
       NavisCastApiKeyController(
         readServer: () async {
           serverReads++;
+          if (readThrows) throw const CredentialReadException();
           return signedOut ? null : config;
         },
         store: store,
@@ -61,6 +63,7 @@ void main() {
     AppLogger.debugResetRecentLogs();
     signedOut = false;
     serverReads = 0;
+    readThrows = false;
     server = await FakeNavidrome.start();
     store = _Store();
     config = ServerConfigModel(
@@ -477,4 +480,53 @@ void main() {
       expect(controller.stateFor(id), CastApiKeyState.pasteRequired);
     },
   );
+
+  test('a create in flight when the account turns unreadable writes nothing '
+      'and removes its player', () async {
+    await startHeldCreate();
+    final create = controller.createNavisCastKey(id);
+    await server.playerCreateSeen.future;
+    readThrows = true;
+    server.playerCreateGate!.complete();
+    await create;
+    readThrows = false;
+    expect(await store.read(id), isNull);
+    expect(server.players, isEmpty);
+  });
+
+  test('a paste in flight across sign-out stores nothing', () async {
+    final pasted = 'nds_${'p' * 22}';
+    server.players['mine'] = (name: 'user made', key: pasted);
+    await controller.revokeKey(id); // the sign-out revoke step already ran
+    final gate = Completer<void>();
+    store.holdNextRead = gate;
+    final paste = controller.pasteKey(id, pasted); // user taps Save meanwhile
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    signedOut = true; // clear authentication
+    controller.dispose(); // deleteCastApiKeys invalidates the provider
+    await store.deleteAll(activeServerId: id);
+    gate.complete();
+    await paste;
+    expect(await store.read(id), isNull);
+  });
+
+  test('a failed automatic load is retried after retryAfter', () async {
+    final retrying = NavisCastApiKeyController(
+      readServer: () async => config,
+      store: store,
+      retryAfter: const Duration(milliseconds: 50),
+    );
+    addTearDown(retrying.dispose);
+    store.failRead = true;
+    retrying.stateFor(id);
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    store.failRead = false;
+    retrying.stateFor(id); // inside the window: no retry yet
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(retrying.stateFor(id), isNot(CastApiKeyState.pasteRequired));
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    retrying.stateFor(id);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(retrying.stateFor(id), CastApiKeyState.pasteRequired);
+  });
 }
