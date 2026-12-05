@@ -174,4 +174,39 @@ void main() {
     ]);
     await sub.cancel();
   });
+
+  test('a session change during connect wins; a later connect works', () async {
+    final device = CastDevice(
+      id: 'a',
+      name: 'A',
+      kind: CastDeviceKind.upnp,
+      lastSeen: DateTime(2026),
+    );
+    fake.addDevice(device);
+    final connecting = fake.connect('a');
+    // The session leaves `connecting` before connect resumes.
+    fake.forceSession(const CastSessionState.idle());
+    await connecting;
+    expect(fake.session.status, CastStatus.idle);
+    expect(fake.session.device, isNull);
+    await fake.connect('a');
+    expect(fake.session.status, CastStatus.casting);
+    expect(fake.session.device?.id, 'a');
+  });
+
+  test('scripting after dispose is a no-op', () {
+    fake.dispose();
+    fake.addDevice(
+      CastDevice(
+        id: 'a',
+        name: 'A',
+        kind: CastDeviceKind.cast,
+        lastSeen: DateTime(2026),
+      ),
+    );
+    fake.emitNotice(const FirstDirectTokenCast());
+    fake.forceSession(const CastSessionState.idle());
+    expect(fake.discovery.devices, isEmpty);
+    fake.dispose();
+  });
 }

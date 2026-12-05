@@ -62,10 +62,26 @@ void main() {
   test('settings store and api key providers default to the fake', () {
     final container = ProviderContainer();
     addTearDown(container.dispose);
-    expect(container.read(castDeviceSettingsStoreProvider), isNotNull);
+    expect(
+      container.read(castDeviceSettingsStoreProvider),
+      same(container.read(castControllerProvider)),
+    );
     expect(
       container.read(castApiKeyControllerProvider).stateFor('s'),
       CastApiKeyState.unsupported,
     );
+  });
+
+  test('an overridden controller drives the session provider', () async {
+    final real = FakeCastController();
+    addTearDown(real.dispose);
+    final container = ProviderContainer(
+      overrides: [castControllerProvider.overrideWithValue(real)],
+    );
+    addTearDown(container.dispose);
+    container.listen(castSessionProvider, (_, _) {});
+    await real.setVolume(0.4);
+    expect(container.read(castControllerProvider), same(real));
+    expect(container.read(castSessionProvider).volume, 0.4);
   });
 }

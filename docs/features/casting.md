@@ -14,4 +14,6 @@ and `castApiKeyControllerProvider`. The types live in `domain/cast_models.dart`
 and the interfaces in `domain/cast_controller.dart`. Until the real UPnP/Cast
 implementations land, every provider defaults to the in-memory
 `FakeCastController` (`data/fake_cast_controller.dart`), which tests script
-directly. The only user-visible events are the three `CastNotice` types.
+directly. A real implementation must override `castControllerProvider`,
+`castDeviceSettingsStoreProvider` and `castApiKeyControllerProvider` together;
+the last two otherwise keep pointing at the fake. The only user-visible events are the three `CastNotice` types.

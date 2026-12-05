@@ -64,9 +64,12 @@ class FakeCastController
 
   void forceSession(CastSessionState state) => _setSession(state);
 
-  void emitNotice(CastNotice notice) => _noticeStream.add(notice);
+  void emitNotice(CastNotice notice) {
+    if (!disposed) _noticeStream.add(notice);
+  }
 
   void _setSession(CastSessionState state) {
+    if (disposed) return;
     _session = state;
     _sessionStream.add(state);
   }
@@ -76,6 +79,7 @@ class FakeCastController
     bool? scanning,
     CastDiscoveryBlock? block,
   }) {
+    if (disposed) return;
     _discovery = CastDiscoveryState(
       devices: devices ?? _discovery.devices,
       scanning: scanning ?? _discovery.scanning,
@@ -137,6 +141,11 @@ class FakeCastController
       ),
     );
     await Future<void>.value();
+    // A disconnect or another connect during the await wins.
+    if (_session.status != CastStatus.connecting ||
+        _session.device?.id != deviceId) {
+      return;
+    }
     if (failConnect) {
       _setSession(_with(status: CastStatus.handingBack));
       _setSession(const CastSessionState.idle());
@@ -188,6 +197,7 @@ class FakeCastController
       )).stream;
 
   void _setKey(String serverId, CastApiKeyState state) {
+    if (disposed) return;
     _keyStates[serverId] = state;
     _keyStreams[serverId]?.add(state);
   }
@@ -206,6 +216,7 @@ class FakeCastController
 
   @override
   void dispose() {
+    if (disposed) return;
     disposed = true;
     unawaited(_sessionStream.close());
     unawaited(_discoveryStream.close());
