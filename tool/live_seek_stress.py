@@ -3338,6 +3338,8 @@ def case_dead_start(run: Run, env):
     try:
         start_queue(run, ids)
     except HTTPError as error:  # the retry's second 12 s drop: documented 500 on the control call
+        if error.code != 500:
+            raise
         start_error = {'status': error.code, 'afterS': round(run.now() - t0, 1)}
     first_event = None
     deadline = time.monotonic() + 50
@@ -3349,25 +3351,40 @@ def case_dead_start(run: Run, env):
                 break
         s = run.last()
         if first_event is None and s and s['songId'] not in (None, ids[0]) and s['t'] > t0:
-            first_event = {'kind': 'songChange', 'rel': s['t'] + run.w0 - run.w0, 'songId': s['songId']}
+            first_event = {'kind': 'songChange', 't': s['t'], 'songId': s['songId']}
         time.sleep(0.2)
     env.proxy.stall_until = 0.0
-    t_ev = None
-    if first_event is not None:
-        t_ev = first_event['rel'] if 'rel' in first_event else None
-    # trace 'rel' is host-wall relative to run start; harness t0 is when the case began
+    # Trace 'rel' is device wall time minus the host's w0, so it carries the
+    # device clock skew (15-23 s on Android) and cannot be mixed with the
+    # host-monotonic t0. Anchor to this case's own queueFill/phase1Start entry
+    # instead; run_one baselines the trace, so the first one belongs to this case.
+    phase1 = next((e['rel'] for e in run.trace
+                   if e['kind'] == 'queueFill' and e.get('phase') == 'phase1Start'), None)
+    if first_event is not None and 'rel' in first_event:
+        t_ev = first_event['rel']
+        time_base = 'phase1Start' if phase1 is not None else 'caseStart'
+        after_s = round(t_ev - (phase1 if phase1 is not None else t0), 1)
+    elif first_event is not None:  # a sample-based event: only host time is available
+        t_ev = first_event['t']
+        time_base = 'caseStart'
+        after_s = round(t_ev - t0, 1)
+    else:
+        t_ev, time_base, after_s = None, 'phase1Start' if phase1 is not None else 'caseStart', None
     run.metrics['deadStart'] = {'startAtS': t0, 'startError': start_error,
                                 'firstEventKind': first_event and first_event['kind'],
-                                'firstEventAtS': t_ev, 'afterS': None if t_ev is None else round(t_ev - t0, 1),
+                                'firstEventAtS': t_ev, 'afterS': after_s, 'timeBase': time_base,
                                 'decision': first_event and first_event.get('decision'), 'reason': first_event and first_event.get('reason')}
     run.metrics['deadStartTrace'] = [f"{e['rel']:+.1f}s {e['kind']} " + ' '.join(f'{k}={e[k]}' for k in ('decision', 'reason', 'processingState', 'stage', 'phase', 'songId', 'errorCode', 'operation') if e.get(k) is not None)
                                      for e in run.trace if e['kind'] != 'bufferState'][:30]
 
     def check_dead_start():
         info = run.metrics['deadStart']
-        if info['afterS'] is None or not 9.0 <= info['afterS'] <= 16.0:
+        if info['afterS'] is None:
             return [violation('deadStartLate', run.now(),
-                              f"first event {info['firstEventKind']} after {info['afterS']}s; expected the ~12 s deadline", run)]
+                              'no recovery/navigation/failure event within 50 s', run)]
+        if not 9.0 <= info['afterS'] <= 16.0:
+            return [violation('deadStartLate', run.now(),
+                              f"first event {info['firstEventKind']} after {info['afterS']}s; outside 9-16 s (expected the ~12 s deadline)", run)]
         return []
     run.checks.append(check_dead_start)
     run.observe(3.0)
