@@ -44,6 +44,7 @@ class _Origin {
   final requests = <HttpRequest>[];
   final userAgents = <String?>[];
   final ranges = <String?>[];
+  final ports = <int?>[];
 
   Uri get uri =>
       Uri.parse('http://127.0.0.1:${server.port}/rest/stream?u=a&t=secret&s=x');
@@ -61,6 +62,7 @@ class _Origin {
       origin.userAgents.add(request.headers.value('user-agent'));
       final range = request.headers.value('range');
       origin.ranges.add(range);
+      origin.ports.add(request.connectionInfo?.remotePort);
       if (custom != null) return await custom(request);
       final response = request.response;
       extraHeaders.forEach(response.headers.set);
@@ -183,6 +185,35 @@ void main() {
       );
       expect(huge.status, 416);
     });
+
+    test('a suffix range is a 206 of the tail', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      final r = await _request(url, headers: {'range': 'bytes=-100'});
+      expect(r.status, 206);
+      expect(r.body, _body.sublist(_body.length - 100));
+      expect(
+        r.headers['content-range'],
+        'bytes ${_body.length - 100}-${_body.length - 1}/${_body.length}',
+      );
+      final more = await _request(url, headers: {'range': 'bytes=-99999'});
+      expect(more.status, 206);
+      expect(more.body, _body);
+      expect((await _request(url, headers: {'range': 'bytes=-0'})).status, 416);
+    });
+
+    test(
+      'an end past the file (even past int64) is clamped, not a 416',
+      () async {
+        await open();
+        final url = session.registerFile(mediaFile(), format: 'flac');
+        for (final end in ['9223372036854775807', '99999999999999999999999']) {
+          final r = await _request(url, headers: {'range': 'bytes=5-$end'});
+          expect(r.status, 206, reason: end);
+          expect(r.body, _body.sublist(5), reason: end);
+        }
+      },
+    );
 
     test('HEAD answers the headers and no body', () async {
       await open();
@@ -490,6 +521,76 @@ void main() {
       expect(r.body, isEmpty);
     });
 
+    test(
+      'a bad origin Content-Range is a 502, never a negative length',
+      () async {
+        final o = await origin(
+          custom: (request) async {
+            await (request.response
+                  ..statusCode = 206
+                  ..headers.set('content-range', 'bytes 10-5/100')
+                  ..contentLength = 0)
+                .close();
+          },
+        );
+        await open();
+        final url = session.registerUpstream(o.uri, format: 'mp3');
+        final r = await _request(url, headers: {'range': 'bytes=10-'});
+        expect(r.status, 502);
+        expect(r.body, isEmpty);
+        final bad = _FakeSource(
+          (s, e) async => StreamAudioResponse(
+            sourceLength: 5,
+            contentLength: -5,
+            offset: null,
+            stream: const Stream.empty(),
+            contentType: 'audio/mpeg',
+          ),
+        );
+        final viaSource = await _request(
+          session.registerSource(bad, format: 'mp3'),
+        );
+        expect(viaSource.status, 502);
+      },
+    );
+
+    test('a redirect to another scheme is refused', () async {
+      final o = await origin(
+        custom: (request) async {
+          await (request.response
+                ..statusCode = 302
+                ..headers.set('location', 'ftp://127.0.0.1/a.mp3'))
+              .close();
+        },
+      );
+      await open();
+      final url = session.registerUpstream(o.uri, format: 'mp3');
+      expect((await _request(url)).status, 502);
+    });
+
+    test('https to http is a downgrade, nothing else is', () {
+      bool ok(String from, String to) =>
+          castRedirectAllowed(Uri.parse(from), Uri.parse(to));
+      expect(ok('https://a/x', 'http://a/x'), isFalse);
+      expect(ok('https://a/x', 'ftp://a/x'), isFalse);
+      expect(ok('http://a/x', 'https://a/x'), isTrue);
+      expect(ok('https://a/x', 'https://b/x'), isTrue);
+      expect(ok('http://a/x', 'http://b/x'), isTrue);
+    });
+
+    test(
+      'a finished upstream response leaves its connection reusable',
+      () async {
+        final o = await origin();
+        await open();
+        final url = session.registerUpstream(o.uri, format: 'mp3');
+        expect((await _request(url)).body, _body);
+        expect((await _request(url)).body, _body);
+        expect(o.ports, hasLength(2));
+        expect(o.ports[0], o.ports[1], reason: 'one origin connection');
+      },
+    );
+
     test('only http and https origins can be registered', () async {
       await open();
       expect(
@@ -781,6 +882,159 @@ void main() {
       );
     });
 
+    test('a CGNAT route address is refused as a bind address', () async {
+      final listener = await ServerSocket.bind('127.0.0.1', 0);
+      addTearDown(listener.close);
+      await expectLater(
+        CastMediaServer.openSession(
+          renderer: InternetAddress.loopbackIPv4,
+          rendererPort: listener.port,
+          localAddressOf: (_, _) async => InternetAddress('100.64.0.5'),
+        ),
+        throwsA(
+          isA<CastServerException>().having(
+            (e) => e.failure,
+            'failure',
+            CastServerFailure.publicBindAddress,
+          ),
+        ),
+      );
+    });
+
+    test('a non-private renderer is refused before any connection', () async {
+      for (final renderer in ['8.8.8.8', '100.64.0.9']) {
+        await expectLater(
+          CastMediaServer.openSession(
+            renderer: InternetAddress(renderer),
+            rendererPort: 1,
+            localAddressOf: (_, _) async => fail('never probed'),
+          ),
+          throwsA(
+            isA<CastServerException>().having(
+              (e) => e.failure,
+              'failure',
+              CastServerFailure.publicRenderer,
+            ),
+          ),
+          reason: renderer,
+        );
+      }
+    });
+
+    test('close() between accept and detach serves nothing', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      session.debugAfterDetach = session.close;
+      final socket = await Socket.connect(url.host, url.port);
+      final got = <int>[];
+      final end = Completer<void>();
+      socket.listen(
+        got.addAll,
+        onDone: end.complete,
+        onError: (Object _) => end.complete(),
+      );
+      socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+      await end.future.timeout(const Duration(seconds: 3));
+      expect(got, isEmpty);
+    });
+
+    test('a reused remote port does not kill the new connection', () async {
+      await open(headerTimeout: const Duration(milliseconds: 800));
+      final source = _FakeSource((s, e) async {
+        final controller = StreamController<List<int>>();
+        controller.add([1, 2, 3]);
+        Timer(const Duration(milliseconds: 500), () {
+          controller.add([4, 5, 6]);
+          unawaited(controller.close());
+        });
+        return StreamAudioResponse(
+          sourceLength: 6,
+          contentLength: 6,
+          offset: null,
+          stream: controller.stream,
+          contentType: 'audio/mpeg',
+        );
+      });
+      final url = session.registerSource(source, format: 'mp3');
+      // A is closed by the server on a malformed request, before it ever
+      // reaches the request handler; its header timer is the stale one.
+      final a = await Socket.connect(url.host, url.port);
+      final port = a.port;
+      final aEnd = Completer<void>();
+      a.listen((_) {}, onDone: aEnd.complete, onError: (Object _) {});
+      a.write('NOT HTTP\r\n\r\n');
+      await aEnd.future.timeout(const Duration(seconds: 2));
+      a.destroy();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final Socket b;
+      try {
+        b = await Socket.connect(url.host, url.port, sourcePort: port);
+      } on SocketException {
+        markTestSkipped('the kernel kept the source port busy');
+        return;
+      }
+      final got = <int>[];
+      final end = Completer<void>();
+      b.listen(
+        got.addAll,
+        onDone: end.complete,
+        onError: (Object _) => end.complete(),
+      );
+      // After A's timer (800 ms) and before B's would fire (900 ms).
+      await Future<void>.delayed(const Duration(milliseconds: 750));
+      b.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+      await end.future.timeout(const Duration(seconds: 4));
+      expect(got.sublist(got.length - 6), [1, 2, 3, 4, 5, 6]);
+    });
+
+    test('bound address, port and counters are readable', () async {
+      final o = await origin();
+      await open();
+      final file = session.registerFile(mediaFile(), format: 'flac');
+      final up = session.registerUpstream(o.uri, format: 'mp3');
+      expect(session.address.address, '127.0.0.1');
+      expect(session.port, file.port);
+      var s = session.stats;
+      expect([
+        s.requests,
+        s.notFound,
+        s.bytes,
+        s.upstreamRequests,
+        s.wrongPeerDrops,
+      ], everyElement(0));
+      await _request(file);
+      s = session.stats;
+      expect((s.requests, s.notFound, s.bytes), (1, 0, _body.length));
+      await _request(file.replace(path: '/c/nope/x'));
+      s = session.stats;
+      expect((s.requests, s.notFound), (2, 1));
+      expect(s.upstreamRequests, 0);
+      await _request(up);
+      s = session.stats;
+      expect((s.upstreamRequests, s.bytes), (1, _body.length * 2));
+    });
+
+    test('a wrong peer is counted', () async {
+      await open();
+      final url = session.registerFile(mediaFile(), format: 'flac');
+      try {
+        final wrong = await Socket.connect(
+          url.host,
+          url.port,
+          sourceAddress: InternetAddress('127.0.0.2'),
+        );
+        wrong.done.ignore();
+        wrong.listen((_) {}, onError: (Object _) {});
+        wrong.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+        addTearDown(wrong.destroy);
+      } on SocketException {
+        // dropped at connect
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(session.stats.wrongPeerDrops, 1);
+      expect(session.stats.requests, 0);
+    }, skip: Platform.isLinux ? false : 'needs 127.0.0.2 as a local source');
+
     test('isPrivateLanAddress covers the LAN ranges and nothing else', () {
       for (final ok in [
         '127.0.0.1',
@@ -789,8 +1043,6 @@ void main() {
         '172.31.255.255',
         '192.168.1.1',
         '169.254.1.1',
-        '100.64.0.1',
-        '100.127.255.255',
         'fd12::1',
         'fe80::1',
         '::1',
@@ -802,11 +1054,22 @@ void main() {
         '172.15.0.1',
         '172.32.0.1',
         '100.63.255.255',
+        '100.64.0.1',
+        '100.127.255.255',
         '100.128.0.1',
         '192.169.0.1',
         '2001:db8::1',
       ]) {
         expect(isPrivateLanAddress(InternetAddress(no)), isFalse, reason: no);
+      }
+      // CGNAT (Tailscale) is for a login rule only, never a bind.
+      for (final cgnat in ['100.64.0.1', '100.127.255.255']) {
+        final a = InternetAddress(cgnat);
+        expect(isPrivateLanAddress(a, includeCgnat: true), isTrue);
+      }
+      for (final no in ['100.63.255.255', '100.128.0.1', '8.8.8.8']) {
+        final a = InternetAddress(no);
+        expect(isPrivateLanAddress(a, includeCgnat: true), isFalse);
       }
     });
 
