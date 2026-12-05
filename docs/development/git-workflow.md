@@ -93,9 +93,10 @@ Keep the separate `github` remote: `tool/release.sh --github` pushes to it.
 - Merge method: squash topic pull requests; use a merge commit only for
   back-merges of `release/X.Y` into `dev`. Write the squash commit message
   yourself, because GitHub's default concatenates every branch commit and
-  repeats each `Co-Authored-By` trailer once per commit. The body is the pull
-  request title as the subject, a short summary of the change, and one
-  `Co-Authored-By` trailer per distinct co-author:
+  repeats each `Co-Authored-By` trailer once per commit. The subject is the
+  pull request title followed by `(#<N>)`; the body is a short summary of the
+  change followed by one `Co-Authored-By` trailer per distinct co-author or
+  agent model:
 
   ```bash
   gh pr merge <N> --squash --match-head-commit <full-head-sha> \
