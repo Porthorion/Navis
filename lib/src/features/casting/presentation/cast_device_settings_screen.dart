@@ -42,9 +42,13 @@ class _CastDeviceSettingsScreenState
   CastDeviceSettings? _settings;
   bool _saveFailed = false;
 
+  /// Writes run one after another; each writes the latest local state.
+  Future<void> _writeChain = Future<void>.value();
+
   /// Server-level key state; the active server's account scope is its id.
   late final String? _serverId = ref.read(integrationAccountScopeProvider);
   CastApiKeyState _keyState = CastApiKeyState.unsupported;
+  bool _keyStreamFailed = false;
   StreamSubscription<CastApiKeyState>? _keySub;
 
   @override
@@ -56,8 +60,23 @@ class _CastDeviceSettingsScreenState
     // Subscribe before reading so no change slips between the two.
     _keySub = keys
         .changesFor(serverId)
-        .listen((s) => setState(() => _keyState = s));
+        .listen(
+          (s) => setState(() {
+            _keyState = s;
+            _keyStreamFailed = false;
+          }),
+          onError: (Object _) => setState(() => _keyStreamFailed = true),
+        );
     _keyState = keys.stateFor(serverId);
+  }
+
+  @override
+  void didUpdateWidget(CastDeviceSettingsScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.deviceId != widget.deviceId) {
+      _settings = null;
+      _saveFailed = false;
+    }
   }
 
   @override
@@ -66,18 +85,33 @@ class _CastDeviceSettingsScreenState
     super.dispose();
   }
 
-  Future<void> _save(CastDeviceSettings next) async {
-    final previous = _settings;
+  Future<void> _save(CastDeviceSettings next) {
     setState(() {
       _settings = next;
       _saveFailed = false;
     });
+    final store = ref.read(castDeviceSettingsStoreProvider);
+    final deviceId = next.deviceId;
+    return _writeChain = _writeChain.then((_) => _flush(store, deviceId));
+  }
+
+  /// Writes the latest local state; never throws, so the chain survives. On
+  /// failure the screen shows what the store actually holds.
+  Future<void> _flush(CastDeviceSettingsStore store, String deviceId) async {
+    final latest = _settings;
+    if (latest == null || latest.deviceId != deviceId) return;
     try {
-      await ref.read(castDeviceSettingsStoreProvider).write(next);
+      await store.write(latest);
     } on Object {
-      if (!mounted) return;
+      CastDeviceSettings? actual;
+      try {
+        actual = await store.read(deviceId);
+      } on Object {
+        // ponytail: an unreadable store keeps the local state; the error shows.
+      }
+      if (!mounted || widget.deviceId != deviceId) return;
       setState(() {
-        _settings = previous;
+        _settings = actual ?? _settings;
         _saveFailed = true;
       });
     }
@@ -121,7 +155,7 @@ class _CastDeviceSettingsScreenState
     final l10n = AppLocalizations.of(context)!;
     final async = ref.watch(_deviceSettingsProvider(widget.deviceId));
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
-    final name = _deviceName() ?? widget.deviceId;
+    final name = _deviceName();
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
@@ -137,14 +171,21 @@ class _CastDeviceSettingsScreenState
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(l10n.castDeviceSettings),
             Text(
-              name,
-              key: const ValueKey<String>('castDeviceSettingsDeviceName'),
-              style: textTheme.bodySmall?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
+              l10n.castDeviceSettings,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
+            if (name != null)
+              Text(
+                name,
+                key: const ValueKey<String>('castDeviceSettingsDeviceName'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              ),
           ],
         ),
       ),
@@ -309,15 +350,19 @@ class _CastDeviceSettingsScreenState
                 serverId: _serverId!,
                 serverLabel: _serverLabel(),
                 state: _keyState,
+                streamFailed: _keyStreamFailed,
               ),
             ],
             if (_saveFailed)
               Padding(
                 padding: const EdgeInsets.only(top: NavisSpace.md),
-                child: Text(
-                  l10n.castDeviceSettingsSaveError,
-                  key: const ValueKey<String>('castDeviceSettingsSaveError'),
-                  style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    l10n.castDeviceSettingsSaveError,
+                    key: const ValueKey<String>('castDeviceSettingsSaveError'),
+                    style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+                  ),
                 ),
               ),
           ],
@@ -344,11 +389,15 @@ class _ApiKeySection extends ConsumerStatefulWidget {
     required this.serverId,
     required this.serverLabel,
     required this.state,
+    required this.streamFailed,
   });
 
   final String serverId;
   final String serverLabel;
   final CastApiKeyState state;
+
+  /// The controller's change stream reported an error.
+  final bool streamFailed;
 
   @override
   ConsumerState<_ApiKeySection> createState() => _ApiKeySectionState();
@@ -366,20 +415,24 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
     super.dispose();
   }
 
-  Future<void> _run(
+  /// Whether [action] completed without error.
+  Future<bool> _run(
     Future<void> Function(CastApiKeyController c) action,
   ) async {
-    if (_busy) return;
+    if (_busy) return false;
     setState(() {
       _busy = true;
       _failed = false;
     });
+    var ok = false;
     try {
       await action(ref.read(castApiKeyControllerProvider));
+      ok = true;
     } on Object {
       if (mounted) setState(() => _failed = true);
     }
     if (mounted) setState(() => _busy = false);
+    return ok;
   }
 
   Future<void> _remove() async {
@@ -397,6 +450,7 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
   }
 
   Future<void> _save() async {
+    if (_busy) return;
     final text = _key.text.trim();
     if (text.isEmpty) {
       setState(
@@ -404,8 +458,8 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
       );
       return;
     }
-    await _run((c) => c.pasteKey(widget.serverId, text));
-    if (mounted && !_failed) _key.clear();
+    final ok = await _run((c) => c.pasteKey(widget.serverId, text));
+    if (ok && mounted) _key.clear();
   }
 
   @override
@@ -460,6 +514,8 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
                 obscureText: true,
                 autocorrect: false,
                 enableSuggestions: false,
+                enableIMEPersonalizedLearning: false,
+                autofillHints: const <String>[],
                 textInputAction: TextInputAction.done,
                 onChanged: (_) {
                   if (_fieldError != null) setState(() => _fieldError = null);
@@ -483,13 +539,16 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
           ],
         ),
       ],
-      if (_failed)
+      if (_failed || widget.streamFailed)
         Padding(
           padding: const EdgeInsets.only(top: NavisSpace.sm),
-          child: Text(
-            l10n.castApiKeyError,
-            key: const ValueKey<String>('castApiKeyError'),
-            style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              l10n.castApiKeyError,
+              key: const ValueKey<String>('castApiKeyError'),
+              style: textTheme.bodyMedium?.copyWith(color: scheme.error),
+            ),
           ),
         ),
     ];

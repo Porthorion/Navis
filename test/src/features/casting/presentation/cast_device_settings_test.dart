@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:math';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -30,11 +33,39 @@ class _KeyFake extends FakeCastController {
   bool failCalls = false;
   final calls = <String>[];
 
+  /// The next [holdWrites] writes wait on a gate each; [gates] lists them.
+  int holdWrites = 0;
+  final gates = <Completer<void>>[];
+  int inFlightWrites = 0;
+  int maxInFlightWrites = 0;
+  int writeCount = 0;
+
+  /// Paste calls wait on this when set.
+  Completer<void>? pasteGate;
+
+  /// Relays the fake's key changes so tests can also inject stream errors.
+  final keyChanges = StreamController<CastApiKeyState>.broadcast(sync: true);
+  bool _relaying = false;
+
+  @override
+  Stream<CastApiKeyState> changesFor(String serverId) {
+    if (!_relaying) {
+      _relaying = true;
+      super.changesFor(serverId).listen(keyChanges.add);
+    }
+    return keyChanges.stream;
+  }
+
   @override
   CastApiKeyState stateFor(String serverId) => seed ?? super.stateFor(serverId);
 
-  Future<void> _call(String call, Future<void> Function() act) async {
+  Future<void> _call(
+    String call,
+    Future<void> Function() act, {
+    Completer<void>? gate,
+  }) async {
     calls.add(call);
+    await gate?.future;
     if (failCalls) throw StateError('nope');
     seed = null;
     await act();
@@ -46,16 +77,29 @@ class _KeyFake extends FakeCastController {
 
   @override
   Future<void> pasteKey(String serverId, String key) =>
-      _call('paste:$key', () => super.pasteKey(serverId, key));
+      _call('paste:$key', () => super.pasteKey(serverId, key), gate: pasteGate);
 
   @override
   Future<void> revokeKey(String serverId) =>
       _call('revoke', () => super.revokeKey(serverId));
 
   @override
-  Future<void> write(CastDeviceSettings settings) {
+  Future<void> write(CastDeviceSettings settings) async {
     if (failCalls) throw StateError('disk');
-    return super.write(settings);
+    writeCount++;
+    inFlightWrites++;
+    maxInFlightWrites = max(maxInFlightWrites, inFlightWrites);
+    try {
+      if (holdWrites > 0) {
+        holdWrites--;
+        final gate = Completer<void>();
+        gates.add(gate);
+        await gate.future;
+      }
+      await super.write(settings);
+    } finally {
+      inFlightWrites--;
+    }
   }
 }
 
@@ -112,15 +156,28 @@ void main() {
     WidgetTester tester, {
     CastDeviceSettings? settings,
     CastApiKeyState? keyState,
+    bool discovered = false,
+    String deviceId = 'tv',
   }) async {
     fake = _KeyFake()..seed = keyState;
+    if (discovered) {
+      fake.addDevice(
+        CastDevice(
+          id: deviceId,
+          name: 'Living Room TV',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+    }
     addTearDown(fake.dispose);
+    addTearDown(fake.keyChanges.close);
     if (settings != null) await fake.write(settings);
     setAdaptiveTestViewport(tester, const Size(390, 844));
     await tester.pumpWidget(
       ProviderScope(
         overrides: _overrides(fake),
-        child: _app(const CastDeviceSettingsScreen(deviceId: 'tv')),
+        child: _app(CastDeviceSettingsScreen(deviceId: deviceId)),
       ),
     );
     await tester.pumpAndSettle();
@@ -143,9 +200,10 @@ void main() {
           enabledFlagIds: {'noSeek'},
           availableFlags: _flags,
         ),
+        discovered: true,
       );
       expect(find.text('Device Settings'), findsOneWidget);
-      expect(find.text('tv'), findsOneWidget);
+      expect(find.text('Living Room TV'), findsOneWidget);
       expect(
         tester.widget<SegmentedButton<int>>(key('castVolumeStep')).selected,
         {10},
@@ -245,6 +303,154 @@ void main() {
             .value,
         isTrue,
       );
+    });
+
+    testWidgets('an unknown device shows the generic title only', (
+      tester,
+    ) async {
+      await pump(tester, deviceId: 'uuid:2fac1234-31f8-11b4-a222-08002b34c003');
+      expect(find.text('Device Settings'), findsOneWidget);
+      expect(key('castDeviceSettingsDeviceName'), findsNothing);
+      expect(find.textContaining('uuid:'), findsNothing);
+    });
+
+    testWidgets('a long device name stays on one line', (tester) async {
+      fake = _KeyFake();
+      addTearDown(fake.dispose);
+      addTearDown(fake.keyChanges.close);
+      fake.addDevice(
+        CastDevice(
+          id: 'tv',
+          name: 'A Very Long Living Room Television Name ' * 6,
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _overrides(fake),
+          child: _app(const CastDeviceSettingsScreen(deviceId: 'tv')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final name = tester.widget<Text>(key('castDeviceSettingsDeviceName'));
+      expect(name.maxLines, 1);
+      expect(name.overflow, TextOverflow.ellipsis);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a failed write has a live-region error', (tester) async {
+      await pump(tester);
+      fake.failCalls = true;
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pumpAndSettle();
+      expect(
+        find.ancestor(
+          of: key('castDeviceSettingsSaveError'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.liveRegion == true,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('overlapping writes: a failure shows what the store holds', (
+      tester,
+    ) async {
+      await pump(tester);
+      fake.holdWrites = 1;
+      // A: gapless off, held in the store.
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pump();
+      // B: volume 10 on top of A's local state.
+      await tester.tap(find.text('10%'));
+      await tester.pump();
+      expect(fake.gates, hasLength(1));
+      expect(fake.writeCount, 1, reason: 'B waits for A');
+      fake.gates.single.completeError(StateError('disk'));
+      await tester.pumpAndSettle();
+
+      final saved = await stored();
+      final gapless = tester
+          .widget<Switch>(
+            find.descendant(
+              of: key('castGaplessSwitch'),
+              matching: find.byType(Switch),
+            ),
+          )
+          .value;
+      final volume = tester
+          .widget<SegmentedButton<int>>(key('castVolumeStep'))
+          .selected;
+      expect(gapless, saved.gapless);
+      expect(volume, {saved.volumeStep});
+      expect(find.text("Couldn't save that change."), findsOneWidget);
+      expect(fake.maxInFlightWrites, 1);
+    });
+
+    testWidgets('rapid toggles write in order and end on the last state', (
+      tester,
+    ) async {
+      await pump(tester);
+      fake.holdWrites = 1;
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pump();
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pump();
+      await tester.tap(key('castGaplessSwitch'));
+      await tester.pump();
+      fake.gates.single.complete();
+      await tester.pumpAndSettle();
+      expect(fake.maxInFlightWrites, 1);
+      expect((await stored()).gapless, isFalse);
+      expect(
+        tester
+            .widget<Switch>(
+              find.descendant(
+                of: key('castGaplessSwitch'),
+                matching: find.byType(Switch),
+              ),
+            )
+            .value,
+        isFalse,
+      );
+      expect(find.text("Couldn't save that change."), findsNothing);
+    });
+
+    testWidgets('changing the device id reloads the form', (tester) async {
+      final id = ValueNotifier<String>('tv');
+      addTearDown(id.dispose);
+      fake = _KeyFake();
+      addTearDown(fake.dispose);
+      addTearDown(fake.keyChanges.close);
+      await fake.write(
+        const CastDeviceSettings(deviceId: 'tv', volumeStep: 10),
+      );
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _overrides(fake),
+          child: _app(
+            ValueListenableBuilder<String>(
+              valueListenable: id,
+              builder: (_, v, _) => CastDeviceSettingsScreen(deviceId: v),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Set<int> volume() =>
+          tester.widget<SegmentedButton<int>>(key('castVolumeStep')).selected;
+      expect(volume(), {10});
+      id.value = 'other';
+      await tester.pumpAndSettle();
+      expect(volume(), {5});
+      await tester.tap(find.text('2%'));
+      await tester.pumpAndSettle();
+      expect((await fake.read('other')).volumeStep, 2);
+      expect((await fake.read('tv')).volumeStep, 10);
     });
 
     testWidgets('token mode shows the calm copy', (tester) async {
@@ -381,9 +587,88 @@ void main() {
       expect(find.text("Couldn't update the key. Try again."), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
+
+    testWidgets('a second submit while saving is ignored and keeps the text', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      fake.pasteGate = Completer<void>();
+      fake.failCalls = true;
+      await tester.enterText(key('castApiKeyField'), 'abc123');
+      await tester.tap(key('castApiKeySave'));
+      await tester.pump();
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
+      expect(fake.calls, ['paste:abc123']);
+      fake.pasteGate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text("Couldn't update the key. Try again."), findsOneWidget);
+      expect(
+        tester.widget<TextField>(key('castApiKeyField')).controller!.text,
+        'abc123',
+      );
+    });
+
+    testWidgets('a successful save clears the field', (tester) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.rejected,
+      );
+      await tester.enterText(key('castApiKeyField'), 'abc123');
+      await tester.tap(key('castApiKeySave'));
+      await tester.pumpAndSettle();
+      expect(fake.calls, ['paste:abc123']);
+      expect(key('castApiKeyField'), findsNothing);
+    });
+
+    testWidgets('the key field opts out of IME learning and autofill', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      final field = tester.widget<TextField>(key('castApiKeyField'));
+      expect(field.obscureText, isTrue);
+      expect(field.autocorrect, isFalse);
+      expect(field.enableSuggestions, isFalse);
+      expect(field.enableIMEPersonalizedLearning, isFalse);
+      expect(field.autofillHints, isEmpty);
+    });
+
+    testWidgets('a stream error shows inline and in a live region', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+      );
+      fake.keyChanges.addError(StateError('stream'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text("Couldn't update the key. Try again."), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: key('castApiKeyError'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Semantics && w.properties.liveRegion == true,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 
   group('picker entry', () {
+    // A real UPnP UDN: its colon and dashes must survive route encoding.
+    const deviceId = 'uuid:2fac1234-31f8-11b4-a222-08002b34c003';
     Future<GoRouter> pumpPicker(
       WidgetTester tester, {
       required bool casting,
@@ -391,7 +676,7 @@ void main() {
       final controller = FakeCastController();
       addTearDown(controller.dispose);
       final tv = CastDevice(
-        id: 'tv/1',
+        id: deviceId,
         name: 'Living Room TV',
         kind: CastDeviceKind.upnp,
         lastSeen: DateTime(2026),
@@ -410,7 +695,8 @@ void main() {
             ),
           ),
           GoRoute(
-            path: '${AppRoutes.settings}/cast-device/:deviceId',
+            path:
+                '${AppRoutes.settings}/${AppRoutes.castDeviceSettingsSegment}',
             builder: (_, state) =>
                 Text('Settings ${state.pathParameters['deviceId']}'),
           ),
@@ -428,7 +714,7 @@ void main() {
       );
       await tester.pump();
       if (casting) {
-        await controller.connect('tv/1');
+        await controller.connect(deviceId);
         await tester.pump();
       }
       await tester.tap(find.byKey(const ValueKey('cast')));
@@ -444,8 +730,8 @@ void main() {
       await tester.tap(key('castDeviceSettingsAction'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
-      expect(router.state.uri.path, AppRoutes.castDeviceSettings('tv/1'));
-      expect(find.text('Settings tv/1'), findsOneWidget);
+      expect(router.state.uri.path, AppRoutes.castDeviceSettings(deviceId));
+      expect(find.text('Settings $deviceId'), findsOneWidget);
       expect(find.byKey(const ValueKey('castDevicePicker')), findsNothing);
     });
 

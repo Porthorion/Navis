@@ -1,3 +1,4 @@
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:flutter/cupertino.dart';
@@ -533,6 +534,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   ),
                   GoRoute(
                     path: AppRoutes.castDeviceSettingsSegment,
+                    redirect: (context, state) =>
+                        ref.read(castingEnabledProvider)
+                        ? null
+                        : AppRoutes.settings,
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
