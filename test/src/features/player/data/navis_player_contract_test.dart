@@ -34,9 +34,12 @@ UriAudioSource _song(String name) =>
 /// every implementation: [create] builds a fresh idle player; [script] drives
 /// backend events and is null where an implementation has no scriptable
 /// backend (its scripted cases are then skipped with a reason).
+/// [cannotHonour] maps an idle-case name to why this implementation cannot
+/// honour it; that case is skipped with the reason, never faked.
 void navisPlayerContract(
   NavisPlayer Function() create, {
   NavisPlayerScript Function()? script,
+  Map<String, String> cannotHonour = const {},
 }) {
   late NavisPlayer player;
   setUp(() => player = create());
@@ -50,7 +53,6 @@ void navisPlayerContract(
       expect(player.processingState, ProcessingState.idle);
       expect(player.position, Duration.zero);
       expect(player.bufferedPosition, Duration.zero);
-      expect(player.duration, isNull);
       expect(player.volume, 1.0);
       expect(player.speed, 1.0);
       expect(player.pitch, 1.0);
@@ -59,6 +61,10 @@ void navisPlayerContract(
       expect(player.effectiveIndices, isEmpty);
       expect(player.icyMetadata, isNull);
       expect(player.playbackEvent.processingState, ProcessingState.idle);
+    });
+
+    test('duration is unknown before load', skip: cannotHonour['duration'], () {
+      expect(player.duration, isNull);
     });
 
     test('createPositionStream shows no progress before load', () async {

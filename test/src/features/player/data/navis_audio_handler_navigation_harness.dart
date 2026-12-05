@@ -34,6 +34,7 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/player/data/listenbrainz_feedback_service.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/recommendation_service.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/data/playback_transport_trace.dart';
@@ -713,11 +714,7 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
   }
 }
 
-class ControllableAudioPlayer extends Fake implements AudioPlayer {
-  @override
-  ({bool running, int? port}) get debugProxyState =>
-      (running: false, port: null);
-
+class ControllableAudioPlayer extends Fake implements NavisPlayer {
   final StreamController<int?> indexEvents = StreamController<int?>.broadcast();
   final playbackEvents = StreamController<PlaybackEvent>.broadcast();
   final discontinuityEvents =
@@ -1219,9 +1216,6 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
     shuffleEnabled = value;
   }
 
-  @override
-  Future<void> shuffle() async {}
-
   bool emitQueueEditDiscontinuity = false;
 
   Future<void> _emitQueueEditDiscontinuity(PlaybackEvent before) async {
@@ -1547,24 +1541,6 @@ class ControllableAudioPlayer extends Fake implements AudioPlayer {
     return const Duration(minutes: 3);
   });
 
-  @override
-  Future<void> addAudioSource(AudioSource source) => _mutate(() async {
-    if (failAppendSongId != null &&
-        source is IndexedAudioSource &&
-        (source.tag as MediaItem?)?.id == failAppendSongId) {
-      throw StateError('append unavailable');
-    }
-    queuedSources.add(source);
-  });
-
-  @override
-  Future<void> insertAudioSource(int at, AudioSource source) =>
-      _mutate(() async {
-        queuedSources.insert(at, source);
-        if (index != null && at <= index!) index = index! + 1;
-        indexEvents.add(index);
-      });
-
   int batchMutationCount = 0;
 
   @override
@@ -1760,7 +1736,7 @@ class HandlerPositionPlayer extends AudioPlayer {
 @visibleForTesting
 void expectNativeMirrorsQueue(
   NavisAudioHandler handler,
-  AudioPlayer audioPlayer,
+  NavisPlayer audioPlayer,
 ) {
   final player = audioPlayer as ControllableAudioPlayer;
   final diagnostics = handler.collectPlaybackDiagnostics();
@@ -1778,7 +1754,7 @@ void expectNativeMirrorsQueue(
 @visibleForTesting
 void expectAudioMatchesMetadata(
   NavisAudioHandler handler,
-  List<AudioPlayer> audioPlayers, {
+  List<NavisPlayer> audioPlayers, {
   PlaybackSnapshot? emission,
   String? previousSongId,
   bool settled = false,
@@ -1825,7 +1801,7 @@ void expectAudioMatchesMetadata(
 @visibleForTesting
 Future<void> Function() watchAudioMetadata(
   NavisAudioHandler handler,
-  List<AudioPlayer> audioPlayers,
+  List<NavisPlayer> audioPlayers,
 ) {
   final players = audioPlayers.cast<ControllableAudioPlayer>();
   final violations = <Object>[];
