@@ -172,7 +172,10 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                     ? DesktopPlaybackProgress.shortTransportExtent
                     : 44.0;
                 // Action buttons share the transport height in the short band.
-                final actionButtonExtent = shortBar
+                // Below 760 px the sixth (cast) button shrinks every action
+                // button to the short extent instead of widening the region.
+                final castTight = castingEnabled && maxWidth < 760;
+                final actionButtonExtent = shortBar || castTight
                     ? DesktopPlaybackProgress.shortTransportExtent
                     : 44.0;
                 const controlIconSize = 20.0;
@@ -983,7 +986,9 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         // One more button fits when the cast button is shown.
                         width:
                             actionRegionWidth +
-                            (castingEnabled ? actionButtonExtent : 0),
+                            (castingEnabled && !castTight
+                                ? actionButtonExtent
+                                : 0),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,

@@ -57,10 +57,9 @@ class CastButton extends ConsumerWidget {
       label: tooltip,
       onTap: onPressed,
       excludeSemantics: true,
-      // Announce only when casting starts or ends, not while connecting.
-      liveRegion:
-          session.status == CastStatus.idle ||
-          session.status == CastStatus.casting,
+      // Announce only once casting has started, never while idle (a failed
+      // connect returns to idle) or while connecting.
+      liveRegion: session.status == CastStatus.casting,
       child:
           builder?.call(
             context,

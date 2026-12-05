@@ -32,18 +32,41 @@ Future<void> showCastDevicePicker(
   }
 }
 
-class _PickerBody extends ConsumerWidget {
+class _PickerBody extends ConsumerStatefulWidget {
   const new();
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_PickerBody> createState() => _PickerBodyState();
+}
+
+class _PickerBodyState extends ConsumerState<_PickerBody> {
+  /// A connect started from this picker is pending; only it closes the picker,
+  /// so a reconnecting-to-casting recovery never does.
+  bool _connectStarted = false;
+
+  Future<void> _connect(String deviceId) async {
+    _connectStarted = true;
+    try {
+      await ref.read(castControllerProvider).connect(deviceId);
+    } on Object {
+      // The controller reports failures through session state and notices; an
+      // unknown device just leaves the row tappable.
+      _connectStarted = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final session = ref.watch(castSessionProvider);
     final discovery = ref.watch(castDiscoveryProvider);
     ref.listen(castSessionProvider, (previous, next) {
-      if (previous?.status != CastStatus.casting &&
-          next.status == CastStatus.casting) {
+      if (!_connectStarted) return;
+      if (next.status == CastStatus.casting) {
+        _connectStarted = false;
         Navigator.of(context).pop();
+      } else if (next.status == CastStatus.idle) {
+        _connectStarted = false;
       }
     });
     final casting = session.status == CastStatus.casting;
@@ -59,6 +82,9 @@ class _PickerBody extends ConsumerWidget {
       CastDiscoveryBlock.none => null,
     };
     final busy = session.status != CastStatus.idle && !casting;
+    final connectingNow =
+        session.status == CastStatus.connecting ||
+        session.status == CastStatus.reconnecting;
     final textTheme = Theme.of(context).textTheme;
     final muted = Theme.of(context).colorScheme.onSurfaceVariant;
     Widget empty(List<Widget> children) => Padding(
@@ -86,11 +112,9 @@ class _PickerBody extends ConsumerWidget {
           for (final device in devices)
             _DeviceRow(
               device: device,
-              connecting: busy && session.device?.id == device.id,
+              connecting: connectingNow && session.device?.id == device.id,
               enabled: !busy,
-              onTap: () => unawaited(
-                ref.read(castControllerProvider).connect(device.id),
-              ),
+              onTap: () => unawaited(_connect(device.id)),
             )
         else if (!casting && discovery.scanning)
           empty([
@@ -258,7 +282,12 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
     if (text.isEmpty || _adding) return;
     final l10n = AppLocalizations.of(context)!;
     setState(() => _adding = true);
-    final result = await ref.read(castControllerProvider).addManualDevice(text);
+    ManualDeviceResult result;
+    try {
+      result = await ref.read(castControllerProvider).addManualDevice(text);
+    } on Object {
+      result = ManualDeviceResult.unreachable;
+    }
     if (!mounted) return;
     setState(() {
       _adding = false;
@@ -302,6 +331,9 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
             autofocus: _userExpanded,
             keyboardType: TextInputType.url,
             textInputAction: TextInputAction.done,
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
             onSubmitted: (_) => unawaited(_add()),
             decoration: InputDecoration(
               labelText: l10n.castAddByAddress,
@@ -317,7 +349,12 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
           child: FilledButton(
             key: const ValueKey<String>('castAddAddress'),
             onPressed: _adding ? null : () => unawaited(_add()),
-            child: Text(l10n.castAddAddress),
+            child: _adding
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Text(l10n.castAddAddress),
           ),
         ),
       ],
