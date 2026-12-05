@@ -9,6 +9,8 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
+import 'package:navis/src/providers/app_providers.dart'
+    show integrationAccountScopeProvider;
 import 'package:navis/src/routing/navigation_service.dart';
 
 /// The server's display name for notices and settings: its name, else its host.
@@ -48,9 +50,13 @@ void showCastNotice({
         message: l10n.castNoticeHandedBack(deviceName),
         duration: const Duration(seconds: 6),
       );
-    case ApiKeyNeeded():
+    case ApiKeyNeeded(:final serverId):
       final server =
-          castServerLabel(ref.read(serverConfigStateProvider).asData?.value) ??
+          (serverId == ref.read(integrationAccountScopeProvider)
+              ? castServerLabel(
+                  ref.read(serverConfigStateProvider).asData?.value,
+                )
+              : null) ??
           l10n.castServerFallback;
       notices.show(
         message: l10n.castNoticeApiKeyRejected(server),

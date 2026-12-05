@@ -115,6 +115,12 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
     super.dispose();
   }
 
+  String _connecting(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final name = ref.watch(castActiveDeviceNameProvider);
+    return name == null ? l10n.loginConnecting : l10n.castConnectingTo(name);
+  }
+
   @override
   Widget build(BuildContext context) {
     final active = ref.watch(castActiveProvider);
@@ -134,9 +140,7 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
             ? CastVolumeView(
                 volume: widget.volume,
                 enabled: false,
-                disabledReason: AppLocalizations.of(context)!.castConnectingTo(
-                  ref.watch(castActiveDeviceNameProvider) ?? '',
-                ),
+                disabledReason: _connecting(context),
                 onChanged: (_) {},
                 onChangeEnd: (_) {},
                 onMuteToggle: () {},

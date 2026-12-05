@@ -275,6 +275,27 @@ void main() {
       expect(tester.widget<Slider>(find.byType(Slider)).onChanged, isNotNull);
     });
 
+    testWidgets('while connecting without a device name it stays generic', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(
+        const CastSessionState(
+          status: CastStatus.connecting,
+          device: null,
+          capabilities: CastCapabilities(volume: true),
+          volume: 0.4,
+          volumeStep: 5,
+          streamMode: CastStreamMode.proxy,
+          queueOnReceiver: false,
+        ),
+      );
+      await tester.pumpWidget(_app(_container(fake), slider()));
+      expect(find.byTooltip('Connecting...'), findsNWidgets(2));
+      expect(find.byTooltip('Connecting to '), findsNothing);
+    });
+
     testWidgets('while connecting the disabled controls say why', (
       tester,
     ) async {

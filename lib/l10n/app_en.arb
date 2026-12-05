@@ -3446,6 +3446,6 @@
   "castNoticeApiKeyRejected": "{server} no longer accepts the cast key.",
   "@castNoticeApiKeyRejected": {"placeholders": {"server": {"type": "String"}}},
   "castNoticeFix": "Fix",
-  "castNoticeDirectToken": "Casting in direct mode with a sign-in token. It's not the most secure method; you can change this in device settings.",
+  "castNoticeDirectToken": "Casting with a password token, which is less secure. You can change this in device settings.",
   "castServerFallback": "Your server"
 }

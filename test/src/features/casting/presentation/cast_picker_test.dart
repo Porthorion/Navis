@@ -229,6 +229,25 @@ void main() {
       handle.dispose();
     });
 
+    testWidgets('announces the end of casting it was mounted into', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final c = FakeCastController()
+        ..forceSession(_session(CastStatus.casting, device: living));
+      await pump(tester, controller: c);
+      bool live() => tester
+          .getSemantics(find.byType(CastButton))
+          .getSemanticsData()
+          .flagsCollection
+          .isLiveRegion;
+      expect(live(), isTrue);
+      fake.forceSession(const CastSessionState.idle());
+      await tester.pump();
+      expect(live(), isTrue);
+      handle.dispose();
+    });
+
     testWidgets('is a 48 dp target', (tester) async {
       await pump(tester);
       expect(

@@ -38,9 +38,14 @@ class CastButton extends ConsumerStatefulWidget {
 
 class _CastButtonState extends ConsumerState<CastButton> {
   /// Casting was seen since the last idle; its end is announced once.
-  late bool _sawCasting =
-      ref.read(castSessionProvider).status == CastStatus.casting;
+  late bool _sawCasting;
   bool _announceEnd = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _sawCasting = ref.read(castSessionProvider).status == CastStatus.casting;
+  }
 
   @override
   Widget build(BuildContext context) {

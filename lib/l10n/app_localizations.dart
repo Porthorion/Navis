@@ -11962,7 +11962,7 @@ abstract class AppLocalizations {
   /// No description provided for @castNoticeDirectToken.
   ///
   /// In en, this message translates to:
-  /// **'Casting in direct mode with a sign-in token. It\'s not the most secure method; you can change this in device settings.'**
+  /// **'Casting with a password token, which is less secure. You can change this in device settings.'**
   String get castNoticeDirectToken;
 
   /// No description provided for @castServerFallback.

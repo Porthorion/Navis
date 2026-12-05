@@ -7448,7 +7448,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castNoticeDirectToken =>
-      'Casting in direct mode with a sign-in token. It\'s not the most secure method; you can change this in device settings.';
+      'Casting with a password token, which is less secure. You can change this in device settings.';
 
   @override
   String get castServerFallback => 'Your server';

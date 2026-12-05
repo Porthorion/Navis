@@ -8366,11 +8366,13 @@ void main() {
 
     testWidgets('a rejected key names the server and Fix opens the active '
         'device settings', (tester) async {
-      final (_, fake) = await pumpShell(tester);
+      final (container, fake) = await pumpShell(tester);
       fake.addDevice(device0('tv', 'Living Room TV'));
       await fake.connect('tv');
       await tester.pump();
-      fake.emitNotice(const ApiKeyNeeded('server-1'));
+      fake.emitNotice(
+        ApiKeyNeeded(container.read(integrationAccountScopeProvider)!),
+      );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
       expect(
@@ -8382,6 +8384,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       expect(openedDevice(tester), 'tv');
       await tester.pumpAndSettle();
+    });
+
+    testWidgets('a rejected key for another server does not name this one', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpShell(tester);
+      fake.emitNotice(const ApiKeyNeeded('some-other-server'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text('Your server no longer accepts the cast key.'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('example.com'), findsNothing);
     });
 
     testWidgets('Fix reaches the most recent device after casting ended, '
@@ -8427,7 +8443,7 @@ void main() {
       fake.emitNotice(const FirstDirectTokenCast());
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.textContaining('Casting in direct mode'), findsOneWidget);
+      expect(find.textContaining('Casting with a password token'), findsOneWidget);
       await tester.tap(find.text('Settings'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
