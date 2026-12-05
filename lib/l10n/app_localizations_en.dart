@@ -7432,4 +7432,24 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castRadioUnavailable => 'Radio can\'t be cast yet';
+
+  @override
+  String castNoticeHandedBack(String device) {
+    return 'Lost connection to $device. Playback moved back to this device.';
+  }
+
+  @override
+  String castNoticeApiKeyRejected(String server) {
+    return '$server no longer accepts the cast key.';
+  }
+
+  @override
+  String get castNoticeFix => 'Fix';
+
+  @override
+  String get castNoticeDirectToken =>
+      'Casting with a password token, which is less secure. You can change this in device settings.';
+
+  @override
+  String get castServerFallback => 'Your server';
 }

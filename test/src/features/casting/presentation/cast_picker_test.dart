@@ -181,7 +181,7 @@ void main() {
       expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
     });
 
-    testWidgets('announces only when casting starts', (tester) async {
+    testWidgets('announces only when casting starts or ends', (tester) async {
       final handle = tester.ensureSemantics();
       await pump(tester);
       bool live() => tester
@@ -189,7 +189,7 @@ void main() {
           .getSemanticsData()
           .flagsCollection
           .isLiveRegion;
-      // Idle (also after a failed connect) never announces.
+      // Idle never announces, and neither does a failed connect.
       expect(live(), isFalse);
       expect(
         tester.getSemantics(find.byType(CastButton)).label,
@@ -198,12 +198,89 @@ void main() {
       fake.forceSession(_session(CastStatus.connecting, device: living));
       await tester.pump();
       expect(live(), isFalse);
-      fake.forceSession(_session(CastStatus.casting, device: living));
-      await tester.pump();
-      expect(live(), isTrue);
       fake.forceSession(const CastSessionState.idle());
       await tester.pump();
       expect(live(), isFalse);
+      fake.forceSession(_session(CastStatus.connecting, device: living));
+      await tester.pump();
+      fake.forceSession(_session(CastStatus.casting, device: living));
+      await tester.pump();
+      expect(live(), isTrue);
+      // A reconnect in between stays quiet; the end is announced.
+      fake.forceSession(_session(CastStatus.reconnecting, device: living));
+      await tester.pump();
+      expect(live(), isFalse);
+      fake.forceSession(_session(CastStatus.casting, device: living));
+      await tester.pump();
+      fake.forceSession(_session(CastStatus.handingBack, device: living));
+      await tester.pump();
+      expect(live(), isFalse);
+      fake.forceSession(const CastSessionState.idle());
+      await tester.pump();
+      expect(live(), isTrue);
+      expect(
+        tester.getSemantics(find.byType(CastButton)).label,
+        'Cast to Device',
+      );
+      // The next attempt starts quiet again.
+      fake.forceSession(_session(CastStatus.connecting, device: living));
+      await tester.pump();
+      expect(live(), isFalse);
+      // Without a device name it never reads "Connecting to ".
+      fake.forceSession(_session(CastStatus.connecting));
+      await tester.pump();
+      expect(
+        tester.getSemantics(find.byType(CastButton)).label,
+        'Connecting...',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('announces the end of casting it was mounted into', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      final c = FakeCastController()
+        ..forceSession(_session(CastStatus.casting, device: living));
+      await pump(tester, controller: c);
+      bool live() => tester
+          .getSemantics(find.byType(CastButton))
+          .getSemanticsData()
+          .flagsCollection
+          .isLiveRegion;
+      expect(live(), isTrue);
+      fake.forceSession(const CastSessionState.idle());
+      await tester.pump();
+      expect(live(), isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('is a 48 dp target', (tester) async {
+      await pump(tester);
+      expect(
+        tester.getSize(find.byType(IconButton)),
+        greaterThanOrEqualTo(const Size(48, 48)),
+      );
+    });
+
+    testWidgets('reduce motion swaps the spinner for a still icon', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pump(tester);
+      fake.forceSession(_session(CastStatus.connecting, device: living));
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byTooltip('Connecting to Living Room TV'), findsOneWidget);
+      expect(
+        tester.getSemantics(find.byType(CastButton)).label,
+        'Connecting to Living Room TV',
+      );
       handle.dispose();
     });
   });
@@ -413,6 +490,70 @@ void main() {
         findsNothing,
       );
       expect(picker, findsOneWidget);
+    });
+
+    testWidgets('device rows are 48 dp targets and announce their state', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester);
+      await openPicker(tester);
+      fake.addDevice(living);
+      await tester.pump();
+      final row = find.byKey(const ValueKey('castDevice-tv'));
+      expect(tester.getSize(row).height, greaterThanOrEqualTo(48));
+      expect(tester.getSemantics(row).label, 'Living Room TV, UPnP');
+      fake.forceSession(_session(CastStatus.connecting, device: living));
+      await tester.pump();
+      expect(
+        tester.getSemantics(row).label,
+        'Living Room TV, UPnP, connecting',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('reduce motion keeps the connecting row still', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pump(tester);
+      await openPicker(tester);
+      fake.addDevice(living);
+      fake.forceSession(_session(CastStatus.connecting, device: living));
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('castDevice-tv')),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the Add spinner is labelled', (tester) async {
+      final gate = Completer<ManualDeviceResult>();
+      final scripted = _ScriptedFake()..manualGate = gate;
+      await pump(tester, controller: scripted);
+      await openPicker(tester);
+      await tester.tap(find.byKey(const ValueKey('castAddByAddress')));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('castAddressField')),
+        '10.0.0.9',
+      );
+      await tester.tap(find.byKey(const ValueKey('castAddAddress')));
+      await tester.pump();
+      final spinner = tester.widget<CircularProgressIndicator>(
+        find.descendant(
+          of: find.byKey(const ValueKey('castAddAddress')),
+          matching: find.byType(CircularProgressIndicator),
+        ),
+      );
+      expect(spinner.semanticsLabel, 'Add');
+      gate.complete(ManualDeviceResult.ok);
+      await settle(tester);
     });
 
     testWidgets('a failed connect leaves the picker open and idle', (

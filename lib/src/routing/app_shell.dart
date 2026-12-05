@@ -12,6 +12,7 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
+import 'package:navis/src/features/casting/presentation/cast_notices.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
@@ -138,6 +139,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _bottomNavLayoutActive = false;
   bool _compactWideLayoutActive = false;
   final AppNoticeController _appNoticeController = AppNoticeController();
+  String? _lastCastDeviceId;
   final Set<String> _queueCoverArtPrefetchedKeys = <String>{};
   final ListQueue<String> _queueCoverArtPrefetchedOrder = ListQueue<String>();
   final GlobalKey<_QueueOverlayState> _queueOverlayKey =
@@ -853,6 +855,24 @@ class _AppShellState extends ConsumerState<AppShell> {
         ref.read(instantMixProvider.notifier).clearError();
       }
     });
+
+    // The three cast events a person sees (flag off: no listener at all).
+    if (ref.watch(castingEnabledProvider)) {
+      ref.listen(castSessionProvider.select((s) => s.device?.id), (_, id) {
+        if (id != null) _lastCastDeviceId = id;
+      });
+      ref.listen(castNoticesProvider, (_, next) {
+        final notice = next.asData?.value;
+        if (!mounted || notice == null) return;
+        showCastNotice(
+          context: context,
+          ref: ref,
+          notices: _appNoticeController,
+          notice: notice,
+          lastDeviceId: _lastCastDeviceId,
+        );
+      });
+    }
 
     ref.listen<PersonalRadioState>(personalRadioProvider, (previous, next) {
       if (!mounted || !next.active || !(previous?.active ?? false)) return;

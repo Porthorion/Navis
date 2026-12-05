@@ -3440,5 +3440,12 @@
   "castVolumeSetOnDevice": "Volume is set on {device}",
   "@castVolumeSetOnDevice": {"placeholders": {"device": {"type": "String"}}},
   "castNotAvailableWhileCasting": "Not available while casting",
-  "castRadioUnavailable": "Radio can't be cast yet"
+  "castRadioUnavailable": "Radio can't be cast yet",
+  "castNoticeHandedBack": "Lost connection to {device}. Playback moved back to this device.",
+  "@castNoticeHandedBack": {"placeholders": {"device": {"type": "String"}}},
+  "castNoticeApiKeyRejected": "{server} no longer accepts the cast key.",
+  "@castNoticeApiKeyRejected": {"placeholders": {"server": {"type": "String"}}},
+  "castNoticeFix": "Fix",
+  "castNoticeDirectToken": "Casting with a password token, which is less secure. You can change this in device settings.",
+  "castServerFallback": "Your server"
 }

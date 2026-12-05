@@ -902,7 +902,10 @@ PopupMenuItem<_DesktopMiniPlayerAction> _miniPlayerMenuItem(
                     Text(
                       subtitle,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall,
+                      // Dim with the label when the entry is disabled.
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: enabled ? null : Theme.of(context).disabledColor,
+                      ),
                     ),
                   ],
                 ),
