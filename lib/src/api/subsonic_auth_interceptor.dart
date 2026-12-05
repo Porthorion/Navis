@@ -65,6 +65,18 @@ Map<String, String> buildSubsonicAuthQuery(
   return query;
 }
 
+/// OpenSubsonic API-key query: only `apiKey` and the protocol fields. Adding
+/// `u` next to it is error 43, so this never reuses [buildSubsonicAuthQuery].
+Map<String, String> buildSubsonicApiKeyQuery(
+  String apiKey,
+  String apiVersion,
+) => <String, String>{
+  'apiKey': apiKey,
+  'v': apiVersion,
+  'c': subsonicClientName,
+  'f': 'json',
+};
+
 /// Appends required Subsonic auth and protocol query parameters.
 class SubsonicAuthInterceptor extends Interceptor {
   new({required this.config, Uuid? uuid}) : _uuid = uuid ?? const Uuid();

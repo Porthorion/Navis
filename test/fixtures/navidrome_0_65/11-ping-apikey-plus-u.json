@@ -1,0 +1,1 @@
+{"subsonic-response":{"status":"failed","version":"1.16.1","type":"navidrome","serverVersion":"0.65.0 (b2debbb3)","openSubsonic":true,"error":{"code":43,"message":"Multiple conflicting authentication mechanisms provided"}}}

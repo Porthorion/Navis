@@ -191,6 +191,9 @@ class FakeCastController
       _keyStates[serverId] ?? CastApiKeyState.unsupported;
 
   @override
+  bool canCreateNavisKey(String serverId) => true;
+
+  @override
   Stream<CastApiKeyState> changesFor(String serverId) =>
       (_keyStreams[serverId] ??= StreamController<CastApiKeyState>.broadcast(
         sync: true,

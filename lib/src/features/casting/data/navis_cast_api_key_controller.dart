@@ -1,0 +1,279 @@
+import 'dart:async';
+import 'dart:math';
+
+import 'package:navis/src/api/models/server_capabilities.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_fingerprint.dart';
+import 'package:navis/src/features/casting/data/cast_api_key_store.dart';
+import 'package:navis/src/features/casting/data/navidrome_native_client.dart';
+import 'package:navis/src/features/casting/domain/cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/utils/app_logger.dart';
+
+/// Provisions, verifies and revokes the OpenSubsonic API key casting uses, for
+/// the active server account. Standalone: it needs no cast session.
+///
+/// Nothing runs at construction. The first [stateFor] or [changesFor] for a
+/// server loads its state in the background and emits it. The account password
+/// and the Navidrome JWT live in memory for one call and are never stored or
+/// logged; the key goes to secure storage only.
+class NavisCastApiKeyController implements CastApiKeyController {
+  new({
+    required this.readServer,
+    required this._store,
+    NavidromeNativeClient? client,
+    Random? random,
+  }) : _client = client ?? NavidromeNativeClient(),
+       _random = random ?? Random.secure();
+
+  /// The signed-in server with its password, or null.
+  final Future<ServerConfigModel?> Function() readServer;
+  final CastApiKeyStore _store;
+  final NavidromeNativeClient _client;
+  final Random _random;
+
+  final _states = <String, CastApiKeyState>{};
+  final _streams = <String, StreamController<CastApiKeyState>>{};
+  final _canCreate = <String, bool>{};
+  final _loading = <String>{};
+  final _tails = <String, Future<void>>{};
+  bool _disposed = false;
+
+  @override
+  CastApiKeyState stateFor(String serverId) {
+    _ensureLoaded(serverId);
+    return _states[serverId] ?? CastApiKeyState.unsupported;
+  }
+
+  @override
+  Stream<CastApiKeyState> changesFor(String serverId) {
+    _ensureLoaded(serverId);
+    return (_streams[serverId] ??= StreamController<CastApiKeyState>.broadcast(
+      sync: true,
+    )).stream;
+  }
+
+  @override
+  bool canCreateNavisKey(String serverId) {
+    _ensureLoaded(serverId);
+    return _canCreate[serverId] ?? false;
+  }
+
+  /// A renderer or the server refused the key (error 44): the stored entry
+  /// stays so a revoke can still delete its player.
+  void markRejected(String serverId) =>
+      _set(serverId, CastApiKeyState.rejected);
+
+  void _set(String serverId, CastApiKeyState state) {
+    if (_disposed || _states[serverId] == state) return;
+    _states[serverId] = state;
+    _streams[serverId]?.add(state);
+  }
+
+  void _ensureLoaded(String serverId) {
+    if (_disposed || _states.containsKey(serverId)) return;
+    if (_loading.add(serverId)) {
+      unawaited(
+        hydrate(serverId).whenComplete(() => _loading.remove(serverId)),
+      );
+    }
+  }
+
+  /// Loads [serverId]'s state from the capabilities and the stored key. A
+  /// failure, including unreadable secure storage, keeps the last state: it
+  /// never reads as "no key".
+  Future<void> hydrate(String serverId) async {
+    try {
+      final server = await _activeFor(serverId);
+      if (server == null) return;
+      if (!_supports(server)) {
+        return _set(serverId, CastApiKeyState.unsupported);
+      }
+      final entry = await _entryFor(serverId);
+      _set(
+        serverId,
+        entry == null
+            ? CastApiKeyState.pasteRequired
+            : CastApiKeyState.navisManaged,
+      );
+    } on Object catch (error) {
+      AppLogger.warning('Cast key state load failed: ${error.runtimeType}');
+    }
+  }
+
+  @override
+  Future<void> createNavisCastKey(
+    String serverId,
+  ) => _exclusive(serverId, () async {
+    final server = await _requireActive(serverId);
+    if (!_supports(server)) return _set(serverId, CastApiKeyState.unsupported);
+    if (_canCreate[serverId] != true) {
+      return _set(serverId, CastApiKeyState.pasteRequired);
+    }
+    final existing = await _entryFor(serverId);
+    final base = Uri.parse(server.url);
+    // Idempotent: a working key is kept without a login.
+    if (existing != null &&
+        await _client.verifyApiKey(base, existing.key) == ApiKeyCheck.ok) {
+      return _set(serverId, CastApiKeyState.navisManaged);
+    }
+    final installId = existing?.installId ?? _installId();
+    final apiKey = _newKey();
+    try {
+      final jwt = await _client.login(base, server.username, server.password);
+      final stale = existing?.playerId;
+      if (stale != null) await _deleteQuietly(base, jwt, stale);
+      final playerId = await _client.createPlayer(
+        base,
+        jwt,
+        name: 'Navis cast $installId',
+        apiKey: apiKey,
+      );
+      if (await _client.verifyApiKey(base, apiKey) != ApiKeyCheck.ok) {
+        await _deleteQuietly(base, jwt, playerId);
+        return _set(serverId, CastApiKeyState.pasteRequired);
+      }
+      try {
+        await _store.write(
+          serverId,
+          CastApiKeyEntry(
+            key: apiKey,
+            playerId: playerId,
+            installId: installId,
+          ),
+        );
+      } on Object {
+        // No stored key means no way to use or revoke the player later.
+        await _deleteQuietly(base, jwt, playerId);
+        rethrow;
+      }
+      _set(serverId, CastApiKeyState.navisManaged);
+    } on CastApiKeyException catch (error) {
+      final status = error.status;
+      final fallBack =
+          error.isInsecureHost ||
+          status == 401 ||
+          status == 403 ||
+          status == 404 ||
+          (status != null && status >= 300 && status < 400);
+      if (!fallBack) rethrow;
+      _set(serverId, CastApiKeyState.pasteRequired);
+    }
+  });
+
+  @override
+  Future<void> pasteKey(String serverId, String key) =>
+      _exclusive(serverId, () async {
+        final server = await _requireActive(serverId);
+        final trimmed = key.trim();
+        if (trimmed.isEmpty) throw ArgumentError.value('redacted', 'key');
+        final existing = await _entryFor(serverId);
+        switch (await _client.verifyApiKey(Uri.parse(server.url), trimmed)) {
+          case ApiKeyCheck.ok:
+            // No player id: Navis did not create this key, so never revokes it.
+            await _store.write(
+              serverId,
+              CastApiKeyEntry(
+                key: trimmed,
+                installId: existing?.installId ?? _installId(),
+              ),
+            );
+            _set(serverId, CastApiKeyState.navisManaged);
+          case ApiKeyCheck.rejected:
+            markRejected(serverId);
+          case ApiKeyCheck.unreachable:
+            throw const CastApiKeyException('unreachable');
+        }
+      });
+
+  /// Deletes the server-side player of a Navis-created key (best effort, so an
+  /// offline revoke still works), then the local key. A pasted key is only
+  /// forgotten locally.
+  @override
+  Future<void> revokeKey(String serverId) => _exclusive(serverId, () async {
+    final server = await _activeFor(serverId);
+    final entry = await _store.read(
+      serverId,
+    ); // unreadable: stop, change nothing
+    final playerId = entry?.playerId;
+    if (server != null && entry != null && playerId != null) {
+      try {
+        final base = Uri.parse(server.url);
+        final jwt = await _client.login(base, server.username, server.password);
+        await _client.deletePlayer(base, jwt, playerId);
+      } on Object catch (error) {
+        AppLogger.warning(
+          'Cast key server revoke failed: ${error.runtimeType}',
+        );
+      }
+    }
+    await _store.delete(serverId);
+    _set(
+      serverId,
+      server != null && _supports(server)
+          ? CastApiKeyState.pasteRequired
+          : CastApiKeyState.unsupported,
+    );
+  });
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final stream in _streams.values) {
+      unawaited(stream.close());
+    }
+  }
+
+  bool _supports(ServerConfigModel server) =>
+      ServerCapabilities.supportsApiKeyAuthenticationIn(
+        server.capabilitiesJson,
+      );
+
+  Future<ServerConfigModel?> _activeFor(String serverId) async {
+    final server = await readServer();
+    if (server == null ||
+        integrationAccountScopeFor(server.url, server.username) != serverId) {
+      return null;
+    }
+    // Navidrome's native player API is what creating a key needs; other
+    // key-capable servers take a pasted key only.
+    _canCreate[serverId] =
+        _supports(server) &&
+        storedServerFingerprint(server.capabilitiesJson)?.type == 'navidrome';
+    return server;
+  }
+
+  Future<ServerConfigModel> _requireActive(String serverId) async =>
+      await _activeFor(serverId) ??
+      (throw StateError('No signed-in server for this cast key.'));
+
+  Future<CastApiKeyEntry?> _entryFor(String serverId) => _store.read(serverId);
+
+  Future<void> _deleteQuietly(Uri base, String jwt, String playerId) async {
+    try {
+      await _client.deletePlayer(base, jwt, playerId);
+    } on Object catch (error) {
+      AppLogger.warning('Cast player cleanup failed: ${error.runtimeType}');
+    }
+  }
+
+  /// Runs [action] after the earlier action for [serverId], so a sign-out
+  /// revoke never races a create.
+  Future<void> _exclusive(String serverId, Future<void> Function() action) {
+    final run = (_tails[serverId] ?? Future<void>.value()).then(
+      (_) => action(),
+    );
+    _tails[serverId] = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
+  String _installId() =>
+      _random.nextInt(1 << 32).toRadixString(16).padLeft(8, '0');
+
+  /// `nds_` plus 22 base62 characters, the format Navidrome validates.
+  String _newKey() {
+    const alphabet =
+        '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    return 'nds_${List.generate(22, (_) => alphabet[_random.nextInt(62)]).join()}';
+  }
+}

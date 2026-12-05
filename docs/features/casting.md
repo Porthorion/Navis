@@ -12,11 +12,13 @@ UI talks only to the providers in `lib/src/features/casting/casting_providers.da
 `castDiscoveryProvider`, `castNoticesProvider`, `castDeviceSettingsStoreProvider`
 and `castApiKeyControllerProvider`. The types live in `domain/cast_models.dart`
 and the interfaces in `domain/cast_controller.dart`. Until the real UPnP/Cast
-implementations land, every provider defaults to the in-memory
-`FakeCastController` (`data/fake_cast_controller.dart`), which tests script
-directly. A real implementation must override `castControllerProvider`,
-`castDeviceSettingsStoreProvider` and `castApiKeyControllerProvider` together;
-the last two otherwise keep pointing at the fake. The only user-visible events are the three `CastNotice` types.
+implementations land, the cast controller and the settings store default to the
+in-memory `FakeCastController` (`data/fake_cast_controller.dart`), which tests
+script directly; a real implementation overrides `castControllerProvider` and
+`castDeviceSettingsStoreProvider` together. `castApiKeyControllerProvider` is
+not part of that pair: its default is the standalone `NavisCastApiKeyController`
+(keys follow the signed-in account and work in settings with no cast session).
+The only user-visible events are the three `CastNotice` types.
 
 ## Casting state on player surfaces
 
@@ -47,3 +49,52 @@ level for all of them and resets when casting ends or the device changes.
 On the phone info chip, tapping cycles pages and holding "Playing on {device}"
 opens the picker; when casting starts the chip jumps to that page. In the wide
 grid a click or hold on the cell opens the picker.
+
+## API keys
+
+Direct-mode URLs and the proxy's upstream fetches prefer an OpenSubsonic API
+key over the account password (`buildSubsonicApiKeyQuery` emits only `apiKey`,
+`v`, `c`, `f`; `SubsonicAuthType` and `connectionIdentity` are unchanged).
+`CastApiKeyState` per server account:
+
+- `unsupported`: the stored capabilities lack `apiKeyAuthentication` (Navidrome
+  0.65+ has it).
+- `pasteRequired`: supported, no key stored for this server URL and account.
+  `canCreateNavisKey(serverId)` (sync, from the loaded capabilities) is true
+  only for Navidrome with the extension; other key servers take a paste only.
+- `navisManaged`: a key is stored and verified (created by Navis, or pasted).
+- `rejected`: the server answered error 44 (`markRejected`); the entry stays so
+  a revoke can still delete its player.
+
+The controller does nothing until a state is read (no startup I/O); the first
+`stateFor`/`changesFor` loads the state and emits it.
+
+**Create (Navidrome).** `createNavisCastKey` keeps a stored key that still
+verifies (no login). Otherwise it logs in with the account password
+(`POST /auth/login`, JWT in memory for that one call), deletes only the stored
+player id, creates the player `Navis cast <installId>` (`POST /api/player`, a
+`Random.secure` `nds_` + 22 base62 key, auth header `X-ND-Authorization`),
+verifies with a bare `ping.view?apiKey=` and stores
+`{key, playerId, installId}` in secure storage under
+`navis.cast.api_key.<serverId>`, where `serverId` is `integrationAccountScopeFor(url, username)` (the
+value of `integrationAccountScopeProvider`), so another URL or account never
+finds the key. The install id is random per entry, so devices
+on one account never replace each other's players. Login 401/403/404, a
+redirect or a plain-http host that is not private fall back to `pasteRequired`.
+
+**Paste.** The key is verified first: ok is stored with no player id, 44 gives
+`rejected`, unreachable throws. A pasted key reports `navisManaged`.
+
+**Revoke.** `DELETE /api/player/{id}` (best effort, so an offline revoke still
+works), then the local key is deleted. A pasted key is only forgotten locally.
+Sign-out revokes before the password is cleared (`revoke cast API key`, 10 s)
+and deletes every stored cast key inside the `finally`, beside "clear
+authentication", so a timeout or an earlier failure cannot leave one behind.
+
+**Security.** The password and JWT exist only inside one call and are never
+logged or stored; exceptions carry a reason and status, never a URI. Plain-http
+logins check the connected socket's remote address (loopback, RFC 1918,
+link-local, IPv6 ULA, 100.64/10) before any byte is written, ignore proxies and
+never follow redirects. All native-client requests use `createNavisHttpClient`
+(app User-Agent). A secure-storage read failure throws `CredentialReadException`
+and never reads as "no key"; clone runs keep keys in memory only.

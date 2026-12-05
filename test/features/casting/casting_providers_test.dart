@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 
 void main() {
@@ -59,18 +60,21 @@ void main() {
     expect(fake.disposed, isTrue);
   });
 
-  test('settings store and api key providers default to the fake', () {
-    final container = ProviderContainer();
-    addTearDown(container.dispose);
-    expect(
-      container.read(castDeviceSettingsStoreProvider),
-      same(container.read(castControllerProvider)),
-    );
-    expect(
-      container.read(castApiKeyControllerProvider).stateFor('s'),
-      CastApiKeyState.unsupported,
-    );
-  });
+  test(
+    'the settings store defaults to the fake; the key controller is standalone',
+    () {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      expect(
+        container.read(castDeviceSettingsStoreProvider),
+        same(container.read(castControllerProvider)),
+      );
+      expect(
+        container.read(castApiKeyControllerProvider),
+        isA<NavisCastApiKeyController>(),
+      );
+    },
+  );
 
   test('an overridden controller drives the session provider', () async {
     final real = FakeCastController();
