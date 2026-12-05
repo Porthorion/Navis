@@ -1,0 +1,71 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+
+void main() {
+  test('castingEnabledProvider defaults to false', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(container.read(castingEnabledProvider), isFalse);
+  });
+
+  test(
+    'castSessionProvider reflects controller changes synchronously',
+    () async {
+      final container = ProviderContainer();
+      addTearDown(container.dispose);
+      final fake = container.read(castControllerProvider) as FakeCastController;
+      container.listen(castSessionProvider, (_, _) {});
+      expect(container.read(castSessionProvider).status, CastStatus.idle);
+      await fake.setVolume(0.3);
+      expect(container.read(castSessionProvider).volume, 0.3);
+    },
+  );
+
+  test('castDiscoveryProvider reflects controller changes synchronously', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final fake = container.read(castControllerProvider) as FakeCastController;
+    container.listen(castDiscoveryProvider, (_, _) {});
+    fake.addDevice(
+      CastDevice(
+        id: 'a',
+        name: 'A',
+        kind: CastDeviceKind.cast,
+        lastSeen: DateTime(2026),
+      ),
+    );
+    expect(container.read(castDiscoveryProvider).devices.single.id, 'a');
+  });
+
+  test('castNoticesProvider streams notices', () async {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    final fake = container.read(castControllerProvider) as FakeCastController;
+    final seen = <AsyncValue<CastNotice>>[];
+    container.listen(castNoticesProvider, (_, next) => seen.add(next));
+    fake.emitNotice(const FirstDirectTokenCast());
+    await Future<void>.delayed(Duration.zero);
+    expect(seen.last.value, isA<FirstDirectTokenCast>());
+  });
+
+  test('the controller is disposed with the container', () {
+    final container = ProviderContainer();
+    final fake = container.read(castControllerProvider) as FakeCastController;
+    expect(fake.disposed, isFalse);
+    container.dispose();
+    expect(fake.disposed, isTrue);
+  });
+
+  test('settings store and api key providers default to the fake', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(container.read(castDeviceSettingsStoreProvider), isNotNull);
+    expect(
+      container.read(castApiKeyControllerProvider).stateFor('s'),
+      CastApiKeyState.unsupported,
+    );
+  });
+}
