@@ -163,6 +163,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                 final controlRailMaxWidth = math
                     .min(760, math.max(280, maxWidth * 0.58))
                     .toDouble();
+                final castingEnabled = ref.watch(castingEnabledProvider);
                 final actionRegionWidth = (maxWidth * 0.20).clamp(228.0, 264.0);
                 final useCompactVolume = maxWidth < 1008;
                 // Keep transport sizes stable when text increases bar height.
@@ -171,7 +172,10 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                     ? DesktopPlaybackProgress.shortTransportExtent
                     : 44.0;
                 // Action buttons share the transport height in the short band.
-                final actionButtonExtent = shortBar
+                // Below 760 px the sixth (cast) button shrinks every action
+                // button to the short extent instead of widening the region.
+                final castTight = castingEnabled && maxWidth < 760;
+                final actionButtonExtent = shortBar || castTight
                     ? DesktopPlaybackProgress.shortTransportExtent
                     : 44.0;
                 const controlIconSize = 20.0;
@@ -979,7 +983,12 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         ),
                       ),
                       SizedBox(
-                        width: actionRegionWidth,
+                        // One more button fits when the cast button is shown.
+                        width:
+                            actionRegionWidth +
+                            (castingEnabled && !castTight
+                                ? actionButtonExtent
+                                : 0),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           crossAxisAlignment: CrossAxisAlignment.end,
@@ -989,6 +998,22 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                               child: Row(
                                 mainAxisAlignment: MainAxisAlignment.end,
                                 children: <Widget>[
+                                  if (castingEnabled)
+                                    CastButton(
+                                      builder:
+                                          (
+                                            context, {
+                                            required tooltip,
+                                            required icon,
+                                            required onPressed,
+                                          }) => persistentActionButton(
+                                            keyName: 'desktopPlayerCastButton',
+                                            tooltip: tooltip,
+                                            icon: Icons.cast,
+                                            decorateIcon: (_) => icon,
+                                            onPressed: onPressed,
+                                          ),
+                                    ),
                                   persistentActionButton(
                                     keyName: 'desktopPlayerFavoriteButton',
                                     semanticsEnabled: !_isRemoteSong(

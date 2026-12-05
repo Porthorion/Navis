@@ -24,6 +24,7 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
@@ -1445,6 +1446,68 @@ void main() {
     expect(find.byKey(const ValueKey('desktopPlayerBar')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  for (final enabled in <bool>[false, true]) {
+    testWidgets('desktop player bar ${enabled ? 'shows' : 'hides'} the cast '
+        'button when casting is ${enabled ? 'on' : 'off'}', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 600);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: [
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          castingEnabledProvider.overrideWithValue(enabled),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('desktopPlayerCastButton')),
+        enabled ? findsOneWidget : findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final (width, height) in <(int, int)>[
+    (700, 600),
+    (700, 420),
+    (760, 600),
+    (759, 600),
+  ]) {
+    testWidgets('desktop player bar with casting on fits at ${width}x$height', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = Size(width.toDouble(), height.toDouble());
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: [
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          castingEnabledProvider.overrideWithValue(true),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('desktopPlayerCastButton')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('800x600 Desktop View keeps an operable empty player bar', (
     tester,

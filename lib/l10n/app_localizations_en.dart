@@ -7237,4 +7237,93 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nowPlayingHoldForSpeedPitch => 'Hold for Speed & Pitch';
+
+  @override
+  String get castButtonTooltip => 'Cast to Device';
+
+  @override
+  String get castPickerTitle => 'Cast to Device';
+
+  @override
+  String castConnectingTo(String device) {
+    return 'Connecting to $device';
+  }
+
+  @override
+  String castCastingTo(String device) {
+    return 'Casting to $device';
+  }
+
+  @override
+  String castPlayingOn(String device) {
+    return 'Playing on $device';
+  }
+
+  @override
+  String get castVolume => 'Volume';
+
+  @override
+  String get castStopCasting => 'Stop Casting';
+
+  @override
+  String get castLookingForDevices => 'Looking for devices on your network…';
+
+  @override
+  String get castNoDevicesFound => 'No devices found';
+
+  @override
+  String get castNoDevicesHint =>
+      'Make sure the TV or speaker is on and on the same Wi-Fi.';
+
+  @override
+  String get castSearchAgain => 'Search Again';
+
+  @override
+  String get castBlockNoWifi => 'Connect to Wi-Fi to find devices.';
+
+  @override
+  String get castBlockLocalNetworkDenied =>
+      'Allow local network access for Navis in Settings to find devices.';
+
+  @override
+  String get castBlockMulticastUnavailable =>
+      'This network hides devices. Add one by address instead.';
+
+  @override
+  String get castAddByAddress => 'Add by Address';
+
+  @override
+  String get castAddressHint => '192.168.1.20';
+
+  @override
+  String get castAddAddress => 'Add';
+
+  @override
+  String get castAddressInvalid => 'Enter an address like 192.168.1.20.';
+
+  @override
+  String get castAddressUnreachable => 'No device answered at that address.';
+
+  @override
+  String get castAddressNotRenderer =>
+      'That device can\'t play music from Navis.';
+
+  @override
+  String get castDeviceAddedManually => 'Added manually';
+
+  @override
+  String get castDeviceKindUpnp => 'UPnP';
+
+  @override
+  String get castDeviceKindCast => 'Google Cast';
+
+  @override
+  String castDeviceRowLabel(String name, String kind) {
+    return '$name, $kind';
+  }
+
+  @override
+  String castDeviceRowConnectingLabel(String name, String kind) {
+    return '$name, $kind, connecting';
+  }
 }

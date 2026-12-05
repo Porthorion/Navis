@@ -87,43 +87,7 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "CastDiscoveryBlock.localNetworkDenied",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "CastDiscoveryBlock.multicastUnavailable",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "CastDiscoveryBlock.noWifi",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "CastStatus.reconnecting",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
       "name": "CastStreamMode.directApiKey",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "ManualDeviceResult.invalidAddress",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/cast_models.dart",
-      "name": "ManualDeviceResult.notARenderer",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
     },
     {
@@ -141,25 +105,7 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/casting_providers.dart",
-      "name": "castDiscoveryProvider",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/casting_providers.dart",
       "name": "castNoticesProvider",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/casting_providers.dart",
-      "name": "castSessionProvider",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/casting_providers.dart",
-      "name": "castingEnabledProvider",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
     },
     {
