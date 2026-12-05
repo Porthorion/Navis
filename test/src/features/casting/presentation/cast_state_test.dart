@@ -41,11 +41,12 @@ CastSessionState _casting({
   CastStatus status = CastStatus.casting,
   double volume = 0.4,
   String deviceId = 'tv',
+  String deviceName = 'Living Room TV',
 }) => CastSessionState(
   status: status,
   device: CastDevice(
     id: deviceId,
-    name: 'Living Room TV',
+    name: deviceName,
     kind: CastDeviceKind.upnp,
     lastSeen: DateTime(2026),
   ),
@@ -632,6 +633,46 @@ void main() {
       fake.forceSession(_casting());
       await tester.pumpAndSettle();
       expect(find.text('Playing on Living Room TV'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone chip: a device switch lands on the new cast page, not '
+        'a stale index', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      await pumpPhone(tester, fake);
+      // Page away from the first page, then start casting.
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      fake.forceSession(_casting());
+      await tester.pumpAndSettle();
+      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      fake.forceSession(
+        _casting(deviceId: 'kitchen', deviceName: 'Kitchen Speaker'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Playing on Kitchen Speaker'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone chip: when casting ends it shows the first page, not '
+        'a neighbour', (tester) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      await pumpPhone(tester, fake);
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      await tester.tap(chip);
+      await tester.pumpAndSettle();
+      fake.forceSession(_casting());
+      await tester.pumpAndSettle();
+      fake.forceSession(const CastSessionState.idle());
+      await tester.pumpAndSettle();
+      expect(find.text('Playing on Living Room TV'), findsNothing);
+      expect(
+        find.descendant(of: chip, matching: find.byIcon(Icons.info_outline)),
+        findsOneWidget,
+      );
     }, skip: !sqliteAvailable);
 
     testWidgets('wide grid: clicking the cast cell opens the picker', (

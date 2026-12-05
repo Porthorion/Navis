@@ -65,6 +65,21 @@ class _ScriptedFake extends FakeCastController {
   }
 }
 
+/// Answers [setVolume] after a delay, like a receiver confirming over the
+/// network, and counts the calls.
+class _SlowVolumeFake extends FakeCastController {
+  new();
+
+  final sent = <double>[];
+
+  @override
+  Future<void> setVolume(double volume) async {
+    sent.add(volume);
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await super.setVolume(volume);
+  }
+}
+
 /// The scanning bar and spinners animate forever, so never `pumpAndSettle`.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
@@ -605,6 +620,32 @@ void main() {
       await settle(tester);
       expect(fake.session.status, CastStatus.idle);
       expect(picker, findsNothing);
+    });
+
+    testWidgets('a dragged volume holds until the receiver answers and is sent '
+        'once on release', (tester) async {
+      final slow = _SlowVolumeFake();
+      await pump(tester, controller: slow);
+      slow.forceSession(_session(CastStatus.casting, device: living));
+      await tester.pump();
+      await openPicker(tester);
+      final slider = find.byKey(const ValueKey('castVolumeSlider'));
+      double thumb() => tester.widget<Slider>(slider).value;
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      final dragged = thumb();
+      expect(dragged, greaterThan(0.5));
+      // Mid-drag nothing is sent yet, and the thumb follows the finger.
+      expect(slow.sent, isEmpty);
+      await gesture.up();
+      await tester.pump(const Duration(milliseconds: 50));
+      // Released before the receiver answered: the thumb stays put.
+      expect(slow.sent, hasLength(1));
+      expect(thumb(), dragged);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(slow.session.volume, closeTo(dragged, 0.001));
+      expect(thumb(), closeTo(dragged, 0.001));
     });
 
     testWidgets('no volume slider when the receiver has no volume', (

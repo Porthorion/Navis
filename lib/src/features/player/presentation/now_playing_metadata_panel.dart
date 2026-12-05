@@ -339,6 +339,10 @@ class _NowPlayingInfoPanelState extends ConsumerState<_NowPlayingInfoPanel> {
     ref.listen(castActiveDeviceNameProvider, (previous, next) {
       if (previous == null && next != null) {
         _pageLabel = l10n.castPlayingOn(next);
+        // The cast page is always first; keep the index on it, so a device
+        // switch or the end of casting falls back to a valid page, not a
+        // neighbour of the old index.
+        _pageIndex = 0;
         _showInlineRatingEditor = false;
       }
     });
