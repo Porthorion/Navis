@@ -43,6 +43,7 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
@@ -3327,13 +3328,17 @@ def case_dead_source_hold(run: Run, env, kbps=1000, window_s=90.0):
 
 
 def case_dead_start(run: Run, env):
-    """Item 3: the origin sends headers but no body bytes from the start; the load must still fail over at about
-    the old 12 s deadline (not the 45 s progress cap). Records when the first recovery/navigation/failure shows."""
+    """Item 3: a dead start recovers at the old ~12 s deadline (not the 45 s progress cap), despite the
+    documented tap retry dropping the queue POST."""
     ids = env.backend.fresh_album()
     run.songs = [{'id': i} for i in ids]
     env.proxy.stall(55.0)
     t0 = run.now()
-    rec = start_queue(run, ids)
+    start_error = None
+    try:
+        start_queue(run, ids)
+    except HTTPError as error:  # the retry's second 12 s drop: documented 500 on the control call
+        start_error = {'status': error.code, 'afterS': round(run.now() - t0, 1)}
     first_event = None
     deadline = time.monotonic() + 50
     while time.monotonic() < deadline and first_event is None:
@@ -3351,11 +3356,20 @@ def case_dead_start(run: Run, env):
     if first_event is not None:
         t_ev = first_event['rel'] if 'rel' in first_event else None
     # trace 'rel' is host-wall relative to run start; harness t0 is when the case began
-    run.metrics['deadStart'] = {'startAtS': t0, 'firstEventKind': first_event and first_event['kind'],
+    run.metrics['deadStart'] = {'startAtS': t0, 'startError': start_error,
+                                'firstEventKind': first_event and first_event['kind'],
                                 'firstEventAtS': t_ev, 'afterS': None if t_ev is None else round(t_ev - t0, 1),
                                 'decision': first_event and first_event.get('decision'), 'reason': first_event and first_event.get('reason')}
     run.metrics['deadStartTrace'] = [f"{e['rel']:+.1f}s {e['kind']} " + ' '.join(f'{k}={e[k]}' for k in ('decision', 'reason', 'processingState', 'stage', 'phase', 'songId', 'errorCode', 'operation') if e.get(k) is not None)
                                      for e in run.trace if e['kind'] != 'bufferState'][:30]
+
+    def check_dead_start():
+        info = run.metrics['deadStart']
+        if info['afterS'] is None or not 9.0 <= info['afterS'] <= 16.0:
+            return [violation('deadStartLate', run.now(),
+                              f"first event {info['firstEventKind']} after {info['afterS']}s; expected the ~12 s deadline", run)]
+        return []
+    run.checks.append(check_dead_start)
     run.observe(3.0)
 
 
