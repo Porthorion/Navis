@@ -1,4 +1,5 @@
 import 'package:navis/src/features/cache/data/rolling_cache_sidecar_downloader.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 
 import 'dart:math';
 
@@ -715,6 +716,12 @@ class BridgeSidecar extends RollingCacheSidecarDownloader {
 }
 
 class ControllableAudioPlayer extends Fake implements NavisPlayer {
+  @override
+  CastCapabilities get capabilities => const CastCapabilities.local();
+
+  @override
+  bool get isRemote => false;
+
   final StreamController<int?> indexEvents = StreamController<int?>.broadcast();
   final playbackEvents = StreamController<PlaybackEvent>.broadcast();
   final discontinuityEvents =

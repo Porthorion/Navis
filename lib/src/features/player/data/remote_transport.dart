@@ -1,0 +1,109 @@
+import 'package:flutter/foundation.dart' show immutable;
+import 'package:just_audio/just_audio.dart' show AudioSource;
+
+/// What a renderer needs to fetch and play one queue source.
+@immutable
+class RemoteMedia {
+  const new({
+    required this.url,
+    required this.mime,
+    this.duration,
+    this.ranged = true,
+  });
+
+  final Uri url;
+  final String mime;
+  final Duration? duration;
+
+  /// Whether the renderer can seek in [url] (HTTP range or a known length).
+  /// A transcoded stream is not ranged, so seeking it is refused.
+  final bool ranged;
+}
+
+/// Maps a queue source to what the renderer is given: a proxy URL (B6b) or a
+/// direct URL (B7a). Pure and synchronous; it throws when a source cannot be
+/// played remotely.
+typedef RemoteSourceMapper = RemoteMedia Function(AudioSource source);
+
+/// One queue occurrence handed to the renderer. [token] is unique per
+/// occurrence (loop-one gives each repeat its own), so a report from the
+/// renderer names exactly which entry it advanced to.
+@immutable
+class RemoteEntry {
+  const new({required this.token, required this.source, required this.media});
+
+  final int token;
+  final AudioSource source;
+  final RemoteMedia media;
+}
+
+enum RemotePlayState { playing, paused, transitioning, stopped }
+
+/// What the renderer reports (already reduced by the transport).
+sealed class RemoteTransportEvent {
+  const new();
+}
+
+/// The renderer moved on to the entry it was given as `next`.
+class RemoteAdvanced extends RemoteTransportEvent {
+  const new(this.token);
+
+  final int token;
+}
+
+class RemoteStateChanged extends RemoteTransportEvent {
+  const new(this.state);
+
+  final RemotePlayState state;
+}
+
+class RemotePositionChanged extends RemoteTransportEvent {
+  const new(this.position);
+
+  final Duration position;
+}
+
+/// The last entry finished with nothing queued after it.
+class RemoteEnded extends RemoteTransportEvent {
+  const new();
+}
+
+/// The renderer cannot continue; the controller hands playback back.
+class RemoteFailed extends RemoteTransportEvent {
+  const new();
+}
+
+/// Something else took the renderer over (foreign URI, unrequested stop).
+class RemoteExternalTakeover extends RemoteTransportEvent {
+  const new();
+}
+
+/// The wire to one renderer. UPnP implements it in B6b; Cast in phase 4.
+/// `RemoteNavisPlayer` calls it on one serial lane with a time cap per call;
+/// failures also surface as [RemoteFailed] events. A call that hit the cap is
+/// abandoned, not cancelled, so the next call can start while it is still in
+/// flight: implementations must tolerate overlapping calls.
+abstract interface class RemoteTransport {
+  /// A broadcast stream of what the renderer reports.
+  Stream<RemoteTransportEvent> get events;
+
+  Future<void> load(
+    RemoteEntry current,
+    RemoteEntry? next, {
+    Duration position = Duration.zero,
+    bool play = true,
+  });
+
+  /// Replaces what plays after the current entry (null clears it).
+  Future<void> setNext(RemoteEntry? next);
+
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+  Future<void> stop();
+
+  /// The renderer's own volume, 0..1. Only the cast controller calls this.
+  Future<void> setVolume(double volume);
+
+  Future<void> dispose();
+}

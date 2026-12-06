@@ -43,11 +43,13 @@ UriAudioSource _song(String name) =>
 /// backend events and is null where an implementation has no scriptable
 /// backend (its scripted cases are then skipped with a reason).
 /// [cannotHonour] maps an idle-case name to why this implementation cannot
-/// honour it; that case is skipped with the reason, never faked.
+/// honour it; that case is skipped with the reason, never faked. [remote]
+/// enables the cases only a Dart-side window can run.
 void navisPlayerContract(
   NavisPlayer Function() create, {
   NavisPlayerScript Function()? script,
   Map<String, String> cannotHonour = const {},
+  bool remote = false,
 }) {
   late NavisPlayer player;
   setUp(() => player = create());
@@ -237,11 +239,40 @@ void navisPlayerContract(
     test(
       'currentIndex after insert/remove/move before, at and after the current '
       'item',
-      () {},
-      skip:
-          'local indices are shifted by the native backend (ExoPlayer/AVPlayer/'
-          'libmpv); there is no headless backend to assert it on, so only a '
-          'remote player (which emulates the window in Dart) can run it',
+      skip: remote
+          ? null
+          : 'local indices are shifted by the native backend (ExoPlayer/'
+                'AVPlayer/libmpv); there is no headless backend to assert it '
+                'on, so only a remote player (which emulates the window in '
+                'Dart) can run it',
+      () async {
+        final s = [for (final n in 'abcde'.split('')) _song(n)];
+        await player.setAudioSources(s, initialIndex: 2);
+        expect(player.currentIndex, 2);
+        Object current() => player.audioSources[player.currentIndex!];
+        await player.insertAudioSources(0, [_song('x')]); // before
+        expect(player.currentIndex, 3);
+        await player.insertAudioSources(4, [_song('y')]); // after
+        expect(player.currentIndex, 3);
+        await player.insertAudioSources(3, [_song('z')]); // at: current shifts
+        expect(player.currentIndex, 4);
+        expect(identical(current(), s[2]), isTrue);
+        await player.removeAudioSourceAt(0); // before
+        expect(player.currentIndex, 3);
+        await player.removeAudioSourceAt(5); // after
+        expect(player.currentIndex, 3);
+        expect(identical(current(), s[2]), isTrue);
+        await player.moveAudioSource(3, 0); // the current item follows
+        expect(player.currentIndex, 0);
+        await player.moveAudioSource(2, 0); // from after to before
+        expect(player.currentIndex, 1);
+        await player.moveAudioSource(0, 3); // from before to after
+        expect(player.currentIndex, 0);
+        expect(identical(current(), s[2]), isTrue);
+        await player.removeAudioSourceRange(0, 1); // the current item itself
+        expect(player.currentIndex, 0);
+        expect(identical(current(), s[2]), isFalse);
+      },
     );
   });
 }
