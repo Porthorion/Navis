@@ -278,7 +278,12 @@ void main() {
     test('STOPPED at 0:00:00 then PLAYING within the grace: no takeover', () {
       playingAt(60);
       expect(
-        feed(61, state: TransportState.stopped, track: uri('a.flac'), position: 0),
+        feed(
+          61,
+          state: TransportState.stopped,
+          track: uri('a.flac'),
+          position: 0,
+        ),
         isEmpty,
       );
       expect(feed(63, state: TransportState.stopped, position: 0), isEmpty);
@@ -407,10 +412,9 @@ void main() {
     test('STOPPED at the end with a next queued and the URI unchanged: '
         'ignoredNext once', () {
       playingAt(179);
-      expect(
-        feed(180, state: TransportState.stopped, track: uri('a.flac')),
-        ['ignoredNext'],
-      );
+      expect(feed(180, state: TransportState.stopped, track: uri('a.flac')), [
+        'ignoredNext',
+      ]);
       expect(
         feed(181, state: TransportState.stopped, track: uri('a.flac')),
         isEmpty,
@@ -476,15 +480,14 @@ void main() {
 
     test('NextURI empty on a readback within the last seconds is left to the '
         'STOPPED-at-end rule', () {
-      playingAt(177);
+      playingAt(178);
       expect(
-        feed(178, track: uri('a.flac'), next: '', readback: true),
+        feed(179, track: uri('a.flac'), next: '', readback: true),
         isEmpty,
       );
-      expect(
-        feed(180, state: TransportState.stopped, track: uri('a.flac')),
-        ['ignoredNext'],
-      );
+      expect(feed(180, state: TransportState.stopped, track: uri('a.flac')), [
+        'ignoredNext',
+      ]);
     });
 
     test('a new-SID snapshot mid-track: no event', () {
