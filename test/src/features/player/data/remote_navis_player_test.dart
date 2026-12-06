@@ -382,6 +382,7 @@ void main() {
       transport.emit(const RemotePositionChanged(Duration(seconds: 178)));
       await Future<void>.delayed(_tick);
       expect(player.position, Duration.zero);
+      expect(player.processingState, ProcessingState.ready);
       clock = clock.add(const Duration(seconds: 2));
       transport.emit(const RemotePositionChanged(Duration(seconds: 2)));
       await Future<void>.delayed(_tick);

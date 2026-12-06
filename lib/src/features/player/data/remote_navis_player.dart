@@ -686,8 +686,9 @@ class RemoteNavisPlayer implements NavisPlayer {
     _next = null;
     _refreshNext();
     _anchor(Duration.zero);
+    // The renderer is already playing the next track: no buffering flicker on
+    // a gapless change, only the stale-report window.
     _state = ProcessingState.ready;
-    _startBuffering();
     _commandAt = _now();
     _emit(reason: PositionDiscontinuityReason.autoAdvance);
     final following = _next;
