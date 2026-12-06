@@ -89,48 +89,6 @@
       "path": "lib/src/features/casting/data/fake_cast_controller.dart",
       "name": "FakeCastController.removeDevice",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaServer",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaServer.openSession",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaSession.ended",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaSession.registerArt",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaSession.registerFile",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaSession.registerSource",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaSession.registerUpstream",
-      "reason": "deliberate: casting phase 2 LAN media server (#2) behind NAVIS_CASTING; wired into casting_providers by the session-lifecycle brief of the same phase"
     }
   ],
   "dependencyUses": [
