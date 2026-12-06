@@ -208,8 +208,8 @@ Future<InternetAddress> castRoutedAddress(
   if (candidates.isEmpty) {
     throw const CastServerException(CastServerFailure.publicBindAddress);
   }
-  // ponytail: only the first 3 candidates, so the worst case is 3 x 5 s.
   SocketException? lastError;
+  // ponytail: only the first 3 candidates, so the worst case is 3 x 5 s.
   for (final candidate in candidates.take(3)) {
     try {
       final probe = await (connect ?? _connectFrom)(
@@ -233,6 +233,7 @@ Future<InternetAddress> castRoutedAddress(
 Future<List<NetworkInterface>> _listIPv4Interfaces() => NetworkInterface.list(
   type: InternetAddressType.IPv4,
   includeLoopback: true,
+  includeLinkLocal: true,
 );
 
 Future<Socket> _connectFrom(
@@ -242,12 +243,16 @@ Future<Socket> _connectFrom(
   Duration timeout,
 ) => Socket.connect(host, port, sourceAddress: source, timeout: timeout);
 
-/// Refused: errno 111 Linux/Android, 61 macOS/iOS, 10061 Windows. Timed out:
-/// Dart's own connect timeout (no OS error) or errno 110, 60, 10060.
+/// The route is right but the renderer does not answer. Refused: errno 111
+/// Linux/Android, 61 macOS/iOS, 10061 Windows. Timed out: Dart's own connect
+/// timeout (no OS error) or errno 110, 60, 10060. Host unreachable or down
+/// after the ARP wait: 113/112 Linux, 65/64 macOS, 10065/10064 Windows (a
+/// wrong source fails with 101 or 99 instead).
 bool _isTimeoutOrRefused(SocketException e) {
   final code = e.osError?.errorCode;
   return switch (code) {
     111 || 61 || 10061 || 110 || 60 || 10060 => true,
+    113 || 112 || 65 || 64 || 10065 || 10064 => true,
     null => e.message.toLowerCase().contains('timed out'),
     _ => false,
   };
@@ -305,7 +310,8 @@ List<InternetAddress> rankCastBindCandidates(
 }
 
 final _virtualInterface = RegExp(
-  r'^(docker|br-|virbr|veth|vmnet|vboxnet|utun|tun|wg|zt|tailscale)',
+  r'^(docker|br-|virbr|veth|vmnet|vboxnet|utun|tun|wg|zt|tailscale|'
+  r'vethernet|vmware|virtualbox|lxcbr|podman|cni)',
   caseSensitive: false,
 );
 

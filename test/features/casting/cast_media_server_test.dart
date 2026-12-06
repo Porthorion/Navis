@@ -1215,6 +1215,15 @@ void main() {
       );
     });
 
+    test('Windows virtual adapters rank after the physical one', () {
+      final order = rankCastBindCandidates(InternetAddress('10.20.0.5'), [
+        for (final n in ['vEthernet (WSL)', 'VMware Network Adapter VMnet8'])
+          (name: n, address: InternetAddress('172.20.0.1'), prefix: 0),
+        (name: 'Wi-Fi', address: InternetAddress('192.168.1.89'), prefix: 0),
+      ]).map((a) => a.address);
+      expect(order.first, '192.168.1.89');
+    });
+
     test('physical interfaces rank before virtual ones', () {
       final order = rankCastBindCandidates(InternetAddress('10.20.0.5'), [
         (name: 'docker0', address: InternetAddress('172.17.0.1'), prefix: 0),
@@ -1314,6 +1323,8 @@ void main() {
       const SocketException('refused', osError: OSError('refused', 61)),
       const SocketException('refused', osError: OSError('refused', 10061)),
       const SocketException('timed out', osError: OSError('timeout', 110)),
+      const SocketException('no route', osError: OSError('no route', 113)),
+      const SocketException('no route', osError: OSError('no route', 65)),
     ]) {
       test(
         '${stop.osError?.errorCode ?? 'timeout'}: stops, no retry',
