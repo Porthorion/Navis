@@ -3543,19 +3543,19 @@ class SyncDiagnosticsServer {
           });
           return;
         }
-        final handler = _container.read(audioHandlerProvider);
-        final sources = handler is NavisAudioHandler
-            ? handler.castQueueSources()
-            : null;
-        if (handler is! NavisAudioHandler || sources == null) {
+        final handler = navisAudioHandlerOf(
+          _container.read(audioHandlerProvider),
+        );
+        final sources = handler?.castQueueSources();
+        if (handler == null || sources == null) {
           await host.close();
           await _respond(
             request,
-            handler is NavisAudioHandler
+            handler != null
                 ? HttpStatus.conflict
                 : HttpStatus.serviceUnavailable,
             <String, Object?>{
-              'error': handler is NavisAudioHandler
+              'error': handler != null
                   ? 'nothing playing'
                   : 'native handler unavailable',
             },
