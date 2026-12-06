@@ -1549,7 +1549,7 @@ target-selection rules.
     uses `updateArtistViewMode`. Playback reset uses targeted playback writers
     and preserves appearance, layout, the Look library and its selection.
   - Looks (`AppearanceLook`, version 1, `AppearanceSnapshot`,
-    `AppearanceLooksController`) capture every Themes setting (nothing on Interface): theme mode, OLED-for-Auto, saved colour style,
+    `AppearanceLooksController`) capture every Appearance setting (nothing on Interface): theme mode, OLED-for-Auto, saved colour style,
     nullable accent seed, dynamic album colour, Night Schedule enable/start/end,
     both album-title shade flags, intensity, both brightness values, both tint
     values and Controls directly, Flat switch and area mask, corner style,
@@ -1694,7 +1694,7 @@ target-selection rules.
       `surfaceContainer` (popup menus) and `surfaceContainerHigh` (dialogs)
       3, 5 and 7 tone steps below the tinted paper at Tint 0. Tint progressively
       reverses this ladder to lighter, softer panels.
-  - Themes and onboarding pick a style with `ColorStyleSelector`, whose
+  - Appearance Colors and onboarding pick a style with `ColorStyleSelector`, whose
     tiles are painted from each style's real scheme (their inner radii follow
     Corner Style); the accent grid fills each swatch with the accent the selected style
     will use (a pastel box under Pastel) and shows the raw seed as a small inner
@@ -1703,7 +1703,7 @@ target-selection rules.
     (`playButtonFill`/`playStyleOf`). Flat
     also drops the album-card caption fade for a solid `CaptionTint.fill` block, the selected-swatch glow and the
     anchored popover's black shadow.
-  - Fine-Tune Colors is one row in Themes (`ColorTuningOption` in
+  - Fine-Tune Colors is one row on Appearance › Colors (`ColorTuningOption` in
     `appearance_options.dart`: title, New tag, a summary subtitle and a
     trailing chevron, like the switch rows beside it) that opens a panel
     (`color_tuning_panel.dart`, `showColorTuningPanel`) through the Speed and
@@ -1774,7 +1774,7 @@ target-selection rules.
     built from its draft.
   - The panel adds two one-line `bodySmall` notes. Beside Reset, only where the
     host has Looks (`looksHint`, Settings) and the values are not Default:
-    "Save this as part of a Look in Themes." Under the Intensity captions,
+    "Save this as part of a Look in Appearance." Under the Intensity captions,
     when the −5 and +5 primaries of the current basis (same depth and mode)
     differ by less than 11 HCT chroma: "Pick an accent color to see
     Intensity." when the seed's own chroma is under `achromaticSeedChroma`
@@ -1789,7 +1789,7 @@ target-selection rules.
     only while `FocusManager.highlightMode` is traditional (keyboard), so a
     tap or drag leaves no outline.
   - Looks have one control, `AppearanceLooksOption` (same file), at the top of
-    Settings › Themes above Mode and tagged by
+    Appearance › Colors above Mode and tagged by
     `SetupHighlight.appearanceLooks`: a heading, a subtitle and a
     `PresetPicker` over the saved Looks, with "Custom" while the appearance
     matches none and a ⋮ menu offering Save Current as New Look, Update,
@@ -1808,32 +1808,35 @@ target-selection rules.
     subtitle points at the menu. Setup does not show Looks (they write settings directly).
   - Decision record:
     [decisions/2026-10-07-colour-styles.md](decisions/2026-10-07-colour-styles.md).
-  - Settings › Themes (`appearance_settings_screen.dart`) has four
-    sections under one `AppearanceHeading` (`appearance_layout.dart`), below
-    the Looks picker:
-    Mode (Theme Mode, the Auto source and Use Different Presets for Auto, Use
-    OLED When Dark in Auto only), Color (Color Style,
-    the Fine-Tune Colors row, Night Schedule, Accent Color, then Dynamic Album Color
-    directly under the accent grid, whose note names the switch, then Album Art
-    Shade with its Use Cover Color sub-switch), Shape & Layout (Flat Surfaces
-    with its three area switches revealed while Flat is on, Corner Style,
-    Artwork Shape with its three selectors, Artwork Size, Density, Artist View
-    Mode) and Now Playing (Now Playing Background). Night Schedule
+  - Settings › Appearance (`appearance_settings_screen.dart`,
+    `AppearanceSettingsScreen({page})`) is a root of three rows, Colors, Layout and
+    Shape, each a real route (`/settings/appearance/{colors,layout,shape}`, `AppearancePage`,
+    opened by `NavService.openAppearancePage`); the page comes from the
+    constructor, never `GoRouterState`. Controls sit under `AppearanceHeading`s
+    (`appearance_layout.dart`). **Colors**: the Looks picker, Mode (Theme Mode, the
+    Auto source and Use Different Presets for Auto, Use OLED When Dark in Auto
+    only), Color (Color Style, Accent Color, Dynamic Album Color directly under
+    the accent grid, whose note names the switch, Fine-Tune Colors, Night
+    Schedule, then Album Art Shade with its Use Cover Color sub-switch).
+    **Layout**: Now Playing Background, Density, Artwork Size, Artist View Mode.
+    **Shape**: Corner Style, Artwork Shape with its three selectors and the
+    Corner Style note, Flat Surfaces with its three area switches revealed while
+    Flat is on. Night Schedule
     shows its explanation while off and the time pills while on; with Night as
     the chosen style the switch is locked off and says so. `app.dart` re-checks
     the scheduled style when the app resumes.
   - Settings › Home & Library (`interface_settings_screen.dart`) holds everything
-    else: Language (when the language control is enabled), then Song Titles (Keep
+    else: Song Titles (Keep
     Song Versions Visible), Home Sections, Page Visibility and the navigation
     style: Sidebar on tablets (style only; phones have none; desktop Navigation
-    lives on the Desktop page). Each is an always-open section under an
+    lives on the Desktop page), then Language last. Each is an always-open section under an
     `AppearanceHeading`; the page has no dropdowns
     (`SettingsCollapsibleGroup` remains for setup only).
-    Page rule: Themes = `AppearanceSnapshot` fields + Looks + Auto
+    Page rule: Appearance = `AppearanceSnapshot` fields + Looks + Auto
     sub-options; Interface = everything else, so changing an Interface
     control never flips the selected Look to Custom. Enforced by
-    `appearance_controls_audit_test.dart`. `/settings/appearance` is a retired
-    segment that redirects to Themes; library-page deep links
+    `appearance_controls_audit_test.dart`. `/settings/themes` is a retired
+    segment that redirects to `/settings/appearance` (query dropped); library-page deep links
     (`focus=libraryPages`) target `/settings/interface`.
   - Settings and setup share the option widgets and one `AppearanceOptionSet`
     (`appearance_options.dart`), whose `AppearanceOptionKind` order (OLED,
@@ -1868,8 +1871,8 @@ target-selection rules.
     from Pill: 14 px rounded-rectangle controls (not pills), `xl` 32 for
     dialogs and sheets and 1.5x steps elsewhere; Square uses 4 px controls.
     Soft and Square also theme `menuTheme` (md) and `snackBarTheme` (sm); play, shuffle, transport and mini-player buttons pass
-    `NavisShapeData.circularIconButtonStyle` (or `CircleBorder`) to stay round. Artwork keeps following Artwork Shape. Users choose it in Settings › Themes
-    (Shape & Layout, after Flat Surfaces, via `CornerStyleOption`) and on the
+    `NavisShapeData.circularIconButtonStyle` (or `CircleBorder`) to stay round. Artwork keeps following Artwork Shape. Users choose it in Settings › Appearance › Shape
+    (first, via `CornerStyleOption`) and on the
     setup Appearance step under "More appearance options". The setup preview
     theme uses the draft's color style, Flat Surfaces and Corner Style.
     Screens read radii through `NavisShapeData.of(context)` (named steps,
@@ -1999,7 +2002,7 @@ classic (Shade off, the default) is `_DarkShadeLabel` (key
 shape as the colour shade (a short fade, then solid under the text); color
 (both on) is that shade tinted from the cover through `_CoverTintLabel`, with
 fill and text adjusted for 4.5:1 contrast. Classic and dark require no cover
-sampling. Settings › Themes and setup show
+sampling. Settings › Appearance › Colors and setup show
 Album Art Shade (New tag) with an indented Use Cover Color switch revealed by
 `AppearanceSubOptionReveal` while Shade is on; both are disabled with a note
 under Flat text over artwork. An album title is never more than one line:
@@ -2753,7 +2756,7 @@ Settings):
 - `/settings` - Settings
 - `/settings/server` (Server Information), `/settings/integrations`,
   `/settings/cache`, `/settings/downloads`, `/settings/sync`,
-  `/settings/playback`, `/settings/equalizer`, `/settings/themes`, `/settings/interface`,
+  `/settings/playback`, `/settings/equalizer`, `/settings/appearance` (with `/colors`, `/layout`, `/shape`), `/settings/interface`,
   `/settings/about`, `/settings/unavailable-items`
 - `/settings/playback/match-flow` and `/settings/playback/match-flow/:flowId/search`
 - `/settings/about/changelog`, `/settings/about/privacy`
@@ -2763,11 +2766,12 @@ Settings):
 The top-level Settings list renders its groups from one explicit, ordered map
 on every layout (phone, tablet, desktop): Server & Accounts (Server
 Information, Integrations), Playback (Playback, Equalizer), Library & Storage
-(Sync, Downloads, Storage & Cache, Unavailable Items), Look & Feel (Themes,
+(Sync, Downloads, Storage & Cache, Unavailable Items), Look & Feel (Appearance,
 Home & Library, Haptics on mobile or Desktop on desktop) and Help & About
 (Run Quick Customization, About, always last). Route segments did not change
 when pages were renamed (`/settings/cache` is "Storage & Cache",
-`/settings/interface` is "Home & Library"). Unavailable Items is always listed
+`/settings/interface` is "Home & Library"), except Themes, now
+`/settings/appearance`; the retired `/settings/themes` redirects to it. Unavailable Items is always listed
 in Library & Storage; its subtitle shows the waiting count from
 `pendingUnavailableCountProvider` when there is one. The retired
 `/settings/desktop-window` path redirects to `/settings/desktop`.
@@ -2853,7 +2857,7 @@ it, and the Library pages group header carries its tag so it is visible while
 the group is closed.
 
 The look step shows the appearance options through the same callback-driven
-widgets as Settings › Themes (`settings/presentation/appearance_options.dart`).
+widgets as Settings › Appearance (`settings/presentation/appearance_options.dart`).
 Theme Mode, Color Style, Night Schedule and Accent Color are always visible;
 Album Art Shade (with Use Cover Color) sits after the accent hint. A "More
 appearance options" group (`SettingsCollapsibleGroup`, children built only
@@ -2877,11 +2881,12 @@ night schedule never switches the preview by time. Options whose
 once at least half of it has been on screen (a `VisibilityDetector`, once per
 screen visit) it calls `markOptionSeen`, so only options the user actually saw
 lose their tag on the next visit. Tags render from `AppearanceVisitScope`'s
-per-visit snapshot of the pending highlights (taken when the Themes or Interface
+per-visit snapshot of the pending highlights (taken when an Appearance page or the Interface
 screen or setup step is entered, which also decides whether the setup expander opens),
 so a tag stays visible while the user is on the screen. Hidden options (OLED outside Auto, a closed expander) never
-mark. On Settings home `themesHasNewOptionsProvider` tags the Themes row (every
-pending highlight whose `SetupHighlight.page` is Themes: not the Genres page
+mark. On Settings home `appearanceHasNewOptionsProvider` tags the Appearance row (every
+pending highlight whose `SetupHighlight.page` is Colors, Layout or Shape, and
+`appearancePageHasNewOptionsProvider(page)` tags each root row: not the Genres page
 (Interface) nor Loudness (Playback)), `interfaceHasNewOptionsProvider` tags the
 Interface row (the Genres page only) and `playbackHasNewOptionsProvider` tags
 the Playback row (Loudness only, and only while ReplayGain is on, since the
