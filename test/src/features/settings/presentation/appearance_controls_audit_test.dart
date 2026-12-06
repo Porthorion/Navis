@@ -20,7 +20,8 @@ import 'package:navis/src/features/settings/domain/night_schedule.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
-import 'package:navis/src/features/settings/presentation/themes_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
@@ -33,11 +34,20 @@ import 'package:visibility_detector/visibility_detector.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 
-/// The pages Appearance is split into, plus Desktop settings. Themes holds
-/// everything a Look saves; Interface and Desktop hold no Look field.
-enum _Page { themes, interface, desktop }
+/// The pages Appearance is split into (Colors, Layout, Shape), plus Interface
+/// and Desktop settings. The Appearance pages hold everything a Look saves;
+/// Interface and Desktop hold no Look field.
+enum _Page {
+  colors,
+  layout,
+  shape,
+  interface,
+  desktop;
 
-/// One control on the Themes or Interface page, driven through the real
+  bool get onAppearance => index <= shape.index;
+}
+
+/// One control on the Appearance or Interface page, driven through the real
 /// screen.
 ///
 /// [fields] are the Look fields the control changes (empty for settings a
@@ -57,7 +67,7 @@ class _Control {
     this.seed,
     this.desktop = false,
     this.tablet = false,
-    this.page = _Page.themes,
+    this.page = _Page.colors,
   });
 
   final String name;
@@ -102,7 +112,13 @@ void main() {
 
   Widget app({required bool desktop, required _Page page}) {
     final screen = switch (page) {
-      _Page.themes => const ThemesSettingsScreen(),
+      _Page.colors => const AppearanceSettingsScreen(
+        page: AppearancePage.colors,
+      ),
+      _Page.layout => const AppearanceSettingsScreen(
+        page: AppearancePage.layout,
+      ),
+      _Page.shape => const AppearanceSettingsScreen(page: AppearancePage.shape),
       _Page.interface => const InterfaceSettingsScreen(),
       _Page.desktop => const DesktopSettingsScreen(),
     };
@@ -679,6 +695,7 @@ void main() {
     // Shape & Layout
     _Control(
       'Flat Surfaces',
+      page: _Page.shape,
       writers: {'updateFlatSurfaces'},
       columns: {'flatSurfaces'},
       fields: {'flatSurfaces'},
@@ -705,6 +722,7 @@ void main() {
         ])
       _Control(
         'Flat area: $name',
+        page: _Page.shape,
         writers: {'updateFlatAreas'},
         columns: {'flatAreas'},
         fields: {'flatAreas'},
@@ -718,6 +736,7 @@ void main() {
     ])
       _Control(
         'Corner style: $name',
+        page: _Page.shape,
         writers: {'updateCornerStyle'},
         columns: {'cornerStyle'},
         fields: {'cornerStyle'},
@@ -726,6 +745,7 @@ void main() {
       ),
     _Control(
       'Corner style: Pill',
+      page: _Page.shape,
       writers: {'updateCornerStyle'},
       columns: {'cornerStyle'},
       fields: {'cornerStyle'},
@@ -738,6 +758,7 @@ void main() {
     ),
     _Control(
       'Cover art shape: Rounded',
+      page: _Page.shape,
       writers: {'updateCoverArtShape'},
       columns: {'coverArtShape'},
       fields: {'coverArtShape'},
@@ -749,6 +770,7 @@ void main() {
     ),
     _Control(
       'Cover art shape: Square',
+      page: _Page.shape,
       writers: {'updateCoverArtShape'},
       columns: {'coverArtShape'},
       fields: {'coverArtShape'},
@@ -763,6 +785,7 @@ void main() {
     ])
       _Control(
         'Now Playing art shape: $name',
+        page: _Page.shape,
         writers: {'updateNowPlayingArtShape'},
         columns: {'nowPlayingArtShape'},
         fields: {'nowPlayingArtShape'},
@@ -775,6 +798,7 @@ void main() {
     ])
       _Control(
         'Artist card shape: $name',
+        page: _Page.shape,
         writers: {'updateArtistCardShape'},
         columns: {'artistCardShape'},
         fields: {'artistCardShape'},
@@ -788,6 +812,7 @@ void main() {
     ])
       _Control(
         'Artwork size: $name',
+        page: _Page.layout,
         writers: {'updateGridArtworkSize'},
         columns: {'gridArtworkSize'},
         fields: {'gridArtworkSize'},
@@ -796,6 +821,7 @@ void main() {
       ),
     _Control(
       'Artwork size: Auto',
+      page: _Page.layout,
       writers: {'updateGridArtworkSize'},
       columns: {'gridArtworkSize'},
       fields: {'gridArtworkSize'},
@@ -808,6 +834,7 @@ void main() {
     ),
     _Control(
       'Density: Compact',
+      page: _Page.layout,
       writers: {'updateDensity'},
       columns: {'homeDensity'},
       fields: {'density'},
@@ -817,6 +844,7 @@ void main() {
     ),
     _Control(
       'Density: Comfortable',
+      page: _Page.layout,
       writers: {'updateDensity'},
       columns: {'homeDensity'},
       fields: {'density'},
@@ -829,6 +857,7 @@ void main() {
     ),
     _Control(
       'Artist view: List',
+      page: _Page.layout,
       writers: {'updateArtistViewMode'},
       columns: {'artistViewMode'},
       fields: {'artistViewMode'},
@@ -837,6 +866,7 @@ void main() {
     ),
     _Control(
       'Artist view: Grid',
+      page: _Page.layout,
       writers: {'updateArtistViewMode'},
       columns: {'artistViewMode'},
       fields: {'artistViewMode'},
@@ -852,6 +882,7 @@ void main() {
     ])
       _Control(
         'Now Playing background: $name',
+        page: _Page.layout,
         writers: {'updateNowPlayingBackground'},
         columns: {'nowPlayingBackground'},
         fields: {'nowPlayingBackground'},
@@ -861,6 +892,7 @@ void main() {
       ),
     _Control(
       'Now Playing background: Art-Tinted',
+      page: _Page.layout,
       writers: {'updateNowPlayingBackground'},
       columns: {'nowPlayingBackground'},
       fields: {'nowPlayingBackground'},
@@ -1127,13 +1159,13 @@ void main() {
 
   // ── the audit ────────────────────────────────────────────────────────────
 
-  group('Themes and Interface controls', () {
+  group('Appearance and Interface controls', () {
     for (final control in controls) {
       testWidgets('${control.page.name}: ${control.name}', (tester) async {
-        final onThemes = control.page == _Page.themes;
+        final onAppearance = control.page.onAppearance;
         // The page rule: Interface holds no Look field.
         expect(
-          onThemes || control.fields.isEmpty,
+          onAppearance || control.fields.isEmpty,
           isTrue,
           reason: 'an Interface control writes a Look field',
         );
@@ -1145,7 +1177,7 @@ void main() {
           page: control.page,
         );
         await saveBaseLook(tester);
-        if (onThemes) {
+        if (control.page == _Page.colors) {
           expect(
             pickerText(tester),
             'Base',
@@ -1174,11 +1206,11 @@ void main() {
 
         // 3. A captured change makes the Look Custom and remembers the
         // origin, also after leaving the page and coming back. An Interface
-        // change never does: the Look is still selected on Themes.
+        // change never does: the Look is still selected on Appearance.
         final captured = control.fields.isNotEmpty;
         final label = captured ? 'Base*' : 'Base';
-        if (onThemes) expect(pickerText(tester), label);
-        await reenter(tester, desktop: control.desktop, page: _Page.themes);
+        if (control.page == _Page.colors) expect(pickerText(tester), label);
+        await reenter(tester, desktop: control.desktop, page: _Page.colors);
         expect(pickerText(tester), label);
         if (!captured) {
           expect(looks().selectedLookId, looks().looks.single.id);
@@ -1224,13 +1256,13 @@ void main() {
     // neither exists, so it is not reachable (see the page).
     const unreachable = {'updateAppLocale'};
 
-    test('every writer on the Themes page has a row there', () {
+    test('every writer on the Appearance page has a row there', () {
       expect(
-        writersIn('themes_settings_screen.dart')
-            .difference(writersOf((c) => c.page == _Page.themes))
+        writersIn('appearance_settings_screen.dart')
+            .difference(writersOf((c) => c.page.onAppearance))
             .difference(unreachable),
         isEmpty,
-        reason: 'a Themes control writes a setting that no row exercises',
+        reason: 'a Appearance control writes a setting that no row exercises',
       );
     });
 
@@ -1253,24 +1285,29 @@ void main() {
       );
     });
 
-    test('Interface writes no Look field; Themes holds every Look writer', () {
-      // (a) every control that changes a Look field is on Themes
-      expect(
-        controls.where((c) => c.fields.isNotEmpty && c.page != _Page.themes),
-        isEmpty,
-      );
-      // (b) every Interface control leaves the Look alone
-      expect(
-        controls.where((c) => c.page == _Page.interface && c.fields.isNotEmpty),
-        isEmpty,
-      );
-      // (c) no writer in the Interface file is also a Look-field writer
-      expect(
-        writersIn('interface_settings_screen.dart')
-            .intersection(writersOf((c) => c.fields.isNotEmpty)),
-        isEmpty,
-      );
-    });
+    test(
+      'Interface writes no Look field; Appearance holds every Look writer',
+      () {
+        // (a) every control that changes a Look field is on Appearance
+        expect(
+          controls.where((c) => c.fields.isNotEmpty && !c.page.onAppearance),
+          isEmpty,
+        );
+        // (b) every Interface control leaves the Look alone
+        expect(
+          controls.where(
+            (c) => c.page == _Page.interface && c.fields.isNotEmpty,
+          ),
+          isEmpty,
+        );
+        // (c) no writer in the Interface file is also a Look-field writer
+        expect(
+          writersIn('interface_settings_screen.dart')
+              .intersection(writersOf((c) => c.fields.isNotEmpty)),
+          isEmpty,
+        );
+      },
+    );
 
     test('every Look field has a control, except the stated ones', () {
       final fields = AppearanceSnapshot.capture(

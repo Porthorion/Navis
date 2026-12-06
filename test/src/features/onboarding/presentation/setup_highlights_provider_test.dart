@@ -111,6 +111,71 @@ void main() {
     });
   }
 
+  test(
+    'Appearance pages are tagged separately, hidden options skipped',
+    () async {
+      Future<ProviderContainer> open(Set<String> seen) async {
+        final container = ProviderContainer(
+          overrides: [
+            onboardingRequiredProvider.overrideWithValue(false),
+            appSettingsProvider.overrideWith(
+              (ref) => Stream.value(
+                const AppSettingsModel.defaults().copyWith(
+                  setupHighlightsSeen: seen,
+                ),
+              ),
+            ),
+            packageInfoProvider.overrideWith((ref) async => _info('1.5.0')),
+          ],
+        );
+        container.listen(appSettingsProvider, (_, _) {});
+        container.listen(packageInfoProvider, (_, _) {});
+        addTearDown(container.dispose);
+        await container.read(appSettingsProvider.future);
+        await container.read(packageInfoProvider.future);
+        return container;
+      }
+
+      // Everything but the Shape options is seen; Flat areas and OLED stay
+      // hidden (Flat Surfaces off, theme not Auto), so only cornerStyle and
+      // flatSurfaces light Shape.
+      final container = await open({
+        'colorStyle',
+        'colorTuning',
+        'appearanceLooks',
+        'oledForAuto',
+        'nightSchedule',
+        'albumArtColoredShade',
+        'nowPlayingBackground',
+      });
+      bool tagged(SetupHighlightPage p) =>
+          container.read(appearancePageHasNewOptionsProvider(p));
+      expect(tagged(SetupHighlightPage.shape), isTrue);
+      expect(tagged(SetupHighlightPage.colors), isFalse);
+      expect(tagged(SetupHighlightPage.layout), isFalse);
+      expect(container.read(appearanceHasNewOptionsProvider), isTrue);
+
+      final hidden = await open({
+        'colorStyle',
+        'colorTuning',
+        'appearanceLooks',
+        'nightSchedule',
+        'albumArtColoredShade',
+        'nowPlayingBackground',
+        'flatSurfaces',
+        'cornerStyle',
+      });
+      // Only OLED (not Auto) and Flat areas (Flat off) remain: nothing visible.
+      expect(hidden.read(appearanceHasNewOptionsProvider), isFalse);
+      expect(
+        hidden.read(
+          appearancePageHasNewOptionsProvider(SetupHighlightPage.colors),
+        ),
+        isFalse,
+      );
+    },
+  );
+
   group('Loudness presets tag (standalone, 1.5.3)', () {
     Future<ProviderContainer> open({
       String replayGainMode = 'smart',
@@ -139,14 +204,14 @@ void main() {
       return container;
     }
 
-    test('tags Playback, and neither Themes nor Interface', () async {
+    test('tags Playback, and neither Appearance nor Interface', () async {
       final container = await open();
       expect(container.read(pendingSetupHighlightsProvider), {
         SetupHighlight.loudnessPresets,
       });
       expect(container.read(playbackHasNewOptionsProvider), isTrue);
       // Themes would never clear it, and it never raises the Home card.
-      expect(container.read(themesHasNewOptionsProvider), isFalse);
+      expect(container.read(appearanceHasNewOptionsProvider), isFalse);
       expect(container.read(interfaceHasNewOptionsProvider), isFalse);
       expect(container.read(quickCustomizationHasNewOptionsProvider), isFalse);
       expect(container.read(setupHighlightsCardVisibleProvider), isFalse);
@@ -156,7 +221,7 @@ void main() {
       final container = await open(seen: const <String>{'loudnessPresets'});
       expect(container.read(interfaceHasNewOptionsProvider), isTrue);
       expect(container.read(playbackHasNewOptionsProvider), isFalse);
-      expect(container.read(themesHasNewOptionsProvider), isFalse);
+      expect(container.read(appearanceHasNewOptionsProvider), isFalse);
     });
 
     test('does not tag Playback while ReplayGain is off', () async {
@@ -213,7 +278,7 @@ void main() {
       // The tag still leads somewhere: Interface shows it on its group, and
       // Themes does not count it (it would never clear there).
       expect(container.read(interfaceHasNewOptionsProvider), isTrue);
-      expect(container.read(themesHasNewOptionsProvider), isFalse);
+      expect(container.read(appearanceHasNewOptionsProvider), isFalse);
       expect(container.read(quickCustomizationHasNewOptionsProvider), isFalse);
     });
 

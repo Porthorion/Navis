@@ -256,6 +256,13 @@ abstract final class NavService {
     _drillIn(context, ref, page.location);
   }
 
+  /// Open one Appearance page (Colors, Layout or Shape) from its root.
+  static void openAppearancePage(
+    BuildContext context,
+    WidgetRef ref,
+    AppearancePage page,
+  ) => _drillIn(context, ref, page.location);
+
   /// Open Playback settings scrolled to the ReplayGain section.
   static void openPlaybackReplayGainSettings(
     BuildContext context,

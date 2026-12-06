@@ -34,7 +34,7 @@ enum SettingsPage {
   sync(AppRoutes.settingsSyncSegment),
   playback(AppRoutes.settingsPlaybackSegment),
   equalizer(AppRoutes.settingsEqualizerSegment),
-  themes(AppRoutes.settingsThemesSegment),
+  appearance(AppRoutes.settingsAppearanceSegment),
   interface(AppRoutes.settingsInterfaceSegment),
   haptics(AppRoutes.settingsHapticsSegment),
   about(AppRoutes.settingsAboutSegment),
@@ -47,6 +47,17 @@ enum SettingsPage {
   final String segment;
 
   String get location => '${AppRoutes.settings}/$segment';
+}
+
+/// Pages under Settings > Appearance.
+enum AppearancePage {
+  colors,
+  layout,
+  shape;
+
+  String get segment => name;
+
+  String get location => '${SettingsPage.appearance.location}/$segment';
 }
 
 abstract final class AppRoutes {
@@ -160,7 +171,7 @@ abstract final class AppRoutes {
   static const settingsSyncSegment = 'sync';
   static const settingsPlaybackSegment = 'playback';
   static const settingsEqualizerSegment = 'equalizer';
-  static const settingsThemesSegment = 'themes';
+  static const settingsAppearanceSegment = 'appearance';
   static const settingsInterfaceSegment = 'interface';
   static const settingsHapticsSegment = 'haptics';
   static const settingsAboutSegment = 'about';
@@ -177,7 +188,7 @@ abstract final class AppRoutes {
   static const retiredSettingsSegments = <String, SettingsPage>{
     'group-listening': SettingsPage.server,
     'external-services': SettingsPage.integrations,
-    'appearance': SettingsPage.themes,
+    'themes': SettingsPage.appearance,
     'desktop-window': SettingsPage.desktop,
   };
 

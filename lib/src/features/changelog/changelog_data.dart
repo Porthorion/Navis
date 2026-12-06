@@ -229,6 +229,11 @@ const List<ChangelogVersion> changelogs = [
         'animations and the iOS page slide.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Themes is now Appearance, split into Colors, Layout and Shape, and '
+        'Home & Library lists Language last.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

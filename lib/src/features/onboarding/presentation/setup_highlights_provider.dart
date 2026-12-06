@@ -42,27 +42,39 @@ final pendingSetupHighlightsProvider = Provider<Set<SetupHighlight>>((ref) {
   );
 });
 
-/// Whether Settings home should mark Themes as having new options.
+/// Whether Settings home should mark Appearance as having new options (any of
+/// its Colors, Layout or Shape pages).
 ///
 /// Use OLED When Dark only exists in Auto mode and the Flat areas only while
 /// Flat Surfaces is on, so while they are hidden they do not count: the tag
 /// must lead to something the user can actually see. Highlights that live on
 /// the Interface or Playback page do not count here, or the tag would never
 /// clear.
-final themesHasNewOptionsProvider = Provider<bool>(
+final appearanceHasNewOptionsProvider = Provider<bool>(
   (ref) => _hasVisibleNewOptions(
     ref,
     includeStandalone: true,
-    page: SetupHighlightPage.themes,
+    pages: const {
+      SetupHighlightPage.colors,
+      SetupHighlightPage.layout,
+      SetupHighlightPage.shape,
+    },
   ),
 );
+
+/// Whether one Appearance page's row should carry the tag, by the same rule.
+final appearancePageHasNewOptionsProvider =
+    Provider.family<bool, SetupHighlightPage>(
+      (ref, page) =>
+          _hasVisibleNewOptions(ref, includeStandalone: true, pages: {page}),
+    );
 
 /// Whether Settings home should mark Interface as having new options.
 final interfaceHasNewOptionsProvider = Provider<bool>(
   (ref) => _hasVisibleNewOptions(
     ref,
     includeStandalone: true,
-    page: SetupHighlightPage.interface,
+    pages: const {SetupHighlightPage.interface},
   ),
 );
 
@@ -73,7 +85,7 @@ final playbackHasNewOptionsProvider = Provider<bool>(
   (ref) => _hasVisibleNewOptions(
     ref,
     includeStandalone: true,
-    page: SetupHighlightPage.playback,
+    pages: const {SetupHighlightPage.playback},
   ),
 );
 
@@ -87,7 +99,7 @@ final quickCustomizationHasNewOptionsProvider = Provider<bool>(
 bool _hasVisibleNewOptions(
   Ref ref, {
   required bool includeStandalone,
-  SetupHighlightPage? page,
+  Set<SetupHighlightPage>? pages,
 }) {
   final pending = ref.watch(pendingSetupHighlightsProvider);
   final autoMode = ref.watch(themeModeProvider) == 'system';
@@ -97,7 +109,7 @@ bool _hasVisibleNewOptions(
   return pending.any(
     (highlight) =>
         (includeStandalone || !highlight.standalone) &&
-        (page == null || highlight.page == page) &&
+        (pages == null || pages.contains(highlight.page)) &&
         switch (highlight) {
           SetupHighlight.oledForAuto => autoMode,
           SetupHighlight.flatAreas => flat,

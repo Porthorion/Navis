@@ -28,7 +28,7 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/genre_detail_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
-import 'package:navis/src/features/settings/presentation/themes_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/haptics_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
@@ -1259,10 +1259,26 @@ void main() {
       isTrue,
     );
 
-    router.go('/settings/themes');
+    router.go('/settings/appearance');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.byType(ThemesSettingsScreen), findsOneWidget);
+    expect(find.byType(AppearanceSettingsScreen), findsOneWidget);
+    for (final page in AppearancePage.values) {
+      router.go(page.location);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(router.state.matchedLocation, page.location);
+      // The root stays under its sub-page in the stack; the top one is shown.
+      expect(
+        tester
+            .widgetList<AppearanceSettingsScreen>(
+              find.byType(AppearanceSettingsScreen),
+            )
+            .last
+            .page,
+        page,
+      );
+    }
 
     // Flush any pending Riverpod retry timers (e.g. from the artist provider
     // failing its HTTP call in the test environment) to avoid a pending-timer
@@ -1570,11 +1586,18 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(router.state.matchedLocation, '/settings/server');
 
-    router.go('/settings/appearance');
+    router.go('/settings/themes?x=1');
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));
-    expect(router.state.matchedLocation, '/settings/themes');
-    expect(find.byType(ThemesSettingsScreen), findsOneWidget);
+    expect(router.state.matchedLocation, '/settings/appearance');
+    expect(
+      tester
+          .widget<AppearanceSettingsScreen>(
+            find.byType(AppearanceSettingsScreen),
+          )
+          .page,
+      isNull,
+    );
     await tester.pump(const Duration(milliseconds: 500));
 
     debugDesktopRuntimeOverride = true;
@@ -2026,6 +2049,7 @@ void main() {
       AppRoutes.changelog,
       AppRoutes.privacy,
       for (final page in SettingsPage.values) page.location,
+      for (final page in AppearancePage.values) page.location,
     ];
     for (final location in locations) {
       final match = configuration.findMatch(Uri.parse(location));
@@ -2094,7 +2118,10 @@ void main() {
     expect(configuredLocations, contains('/settings/cache'));
     expect(configuredLocations, contains('/settings/sync'));
     expect(configuredLocations, contains('/settings/playback'));
-    expect(configuredLocations, contains('/settings/themes'));
+    expect(configuredLocations, contains('/settings/appearance'));
+    for (final page in AppearancePage.values) {
+      expect(configuredLocations, contains(page.location));
+    }
     expect(configuredLocations, contains('/settings/interface'));
 
     // /queue is now a modal sheet (NavService.showQueue), not a GoRouter route.

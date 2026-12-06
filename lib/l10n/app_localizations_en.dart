@@ -349,10 +349,30 @@ class AppLocalizationsEn extends AppLocalizations {
       'Stream quality, gapless, crossfade and equalizer.';
 
   @override
-  String get settingsThemesTitle => 'Themes';
+  String get settingsAppearanceTitle => 'Appearance';
 
   @override
-  String get settingsThemesSubtitle => 'Looks, colors, shapes and layout.';
+  String get settingsAppearanceSubtitle => 'Looks, colors, shapes and layout.';
+
+  @override
+  String get appearanceColorsTitle => 'Colors';
+
+  @override
+  String get appearanceColorsSubtitle => 'Looks, mode, accent and album color.';
+
+  @override
+  String get appearanceLayoutTitle => 'Layout';
+
+  @override
+  String get appearanceLayoutSubtitle =>
+      'Now Playing, density and artwork size.';
+
+  @override
+  String get appearanceShapeTitle => 'Shape';
+
+  @override
+  String get appearanceShapeSubtitle =>
+      'Corners, artwork shapes and flat surfaces.';
 
   @override
   String get settingsInterfaceTitle => 'Home & Library';
@@ -2339,9 +2359,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceSectionColor => 'Color';
 
   @override
-  String get appearanceSectionShapeLayout => 'Shape & Layout';
-
-  @override
   String get appearanceSectionNowPlaying => 'Now Playing';
 
   @override
@@ -2534,10 +2551,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get libraryNoPagesEnabledSubtitle =>
-      'Enable a page in Interface settings to browse your library.';
+      'Turn on a page in Settings › Home & Library to browse your library.';
 
   @override
-  String get libraryNoPagesEnabledAction => 'Open Interface Settings';
+  String get libraryNoPagesEnabledAction => 'Open Home & Library';
 
   @override
   String get libraryLikedOnlyEmptySubtitle =>
@@ -4275,7 +4292,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceColorTuningLooksHint =>
-      'Save this as part of a Look in Themes.';
+      'Save this as part of a Look in Appearance.';
 
   @override
   String get appearanceColorTuningHintNoAccent =>
@@ -6569,7 +6586,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingAppearanceDescription =>
-      'Choose your theme, style, accent and layout. You can change them later in Settings › Themes.';
+      'Choose your theme, style, accent and layout. You can change them later in Settings › Appearance.';
 
   @override
   String get onboardingMoreAppearanceOptions => 'More Appearance Options';
@@ -6579,7 +6596,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get onboardingAppearanceColorPickerHint =>
-      'This is the full color picker from Themes settings. You can revisit it there at any time.';
+      'This is the full color picker from Appearance settings. You can revisit it there at any time.';
 
   @override
   String get onboardingListeningTitle => 'Tune Your Listening';

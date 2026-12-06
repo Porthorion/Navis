@@ -706,17 +706,53 @@ abstract class AppLocalizations {
   /// **'Stream quality, gapless, crossfade and equalizer.'**
   String get settingsPlaybackSubtitle;
 
-  /// No description provided for @settingsThemesTitle.
+  /// No description provided for @settingsAppearanceTitle.
   ///
   /// In en, this message translates to:
-  /// **'Themes'**
-  String get settingsThemesTitle;
+  /// **'Appearance'**
+  String get settingsAppearanceTitle;
 
-  /// No description provided for @settingsThemesSubtitle.
+  /// No description provided for @settingsAppearanceSubtitle.
   ///
   /// In en, this message translates to:
   /// **'Looks, colors, shapes and layout.'**
-  String get settingsThemesSubtitle;
+  String get settingsAppearanceSubtitle;
+
+  /// No description provided for @appearanceColorsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Colors'**
+  String get appearanceColorsTitle;
+
+  /// No description provided for @appearanceColorsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Looks, mode, accent and album color.'**
+  String get appearanceColorsSubtitle;
+
+  /// No description provided for @appearanceLayoutTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Layout'**
+  String get appearanceLayoutTitle;
+
+  /// No description provided for @appearanceLayoutSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Now Playing, density and artwork size.'**
+  String get appearanceLayoutSubtitle;
+
+  /// No description provided for @appearanceShapeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Shape'**
+  String get appearanceShapeTitle;
+
+  /// No description provided for @appearanceShapeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Corners, artwork shapes and flat surfaces.'**
+  String get appearanceShapeSubtitle;
 
   /// No description provided for @settingsInterfaceTitle.
   ///
@@ -3670,12 +3706,6 @@ abstract class AppLocalizations {
   /// **'Color'**
   String get appearanceSectionColor;
 
-  /// No description provided for @appearanceSectionShapeLayout.
-  ///
-  /// In en, this message translates to:
-  /// **'Shape & Layout'**
-  String get appearanceSectionShapeLayout;
-
   /// No description provided for @appearanceSectionNowPlaying.
   ///
   /// In en, this message translates to:
@@ -3996,13 +4026,13 @@ abstract class AppLocalizations {
   /// No description provided for @libraryNoPagesEnabledSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Enable a page in Interface settings to browse your library.'**
+  /// **'Turn on a page in Settings › Home & Library to browse your library.'**
   String get libraryNoPagesEnabledSubtitle;
 
   /// No description provided for @libraryNoPagesEnabledAction.
   ///
   /// In en, this message translates to:
-  /// **'Open Interface Settings'**
+  /// **'Open Home & Library'**
   String get libraryNoPagesEnabledAction;
 
   /// No description provided for @libraryLikedOnlyEmptySubtitle.
@@ -6714,7 +6744,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceColorTuningLooksHint.
   ///
   /// In en, this message translates to:
-  /// **'Save this as part of a Look in Themes.'**
+  /// **'Save this as part of a Look in Appearance.'**
   String get appearanceColorTuningLooksHint;
 
   /// No description provided for @appearanceColorTuningHintNoAccent.
@@ -10488,7 +10518,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingAppearanceDescription.
   ///
   /// In en, this message translates to:
-  /// **'Choose your theme, style, accent and layout. You can change them later in Settings › Themes.'**
+  /// **'Choose your theme, style, accent and layout. You can change them later in Settings › Appearance.'**
   String get onboardingAppearanceDescription;
 
   /// No description provided for @onboardingMoreAppearanceOptions.
@@ -10506,7 +10536,7 @@ abstract class AppLocalizations {
   /// No description provided for @onboardingAppearanceColorPickerHint.
   ///
   /// In en, this message translates to:
-  /// **'This is the full color picker from Themes settings. You can revisit it there at any time.'**
+  /// **'This is the full color picker from Appearance settings. You can revisit it there at any time.'**
   String get onboardingAppearanceColorPickerHint;
 
   /// No description provided for @onboardingListeningTitle.

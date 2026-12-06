@@ -17,8 +17,10 @@ import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
-import 'package:navis/src/features/settings/presentation/themes_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
@@ -86,6 +88,7 @@ void main() {
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
     bool albumArtColoredShade = false,
+    AppearancePage? page = AppearancePage.colors,
   }) async {
     if (adaptiveContext == null &&
         tester.view.physicalSize / tester.view.devicePixelRatio ==
@@ -169,10 +172,10 @@ void main() {
             child: child!,
           ),
           home: adaptiveContext == null
-              ? const ThemesSettingsScreen()
+              ? AppearanceSettingsScreen(page: page)
               : AdaptiveContextScope(
                   adaptiveContext: adaptiveContext,
-                  child: const ThemesSettingsScreen(),
+                  child: AppearanceSettingsScreen(page: page),
                 ),
         ),
       ),
@@ -496,7 +499,7 @@ void main() {
     expect(tester.getTopLeft(dynamicRow).dy, greaterThan(custom.dy));
   });
 
-  testWidgets('Keep Song Versions Visible is not on the Themes page', (
+  testWidgets('Keep Song Versions Visible is not on the Colors page', (
     tester,
   ) async {
     await pumpAppearance(tester);
@@ -510,6 +513,7 @@ void main() {
     setAdaptiveTestViewport(tester, const Size(320, 800));
     final container = await pumpAppearance(
       tester,
+      page: AppearancePage.layout,
       textScaler: const TextScaler.linear(2),
     );
     // Shape previews animate continuously; wait only for finite transitions.
@@ -553,7 +557,7 @@ void main() {
     expect(find.byTooltip('Back'), findsOneWidget);
     expect(tester.getSize(find.byType(ListView)).width, 1040);
     await expectLater(
-      find.byType(ThemesSettingsScreen),
+      find.byType(AppearanceSettingsScreen),
       matchesGoldenFile('goldens/themes_settings_desktop_workspace.png'),
     );
   });
@@ -570,47 +574,148 @@ void main() {
     double top(WidgetTester tester, String text) =>
         tester.getTopLeft(find.text(text).first).dy;
 
-    testWidgets(
-      'four sections in order with the expected controls, none from Interface',
-      (tester) async {
+    Future<void> expectPageOrder(
+      WidgetTester tester,
+      AppearancePage page,
+      List<String> ordered, {
+      String? themeMode,
+    }) async {
+      tallView(tester);
+      await pumpAppearance(
+        tester,
+        page: page,
+        themeMode: themeMode,
+        settle: false,
+      );
+      for (final text in ordered) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      for (var i = 1; i < ordered.length; i++) {
+        expect(
+          top(tester, ordered[i]),
+          greaterThan(top(tester, ordered[i - 1])),
+          reason: '${ordered[i - 1]} before ${ordered[i]}',
+        );
+      }
+      expect(find.text(l10n.appearanceHomeSectionsLabel), findsNothing);
+      expect(find.text(l10n.appearanceKeepTitleVersionLabel), findsNothing);
+      expect(find.text(l10n.appearancePagesSectionLabel), findsNothing);
+    }
+
+    final colorsOrder = <String>[
+      l10n.appearanceSectionTheme,
+      l10n.appearanceThemeModeLabel,
+      l10n.appearanceOledForAutoLabel,
+      l10n.appearanceSectionColor,
+      l10n.appearanceColorStyleLabel,
+      l10n.appearanceColorSchemeLabel,
+      l10n.appearanceDynamicAlbumColorLabel,
+      l10n.appearanceColorTuningLabel,
+      l10n.appearanceNightScheduleLabel,
+      l10n.appearanceAlbumArtShadeLabel,
+    ];
+    final layoutOrder = <String>[
+      l10n.appearanceSectionNowPlaying,
+      l10n.appearanceNowPlayingBackgroundLabel,
+      l10n.appearanceDensityLabel,
+      l10n.appearanceArtworkSizeLabel,
+      l10n.appearanceArtistViewModeLabel,
+    ];
+    final shapeOrder = <String>[
+      l10n.appearanceCornerStyleLabel,
+      l10n.appearanceCoverArtShapeLabel,
+      l10n.appearanceNpArtShapeLabel,
+      l10n.appearanceCoverArtShapeSubLabel,
+      l10n.appearanceArtistCardShapeLabel,
+      l10n.appearanceCoverArtShapeNote,
+      l10n.appearanceFlatSurfacesLabel,
+    ];
+
+    testWidgets('Colors lists its controls in board order', (tester) async {
+      await expectPageOrder(
+        tester,
+        AppearancePage.colors,
+        colorsOrder,
+        themeMode: 'system',
+      );
+    });
+
+    testWidgets('Layout lists its controls in board order', (tester) async {
+      await expectPageOrder(tester, AppearancePage.layout, layoutOrder);
+    });
+
+    testWidgets('Shape lists its controls in board order', (tester) async {
+      await expectPageOrder(tester, AppearancePage.shape, shapeOrder);
+    });
+
+    testWidgets('no control of another page is on a page', (tester) async {
+      final pages = {
+        AppearancePage.colors: colorsOrder,
+        AppearancePage.layout: layoutOrder,
+        AppearancePage.shape: shapeOrder,
+      };
+      for (final MapEntry(key: page, value: own) in pages.entries) {
         tallView(tester);
-        await pumpAppearance(tester, themeMode: 'system', settle: false);
-        final ordered = <String>[
-          l10n.appearanceSectionTheme,
-          l10n.appearanceThemeModeLabel,
-          l10n.appearanceOledForAutoLabel,
-          l10n.appearanceSectionColor,
-          l10n.appearanceColorStyleLabel,
-          l10n.appearanceColorTuningLabel,
-          l10n.appearanceNightScheduleLabel,
-          l10n.appearanceColorSchemeLabel,
-          l10n.appearanceDynamicAlbumColorLabel,
-          l10n.appearanceAlbumArtShadeLabel,
-          l10n.appearanceSectionShapeLayout,
-          l10n.appearanceFlatSurfacesLabel,
-          l10n.appearanceCornerStyleLabel,
-          l10n.appearanceCoverArtShapeLabel,
-          l10n.appearanceArtworkSizeLabel,
-          l10n.appearanceDensityLabel,
-          l10n.appearanceArtistViewModeLabel,
-          l10n.appearanceSectionNowPlaying,
-          l10n.appearanceNowPlayingBackgroundLabel,
-        ];
-        for (final text in ordered) {
-          expect(find.text(text), findsOneWidget, reason: text);
+        await pumpAppearance(
+          tester,
+          page: page,
+          themeMode: 'system',
+          settle: false,
+        );
+        for (final MapEntry(key: other, value: texts) in pages.entries) {
+          if (other == page) continue;
+          for (final text in texts) {
+            if (own.contains(text)) continue;
+            expect(find.text(text), findsNothing, reason: '$text on $page');
+          }
         }
-        expect(find.text(l10n.appearanceHomeSectionsLabel), findsNothing);
-        expect(find.text(l10n.appearanceKeepTitleVersionLabel), findsNothing);
-        expect(find.text(l10n.appearancePagesSectionLabel), findsNothing);
-        for (var i = 1; i < ordered.length; i++) {
-          expect(
-            top(tester, ordered[i]),
-            greaterThan(top(tester, ordered[i - 1])),
-            reason: '${ordered[i - 1]} before ${ordered[i]}',
-          );
-        }
-      },
-    );
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    testWidgets('the root lists three pages and no controls', (tester) async {
+      await pumpAppearance(tester, page: null);
+      expect(find.text('Appearance'), findsOneWidget); // the AppBar title
+      for (final title in ['Colors', 'Layout', 'Shape']) {
+        expect(find.widgetWithText(ListTile, title), findsOneWidget);
+      }
+      expect(find.byType(AppearanceLooksOption), findsNothing);
+      expect(find.byType(ColorSchemeGrid), findsNothing);
+      expect(find.byType(NewFeatureTag), findsNothing);
+    });
+
+    testWidgets('root rows are tagged only for their pending highlights', (
+      tester,
+    ) async {
+      await pumpAppearance(
+        tester,
+        page: null,
+        highlights: <SetupHighlight>{SetupHighlight.cornerStyle},
+      );
+      final shape = find.widgetWithText(ListTile, 'Shape');
+      expect(
+        find.descendant(of: shape, matching: find.byType(NewFeatureTag)),
+        findsOneWidget,
+      );
+      for (final title in ['Colors', 'Layout']) {
+        expect(
+          find.descendant(
+            of: find.widgetWithText(ListTile, title),
+            matching: find.byType(NewFeatureTag),
+          ),
+          findsNothing,
+        );
+      }
+    });
+
+    testWidgets('a hidden option does not tag its root row', (tester) async {
+      await pumpAppearance(
+        tester,
+        page: null,
+        highlights: <SetupHighlight>{SetupHighlight.flatAreas},
+      );
+      expect(find.byType(NewFeatureTag), findsNothing);
+    });
 
     testWidgets('the first section is titled Mode, not Theme', (tester) async {
       tallView(tester);
@@ -621,14 +726,14 @@ void main() {
       expect(heading('Mode'), findsOneWidget);
       expect(heading('Theme'), findsNothing);
       expect(top(tester, 'Mode'), lessThan(top(tester, 'Theme Mode')));
-      expect(find.text('Themes'), findsOneWidget); // the AppBar title
+      expect(find.text('Colors'), findsOneWidget); // the AppBar title
     });
 
     testWidgets('Artwork Shape selectors are visible without expanding', (
       tester,
     ) async {
       tallView(tester);
-      await pumpAppearance(tester, settle: false);
+      await pumpAppearance(tester, page: AppearancePage.shape, settle: false);
       expect(l10n.appearanceCoverArtShapeLabel, 'Artwork Shape');
       expect(find.text('Cover Art Shape'), findsNothing);
       expect(find.text(l10n.appearanceCoverArtShapeSubLabel), findsOneWidget);
@@ -1001,7 +1106,10 @@ void main() {
     });
 
     testWidgets('Flat Surfaces switch saves', (tester) async {
-      final container = await pumpAppearance(tester);
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.shape,
+      );
       final finder = find.text(l10n.appearanceFlatSurfacesLabel);
       await reveal(tester, finder);
       await tester.tap(finder);
@@ -1029,14 +1137,18 @@ void main() {
           : find.text(label);
 
       testWidgets('stay hidden until Flat Surfaces is on', (tester) async {
-        await pumpAppearance(tester);
+        await pumpAppearance(tester, page: AppearancePage.shape);
         for (final label in areaLabels) {
           expect(find.text(label), findsNothing, reason: label);
         }
       });
 
       testWidgets('reveal under the Flat Surfaces switch', (tester) async {
-        await pumpAppearance(tester, flatSurfaces: true);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.shape,
+          flatSurfaces: true,
+        );
         await reveal(tester, find.text(l10n.appearanceFlatSurfacesLabel));
         final tops = <double>[
           tester.getTopLeft(find.text(l10n.appearanceFlatSurfacesLabel)).dy,
@@ -1069,7 +1181,11 @@ void main() {
         ),
       ]) {
         testWidgets('${entry.$1} switch saves its bit', (tester) async {
-          final container = await pumpAppearance(tester, flatSurfaces: true);
+          final container = await pumpAppearance(
+            tester,
+            page: AppearancePage.shape,
+            flatSurfaces: true,
+          );
           final finder = areaText(entry.$1);
           await reveal(tester, finder);
           await tester.tap(finder);
@@ -1090,6 +1206,7 @@ void main() {
         ) async {
           await pumpAppearance(
             tester,
+            page: AppearancePage.layout,
             themeMode: 'oled',
             flatSurfaces: true,
             flatAreas: entry.$2,
@@ -1113,6 +1230,7 @@ void main() {
       testWidgets('turning every area off stays valid', (tester) async {
         await pumpAppearance(
           tester,
+          page: AppearancePage.shape,
           flatSurfaces: true,
           flatAreas: const FlatAreas(
             surfaces: false,
@@ -1243,7 +1361,10 @@ void main() {
       NavisCornerStyle.square,
     ]) {
       testWidgets('Corner Style ${style.name} saves', (tester) async {
-        final container = await pumpAppearance(tester);
+        final container = await pumpAppearance(
+          tester,
+          page: AppearancePage.shape,
+        );
         final selector = find.byKey(
           const ValueKey<String>('cornerStyleSelector'),
         );
@@ -1287,7 +1408,11 @@ void main() {
           NowPlayingBackground.plain:
               l10n.appearanceNowPlayingBackgroundPlainSub,
         };
-        await pumpAppearance(tester, nowPlayingBackground: look);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          nowPlayingBackground: look,
+        );
         await scrollTo(
           tester,
           find.byKey(const ValueKey<String>('nowPlayingBackgroundSelector')),
@@ -1302,7 +1427,10 @@ void main() {
     }
 
     testWidgets('Now Playing Background saves the chosen look', (tester) async {
-      final container = await pumpAppearance(tester);
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
       await scrollTo(
         tester,
         find.byKey(const ValueKey<String>('nowPlayingBackgroundSelector')),
@@ -1324,7 +1452,7 @@ void main() {
     testWidgets('Now Playing has no Queue and Menus settings (G4)', (
       tester,
     ) async {
-      await pumpAppearance(tester);
+      await pumpAppearance(tester, page: AppearancePage.layout);
       await scrollTo(
         tester,
         find.byKey(const ValueKey<String>('nowPlayingBackgroundSelector')),
@@ -1342,7 +1470,10 @@ void main() {
     testWidgets('Density sits beside Artwork Size, not in Home Sections', (
       tester,
     ) async {
-      final container = await pumpAppearance(tester);
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
       final selector = find.byKey(const ValueKey<String>('densitySelector'));
       await scrollTo(tester, selector);
       expect(find.text(l10n.appearanceDensityLabel), findsOneWidget);
@@ -1366,28 +1497,23 @@ void main() {
         addTearDown(tester.view.reset);
       }
 
-      testWidgets('mark every pending option', (tester) async {
+      /// Pumps [page] with the 1.5.0 highlights and returns the tagged labels.
+      Future<void> expectTagged(
+        WidgetTester tester,
+        AppearancePage page,
+        List<String> labels,
+      ) async {
         tallView(tester);
         await pumpAppearance(
           tester,
+          page: page,
           themeMode: 'system',
           flatSurfaces: true,
           highlights: setupHighlightsFor('1.5.0'),
           settle: false,
         );
-        expect(find.byType(NewFeatureTag), findsNWidgets(10));
-        for (final label in <String>[
-          l10n.appearanceLooksLabel,
-          l10n.appearanceColorStyleLabel,
-          l10n.appearanceColorTuningLabel,
-          l10n.appearanceOledForAutoLabel,
-          l10n.appearanceNightScheduleLabel,
-          l10n.appearanceFlatSurfacesLabel,
-          l10n.appearanceFlatAreaSurfacesLabel,
-          l10n.appearanceAlbumArtShadeLabel,
-          l10n.appearanceCornerStyleLabel,
-          l10n.appearanceNowPlayingBackgroundLabel,
-        ]) {
+        expect(find.byType(NewFeatureTag), findsNWidgets(labels.length));
+        for (final label in labels) {
           final row = find.ancestor(
             of: find.text(label),
             matching: find.byType(Row),
@@ -1401,31 +1527,61 @@ void main() {
             reason: label,
           );
         }
+      }
+
+      testWidgets('Colors marks its pending options', (tester) async {
+        await expectTagged(tester, AppearancePage.colors, <String>[
+          l10n.appearanceLooksLabel,
+          l10n.appearanceColorStyleLabel,
+          l10n.appearanceColorTuningLabel,
+          l10n.appearanceOledForAutoLabel,
+          l10n.appearanceNightScheduleLabel,
+          l10n.appearanceAlbumArtShadeLabel,
+        ]);
+      });
+
+      testWidgets('Layout marks its pending option', (tester) async {
+        await expectTagged(tester, AppearancePage.layout, <String>[
+          l10n.appearanceNowPlayingBackgroundLabel,
+        ]);
+      });
+
+      testWidgets('Shape marks its pending options', (tester) async {
+        await expectTagged(tester, AppearancePage.shape, <String>[
+          l10n.appearanceFlatSurfacesLabel,
+          l10n.appearanceFlatAreaSurfacesLabel,
+          l10n.appearanceCornerStyleLabel,
+        ]);
       });
 
       testWidgets('only the pending ones', (tester) async {
         tallView(tester);
         await pumpAppearance(
           tester,
+          page: AppearancePage.shape,
           highlights: <SetupHighlight>{
             SetupHighlight.cornerStyle,
             SetupHighlight.nowPlayingBackground,
           },
           settle: false,
         );
-        expect(find.byType(NewFeatureTag), findsNWidgets(2));
+        expect(find.byType(NewFeatureTag), findsOneWidget);
       });
 
       testWidgets('clear per option once shown', (tester) async {
-        tallView(tester);
-        await pumpAppearance(
-          tester,
-          themeMode: 'system',
-          flatSurfaces: true,
-          highlights: setupHighlightsFor('1.5.0'),
-          settle: false,
-        );
-        await tester.pump();
+        for (final page in AppearancePage.values) {
+          tallView(tester);
+          await pumpAppearance(
+            tester,
+            page: page,
+            themeMode: 'system',
+            flatSurfaces: true,
+            highlights: setupHighlightsFor('1.5.0'),
+            settle: false,
+          );
+          await tester.pump();
+          await tester.pumpWidget(const SizedBox());
+        }
         expect(seenOptions.toSet(), setupHighlightsFor('1.5.0'));
         expect(seenOptions, hasLength(setupHighlightsFor('1.5.0').length));
       });
@@ -1445,6 +1601,7 @@ void main() {
         tallView(tester);
         await pumpAppearance(
           tester,
+          page: AppearancePage.shape,
           highlights: <SetupHighlight>{SetupHighlight.flatAreas},
           settle: false,
         );
@@ -1454,9 +1611,12 @@ void main() {
       });
 
       testWidgets('options outside the viewport stay unmarked', (tester) async {
+        tester.view.physicalSize = const Size(800, 300);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
         await pumpAppearance(
           tester,
-          highlights: <SetupHighlight>{SetupHighlight.nowPlayingBackground},
+          highlights: <SetupHighlight>{SetupHighlight.albumArtShade},
           settle: false,
         );
         await tester.pump();
@@ -1470,8 +1630,8 @@ void main() {
         final container = await pumpAppearance(
           tester,
           highlights: <SetupHighlight>{
-            SetupHighlight.cornerStyle,
-            SetupHighlight.nowPlayingBackground,
+            SetupHighlight.colorTuning,
+            SetupHighlight.nightSchedule,
           },
           clearWhenSeen: true,
           settle: false,
@@ -1489,7 +1649,7 @@ void main() {
             child: MaterialApp(
               localizationsDelegates: navisLocalizationsDelegates,
               supportedLocales: AppLocalizations.supportedLocales,
-              home: const ThemesSettingsScreen(),
+              home: const AppearanceSettingsScreen(page: AppearancePage.colors),
             ),
           ),
         );

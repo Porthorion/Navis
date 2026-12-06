@@ -122,18 +122,6 @@ class _InterfaceSettingsScreenState
                   : null,
               padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
               children: <Widget>[
-                if (languageControlVisible) ...[
-                  AppearanceHeading(title: l10n.appearanceLanguageLabel),
-                  _LanguageSelector(
-                    appLocale: appLocale,
-                    enabled: languageControlEnabled,
-                    onChanged: (localeCode) async {
-                      final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateAppLocale(localeCode);
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                ],
                 AppearanceHeading(
                   title: l10n.interfaceSongTitlesHeading,
                   level: AppearanceHeadingLevel.section,
@@ -338,6 +326,18 @@ class _InterfaceSettingsScreenState
                       );
                     },
                   ),
+                ],
+                if (languageControlVisible) ...[
+                  AppearanceHeading(title: l10n.appearanceLanguageLabel),
+                  _LanguageSelector(
+                    appLocale: appLocale,
+                    enabled: languageControlEnabled,
+                    onChanged: (localeCode) async {
+                      final db = ref.read(navisDatabaseProvider);
+                      await db.appSettingsDao.updateAppLocale(localeCode);
+                    },
+                  ),
+                  const SizedBox(height: 8),
                 ],
               ],
             ),

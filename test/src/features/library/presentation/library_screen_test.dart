@@ -647,10 +647,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('No Library Pages Enabled'), findsOneWidget);
-      final recovery = find.widgetWithText(
-        FilledButton,
-        'Open Interface Settings',
-      );
+      final recovery = find.widgetWithText(FilledButton, 'Open Home & Library');
       expect(recovery, findsOneWidget);
 
       await tester.tap(recovery);

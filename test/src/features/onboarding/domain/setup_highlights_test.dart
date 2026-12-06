@@ -89,8 +89,20 @@ void main() {
   test('each highlight names the Settings page that shows it', () {
     expect(SetupHighlight.genresPage.page, SetupHighlightPage.interface);
     expect(SetupHighlight.loudnessPresets.page, SetupHighlightPage.playback);
-    expect(SetupHighlight.cornerStyle.page, SetupHighlightPage.themes);
-    expect(SetupHighlight.colorStyle.page, SetupHighlightPage.themes);
+    expect(SetupHighlight.cornerStyle.page, SetupHighlightPage.shape);
+    expect(SetupHighlight.flatSurfaces.page, SetupHighlightPage.shape);
+    expect(SetupHighlight.flatAreas.page, SetupHighlightPage.shape);
+    expect(SetupHighlight.nowPlayingBackground.page, SetupHighlightPage.layout);
+    for (final h in [
+      SetupHighlight.colorStyle,
+      SetupHighlight.colorTuning,
+      SetupHighlight.appearanceLooks,
+      SetupHighlight.oledForAuto,
+      SetupHighlight.nightSchedule,
+      SetupHighlight.albumArtShade,
+    ]) {
+      expect(h.page, SetupHighlightPage.colors, reason: h.name);
+    }
   });
 
   test('shared semver helpers compare numeric versions and build suffixes', () {

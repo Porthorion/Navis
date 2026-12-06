@@ -145,38 +145,39 @@ void main() {
     },
   );
 
-  testWidgets('lists Themes and Home & Library in Look & Feel, in that order', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(1200, 1000));
-    await tester.pumpWidget(
-      ProviderScope(
-        overrides: _noHighlights,
-        child: MaterialApp(
-          localizationsDelegates: navisLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const SettingsScreen(),
+  testWidgets(
+    'lists Appearance and Home & Library in Look & Feel, in that order',
+    (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1200, 1000));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _noHighlights,
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const SettingsScreen(),
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
+      );
+      await tester.pumpAndSettle();
 
-    expect(find.text('Appearance'), findsNothing);
-    expect(find.text('Looks, colors, shapes and layout.'), findsOneWidget);
-    expect(
-      find.text('Home sections, library pages and navigation.'),
-      findsOneWidget,
-    );
-    expect(
-      tester.getTopLeft(find.text('Themes')).dy,
-      lessThan(tester.getTopLeft(find.text('Home & Library')).dy),
-    );
-    expect(find.text('Interface'), findsNothing);
-    expect(
-      tester.getTopLeft(find.text('Home & Library')).dy,
-      lessThan(tester.getTopLeft(find.text('Run Quick Customization')).dy),
-    );
-  });
+      expect(find.text('Appearance'), findsOneWidget);
+      expect(find.text('Looks, colors, shapes and layout.'), findsOneWidget);
+      expect(
+        find.text('Home sections, library pages and navigation.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.text('Appearance')).dy,
+        lessThan(tester.getTopLeft(find.text('Home & Library')).dy),
+      );
+      expect(find.text('Interface'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('Home & Library')).dy,
+        lessThan(tester.getTopLeft(find.text('Run Quick Customization')).dy),
+      );
+    },
+  );
 
   testWidgets('places quick customization in Help & About before About', (
     tester,
@@ -290,7 +291,7 @@ void main() {
           200,
           scrollable: find.byType(Scrollable).first,
         );
-        // Themes, Home & Library (Genres), Playback (Loudness) and Quick
+        // Appearance, Home & Library (Genres), Playback (Loudness) and Quick
         // Customization. The 420 px landscape list is lazy: by the time Quick
         // Customization is in view, the Playback row is no longer built.
         expect(
@@ -308,7 +309,7 @@ void main() {
     }
 
     testWidgets(
-      'Themes, Home & Library, Playback and Quick Customization say "Has new options"',
+      'Appearance, Home & Library, Playback and Quick Customization say "Has new options"',
       (tester) async {
         final handle = tester.ensureSemantics();
         await pump(
@@ -323,7 +324,7 @@ void main() {
         );
 
         for (final title in <String>[
-          'Themes',
+          'Appearance',
           'Home & Library',
           'Playback',
           'Run Quick Customization',
@@ -354,7 +355,7 @@ void main() {
     );
 
     testWidgets(
-      'the Genres highlight tags Home & Library, not Themes or Quick Customization',
+      'the Genres highlight tags Home & Library, not Appearance or Quick Customization',
       (tester) async {
         await pump(tester, const Size(390, 1600), const <SetupHighlight>{
           SetupHighlight.genresPage,
@@ -372,13 +373,13 @@ void main() {
           matching: find.byType(NewFeatureTag),
         );
         expect(tagIn('Home & Library'), findsOneWidget);
-        expect(tagIn('Themes'), findsNothing);
+        expect(tagIn('Appearance'), findsNothing);
         expect(tagIn('Run Quick Customization'), findsNothing);
       },
     );
 
     testWidgets(
-      'the Loudness highlight tags Playback, not Themes or Home & Library',
+      'the Loudness highlight tags Playback, not Appearance or Home & Library',
       (tester) async {
         await pump(tester, const Size(390, 1600), const <SetupHighlight>{
           SetupHighlight.loudnessPresets,
@@ -390,7 +391,7 @@ void main() {
           matching: find.byType(NewFeatureTag),
         );
         expect(tagIn('Playback'), findsOneWidget);
-        expect(tagIn('Themes'), findsNothing);
+        expect(tagIn('Appearance'), findsNothing);
         expect(tagIn('Home & Library'), findsNothing);
       },
     );
@@ -407,7 +408,7 @@ void main() {
         SetupHighlight.oledForAuto,
       });
       await tester.scrollUntilVisible(
-        find.text('Themes'),
+        find.text('Appearance'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -428,7 +429,7 @@ void main() {
         SetupHighlight.flatAreas,
       }, flatSurfaces: true);
       await tester.scrollUntilVisible(
-        find.text('Themes'),
+        find.text('Appearance'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -441,7 +442,7 @@ void main() {
         SetupHighlight.flatSurfaces,
       }, themeMode: 'dark');
       await tester.scrollUntilVisible(
-        find.text('Themes'),
+        find.text('Appearance'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -492,7 +493,7 @@ void main() {
           'Storage & Cache',
           'Unavailable Items',
           'Look & Feel',
-          'Themes',
+          'Appearance',
           'Home & Library',
           if (desktop) 'Desktop' else 'Haptics',
           'Help & About',
