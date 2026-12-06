@@ -95,14 +95,52 @@ void main() {
     },
   );
 
-  test('events are buffered until a listener arrives; no SID gate', () async {
+  test('events need a listener; none are buffered; no SID gate', () async {
     await open();
     final gena = session.registerGena();
+    expect((await _notify(gena.url)).status, 200); // dropped, still 200
+    final got = <CastGenaNotification>[];
+    gena.events.listen(got.add);
     await _notify(gena.url, headers: {'sid': 'uuid:whoever', 'seq': '3'});
     await _notify(gena.url, headers: const {}, body: [65]);
-    final got = await gena.events.take(2).toList();
-    expect(got[0].sid, 'uuid:whoever');
-    expect(got[1], (sid: '', seq: -1, body: 'A'));
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(got, [
+      (sid: 'uuid:whoever', seq: 3, body: ''),
+      (sid: '', seq: -1, body: 'A'),
+    ]);
+  });
+
+  test('a duplicated SID or SEQ header is 400 and frees its slot', () async {
+    await open(maxConnections: 2);
+    final gena = session.registerGena();
+    final media = mediaUrl();
+    final got = <CastGenaNotification>[];
+    gena.events.listen(got.add);
+    for (final dup in [
+      'sid: a\r\nsid: b\r\nseq: 1',
+      'sid: a\r\nseq: 1\r\nseq: 2',
+    ]) {
+      final s = await Socket.connect(gena.url.host, gena.url.port);
+      s.done.ignore();
+      final text = StringBuffer();
+      final closed = Completer<void>();
+      s.listen(
+        (b) => text.write(latin1.decode(b)),
+        onDone: closed.complete,
+        onError: (Object _) => closed.complete(),
+      );
+      s.write(
+        'NOTIFY ${gena.url.path} HTTP/1.1\r\nhost: x\r\n$dup\r\n'
+        'content-length: 0\r\n\r\n',
+      );
+      await closed.future.timeout(const Duration(seconds: 3));
+      expect('$text', startsWith('HTTP/1.1 400'));
+      s.destroy();
+    }
+    expect(got, isEmpty);
+    // maxConnections 2 -> one NOTIFY slot: a leak would 503 the next NOTIFY.
+    expect((await _notify(gena.url)).status, 200);
+    expect((await _notify(media, method: 'GET')).body, [1, 2, 3]);
   });
 
   test(
@@ -259,13 +297,14 @@ void main() {
     await open();
     final a = session.registerGena();
     final b = session.registerGena();
+    final aEvents = a.events.toList();
+    final closed = b.events.toList();
     expect((await _notify(a.url)).status, 200);
     session.unregister(a.url);
     expect(session.stats.revocations, 1);
     expect((await _notify(a.url)).status, 404);
     expect((await _notify(b.url)).status, 200);
-    await a.events.toList(); // closed after the buffered event
-    final closed = b.events.toList();
+    expect(await aEvents, hasLength(1)); // closed after the delivered event
     await session.close();
     expect(await closed, hasLength(1));
     await expectLater(_notify(b.url), throwsA(isA<SocketException>()));

@@ -491,7 +491,9 @@ class CastMediaSession {
   }
 
   /// A callback URL the renderer's `NOTIFY` events go to, and their raw
-  /// stream (buffered until listened to; closed by [unregister] or [close]).
+  /// stream (events arriving while nobody listens are dropped, answered 200
+  /// all the same: the subscriber sees the SEQ gap and resyncs; closed by
+  /// [unregister] or [close]).
   /// Only `NOTIFY` from the renderer on this exact path is read: at most 64
   /// KiB, answered 200 empty, never parsed here and never gated on `SID`
   /// (the subscriber filters). At most half the connection slots can be
@@ -828,7 +830,8 @@ class CastMediaSession {
   }
 
   /// Reads one `NOTIFY` body (the whole read bounded by the header timeout,
-  /// at most [_genaMaxBody] bytes kept) and answers 200, 413 or 503.
+  /// at most [_genaMaxBody] bytes kept) and answers 200, 400 (a duplicated
+  /// `SID` or `SEQ` header), 413 or 503.
   Future<void> _onNotify(
     HttpRequest request,
     StreamController<CastGenaNotification> channel,
@@ -874,7 +877,10 @@ class CastMediaSession {
       }
       if (size > _genaMaxBody) {
         response.statusCode = HttpStatus.requestEntityTooLarge;
-      } else if (!_closed && !channel.isClosed) {
+      } else if ((request.headers['sid']?.length ?? 0) > 1 ||
+          (request.headers['seq']?.length ?? 0) > 1) {
+        response.statusCode = HttpStatus.badRequest;
+      } else if (!_closed && !channel.isClosed && channel.hasListener) {
         channel.add((
           sid: request.headers.value('sid') ?? '',
           seq: int.tryParse(request.headers.value('seq') ?? '') ?? -1,

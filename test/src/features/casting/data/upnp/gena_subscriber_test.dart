@@ -195,6 +195,50 @@ void main() {
     expect(events[8].change, isNull);
   });
 
+  test('a stale or duplicate SEQ never moves the cursor back', () async {
+    await sub.start();
+    notes
+      ..add(n('uuid:1', 0))
+      ..add(n('uuid:1', 5))
+      ..add(n('uuid:1', 3))
+      ..add(n('uuid:1', 4));
+    await settle();
+    expect(events.map((e) => e.kind), everyElement(GenaEventKind.resync));
+    events.clear();
+    notes
+      ..add(n('uuid:1', 0))
+      ..add(n('uuid:1', 1))
+      ..add(n('uuid:1', 2))
+      ..add(n('uuid:1', 1))
+      ..add(n('uuid:1', 2))
+      ..add(n('uuid:1', 3));
+    await settle();
+    expect(events.map((e) => e.kind), [
+      GenaEventKind.resync,
+      GenaEventKind.change,
+      GenaEventKind.change,
+      GenaEventKind.resync, // stale 1
+      GenaEventKind.resync, // duplicate 2, not a change again
+      GenaEventKind.change, // 3 follows the cursor at 2
+    ]);
+  });
+
+  test('after the SEQ wrap the next contiguous SEQ is a change', () async {
+    await sub.start();
+    notes
+      ..add(n('uuid:1', 0))
+      ..add(n('uuid:1', 4294967295))
+      ..add(n('uuid:1', 1))
+      ..add(n('uuid:1', 2));
+    await settle();
+    expect(events.map((e) => e.kind), [
+      GenaEventKind.resync,
+      GenaEventKind.resync, // jump
+      GenaEventKind.resync, // wrap
+      GenaEventKind.change,
+    ]);
+  });
+
   test('unknown and foreign SIDs are dropped once subscribed', () async {
     await sub.start();
     notes
@@ -291,6 +335,95 @@ void main() {
       GenaEventKind.resync,
       reason: 'the first event seen is not SEQ 0',
     );
+  });
+
+  test('the 2 s hold re-arms for a later fresh SUBSCRIBE', () async {
+    final gate = Completer<void>();
+    renderer.answer = (request, headers) async {
+      await gate.future;
+      request.response.headers
+        ..set('sid', 'uuid:early')
+        ..set('timeout', 'Second-60');
+      await request.response.close();
+    };
+    final started = sub.start();
+    await settle();
+    notes.add(n('uuid:early', 0)); // arms the first hold
+    await settle();
+    gate.complete();
+    await started;
+    await settle();
+    final second = Completer<void>();
+    renderer.answer = (request, headers) async {
+      if (headers.containsKey('sid')) {
+        request.response.statusCode = 412;
+      } else {
+        await second.future;
+        request.response.headers
+          ..set('sid', 'uuid:second')
+          ..set('timeout', 'Second-60');
+      }
+      await request.response.close();
+    };
+    clock.fire(const Duration(seconds: 30));
+    await settle(); // 412, the fresh SUBSCRIBE is pending
+    notes.add(n('uuid:second', 0));
+    await settle();
+    expect(clock.has(const Duration(seconds: 2)), isTrue);
+    clock.fire(const Duration(seconds: 2));
+    second.complete();
+    await settle();
+    expect(events.map((e) => e.kind), [GenaEventKind.resync], reason: 'first');
+  });
+
+  test('a renewal that names another SID adopts it and resyncs', () async {
+    await sub.start();
+    notes
+      ..add(n('uuid:1', 0))
+      ..add(n('uuid:1', 1));
+    await settle();
+    renderer.answer = (request, headers) async {
+      request.response.headers
+        ..set('sid', 'uuid:new')
+        ..set('timeout', 'Second-120');
+      await request.response.close();
+    };
+    clock.fire(const Duration(seconds: 30));
+    await settle();
+    expect(clock.has(const Duration(seconds: 60)), isTrue);
+    notes
+      ..add(n('uuid:1', 2)) // the old SID
+      ..add(n('uuid:new', 2)); // the cursor was reset: not a change
+    await settle();
+    expect(events.map((e) => e.kind), [
+      GenaEventKind.resync,
+      GenaEventKind.change,
+      GenaEventKind.resync, // adoption
+      GenaEventKind.resync, // first event of the new SID
+    ]);
+    notes.add(n('uuid:new', 3));
+    await settle();
+    expect(events.last.kind, GenaEventKind.change);
+  });
+
+  test('the notifications stream ending unsubscribes and closes', () async {
+    final extra = StreamController<CastGenaNotification>();
+    final own = GenaSubscriber(
+      eventUrl: renderer.url,
+      callbackUrl: callback,
+      notifications: extra.stream,
+      timeout: const Duration(milliseconds: 300),
+      timer: clock.make,
+    );
+    addTearDown(own.stop);
+    final done = Completer<void>();
+    own.events.listen(null, onDone: done.complete);
+    await own.start();
+    await extra.close();
+    await done.future.timeout(const Duration(seconds: 2));
+    expect(renderer.seen.last.method, 'UNSUBSCRIBE');
+    expect(renderer.seen.last.headers['sid'], 'uuid:1');
+    expect(clock.timers.where((t) => t.live()), isEmpty);
   });
 
   test('a failed renewal and a failed fresh SUBSCRIBE give up', () async {

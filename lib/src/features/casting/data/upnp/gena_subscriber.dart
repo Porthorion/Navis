@@ -16,7 +16,8 @@ enum GenaEventKind {
   /// parsed event when there is one worth applying.
   resync,
 
-  /// Subscribing failed twice in a row; nothing more will arrive.
+  /// Subscribing failed (the first SUBSCRIBE once, or a renewal and the fresh
+  /// SUBSCRIBE after it); nothing more will arrive.
   gaveUp,
 }
 
@@ -72,7 +73,8 @@ class GenaSubscriber {
 
   /// Subscribes; completes when the first answer (or the failure) is in.
   Future<void> start() {
-    _notes = notifications.listen(_onNotify);
+    // A revoked callback ends the stream: stop renewing.
+    _notes = notifications.listen(_onNotify, onDone: () => unawaited(stop()));
     return _busy = _fresh();
   }
 
@@ -82,6 +84,7 @@ class GenaSubscriber {
     _stopped = true;
     _renewTimer?.cancel();
     _bufferTimer?.cancel();
+    _bufferTimer = null;
     await _notes?.cancel();
     await _busy;
     final sid = _sid;
@@ -108,6 +111,7 @@ class GenaSubscriber {
     if (reply == null || reply.status != 200 || sid == null || sid.isEmpty) {
       _buffer.clear();
       _bufferTimer?.cancel();
+      _bufferTimer = null;
       if (!_stopped) _giveUp();
       return;
     }
@@ -117,6 +121,7 @@ class GenaSubscriber {
     final held = _buffer.toList();
     _buffer.clear();
     _bufferTimer?.cancel();
+    _bufferTimer = null;
     held.forEach(_onNotify);
   }
 
@@ -135,6 +140,14 @@ class GenaSubscriber {
     if (_stopped) return;
     if (reply?.status == 200) {
       _granted = reply!.granted ?? _granted;
+      final named = reply.sid;
+      if (named != null && named.isNotEmpty && named != sid) {
+        // The renderer moved us to another SID: follow it, and poll, since
+        // events may have gone to the old one.
+        _sid = named;
+        _last = null;
+        _events.add(const GenaEvent(GenaEventKind.resync));
+      }
       return _scheduleRenew();
     }
     // 412 (the renderer forgot us), another status or no answer: one fresh
@@ -172,17 +185,18 @@ class GenaSubscriber {
     } on LastChangeFormatException {
       // Fall through as a resync with nothing to apply.
     }
-    if (seq >= 0) _last = seq;
+    // Stale and duplicate SEQs must not move the cursor back.
+    final ahead = seq == 0 || last == null || seq > last;
+    if (seq >= 0 && (ahead || (last == _seqMax && seq == 1))) _last = seq;
     if (change != null && seq > 0 && seq == (last ?? -2) + 1) {
       _events.add(GenaEvent(GenaEventKind.change, change));
       return;
     }
     // Snapshot, first event of a SID that is not SEQ 0, gap or wrap: the
-    // parsed delta is still worth applying. Stale, duplicate and missing SEQ
-    // carry nothing.
-    final forward = seq == 0 || last == null || seq > last;
+    // parsed delta is still worth applying. Stale, duplicate, wrapped and
+    // missing SEQ carry nothing.
     _events.add(
-      GenaEvent(GenaEventKind.resync, seq >= 0 && forward ? change : null),
+      GenaEvent(GenaEventKind.resync, seq >= 0 && ahead ? change : null),
     );
   }
 
@@ -218,5 +232,8 @@ class GenaSubscriber {
 }
 
 const _second = Duration(seconds: 1);
+
+/// The largest UPnP event key; the next one is 1.
+const _seqMax = 4294967295;
 
 Duration _min(Duration a, Duration b) => a < b ? a : b;
