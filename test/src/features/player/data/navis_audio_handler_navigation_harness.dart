@@ -1931,6 +1931,7 @@ createHandler(
   // The handler builds its main player (and every rebuilt one) with this
   // factory instead of the fake, as `_playerFactory` does in production.
   NavisPlayer Function()? deckFactory,
+  NavisPlayer Function()? crossfadeDeckFactory,
   bool waitForReady = true,
   NavisDatabase? sharedDatabase,
   LibraryDao Function(NavisDatabase)? createLibraryDao,
@@ -2081,12 +2082,15 @@ createHandler(
     adjustmentCapabilities: adjustmentCapabilities,
     replayGainInPipelineOverride: replayGainInPipeline,
     equalizerCapabilities: equalizerCapabilities,
-    crossfadePlayerFactory: () {
-      final deck = ControllableAudioPlayer();
-      if (positionStreams) deck.positionPlayer = HandlerPositionPlayer(deck);
-      players?.add(deck);
-      return deck;
-    },
+    crossfadePlayerFactory:
+        crossfadeDeckFactory ??
+        () {
+          final deck = ControllableAudioPlayer();
+          if (positionStreams)
+            deck.positionPlayer = HandlerPositionPlayer(deck);
+          players?.add(deck);
+          return deck;
+        },
     starSyncDao: database.starSyncDao,
     player: deckFactory != null ? null : deck ?? player,
     queueWindow: queueWindow,

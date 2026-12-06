@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
@@ -17,6 +18,7 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:navis/src/features/player/data/scrobble_service.dart';
 
 import 'fake_remote_transport.dart';
 import 'navis_audio_handler_navigation_harness.dart';
@@ -41,6 +43,23 @@ class _Deck extends RemoteNavisPlayer {
       );
   final volumes = <double>[];
   final speeds = <double>[];
+  var abandoned = false;
+  var disposed = false;
+  var throwOnAbandon = false;
+
+  @override
+  void abandon() {
+    abandoned = true;
+    if (throwOnAbandon) throw StateError('abandon failed');
+    super.abandon();
+  }
+
+  @override
+  Future<void> dispose() {
+    disposed = true;
+    return super.dispose();
+  }
+
   final replayGain = <String>[];
 
   @override
@@ -79,6 +98,20 @@ class _Deck extends RemoteNavisPlayer {
   }
 }
 
+/// A remote deck whose renderer refuses every queue.
+class _RefusingDeck extends _Deck {
+  new(super.transport);
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> audioSources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ShuffleOrder? shuffleOrder,
+  }) => Future.error(StateError('refused'));
+}
+
 /// Handler consumers of a remote deck's `isRemote` / reduced capabilities: no
 /// local-only path (crossfade, EQ, ReplayGain, warm mute, ducking, offset and
 /// bridge seeks, recovery, watchdogs) touches it. The deck is injected through
@@ -91,6 +124,7 @@ void main() {
 
   late FakeRemoteTransport transport;
   late List<_Deck> decks;
+  late List<ControllableAudioPlayer> localDecks;
   late NavisAudioHandler handler;
   var locals = 0;
 
@@ -107,9 +141,13 @@ void main() {
     bool? desktop,
     int songSeconds = 180,
     NavisPlayer Function()? build,
+    NavisPlayer Function()? crossfadeBuild,
+    ScrobbleService? scrobbles,
+    bool Function(Uri)? radioAllowed,
   }) async {
     transport = FakeRemoteTransport();
     decks = [];
+    localDecks = [];
     locals = 0;
     final directory = await Directory.systemTemp.createTemp('navis-remote-');
     final initial = useDeckParameter ? _Deck(transport) : null;
@@ -130,6 +168,9 @@ void main() {
       sidecarDownloader: sidecar,
       desktopRuntimeOverride: desktop,
       deck: initial,
+      scrobbleService: scrobbles,
+      readRadioPlaybackAllowed: radioAllowed,
+      crossfadeDeckFactory: crossfadeBuild,
       deckFactory: useDeckParameter
           ? null
           : build ??
@@ -409,6 +450,412 @@ void main() {
       expect(transport.loads, hasLength(loads));
       expect(transport.seeks, contains(const Duration(seconds: 90)));
       expect(handler.mediaItem.value?.extras?['bridgeFormat'], isNull);
+    });
+  });
+
+  group('switchOutput', () {
+    // The handler starts local (its `playerFactory` builds fake native decks);
+    // the cast controller hands switchOutput the remote deck's factory.
+    var localBuildFails = false;
+    setUp(() => localBuildFails = false);
+
+    Future<void> makeLocal({
+      bool crossfade = false,
+      NavisPlayer Function()? crossfadeBuild,
+      ScrobbleService? scrobbles,
+      bool Function(Uri)? radioAllowed,
+    }) => make(
+      crossfade: crossfade,
+      crossfadeBuild: crossfadeBuild,
+      scrobbles: scrobbles,
+      radioAllowed: radioAllowed,
+      build: () {
+        if (localBuildFails) throw StateError('no local deck');
+        final built = ControllableAudioPlayer()..simulateProgress = true;
+        localDecks.add(built);
+        return built;
+      },
+    );
+
+    NavisPlayer remoteDeck() {
+      final built = _Deck(transport);
+      decks.add(built);
+      return built;
+    }
+
+    ControllableAudioPlayer active() =>
+        handler.debugActivePlayer as ControllableAudioPlayer;
+
+    test('the output factory beats the test player factory', () async {
+      await makeLocal();
+      await start();
+      final locals = localDecks.length;
+      await handler.switchOutput(remoteDeck);
+      expect(handler.debugActivePlayer, same(decks.single));
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+      expect(localDecks, hasLength(locals));
+    });
+
+    test(
+      'local, remote, local keeps index, position, queue and volume',
+      () async {
+        await makeLocal();
+        await start();
+        await handler.setVolume(0.6);
+        localDecks.first.simulatedPosition = const Duration(seconds: 42);
+        await handler.switchOutput(remoteDeck);
+        expect(transport.loads.last.current.token, isNotNull);
+        expect(handler.currentMediaItem?.id, 'song-1');
+        expect(
+          handler.debugActivePlayer.position.inMilliseconds,
+          closeTo(42000, 500),
+        );
+        expect(transport.calls, isNot(contains('setVolume')));
+        expect(decks.single.volumes, isEmpty);
+        await handler.switchOutput(null);
+        await pumpEventQueue(times: 30);
+        expect(handler.debugActivePlayer.isRemote, isFalse);
+        expect(handler.currentMediaItem?.id, 'song-1');
+        expect(handler.queue.value.map((i) => i.id), [
+          'song-0',
+          'song-1',
+          'song-2',
+        ]);
+        expect(handler.debugActivePlayer.currentIndex, 1);
+        expect(
+          handler.debugActivePlayer.position.inMilliseconds,
+          closeTo(42000, 500),
+        );
+        expect(active().volume, closeTo(0.6, 0.001));
+        expect(handler.playbackState.value.playing, isTrue);
+      },
+    );
+
+    test('timeout recovery while remote stays remote', () async {
+      await makeLocal();
+      await start();
+      await handler.switchOutput(remoteDeck);
+      final locals = localDecks.length;
+      final before = handler.debugActivePlayer;
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, isNot(same(before)));
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+      expect(localDecks, hasLength(locals));
+    });
+
+    test('the equalizer rebuild is a no-op after a switch to remote', () async {
+      await makeLocal();
+      await start();
+      await handler.switchOutput(remoteDeck);
+      final before = handler.debugActivePlayer;
+      final locals = localDecks.length;
+      await handler.debugRebuildPlayerWithoutEqualizer();
+      expect(handler.debugActivePlayer, same(before));
+      expect(localDecks, hasLength(locals));
+      expect(handler.equalizerCapabilities.supported, isFalse);
+    });
+
+    test('the old remote deck is abandoned by the switch', () async {
+      await makeLocal();
+      await start();
+      await handler.switchOutput(remoteDeck);
+      final old = decks.single;
+      await handler.switchOutput(remoteDeck);
+      expect(old.abandoned, isTrue);
+      expect(decks.last.abandoned, isFalse);
+      await handler.switchOutput(null);
+      expect(decks.last.abandoned, isTrue);
+    });
+
+    test('a switch resets a stale duck and a stale interruption', () async {
+      await makeLocal();
+      await start();
+      final session = TestAudioSession();
+      handler.debugWireAudioSession(session);
+      addTearDown(session.close);
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.duck),
+      );
+      await pumpEventQueue();
+      expect(active().volume, closeTo(0.4, 0.001));
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      await pumpEventQueue();
+      expect(active().playing, isFalse);
+      await handler.switchOutput(remoteDeck, play: true);
+      await pumpEventQueue(times: 30);
+      // The pause interruption must not block the remote deck's play.
+      expect(handler.debugActivePlayer.playing, isTrue);
+      // The duck end arrives while remote and is ignored.
+      session.interruptions.add(
+        AudioInterruptionEvent(false, AudioInterruptionType.duck),
+      );
+      await handler.switchOutput(null, play: false);
+      await pumpEventQueue(times: 30);
+      expect(active().volume, closeTo(1, 0.001));
+    });
+
+    test('back to local with crossfade on builds the crossfade deck', () async {
+      await makeLocal(crossfade: true);
+      expect(handler.debugInactiveDeck, isNotNull);
+      await handler.switchOutput(remoteDeck);
+      expect(handler.debugInactiveDeck, isNull);
+      await handler.switchOutput(null);
+      expect(handler.debugInactiveDeck, isNotNull);
+      expect(fade(handler)['enabled'], isTrue);
+    });
+
+    test('media session and scrobbles follow the remote deck', () async {
+      final scrobbles = NoopScrobbleService();
+      await makeLocal(scrobbles: scrobbles);
+      await start();
+      await handler.switchOutput(remoteDeck, play: false);
+      // The deck ignores renderer reports during its start window.
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      expect(handler.playbackState.value.playing, isFalse);
+      scrobbles.nowPlaying.clear();
+      transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+      await pumpEventQueue(times: 30);
+      expect(handler.playbackState.value.playing, isTrue);
+      expect(scrobbles.nowPlaying, ['song-1']);
+      transport.emit(const RemotePositionChanged(Duration(seconds: 150)));
+      await pumpEventQueue(times: 30);
+      expect(scrobbles.submissions, ['song-1']);
+      transport.emit(const RemoteStateChanged(RemotePlayState.paused));
+      await pumpEventQueue(times: 30);
+      expect(handler.playbackState.value.playing, isFalse);
+    });
+
+    test(
+      'a switch during a pending load loads once and lands remote',
+      () async {
+        await makeLocal();
+        final gate = Completer<void>();
+        final entered = Completer<void>();
+        localDecks.first
+          ..loadGate = gate
+          ..loadEntered = entered;
+        final replace = handler.replaceQueue(
+          ['song-0', 'song-1', 'song-2'],
+          startIndex: 1,
+          expandMatchFlows: false,
+        );
+        await entered.future;
+        final switched = handler.switchOutput(remoteDeck);
+        await pumpEventQueue(times: 10);
+        expect(decks, isEmpty, reason: 'waits behind the load');
+        gate.complete();
+        await replace;
+        await switched;
+        await settle();
+        expect(handler.debugActivePlayer, same(decks.single));
+        expect(handler.currentMediaItem?.id, 'song-1');
+        expect(handler.queue.value, hasLength(3));
+        expect(transport.loads, hasLength(1));
+      },
+    );
+
+    test('a replace that cancels a waiting switch does not lose it', () async {
+      await makeLocal();
+      await start();
+      final gate = Completer<void>();
+      final entered = Completer<void>();
+      active()
+        ..loadGate = gate
+        ..loadEntered = entered;
+      final first = handler.replaceQueue(
+        ['song-0', 'song-1'],
+        startIndex: 0,
+        expandMatchFlows: false,
+      );
+      await entered.future;
+      final switched = handler.switchOutput(remoteDeck);
+      final second = handler.replaceQueue(
+        ['song-2', 'song-1'],
+        startIndex: 0,
+        expandMatchFlows: false,
+      );
+      gate.complete();
+      await Future.wait([first, second, switched]);
+      await settle();
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+      expect(handler.currentMediaItem?.id, 'song-2');
+    });
+    test('a factory that throws leaves the old deck playing', () async {
+      await makeLocal();
+      await start();
+      await handler.setVolume(0.6);
+      final before = active();
+      final locals = localDecks.length;
+      await expectLater(
+        handler.switchOutput(() => throw StateError('no renderer')),
+        throwsStateError,
+      );
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, same(before));
+      expect(before.disposed, isFalse);
+      expect(before.playing, isTrue);
+      expect(before.volume, closeTo(0.6, 0.001));
+      expect(handler.playbackState.value.playing, isTrue);
+      expect(handler.currentMediaItem?.id, 'song-1');
+      expect(handler.queue.value, hasLength(3));
+      expect(localDecks, hasLength(locals));
+      // The failed output was not kept: a rebuild stays local.
+      await handler.debugRecoverPlayersFromTimeout();
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+    });
+
+    test('a local deck that cannot be built keeps the remote deck', () async {
+      await makeLocal();
+      await start();
+      await handler.switchOutput(remoteDeck);
+      final remote = decks.single;
+      localBuildFails = true;
+      await expectLater(handler.switchOutput(null), throwsStateError);
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, same(remote));
+      expect(remote.abandoned, isFalse);
+      localBuildFails = false;
+      await handler.switchOutput(null);
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+      expect(remote.abandoned, isTrue);
+    });
+
+    test('timeout recovery abandons the old remote deck first', () async {
+      await makeLocal();
+      await start();
+      final sawAbandoned = <bool?>[];
+      await handler.switchOutput(() {
+        sawAbandoned.add(decks.isEmpty ? null : decks.last.abandoned);
+        return remoteDeck();
+      });
+      final old = decks.single;
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(sawAbandoned, [null, true]);
+      expect(old.abandoned, isTrue);
+      expect(handler.debugActivePlayer, same(decks.last));
+    });
+
+    test('a radio station cannot be cast: nothing changes', () async {
+      await makeLocal(radioAllowed: (_) => true);
+      await handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example/live',
+      );
+      await settle();
+      final before = handler.debugActivePlayer;
+      var built = 0;
+      await expectLater(
+        handler.switchOutput(() {
+          built++;
+          return remoteDeck();
+        }),
+        throwsStateError,
+      );
+      expect(built, 0);
+      expect(handler.debugActivePlayer, same(before));
+      expect(decks, isEmpty);
+    });
+
+    test('a replace made during the switch beats its stale reload', () async {
+      await makeLocal();
+      await start();
+      Future<void>? replace;
+      await handler.switchOutput(() {
+        replace = handler.replaceQueue(
+          ['song-2', 'song-0'],
+          startIndex: 0,
+          expandMatchFlows: false,
+        );
+        return remoteDeck();
+      });
+      await replace;
+      await settle();
+      expect(handler.debugActivePlayer, same(decks.single));
+      expect(handler.currentMediaItem?.id, 'song-2');
+      // Only the replace loaded: the switch's reload of song-1 was skipped.
+      expect(transport.loads, hasLength(1));
+    });
+
+    test('a reload failure surfaces from the switch', () async {
+      await makeLocal();
+      await start();
+      await expectLater(
+        handler.switchOutput(() => _RefusingDeck(transport)),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'refused'),
+        ),
+      );
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+    });
+
+    test(
+      'a recovery that fails before the slot disposes the new deck',
+      () async {
+        await makeLocal();
+        await start();
+        await handler.switchOutput(remoteDeck);
+        final old = decks.single..throwOnAbandon = true;
+        addTearDown(() => old.throwOnAbandon = false);
+        final unused = _Deck(transport);
+        await expectLater(handler.switchOutput(() => unused), throwsStateError);
+        await pumpEventQueue(times: 30);
+        expect(unused.disposed, isTrue);
+        expect(handler.debugActivePlayer, same(old));
+      },
+    );
+
+    test('a recovery that fails after the slot keeps the new output', () async {
+      var crossfadeFails = false;
+      await makeLocal(
+        crossfade: true,
+        crossfadeBuild: () {
+          if (crossfadeFails) throw StateError('no crossfade deck');
+          return ControllableAudioPlayer();
+        },
+      );
+      await start();
+      await handler.switchOutput(remoteDeck);
+      crossfadeFails = true;
+      await expectLater(handler.switchOutput(null), throwsStateError);
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+      // A later rebuild must follow the active (local) deck, not the old
+      // remote output.
+      crossfadeFails = false;
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+    });
+
+    test('a switch resets the interrupted transport generation', () async {
+      await makeLocal();
+      await start();
+      final session = TestAudioSession();
+      handler.debugWireAudioSession(session);
+      addTearDown(session.close);
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      await pumpEventQueue();
+      expect(handler.debugInterruptedTransportGeneration, isNotNull);
+      await handler.switchOutput(remoteDeck);
+      expect(handler.debugInterruptedTransportGeneration, isNull);
+    });
+
+    test('switching to local while local changes nothing', () async {
+      await makeLocal();
+      await start();
+      final before = active();
+      final locals = localDecks.length;
+      await handler.switchOutput(null);
+      expect(handler.debugActivePlayer, same(before));
+      expect(localDecks, hasLength(locals));
+      expect(before.disposed, isFalse);
     });
   });
 }
