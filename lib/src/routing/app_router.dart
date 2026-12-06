@@ -1,3 +1,4 @@
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
@@ -490,7 +491,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const ServerSettingsScreen(),
+                      child: ServerSettingsScreen(focus: _settingsFocus(state)),
                     ),
                   ),
                   GoRoute(
@@ -498,7 +499,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const IntegrationsSettingsScreen(),
+                      child: IntegrationsSettingsScreen(
+                        focus: _settingsFocus(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -514,7 +517,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const CacheSettingsScreen(),
+                      child: CacheSettingsScreen(focus: _settingsFocus(state)),
                     ),
                   ),
                   GoRoute(
@@ -545,10 +548,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       context: context,
                       key: state.pageKey,
                       child: PlaybackSettingsScreen(
-                        focusReplayGain:
-                            state.uri.queryParameters[AppRoutes
-                                .playbackFocusParam] ==
-                            AppRoutes.playbackFocusReplayGain,
+                        focus: _settingsFocus(state),
                       ),
                     ),
                     routes: <RouteBase>[
@@ -593,7 +593,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const SyncSettingsScreen(),
+                      child: SyncSettingsScreen(focus: _settingsFocus(state)),
                     ),
                   ),
                   GoRoute(
@@ -610,7 +610,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                           pageBuilder: (context, state) => buildSlideFadePage(
                             context: context,
                             key: state.pageKey,
-                            child: AppearanceSettingsScreen(page: page),
+                            child: AppearanceSettingsScreen(
+                              page: page,
+                              focus: _settingsFocus(state),
+                            ),
                           ),
                         ),
                     ],
@@ -621,10 +624,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                       context: context,
                       key: state.pageKey,
                       child: InterfaceSettingsScreen(
-                        focusLibraryPages:
-                            state.uri.queryParameters[AppRoutes
-                                .interfaceFocusParam] ==
-                            AppRoutes.interfaceFocusLibraryPages,
+                        focus: _settingsFocus(state),
                       ),
                     ),
                   ),
@@ -633,7 +633,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const AboutScreen(),
+                      child: AboutScreen(focus: _settingsFocus(state)),
                     ),
                     routes: [
                       GoRoute(
@@ -663,7 +663,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const HapticsSettingsScreen(),
+                      child: HapticsSettingsScreen(
+                        focus: _settingsFocus(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -672,7 +674,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const DesktopSettingsScreen(),
+                      child: DesktopSettingsScreen(
+                        focus: _settingsFocus(state),
+                      ),
                     ),
                   ),
                   GoRoute(
@@ -681,7 +685,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                     pageBuilder: (context, state) => buildSlideFadePage(
                       context: context,
                       key: state.pageKey,
-                      child: const DesktopShortcutsSettingsScreen(),
+                      child: DesktopShortcutsSettingsScreen(
+                        focus: _settingsFocus(state),
+                      ),
                     ),
                   ),
                 ],
@@ -693,3 +699,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     ],
   );
 });
+
+/// The row a Settings page opens on; an unknown name opens the page top.
+SettingsSearchItem? _settingsFocus(GoRouterState state) => SettingsSearchItem
+    .values
+    .asNameMap()[state.uri.queryParameters[AppRoutes.settingsFocusParam]];

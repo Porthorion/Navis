@@ -5,6 +5,8 @@
 // (expanded, as on an Android phone) with Android's touch slop, and drive the
 // info line the way a thumb does: anywhere on the visible chip, with a few
 // pixels of drift.
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:io';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
@@ -181,9 +183,10 @@ void main() {
           path: SettingsPage.playback.location,
           builder: (context, state) => realPlaybackSettings
               ? PlaybackSettingsScreen(
-                  focusReplayGain:
-                      state.uri.queryParameters[AppRoutes.playbackFocusParam] ==
-                      AppRoutes.playbackFocusReplayGain,
+                  focus:
+                      SettingsSearchItem.values.asNameMap()[state
+                          .uri
+                          .queryParameters[AppRoutes.settingsFocusParam]],
                 )
               : const Scaffold(body: Text(_settingsStub)),
         ),

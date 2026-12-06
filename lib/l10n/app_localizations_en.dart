@@ -464,6 +464,137 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsGroupHelpAbout => 'Help & About';
 
   @override
+  String get settingsSearchKeywordsServerConnection =>
+      'address url login sign out account username';
+
+  @override
+  String get settingsSearchKeywordsOnlineServices =>
+      'integrations internet lastfm deezer lyrics lookup privacy';
+
+  @override
+  String get settingsSearchKeywordsTransitions => 'gapless crossfade fade gap';
+
+  @override
+  String get settingsSearchKeywordsSpeedPitch =>
+      'tempo rate playback faster slower key';
+
+  @override
+  String get settingsSearchKeywordsStreamingQuality =>
+      'bitrate transcode wifi cellular mobile data format';
+
+  @override
+  String get settingsSearchKeywordsReplayGain =>
+      'volume loudness normalize level gain';
+
+  @override
+  String get settingsSearchKeywordsCachedPlayback =>
+      'offline cache downloads first';
+
+  @override
+  String get settingsSearchKeywordsPrefetchNext =>
+      'preload data mobile cellular';
+
+  @override
+  String get settingsSearchKeywordsScrobbling =>
+      'listenbrainz lastfm history listens';
+
+  @override
+  String get settingsSearchKeywordsSyncMobileData =>
+      'wifi metered cellular battery background';
+
+  @override
+  String get settingsSearchKeywordsCoverArtCache =>
+      'images artwork covers precache';
+
+  @override
+  String get settingsSearchKeywordsResetCache =>
+      'clear delete rebuild library data';
+
+  @override
+  String get settingsSearchKeywordsThemeMode =>
+      'dark light oled auto night system theme schedule';
+
+  @override
+  String get settingsSearchKeywordsColorScheme =>
+      'colour accent palette seed preset tuning';
+
+  @override
+  String get settingsSearchKeywordsArtworkSize => 'grid covers density';
+
+  @override
+  String get settingsSearchKeywordsLibraryPages =>
+      'genres tabs pages order visible';
+
+  @override
+  String get settingsSearchKeywordsKeepVersions =>
+      'remaster deluxe live version titles';
+
+  @override
+  String get settingsSearchKeywordsHapticsMaster =>
+      'vibration vibrate feedback touch';
+
+  @override
+  String get settingsSearchKeywordsMiniPlayer => 'window compact small';
+
+  @override
+  String get settingsSearchKeywordsKeepOnTop => 'pin always on top window';
+
+  @override
+  String get settingsSearchKeywordsNavbar => 'sidebar rail autohide navigation';
+
+  @override
+  String get settingsSearchKeywordsChangelog =>
+      'whats new release notes version';
+
+  @override
+  String get settingsSearchKeywordsPrivacy => 'data policy tracking';
+
+  @override
+  String get settingsSearchKeywordsReportBug => 'issue feedback github problem';
+
+  @override
+  String get settingsSearchKeywordsLicenses => 'open source legal';
+
+  @override
+  String get settingsSearchKeywordsSaveLogs => 'diagnostics debug export';
+
+  @override
+  String get settingsSearchKeywordsAppearance =>
+      'themes dark light colour theme looks';
+
+  @override
+  String get settingsSearchKeywordsInterface => 'pages language home library';
+
+  @override
+  String get settingsSearchKeywordsCache => 'storage space disk';
+
+  @override
+  String get settingsSearchHint => 'Search settings';
+
+  @override
+  String settingsSearchNoResultsTitle(String query) {
+    return 'No Settings Match “$query”';
+  }
+
+  @override
+  String get settingsSearchNoResultsSubtitle =>
+      'Try a different word, or browse all settings.';
+
+  @override
+  String get settingsSearchShowAll => 'Show All Settings';
+
+  @override
+  String settingsSearchResultCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count settings',
+      one: '1 setting',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String settingsUnavailableItemsSubtitle(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,

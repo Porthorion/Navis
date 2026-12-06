@@ -1,3 +1,5 @@
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 
 import 'package:dio/dio.dart';
@@ -138,6 +140,7 @@ Future<_Harness> _pump(
   // Tall enough to build every row of the lazy list.
   Size size = const Size(600, 5000),
   bool desktop = false,
+  SettingsSearchItem? focus,
   String? updateHost,
   double textScale = 1,
   ThemeData? theme,
@@ -177,7 +180,7 @@ Future<_Harness> _pump(
     container.dispose();
     await database.close();
   });
-  const screen = IntegrationsSettingsScreen();
+  final screen = IntegrationsSettingsScreen(focus: focus);
   await tester.pumpWidget(
     AppNoticeScope(
       notifier: notices,
@@ -216,6 +219,19 @@ Finder _textFieldWithLabel(String label) => find.byWidgetPredicate(
 );
 
 void main() {
+  testWidgets('opens on its search target', (tester) async {
+    await _pump(tester, focus: SettingsSearchItem.onlineServices);
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is SettingsSearchTarget &&
+            w.item == SettingsSearchItem.onlineServices,
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('credential fields remain reachable at 200 percent text scale', (
     tester,
   ) async {

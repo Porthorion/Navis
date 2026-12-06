@@ -1,3 +1,5 @@
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -262,6 +264,14 @@ abstract final class NavService {
     WidgetRef ref,
     AppearancePage page,
   ) => _drillIn(context, ref, page.location);
+
+  /// Open the Settings page of [item] scrolled to its row, pushed so a
+  /// search on the Settings root is still there on back.
+  static void openSettingsTarget(
+    BuildContext context,
+    WidgetRef ref,
+    SettingsSearchItem item,
+  ) => _drillIn(context, ref, AppRoutes.settingsFocus(item));
 
   /// Open Playback settings scrolled to the ReplayGain section.
   static void openPlaybackReplayGainSettings(

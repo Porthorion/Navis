@@ -16,6 +16,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/auth/presentation/server_connection_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/server_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
@@ -817,6 +818,27 @@ void main() {
     });
   });
 
+  testWidgets('opens on its search target', (tester) async {
+    await tester.pumpWidget(
+      _buildTestApp(
+        configNotifier: _TestServerConfigNotifier(initialConfig),
+        connectionService: _FakeServerConnectionService(),
+        signOutService: _FakeSignOutService(),
+        focus: SettingsSearchItem.serverConnection,
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.byWidgetPredicate(
+        (w) =>
+            w is SettingsSearchTarget &&
+            w.item == SettingsSearchItem.serverConnection,
+      ),
+      findsOneWidget,
+    );
+    await tester.pump(const Duration(seconds: 3));
+  });
+
   testWidgets('sign out dialog presents both options', (tester) async {
     final fakeConnection = _FakeServerConnectionService();
     final fakeSignOut = _FakeSignOutService();
@@ -845,6 +867,7 @@ Widget _buildTestApp({
   required SignOutService signOutService,
   AppSettingsModel initialSettings = const AppSettingsModel.defaults(),
   bool desktopMode = false,
+  SettingsSearchItem? focus,
 }) {
   return ProviderScope(
     overrides: [
@@ -864,9 +887,9 @@ Widget _buildTestApp({
                 viewportSize: const Size(1280, 800),
                 safePadding: EdgeInsets.zero,
               ),
-              child: const ServerSettingsScreen(),
+              child: ServerSettingsScreen(focus: focus),
             )
-          : const ServerSettingsScreen(),
+          : ServerSettingsScreen(focus: focus),
     ),
   );
 }

@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -37,7 +40,10 @@ import 'package:navis/src/routing/app_routes.dart';
 
 /// Displays app version, open-source licenses, and repository links.
 class AboutScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.focus, super.key});
+
+  /// The row to scroll to and highlight, from a search result.
+  final SettingsSearchItem? focus;
 
   @override
   ConsumerState<AboutScreen> createState() => _AboutScreenState();
@@ -135,53 +141,59 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   ),
           );
 
-          return ListView(
-            padding: EdgeInsets.fromLTRB(
-              desktopMode ? 24 : 0,
-              24,
-              desktopMode ? 24 : 0,
-              24,
-            ),
-            children: <Widget>[
-              if (useDesktopColumns)
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Expanded(
-                      flex: 5,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          identity,
-                          const SizedBox(height: 24),
-                          _buildDataUsageSection(context),
-                        ],
+          return SettingsFocusScope(
+            focus: widget.focus,
+            child: ListView(
+              scrollCacheExtent: widget.focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
+              padding: EdgeInsets.fromLTRB(
+                desktopMode ? 24 : 0,
+                24,
+                desktopMode ? 24 : 0,
+                24,
+              ),
+              children: <Widget>[
+                if (useDesktopColumns)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            identity,
+                            const SizedBox(height: 24),
+                            _buildDataUsageSection(context),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 40),
-                    Expanded(
-                      flex: 4,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          information,
-                          updates,
-                          const _AboutLegal(),
-                        ],
+                      const SizedBox(width: 40),
+                      Expanded(
+                        flex: 4,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            information,
+                            updates,
+                            const _AboutLegal(),
+                          ],
+                        ),
                       ),
-                    ),
-                  ],
-                )
-              else ...<Widget>[
-                identity,
-                const SizedBox(height: 24),
-                _buildDataUsageSection(context),
-                const SizedBox(height: 12),
-                information,
-                updates,
-                const _AboutLegal(),
+                    ],
+                  )
+                else ...<Widget>[
+                  identity,
+                  const SizedBox(height: 24),
+                  _buildDataUsageSection(context),
+                  const SizedBox(height: 12),
+                  information,
+                  updates,
+                  const _AboutLegal(),
+                ],
               ],
-            ],
+            ),
           );
         },
       ),
@@ -552,19 +564,25 @@ class _AboutInformation extends ConsumerWidget {
     return Column(
       children: <Widget>[
         const Divider(),
-        ListTile(
-          leading: const Icon(Icons.description_outlined),
-          title: Text(l10n.aboutLicenses),
-          subtitle: Text(l10n.aboutLicensesSub),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: onShowLicenses,
+        SettingsSearchTarget(
+          item: SettingsSearchItem.licenses,
+          child: ListTile(
+            leading: const Icon(Icons.description_outlined),
+            title: Text(l10n.aboutLicenses),
+            subtitle: Text(l10n.aboutLicensesSub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: onShowLicenses,
+          ),
         ),
-        ListTile(
-          leading: const Icon(Icons.history_outlined),
-          title: Text(l10n.aboutChangelog),
-          subtitle: Text(l10n.aboutChangelogSub),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => NavService.openChangelog(context),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.changelog,
+          child: ListTile(
+            leading: const Icon(Icons.history_outlined),
+            title: Text(l10n.aboutChangelog),
+            subtitle: Text(l10n.aboutChangelogSub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => NavService.openChangelog(context),
+          ),
         ),
         if (ref.watch(devChannelBuildProvider)) ...<Widget>[
           ListTile(
@@ -582,19 +600,25 @@ class _AboutInformation extends ConsumerWidget {
             onTap: () => unawaited(_savePlaybackTrace(context, ref)),
           ),
         ],
-        ListTile(
-          key: const ValueKey<String>('about-save-recent-logs'),
-          leading: const Icon(Icons.bug_report_outlined),
-          title: Text(l10n.aboutSaveRecentLogs),
-          subtitle: Text(l10n.aboutSaveRecentLogsSub),
-          onTap: () => unawaited(_saveRecentLogs(context, ref)),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.saveLogs,
+          child: ListTile(
+            key: const ValueKey<String>('about-save-recent-logs'),
+            leading: const Icon(Icons.bug_report_outlined),
+            title: Text(l10n.aboutSaveRecentLogs),
+            subtitle: Text(l10n.aboutSaveRecentLogsSub),
+            onTap: () => unawaited(_saveRecentLogs(context, ref)),
+          ),
         ),
-        ListTile(
-          leading: const Icon(Icons.privacy_tip_outlined),
-          title: Text(l10n.privacyTitle),
-          subtitle: Text(l10n.privacySub),
-          trailing: const Icon(Icons.chevron_right),
-          onTap: () => NavService.openPrivacy(context, ref),
+        SettingsSearchTarget(
+          item: SettingsSearchItem.privacy,
+          child: ListTile(
+            leading: const Icon(Icons.privacy_tip_outlined),
+            title: Text(l10n.privacyTitle),
+            subtitle: Text(l10n.privacySub),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: () => NavService.openPrivacy(context, ref),
+          ),
         ),
       ],
     );
@@ -634,15 +658,18 @@ class _AboutLegal extends StatelessWidget {
             label: l10n.aboutSourceCode,
           ),
         ),
-        ListTile(
-          leading: const Icon(Icons.bug_report_outlined),
-          title: Text(l10n.aboutReportBug),
-          subtitle: const Text(AppConstants.issuesUrl),
-          trailing: const Icon(Icons.open_in_new),
-          onTap: () => openExternalLink(
-            context,
-            Uri.parse(AppConstants.issuesUrl),
-            label: l10n.aboutReportBug,
+        SettingsSearchTarget(
+          item: SettingsSearchItem.reportBug,
+          child: ListTile(
+            leading: const Icon(Icons.bug_report_outlined),
+            title: Text(l10n.aboutReportBug),
+            subtitle: const Text(AppConstants.issuesUrl),
+            trailing: const Icon(Icons.open_in_new),
+            onTap: () => openExternalLink(
+              context,
+              Uri.parse(AppConstants.issuesUrl),
+              label: l10n.aboutReportBug,
+            ),
           ),
         ),
         ListTile(

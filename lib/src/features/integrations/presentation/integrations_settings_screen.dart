@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -33,7 +36,10 @@ import 'package:navis/src/utils/external_url.dart';
 /// save. The page also owns the Last.fm key and ListenBrainz token setup,
 /// because their features stay locked until the credential is verified.
 class IntegrationsSettingsScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.focus, super.key});
+
+  /// The row to scroll to and highlight, from a search result.
+  final SettingsSearchItem? focus;
 
   @override
   ConsumerState<IntegrationsSettingsScreen> createState() =>
@@ -132,40 +138,51 @@ class _IntegrationsSettingsScreenState
     // itself.
     final updatesAvailable = updateUiAvailable;
 
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1040),
-        child: ListView(
-          padding: EdgeInsets.fromLTRB(
-            horizontal,
-            NavisSpace.xs,
-            horizontal,
-            NavisSpace.xxl,
-          ),
-          children: <Widget>[
-            NavisSwitchListTile(
-              key: const ValueKey<String>('integrations-master'),
-              contentPadding: EdgeInsets.zero,
-              value: settings.externalIntegrationsEnabled,
-              onChanged: (value) => _write(
-                (repository) =>
-                    repository.setExternalIntegrationsEnabled(enabled: value),
-              ),
-              title: Text(l10n.integrationsMasterTitle),
-              subtitle: Text(l10n.integrationsMasterSubtitle),
+    return SettingsFocusScope(
+      focus: widget.focus,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1040),
+          child: ListView(
+            scrollCacheExtent: widget.focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
+
+            padding: EdgeInsets.fromLTRB(
+              horizontal,
+              NavisSpace.xs,
+              horizontal,
+              NavisSpace.xxl,
             ),
-            const Divider(height: NavisSpace.lg),
-            _buildMixMode(context, policy),
-            for (final group in _groups)
-              ..._buildGroup(
-                context,
-                settings,
-                policy,
-                group,
-                updatesAvailable: updatesAvailable,
+            children: <Widget>[
+              SettingsSearchTarget(
+                item: SettingsSearchItem.onlineServices,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>('integrations-master'),
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.externalIntegrationsEnabled,
+                  onChanged: (value) => _write(
+                    (repository) => repository.setExternalIntegrationsEnabled(
+                      enabled: value,
+                    ),
+                  ),
+                  title: Text(l10n.integrationsMasterTitle),
+                  subtitle: Text(l10n.integrationsMasterSubtitle),
+                ),
               ),
-          ],
+              const Divider(height: NavisSpace.lg),
+              _buildMixMode(context, policy),
+              for (final group in _groups)
+                ..._buildGroup(
+                  context,
+                  settings,
+                  policy,
+                  group,
+                  updatesAvailable: updatesAvailable,
+                ),
+            ],
+          ),
         ),
       ),
     );

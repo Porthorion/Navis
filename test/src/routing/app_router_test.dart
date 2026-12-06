@@ -39,6 +39,7 @@ import 'package:navis/src/features/library/presentation/required_library_rebuild
 import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/shell_offline_banner.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -1255,8 +1256,8 @@ void main() {
     expect(
       tester
           .widget<InterfaceSettingsScreen>(find.byType(InterfaceSettingsScreen))
-          .focusLibraryPages,
-      isTrue,
+          .focus,
+      SettingsSearchItem.libraryPages,
     );
 
     router.go('/settings/appearance');
@@ -1428,8 +1429,8 @@ void main() {
     expect(
       tester
           .widget<PlaybackSettingsScreen>(find.byType(PlaybackSettingsScreen))
-          .focusReplayGain,
-      isFalse,
+          .focus,
+      isNull,
     );
 
     router.go(AppRoutes.playbackReplayGain);
@@ -1438,8 +1439,8 @@ void main() {
     expect(
       tester
           .widget<PlaybackSettingsScreen>(find.byType(PlaybackSettingsScreen))
-          .focusReplayGain,
-      isTrue,
+          .focus,
+      SettingsSearchItem.replayGain,
     );
 
     await tester.pump(const Duration(milliseconds: 500));

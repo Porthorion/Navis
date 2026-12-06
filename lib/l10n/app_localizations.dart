@@ -916,6 +916,210 @@ abstract class AppLocalizations {
   /// **'Help & About'**
   String get settingsGroupHelpAbout;
 
+  /// No description provided for @settingsSearchKeywordsServerConnection.
+  ///
+  /// In en, this message translates to:
+  /// **'address url login sign out account username'**
+  String get settingsSearchKeywordsServerConnection;
+
+  /// No description provided for @settingsSearchKeywordsOnlineServices.
+  ///
+  /// In en, this message translates to:
+  /// **'integrations internet lastfm deezer lyrics lookup privacy'**
+  String get settingsSearchKeywordsOnlineServices;
+
+  /// No description provided for @settingsSearchKeywordsTransitions.
+  ///
+  /// In en, this message translates to:
+  /// **'gapless crossfade fade gap'**
+  String get settingsSearchKeywordsTransitions;
+
+  /// No description provided for @settingsSearchKeywordsSpeedPitch.
+  ///
+  /// In en, this message translates to:
+  /// **'tempo rate playback faster slower key'**
+  String get settingsSearchKeywordsSpeedPitch;
+
+  /// No description provided for @settingsSearchKeywordsStreamingQuality.
+  ///
+  /// In en, this message translates to:
+  /// **'bitrate transcode wifi cellular mobile data format'**
+  String get settingsSearchKeywordsStreamingQuality;
+
+  /// No description provided for @settingsSearchKeywordsReplayGain.
+  ///
+  /// In en, this message translates to:
+  /// **'volume loudness normalize level gain'**
+  String get settingsSearchKeywordsReplayGain;
+
+  /// No description provided for @settingsSearchKeywordsCachedPlayback.
+  ///
+  /// In en, this message translates to:
+  /// **'offline cache downloads first'**
+  String get settingsSearchKeywordsCachedPlayback;
+
+  /// No description provided for @settingsSearchKeywordsPrefetchNext.
+  ///
+  /// In en, this message translates to:
+  /// **'preload data mobile cellular'**
+  String get settingsSearchKeywordsPrefetchNext;
+
+  /// No description provided for @settingsSearchKeywordsScrobbling.
+  ///
+  /// In en, this message translates to:
+  /// **'listenbrainz lastfm history listens'**
+  String get settingsSearchKeywordsScrobbling;
+
+  /// No description provided for @settingsSearchKeywordsSyncMobileData.
+  ///
+  /// In en, this message translates to:
+  /// **'wifi metered cellular battery background'**
+  String get settingsSearchKeywordsSyncMobileData;
+
+  /// No description provided for @settingsSearchKeywordsCoverArtCache.
+  ///
+  /// In en, this message translates to:
+  /// **'images artwork covers precache'**
+  String get settingsSearchKeywordsCoverArtCache;
+
+  /// No description provided for @settingsSearchKeywordsResetCache.
+  ///
+  /// In en, this message translates to:
+  /// **'clear delete rebuild library data'**
+  String get settingsSearchKeywordsResetCache;
+
+  /// No description provided for @settingsSearchKeywordsThemeMode.
+  ///
+  /// In en, this message translates to:
+  /// **'dark light oled auto night system theme schedule'**
+  String get settingsSearchKeywordsThemeMode;
+
+  /// No description provided for @settingsSearchKeywordsColorScheme.
+  ///
+  /// In en, this message translates to:
+  /// **'colour accent palette seed preset tuning'**
+  String get settingsSearchKeywordsColorScheme;
+
+  /// No description provided for @settingsSearchKeywordsArtworkSize.
+  ///
+  /// In en, this message translates to:
+  /// **'grid covers density'**
+  String get settingsSearchKeywordsArtworkSize;
+
+  /// No description provided for @settingsSearchKeywordsLibraryPages.
+  ///
+  /// In en, this message translates to:
+  /// **'genres tabs pages order visible'**
+  String get settingsSearchKeywordsLibraryPages;
+
+  /// No description provided for @settingsSearchKeywordsKeepVersions.
+  ///
+  /// In en, this message translates to:
+  /// **'remaster deluxe live version titles'**
+  String get settingsSearchKeywordsKeepVersions;
+
+  /// No description provided for @settingsSearchKeywordsHapticsMaster.
+  ///
+  /// In en, this message translates to:
+  /// **'vibration vibrate feedback touch'**
+  String get settingsSearchKeywordsHapticsMaster;
+
+  /// No description provided for @settingsSearchKeywordsMiniPlayer.
+  ///
+  /// In en, this message translates to:
+  /// **'window compact small'**
+  String get settingsSearchKeywordsMiniPlayer;
+
+  /// No description provided for @settingsSearchKeywordsKeepOnTop.
+  ///
+  /// In en, this message translates to:
+  /// **'pin always on top window'**
+  String get settingsSearchKeywordsKeepOnTop;
+
+  /// No description provided for @settingsSearchKeywordsNavbar.
+  ///
+  /// In en, this message translates to:
+  /// **'sidebar rail autohide navigation'**
+  String get settingsSearchKeywordsNavbar;
+
+  /// No description provided for @settingsSearchKeywordsChangelog.
+  ///
+  /// In en, this message translates to:
+  /// **'whats new release notes version'**
+  String get settingsSearchKeywordsChangelog;
+
+  /// No description provided for @settingsSearchKeywordsPrivacy.
+  ///
+  /// In en, this message translates to:
+  /// **'data policy tracking'**
+  String get settingsSearchKeywordsPrivacy;
+
+  /// No description provided for @settingsSearchKeywordsReportBug.
+  ///
+  /// In en, this message translates to:
+  /// **'issue feedback github problem'**
+  String get settingsSearchKeywordsReportBug;
+
+  /// No description provided for @settingsSearchKeywordsLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'open source legal'**
+  String get settingsSearchKeywordsLicenses;
+
+  /// No description provided for @settingsSearchKeywordsSaveLogs.
+  ///
+  /// In en, this message translates to:
+  /// **'diagnostics debug export'**
+  String get settingsSearchKeywordsSaveLogs;
+
+  /// No description provided for @settingsSearchKeywordsAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'themes dark light colour theme looks'**
+  String get settingsSearchKeywordsAppearance;
+
+  /// No description provided for @settingsSearchKeywordsInterface.
+  ///
+  /// In en, this message translates to:
+  /// **'pages language home library'**
+  String get settingsSearchKeywordsInterface;
+
+  /// No description provided for @settingsSearchKeywordsCache.
+  ///
+  /// In en, this message translates to:
+  /// **'storage space disk'**
+  String get settingsSearchKeywordsCache;
+
+  /// No description provided for @settingsSearchHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Search settings'**
+  String get settingsSearchHint;
+
+  /// No description provided for @settingsSearchNoResultsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No Settings Match “{query}”'**
+  String settingsSearchNoResultsTitle(String query);
+
+  /// No description provided for @settingsSearchNoResultsSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Try a different word, or browse all settings.'**
+  String get settingsSearchNoResultsSubtitle;
+
+  /// No description provided for @settingsSearchShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show All Settings'**
+  String get settingsSearchShowAll;
+
+  /// No description provided for @settingsSearchResultCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 setting} other{{count} settings}}'**
+  String settingsSearchResultCount(int count);
+
   /// No description provided for @settingsUnavailableItemsSubtitle.
   ///
   /// In en, this message translates to:

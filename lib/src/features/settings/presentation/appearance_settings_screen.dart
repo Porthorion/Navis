@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
@@ -41,9 +44,12 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// Shape; a page shows that page's controls. The page comes from the
 /// constructor, never the router, so a pane can host it.
 class AppearanceSettingsScreen extends ConsumerWidget {
-  const new({super.key, this.page});
+  const new({super.key, this.page, this.focus});
 
   final AppearancePage? page;
+
+  /// The row to scroll to and highlight, from a search result.
+  final SettingsSearchItem? focus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -75,7 +81,14 @@ class AppearanceSettingsScreen extends ConsumerWidget {
       ),
       body: page == null
           ? const _AppearanceRoot()
-          : _AppearancePageBody(page: page, isDesktop: isDesktop),
+          : SettingsFocusScope(
+              focus: focus,
+              child: _AppearancePageBody(
+                page: page,
+                isDesktop: isDesktop,
+                focus: focus,
+              ),
+            ),
     );
   }
 }
@@ -143,10 +156,11 @@ class _AppearanceRoot extends ConsumerWidget {
 
 /// One Appearance page's controls, in the order of its board.
 class _AppearancePageBody extends ConsumerWidget {
-  const new({required this.page, required this.isDesktop});
+  const new({required this.page, required this.isDesktop, this.focus});
 
   final AppearancePage page;
   final bool isDesktop;
+  final SettingsSearchItem? focus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -162,6 +176,9 @@ class _AppearancePageBody extends ConsumerWidget {
         _ => _layout(context, ref, values),
       };
       content = ListView(
+        scrollCacheExtent: focus != null
+            ? const ScrollCacheExtent.pixels(20000)
+            : null,
         padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
         children: <Widget>[...children, const SizedBox(height: 8)],
       );
@@ -208,7 +225,10 @@ class _AppearancePageBody extends ConsumerWidget {
         level: AppearanceHeadingLevel.section,
         topPadding: NavisSpace.xs,
       ),
-      AppearanceHeading(title: l10n.appearanceThemeModeLabel),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.themeMode,
+        child: AppearanceHeading(title: l10n.appearanceThemeModeLabel),
+      ),
       ThemeModeSelector(
         currentMode: currentMode,
         onChanged: (mode) async {
@@ -274,9 +294,12 @@ class _AppearancePageBody extends ConsumerWidget {
           await db.appSettingsDao.updateColorStyle(style.storageKey);
         },
       ),
-      AppearanceHeading(
-        title: l10n.appearanceColorSchemeLabel,
-        topPadding: NavisSpace.md,
+      SettingsSearchTarget(
+        item: SettingsSearchItem.colorScheme,
+        child: AppearanceHeading(
+          title: l10n.appearanceColorSchemeLabel,
+          topPadding: NavisSpace.md,
+        ),
       ),
       Padding(
         padding: EdgeInsets.symmetric(
@@ -385,9 +408,12 @@ class _AppearancePageBody extends ConsumerWidget {
         AppearanceOptionKind.nowPlayingBackground,
         AppearanceOptionKind.density,
       ]),
-      AppearanceHeading(
-        title: l10n.appearanceArtworkSizeLabel,
-        topPadding: NavisSpace.md,
+      SettingsSearchTarget(
+        item: SettingsSearchItem.artworkSize,
+        child: AppearanceHeading(
+          title: l10n.appearanceArtworkSizeLabel,
+          topPadding: NavisSpace.md,
+        ),
       ),
       Padding(
         padding: EdgeInsets.symmetric(
@@ -406,9 +432,12 @@ class _AppearancePageBody extends ConsumerWidget {
           await db.appSettingsDao.updateGridArtworkSize(density.name);
         },
       ),
-      AppearanceHeading(
-        title: l10n.appearanceArtistViewModeLabel,
-        topPadding: NavisSpace.md,
+      SettingsSearchTarget(
+        item: SettingsSearchItem.artistView,
+        child: AppearanceHeading(
+          title: l10n.appearanceArtistViewModeLabel,
+          topPadding: NavisSpace.md,
+        ),
       ),
       Padding(
         padding: EdgeInsets.symmetric(

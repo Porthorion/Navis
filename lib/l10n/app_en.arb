@@ -147,6 +147,54 @@
   "settingsGroupLibraryStorage": "Library & Storage",
   "settingsGroupLookFeel": "Look & Feel",
   "settingsGroupHelpAbout": "Help & About",
+  "settingsSearchKeywordsServerConnection": "address url login sign out account username",
+  "settingsSearchKeywordsOnlineServices": "integrations internet lastfm deezer lyrics lookup privacy",
+  "settingsSearchKeywordsTransitions": "gapless crossfade fade gap",
+  "settingsSearchKeywordsSpeedPitch": "tempo rate playback faster slower key",
+  "settingsSearchKeywordsStreamingQuality": "bitrate transcode wifi cellular mobile data format",
+  "settingsSearchKeywordsReplayGain": "volume loudness normalize level gain",
+  "settingsSearchKeywordsCachedPlayback": "offline cache downloads first",
+  "settingsSearchKeywordsPrefetchNext": "preload data mobile cellular",
+  "settingsSearchKeywordsScrobbling": "listenbrainz lastfm history listens",
+  "settingsSearchKeywordsSyncMobileData": "wifi metered cellular battery background",
+  "settingsSearchKeywordsCoverArtCache": "images artwork covers precache",
+  "settingsSearchKeywordsResetCache": "clear delete rebuild library data",
+  "settingsSearchKeywordsThemeMode": "dark light oled auto night system theme schedule",
+  "settingsSearchKeywordsColorScheme": "colour accent palette seed preset tuning",
+  "settingsSearchKeywordsArtworkSize": "grid covers density",
+  "settingsSearchKeywordsLibraryPages": "genres tabs pages order visible",
+  "settingsSearchKeywordsKeepVersions": "remaster deluxe live version titles",
+  "settingsSearchKeywordsHapticsMaster": "vibration vibrate feedback touch",
+  "settingsSearchKeywordsMiniPlayer": "window compact small",
+  "settingsSearchKeywordsKeepOnTop": "pin always on top window",
+  "settingsSearchKeywordsNavbar": "sidebar rail autohide navigation",
+  "settingsSearchKeywordsChangelog": "whats new release notes version",
+  "settingsSearchKeywordsPrivacy": "data policy tracking",
+  "settingsSearchKeywordsReportBug": "issue feedback github problem",
+  "settingsSearchKeywordsLicenses": "open source legal",
+  "settingsSearchKeywordsSaveLogs": "diagnostics debug export",
+  "settingsSearchKeywordsAppearance": "themes dark light colour theme looks",
+  "settingsSearchKeywordsInterface": "pages language home library",
+  "settingsSearchKeywordsCache": "storage space disk",
+  "settingsSearchHint": "Search settings",
+  "settingsSearchNoResultsTitle": "No Settings Match “{query}”",
+  "@settingsSearchNoResultsTitle": {
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsSearchNoResultsSubtitle": "Try a different word, or browse all settings.",
+  "settingsSearchShowAll": "Show All Settings",
+  "settingsSearchResultCount": "{count, plural, =1{1 setting} other{{count} settings}}",
+  "@settingsSearchResultCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "settingsUnavailableItemsSubtitle": "{count, plural, =1{1 item waiting for review} other{{count} items waiting for review}}",
   "@settingsUnavailableItemsSubtitle": {
     "placeholders": {

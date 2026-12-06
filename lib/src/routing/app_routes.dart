@@ -5,6 +5,8 @@
 /// routes from the same path segments so the two cannot drift apart.
 library;
 
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 /// The persistent shell branches, in the order the router declares them.
 ///
 /// The branch index is the enum index; the visible destination order in the
@@ -130,29 +132,22 @@ abstract final class AppRoutes {
   /// The page of one genre; [key] is its merge key (`genreKey`).
   static String genre(String key) => '$library/genres/${_encode(key)}';
 
-  /// Query parameter naming the Interface group to open and highlight.
-  static const interfaceFocusParam = 'focus';
+  /// Query parameter naming the [SettingsSearchItem] a Settings page opens on.
+  static const settingsFocusParam = 'focus';
 
-  /// [interfaceFocusParam] value for the Library pages group.
-  static const interfaceFocusLibraryPages = 'libraryPages';
+  /// The page of [item], opened scrolled to its row and highlighted.
+  static String settingsFocus(SettingsSearchItem item) => _withQuery(
+    item.location,
+    <String, String>{settingsFocusParam: item.name},
+  );
 
   /// Interface settings opened on the Library pages group.
-  static String get interfaceLibraryPages => _withQuery(
-    SettingsPage.interface.location,
-    <String, String>{interfaceFocusParam: interfaceFocusLibraryPages},
-  );
-
-  /// Query parameter naming the Playback section to scroll to.
-  static const playbackFocusParam = 'focus';
-
-  /// [playbackFocusParam] value for the ReplayGain section.
-  static const playbackFocusReplayGain = 'replayGain';
+  static String get interfaceLibraryPages =>
+      settingsFocus(SettingsSearchItem.libraryPages);
 
   /// Playback settings scrolled to the ReplayGain section.
-  static String get playbackReplayGain => _withQuery(
-    SettingsPage.playback.location,
-    <String, String>{playbackFocusParam: playbackFocusReplayGain},
-  );
+  static String get playbackReplayGain =>
+      settingsFocus(SettingsSearchItem.replayGain);
 
   static String playlist(String id) => '$library/playlists/${_encode(id)}';
   static String listenBrainzWeekly(String sourcePatch) =>
