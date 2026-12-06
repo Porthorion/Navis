@@ -784,6 +784,33 @@ void main() {
       },
     );
 
+    test(
+      'a radio start aborts when the output cannot leave the remote deck',
+      () async {
+        await makeLocal(radioAllowed: (_) => true);
+        await start();
+        await handler.switchOutput(remoteDeck);
+        final loads = transport.loads.length;
+        localBuildFails = true;
+        await expectLater(
+          handler.playRadioStream(
+            stationId: 'fixture',
+            stationName: 'Fixture',
+            streamUrl: 'https://radio.example/live',
+          ),
+          throwsStateError,
+        );
+        await settle();
+        expect(handler.debugActivePlayer.isRemote, isTrue);
+        expect(
+          transport.loads,
+          hasLength(loads),
+          reason: 'no load on the deck',
+        );
+        expect(handler.snapshot.isRadioMode, isFalse);
+      },
+    );
+
     test('a replace made during the switch beats its stale reload', () async {
       await makeLocal();
       await start();

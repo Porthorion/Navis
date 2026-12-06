@@ -3967,17 +3967,19 @@ class NavisAudioHandler extends BaseAudioHandler
 
         // A remote deck cannot play a station: the output comes back to this
         // device first (the cast controller then stops the renderer). The
-        // queue is replaced by the station below, so a failed reload only
-        // leaves the new local deck empty.
+        // queue is replaced by the station below.
         if (_remoteDeck) {
           try {
             await _switchOutput(null, token, play: false);
           } on OperationCancelledException {
             rethrow;
           } on Object catch (error) {
+            // Loading the station onto the remote deck would fail there:
+            // the start is abandoned and the cast goes on.
             AppLogger.warning(
               'Radio start could not leave the remote deck: $error',
             );
+            rethrow;
           }
           _checkQueueWorkCurrent(token, generation);
           _supersedeTransportIntent(shouldPlay: true);
