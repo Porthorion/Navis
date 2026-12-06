@@ -89,6 +89,20 @@ class _Deck extends RemoteNavisPlayer {
   }
 }
 
+/// A remote deck whose renderer refuses every queue.
+class _RefusingDeck extends _Deck {
+  new(RemoteTransport transport) : super(transport);
+
+  @override
+  Future<Duration?> setAudioSources(
+    List<AudioSource> audioSources, {
+    bool preload = true,
+    int? initialIndex,
+    Duration? initialPosition,
+    ShuffleOrder? shuffleOrder,
+  }) => Future.error(StateError('refused'));
+}
+
 /// Handler consumers of a remote deck's `isRemote` / reduced capabilities: no
 /// local-only path (crossfade, EQ, ReplayGain, warm mute, ducking, offset and
 /// bridge seeks, recovery, watchdogs) touches it. The deck is injected through
@@ -119,6 +133,7 @@ void main() {
     int songSeconds = 180,
     NavisPlayer Function()? build,
     ScrobbleService? scrobbles,
+    bool Function(Uri)? radioAllowed,
   }) async {
     transport = FakeRemoteTransport();
     decks = [];
@@ -144,6 +159,7 @@ void main() {
       desktopRuntimeOverride: desktop,
       deck: initial,
       scrobbleService: scrobbles,
+      readRadioPlaybackAllowed: radioAllowed,
       deckFactory: useDeckParameter
           ? null
           : build ??
@@ -429,13 +445,19 @@ void main() {
   group('switchOutput', () {
     // The handler starts local (its `playerFactory` builds fake native decks);
     // the cast controller hands switchOutput the remote deck's factory.
+    var localBuildFails = false;
+    setUp(() => localBuildFails = false);
+
     Future<void> makeLocal({
       bool crossfade = false,
       ScrobbleService? scrobbles,
+      bool Function(Uri)? radioAllowed,
     }) => make(
       crossfade: crossfade,
       scrobbles: scrobbles,
+      radioAllowed: radioAllowed,
       build: () {
+        if (localBuildFails) throw StateError('no local deck');
         final built = ControllableAudioPlayer()..simulateProgress = true;
         localDecks.add(built);
         return built;
@@ -521,24 +543,17 @@ void main() {
       expect(handler.equalizerCapabilities.supported, isFalse);
     });
 
-    test(
-      'the old remote deck is abandoned before its successor is built',
-      () async {
-        await makeLocal();
-        await start();
-        await handler.switchOutput(remoteDeck);
-        final old = decks.single;
-        final sawAbandoned = <bool>[];
-        await handler.switchOutput(() {
-          sawAbandoned.add(old.abandoned);
-          return remoteDeck();
-        });
-        expect(sawAbandoned, [true]);
-        // Back to local: the abandoned deck is also gone from the handler.
-        await handler.switchOutput(null);
-        expect(old.abandoned, isTrue);
-      },
-    );
+    test('the old remote deck is abandoned by the switch', () async {
+      await makeLocal();
+      await start();
+      await handler.switchOutput(remoteDeck);
+      final old = decks.single;
+      await handler.switchOutput(remoteDeck);
+      expect(old.abandoned, isTrue);
+      expect(decks.last.abandoned, isFalse);
+      await handler.switchOutput(null);
+      expect(decks.last.abandoned, isTrue);
+    });
 
     test('a switch resets a stale duck and a stale interruption', () async {
       await makeLocal();
@@ -654,6 +669,140 @@ void main() {
       await settle();
       expect(handler.debugActivePlayer.isRemote, isTrue);
       expect(handler.currentMediaItem?.id, 'song-2');
+    });
+    test('a factory that throws leaves the old deck playing', () async {
+      await makeLocal();
+      await start();
+      await handler.setVolume(0.6);
+      final before = active();
+      final locals = localDecks.length;
+      await expectLater(
+        handler.switchOutput(() => throw StateError('no renderer')),
+        throwsStateError,
+      );
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, same(before));
+      expect(before.disposed, isFalse);
+      expect(before.playing, isTrue);
+      expect(before.volume, closeTo(0.6, 0.001));
+      expect(handler.playbackState.value.playing, isTrue);
+      expect(handler.currentMediaItem?.id, 'song-1');
+      expect(handler.queue.value, hasLength(3));
+      expect(localDecks, hasLength(locals));
+      // The failed output was not kept: a rebuild stays local.
+      await handler.debugRecoverPlayersFromTimeout();
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+    });
+
+    test('a local deck that cannot be built keeps the remote deck', () async {
+      await makeLocal();
+      await start();
+      await handler.switchOutput(remoteDeck);
+      final remote = decks.single;
+      localBuildFails = true;
+      await expectLater(handler.switchOutput(null), throwsStateError);
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, same(remote));
+      expect(remote.abandoned, isFalse);
+      localBuildFails = false;
+      await handler.switchOutput(null);
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+      expect(remote.abandoned, isTrue);
+    });
+
+    test('timeout recovery abandons the old remote deck first', () async {
+      await makeLocal();
+      await start();
+      final sawAbandoned = <bool?>[];
+      await handler.switchOutput(() {
+        sawAbandoned.add(decks.isEmpty ? null : decks.last.abandoned);
+        return remoteDeck();
+      });
+      final old = decks.single;
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(sawAbandoned, [null, true]);
+      expect(old.abandoned, isTrue);
+      expect(handler.debugActivePlayer, same(decks.last));
+    });
+
+    test('a radio station cannot be cast: nothing changes', () async {
+      await makeLocal(radioAllowed: (_) => true);
+      await handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example/live',
+      );
+      await settle();
+      final before = handler.debugActivePlayer;
+      var built = 0;
+      await expectLater(
+        handler.switchOutput(() {
+          built++;
+          return remoteDeck();
+        }),
+        throwsStateError,
+      );
+      expect(built, 0);
+      expect(handler.debugActivePlayer, same(before));
+      expect(decks, isEmpty);
+    });
+
+    test('a replace made during the switch beats its stale reload', () async {
+      await makeLocal();
+      await start();
+      Future<void>? replace;
+      await handler.switchOutput(() {
+        replace = handler.replaceQueue(
+          ['song-2', 'song-0'],
+          startIndex: 0,
+          expandMatchFlows: false,
+        );
+        return remoteDeck();
+      });
+      await replace;
+      await settle();
+      expect(handler.debugActivePlayer, same(decks.single));
+      expect(handler.currentMediaItem?.id, 'song-2');
+      // Only the replace loaded: the switch's reload of song-1 was skipped.
+      expect(transport.loads, hasLength(1));
+    });
+
+    test('a reload failure surfaces from the switch', () async {
+      await makeLocal();
+      await start();
+      await expectLater(
+        handler.switchOutput(() => _RefusingDeck(transport)),
+        throwsStateError,
+      );
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+    });
+
+    test('a switch resets the interrupted transport generation', () async {
+      await makeLocal();
+      await start();
+      final session = TestAudioSession();
+      handler.debugWireAudioSession(session);
+      addTearDown(session.close);
+      session.interruptions.add(
+        AudioInterruptionEvent(true, AudioInterruptionType.pause),
+      );
+      await pumpEventQueue();
+      expect(handler.debugInterruptedTransportGeneration, isNotNull);
+      await handler.switchOutput(remoteDeck);
+      expect(handler.debugInterruptedTransportGeneration, isNull);
+    });
+
+    test('switching to local while local changes nothing', () async {
+      await makeLocal();
+      await start();
+      final before = active();
+      final locals = localDecks.length;
+      await handler.switchOutput(null);
+      expect(handler.debugActivePlayer, same(before));
+      expect(localDecks, hasLength(locals));
+      expect(before.disposed, isFalse);
     });
   });
 }

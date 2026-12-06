@@ -517,12 +517,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
     required int generation,
     required String operation,
     String? songId,
+    String reason = 'timeout',
   }) async {
     AppLogger.warning(
-      'Recovering audio players after timeout in $operation '
+      'Recovering audio players after $reason in $operation '
       '(song=${songId ?? 'n/a'} generation=$generation).',
     );
-    _anomalies.event('reload', {'via': 'players'});
+    _anomalies.event('reload', {'via': 'players', 'reason': reason});
     _cancelCrossfade();
     _resumeLockCacheDownloads();
     _clearFollowerRetention();
@@ -564,6 +565,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final previousInactiveDeck = _crossfadePlayer;
     final previousLoopMode = previousPlayer.loopMode;
 
+    // The old remote deck detaches before its successor starts (decision 9);
+    // the cast controller alone stops its renderer.
+    if (previousPlayer is RemoteNavisPlayer) previousPlayer.abandon();
     _player = _buildAudioPlayer(enableEqualizer: _equalizerPipelineEnabled);
     _wirePlayerListeners();
     _rebindRadioMetadataServiceToActivePlayer();
@@ -608,43 +612,51 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
   }
 
-  /// The body of [switchOutput]: the timeout-recovery rebuild with the new
-  /// output factory, then the queue reloaded at the captured song and
-  /// position. A radio station has no queue to reload.
+  /// The body of [switchOutput]: the new deck is built first, so a factory
+  /// that throws changes nothing; the timeout-recovery rebuild then swaps it
+  /// in and the queue reloads at the captured song and position. A failed
+  /// reload propagates. Casting a radio station is not supported.
   Future<void> _switchOutput(
-    NavisPlayer Function()? remote, {
+    NavisPlayer Function()? remote,
+    OperationToken token, {
     Duration? position,
     bool? play,
   }) async {
     await _ready;
+    if (remote == null && _outputFactory == null) return;
+    if (remote != null && _radioStation != null) {
+      throw StateError('A radio station cannot be cast.');
+    }
     final previous = _player;
     final capture = (
       index: previous.currentIndex,
       position: position ?? previous.position,
       playing: play ?? _requestedPlaying,
     );
-    final previousFactory = _outputFactory;
-    // The old remote deck detaches before its successor exists (decision 9).
-    if (previous is RemoteNavisPlayer) previous.abandon();
-    // Audio-session callbacks are no-ops on a remote deck, so a duck or
-    // interruption that began on the other output would never end.
-    _isDucked = false;
-    _audioInterrupted = false;
-    _interruptedTransportGeneration = null;
-    _supersedeTransportIntent(shouldPlay: capture.playing);
-    _outputFactory = remote;
+    _prebuiltDeck =
+        remote?.call() ?? _playerFactory?.call() ?? _buildBaseAudioPlayer();
     try {
+      // Audio-session callbacks are no-ops on a remote deck, so a duck or
+      // interruption that began on the other output would never end.
+      _isDucked = false;
+      _audioInterrupted = false;
+      _interruptedTransportGeneration = null;
+      _supersedeTransportIntent(shouldPlay: capture.playing);
       await _recoverPlayersFromTimeout(
         generation: _loadGeneration,
         operation: 'output switch',
+        reason: 'output switch',
       );
-    } on Object {
-      // The factory threw: the old deck is still the active one.
-      _outputFactory = previousFactory;
-      if (identical(_player, previous)) _wirePlayerListeners();
-      rethrow;
+      _outputFactory = remote;
+    } finally {
+      // A rebuild that never reached the slot leaves the new deck unused.
+      final unused = _prebuiltDeck;
+      _prebuiltDeck = null;
+      if (unused != null) unawaited(_disposeAbandonedPlayer(unused));
     }
-    await _reloadQueueAfterTimeout(capture);
+    // A newer command took the lane: its load lands on the new deck.
+    token.checkCancelled();
+    await _reloadQueueAfterTimeout(capture, propagateFailure: true);
   }
 
   Future<T> _runTimedPlayerOperation<T>({
@@ -824,9 +836,12 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// the release window go back to the deferred tail; songs that can no
   /// longer be prepared are dropped.
   Future<void> _reloadQueueAfterTimeout(
-    ({int? index, Duration position, bool playing}) capture,
-  ) async {
+    ({int? index, Duration position, bool playing}) capture, {
+    bool propagateFailure = false,
+  }) async {
     if (_queueItems.isEmpty) return;
+    Object? failure;
+    StackTrace? failureTrace;
     _anomalies.event('reload', {
       'via': 'queue',
       'targetMs': capture.position.inMilliseconds,
@@ -894,8 +909,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         'Could not reload the queue after a player timeout. '
         '$error\n$stackTrace',
       );
+      failure = error;
+      failureTrace = stackTrace;
     }
     _afterQueueEdit(context: 'reload queue after timeout');
+    if (propagateFailure && failure != null) {
+      Error.throwWithStackTrace(failure, failureTrace!);
+    }
   }
 
   void _markSongLockCachingBypassed(String songId, {required String reason}) {

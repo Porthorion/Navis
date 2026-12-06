@@ -238,6 +238,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Every deck the handler builds goes through [_buildAudioPlayer], so a
   /// rebuild (timeout recovery, EQ bypass) keeps the active output.
   NavisPlayer Function()? _outputFactory;
+
+  /// The deck a switch built before it touched anything; the rebuild that
+  /// follows takes it once, later rebuilds call [_outputFactory] again.
+  NavisPlayer? _prebuiltDeck;
   final NavisPlaybackTimeouts _timeouts;
   @visibleForTesting
   final bool? desktopRuntimeOverride;
@@ -1073,6 +1077,11 @@ class NavisAudioHandler extends BaseAudioHandler
 
   NavisPlayer _buildAudioPlayer({required bool enableEqualizer}) {
     _equalizerPipelineEnabled = enableEqualizer;
+    final prebuilt = _prebuiltDeck;
+    if (prebuilt != null) {
+      _prebuiltDeck = null;
+      return prebuilt;
+    }
     return _outputFactory?.call() ??
         _playerFactory?.call() ??
         _buildBaseAudioPlayer();
@@ -1095,7 +1104,7 @@ class NavisAudioHandler extends BaseAudioHandler
     while (!started && !_disposeHandlerStarted) {
       await _queueLane.enqueue((token) async {
         started = true;
-        await _switchOutput(remote, position: position, play: play);
+        await _switchOutput(remote, token, position: position, play: play);
       });
     }
   }
@@ -3483,6 +3492,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// or waiting.
   @visibleForTesting
   bool get debugQueueLaneIdle => _queueLane.isIdle;
+
+  @visibleForTesting
+  int? get debugInterruptedTransportGeneration =>
+      _interruptedTransportGeneration;
 
   /// The player whose output is heard.
   @visibleForTesting
