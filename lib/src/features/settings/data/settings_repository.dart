@@ -485,6 +485,23 @@ class SettingsRepository {
       libraryPageOrder: _decodeStringList(row.libraryPageOrder),
       desktopNavbarStyle: row.desktopNavbarStyle,
       desktopNavbarAutohide: row.desktopNavbarAutohide,
+      nowPlayingLayout: _choice(
+        row.nowPlayingLayout,
+        AppSettingsModel.nowPlayingLayouts,
+      ),
+      miniPlayerStyle: _choice(
+        row.miniPlayerStyle,
+        AppSettingsModel.miniPlayerStyles,
+      ),
+      miniPlayerProgress: _choice(
+        row.miniPlayerProgress,
+        AppSettingsModel.miniPlayerProgressStyles,
+      ),
+      desktopSidePanelOpen: row.desktopSidePanelOpen,
+      desktopSidePanelTab: _choice(
+        row.desktopSidePanelTab,
+        AppSettingsModel.desktopSidePanelTabs,
+      ),
       tabletMediumSidebar: row.tabletMediumSidebar,
       queueEndStartAgain: row.queueEndStartAgain,
       albumQueueEnabled: row.albumQueueEnabled,
@@ -522,6 +539,10 @@ class SettingsRepository {
     }
     return jsonEncode(values);
   }
+
+  /// A stored choice from a newer build reads as the default (first) value.
+  String _choice(String value, List<String> choices) =>
+      choices.contains(value) ? value : choices.first;
 
   List<String>? _decodeStringList(String? raw) {
     if (raw == null || raw.trim().isEmpty) {

@@ -2438,6 +2438,68 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
         defaultValue: const Constant(false),
       );
+  static const VerificationMeta _nowPlayingLayoutMeta = const VerificationMeta(
+    'nowPlayingLayout',
+  );
+  @override
+  late final GeneratedColumn<String> nowPlayingLayout = GeneratedColumn<String>(
+    'now_playing_layout',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('classic'),
+  );
+  static const VerificationMeta _miniPlayerStyleMeta = const VerificationMeta(
+    'miniPlayerStyle',
+  );
+  @override
+  late final GeneratedColumn<String> miniPlayerStyle = GeneratedColumn<String>(
+    'mini_player_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('floating'),
+  );
+  static const VerificationMeta _miniPlayerProgressMeta =
+      const VerificationMeta('miniPlayerProgress');
+  @override
+  late final GeneratedColumn<String> miniPlayerProgress =
+      GeneratedColumn<String>(
+        'mini_player_progress',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('ring'),
+      );
+  static const VerificationMeta _desktopSidePanelOpenMeta =
+      const VerificationMeta('desktopSidePanelOpen');
+  @override
+  late final GeneratedColumn<bool> desktopSidePanelOpen = GeneratedColumn<bool>(
+    'desktop_side_panel_open',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("desktop_side_panel_open" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _desktopSidePanelTabMeta =
+      const VerificationMeta('desktopSidePanelTab');
+  @override
+  late final GeneratedColumn<String> desktopSidePanelTab =
+      GeneratedColumn<String>(
+        'desktop_side_panel_tab',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('queue'),
+      );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2582,6 +2644,11 @@ class $AppSettingsTableTable extends AppSettingsTable
     setupCardDismissedRelease,
     lastFullSyncAppBuild,
     castDirectTokenNoteShown,
+    nowPlayingLayout,
+    miniPlayerStyle,
+    miniPlayerProgress,
+    desktopSidePanelOpen,
+    desktopSidePanelTab,
     updatedAt,
   ];
   @override
@@ -3748,6 +3815,51 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('now_playing_layout')) {
+      context.handle(
+        _nowPlayingLayoutMeta,
+        nowPlayingLayout.isAcceptableOrUnknown(
+          data['now_playing_layout']!,
+          _nowPlayingLayoutMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mini_player_style')) {
+      context.handle(
+        _miniPlayerStyleMeta,
+        miniPlayerStyle.isAcceptableOrUnknown(
+          data['mini_player_style']!,
+          _miniPlayerStyleMeta,
+        ),
+      );
+    }
+    if (data.containsKey('mini_player_progress')) {
+      context.handle(
+        _miniPlayerProgressMeta,
+        miniPlayerProgress.isAcceptableOrUnknown(
+          data['mini_player_progress']!,
+          _miniPlayerProgressMeta,
+        ),
+      );
+    }
+    if (data.containsKey('desktop_side_panel_open')) {
+      context.handle(
+        _desktopSidePanelOpenMeta,
+        desktopSidePanelOpen.isAcceptableOrUnknown(
+          data['desktop_side_panel_open']!,
+          _desktopSidePanelOpenMeta,
+        ),
+      );
+    }
+    if (data.containsKey('desktop_side_panel_tab')) {
+      context.handle(
+        _desktopSidePanelTabMeta,
+        desktopSidePanelTab.isAcceptableOrUnknown(
+          data['desktop_side_panel_tab']!,
+          _desktopSidePanelTabMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4289,6 +4401,26 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}cast_direct_token_note_shown'],
       )!,
+      nowPlayingLayout: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}now_playing_layout'],
+      )!,
+      miniPlayerStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mini_player_style'],
+      )!,
+      miniPlayerProgress: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mini_player_progress'],
+      )!,
+      desktopSidePanelOpen: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}desktop_side_panel_open'],
+      )!,
+      desktopSidePanelTab: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}desktop_side_panel_tab'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4682,6 +4814,25 @@ class AppSettingsTableData extends DataClass
   /// True once the one-time "direct stream carries a token" cast note was
   /// shown; the cast controller emits it at most once ever.
   final bool castDirectTokenNoteShown;
+
+  /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
+  /// What's Next) or 'justTheMusic'. Default 'classic'.
+  final String nowPlayingLayout;
+
+  /// Mini player style: 'floating', 'docked' or 'compact'. Default
+  /// 'floating', for upgraders too.
+  final String miniPlayerStyle;
+
+  /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
+  /// 'coverRing' or 'off'. Default 'ring'.
+  final String miniPlayerProgress;
+
+  /// Whether the desktop side panel is open. Default false. Kept apart from
+  /// the tab so the last tab survives closing the panel.
+  final bool desktopSidePanelOpen;
+
+  /// Desktop side panel tab: 'queue' or 'info'. Default 'queue'.
+  final String desktopSidePanelTab;
   final DateTime updatedAt;
   const AppSettingsTableData({
     required this.id,
@@ -4815,6 +4966,11 @@ class AppSettingsTableData extends DataClass
     this.setupCardDismissedRelease,
     this.lastFullSyncAppBuild,
     required this.castDirectTokenNoteShown,
+    required this.nowPlayingLayout,
+    required this.miniPlayerStyle,
+    required this.miniPlayerProgress,
+    required this.desktopSidePanelOpen,
+    required this.desktopSidePanelTab,
     required this.updatedAt,
   });
   @override
@@ -5047,6 +5203,11 @@ class AppSettingsTableData extends DataClass
     map['cast_direct_token_note_shown'] = Variable<bool>(
       castDirectTokenNoteShown,
     );
+    map['now_playing_layout'] = Variable<String>(nowPlayingLayout);
+    map['mini_player_style'] = Variable<String>(miniPlayerStyle);
+    map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
+    map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
+    map['desktop_side_panel_tab'] = Variable<String>(desktopSidePanelTab);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -5242,6 +5403,11 @@ class AppSettingsTableData extends DataClass
           ? const Value.absent()
           : Value(lastFullSyncAppBuild),
       castDirectTokenNoteShown: Value(castDirectTokenNoteShown),
+      nowPlayingLayout: Value(nowPlayingLayout),
+      miniPlayerStyle: Value(miniPlayerStyle),
+      miniPlayerProgress: Value(miniPlayerProgress),
+      desktopSidePanelOpen: Value(desktopSidePanelOpen),
+      desktopSidePanelTab: Value(desktopSidePanelTab),
       updatedAt: Value(updatedAt),
     );
   }
@@ -5503,6 +5669,17 @@ class AppSettingsTableData extends DataClass
       castDirectTokenNoteShown: serializer.fromJson<bool>(
         json['castDirectTokenNoteShown'],
       ),
+      nowPlayingLayout: serializer.fromJson<String>(json['nowPlayingLayout']),
+      miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
+      miniPlayerProgress: serializer.fromJson<String>(
+        json['miniPlayerProgress'],
+      ),
+      desktopSidePanelOpen: serializer.fromJson<bool>(
+        json['desktopSidePanelOpen'],
+      ),
+      desktopSidePanelTab: serializer.fromJson<String>(
+        json['desktopSidePanelTab'],
+      ),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -5699,6 +5876,11 @@ class AppSettingsTableData extends DataClass
       'castDirectTokenNoteShown': serializer.toJson<bool>(
         castDirectTokenNoteShown,
       ),
+      'nowPlayingLayout': serializer.toJson<String>(nowPlayingLayout),
+      'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
+      'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
+      'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
+      'desktopSidePanelTab': serializer.toJson<String>(desktopSidePanelTab),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -5835,6 +6017,11 @@ class AppSettingsTableData extends DataClass
     Value<String?> setupCardDismissedRelease = const Value.absent(),
     Value<String?> lastFullSyncAppBuild = const Value.absent(),
     bool? castDirectTokenNoteShown,
+    String? nowPlayingLayout,
+    String? miniPlayerStyle,
+    String? miniPlayerProgress,
+    bool? desktopSidePanelOpen,
+    String? desktopSidePanelTab,
     DateTime? updatedAt,
   }) => AppSettingsTableData(
     id: id ?? this.id,
@@ -6045,6 +6232,11 @@ class AppSettingsTableData extends DataClass
         : this.lastFullSyncAppBuild,
     castDirectTokenNoteShown:
         castDirectTokenNoteShown ?? this.castDirectTokenNoteShown,
+    nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
+    miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+    miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
+    desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
+    desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AppSettingsTableData copyWithCompanion(AppSettingsTableCompanion data) {
@@ -6435,6 +6627,21 @@ class AppSettingsTableData extends DataClass
       castDirectTokenNoteShown: data.castDirectTokenNoteShown.present
           ? data.castDirectTokenNoteShown.value
           : this.castDirectTokenNoteShown,
+      nowPlayingLayout: data.nowPlayingLayout.present
+          ? data.nowPlayingLayout.value
+          : this.nowPlayingLayout,
+      miniPlayerStyle: data.miniPlayerStyle.present
+          ? data.miniPlayerStyle.value
+          : this.miniPlayerStyle,
+      miniPlayerProgress: data.miniPlayerProgress.present
+          ? data.miniPlayerProgress.value
+          : this.miniPlayerProgress,
+      desktopSidePanelOpen: data.desktopSidePanelOpen.present
+          ? data.desktopSidePanelOpen.value
+          : this.desktopSidePanelOpen,
+      desktopSidePanelTab: data.desktopSidePanelTab.present
+          ? data.desktopSidePanelTab.value
+          : this.desktopSidePanelTab,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -6583,6 +6790,11 @@ class AppSettingsTableData extends DataClass
           ..write('setupCardDismissedRelease: $setupCardDismissedRelease, ')
           ..write('lastFullSyncAppBuild: $lastFullSyncAppBuild, ')
           ..write('castDirectTokenNoteShown: $castDirectTokenNoteShown, ')
+          ..write('nowPlayingLayout: $nowPlayingLayout, ')
+          ..write('miniPlayerStyle: $miniPlayerStyle, ')
+          ..write('miniPlayerProgress: $miniPlayerProgress, ')
+          ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
+          ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -6721,6 +6933,11 @@ class AppSettingsTableData extends DataClass
     setupCardDismissedRelease,
     lastFullSyncAppBuild,
     castDirectTokenNoteShown,
+    nowPlayingLayout,
+    miniPlayerStyle,
+    miniPlayerProgress,
+    desktopSidePanelOpen,
+    desktopSidePanelTab,
     updatedAt,
   ]);
   @override
@@ -6867,6 +7084,11 @@ class AppSettingsTableData extends DataClass
           other.setupCardDismissedRelease == this.setupCardDismissedRelease &&
           other.lastFullSyncAppBuild == this.lastFullSyncAppBuild &&
           other.castDirectTokenNoteShown == this.castDirectTokenNoteShown &&
+          other.nowPlayingLayout == this.nowPlayingLayout &&
+          other.miniPlayerStyle == this.miniPlayerStyle &&
+          other.miniPlayerProgress == this.miniPlayerProgress &&
+          other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
+          other.desktopSidePanelTab == this.desktopSidePanelTab &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -7002,6 +7224,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String?> setupCardDismissedRelease;
   final Value<String?> lastFullSyncAppBuild;
   final Value<bool> castDirectTokenNoteShown;
+  final Value<String> nowPlayingLayout;
+  final Value<String> miniPlayerStyle;
+  final Value<String> miniPlayerProgress;
+  final Value<bool> desktopSidePanelOpen;
+  final Value<String> desktopSidePanelTab;
   final Value<DateTime> updatedAt;
   const AppSettingsTableCompanion({
     this.id = const Value.absent(),
@@ -7135,6 +7362,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.setupCardDismissedRelease = const Value.absent(),
     this.lastFullSyncAppBuild = const Value.absent(),
     this.castDirectTokenNoteShown = const Value.absent(),
+    this.nowPlayingLayout = const Value.absent(),
+    this.miniPlayerStyle = const Value.absent(),
+    this.miniPlayerProgress = const Value.absent(),
+    this.desktopSidePanelOpen = const Value.absent(),
+    this.desktopSidePanelTab = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   AppSettingsTableCompanion.insert({
@@ -7269,6 +7501,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.setupCardDismissedRelease = const Value.absent(),
     this.lastFullSyncAppBuild = const Value.absent(),
     this.castDirectTokenNoteShown = const Value.absent(),
+    this.nowPlayingLayout = const Value.absent(),
+    this.miniPlayerStyle = const Value.absent(),
+    this.miniPlayerProgress = const Value.absent(),
+    this.desktopSidePanelOpen = const Value.absent(),
+    this.desktopSidePanelTab = const Value.absent(),
     required DateTime updatedAt,
   }) : updatedAt = Value(updatedAt);
   static Insertable<AppSettingsTableData> custom({
@@ -7403,6 +7640,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? setupCardDismissedRelease,
     Expression<String>? lastFullSyncAppBuild,
     Expression<bool>? castDirectTokenNoteShown,
+    Expression<String>? nowPlayingLayout,
+    Expression<String>? miniPlayerStyle,
+    Expression<String>? miniPlayerProgress,
+    Expression<bool>? desktopSidePanelOpen,
+    Expression<String>? desktopSidePanelTab,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -7605,6 +7847,14 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         'last_full_sync_app_build': lastFullSyncAppBuild,
       if (castDirectTokenNoteShown != null)
         'cast_direct_token_note_shown': castDirectTokenNoteShown,
+      if (nowPlayingLayout != null) 'now_playing_layout': nowPlayingLayout,
+      if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
+      if (miniPlayerProgress != null)
+        'mini_player_progress': miniPlayerProgress,
+      if (desktopSidePanelOpen != null)
+        'desktop_side_panel_open': desktopSidePanelOpen,
+      if (desktopSidePanelTab != null)
+        'desktop_side_panel_tab': desktopSidePanelTab,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -7741,6 +7991,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String?>? setupCardDismissedRelease,
     Value<String?>? lastFullSyncAppBuild,
     Value<bool>? castDirectTokenNoteShown,
+    Value<String>? nowPlayingLayout,
+    Value<String>? miniPlayerStyle,
+    Value<String>? miniPlayerProgress,
+    Value<bool>? desktopSidePanelOpen,
+    Value<String>? desktopSidePanelTab,
     Value<DateTime>? updatedAt,
   }) {
     return AppSettingsTableCompanion(
@@ -7912,6 +8167,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       lastFullSyncAppBuild: lastFullSyncAppBuild ?? this.lastFullSyncAppBuild,
       castDirectTokenNoteShown:
           castDirectTokenNoteShown ?? this.castDirectTokenNoteShown,
+      nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
+      miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+      miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
+      desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
+      desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -8410,6 +8670,25 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         castDirectTokenNoteShown.value,
       );
     }
+    if (nowPlayingLayout.present) {
+      map['now_playing_layout'] = Variable<String>(nowPlayingLayout.value);
+    }
+    if (miniPlayerStyle.present) {
+      map['mini_player_style'] = Variable<String>(miniPlayerStyle.value);
+    }
+    if (miniPlayerProgress.present) {
+      map['mini_player_progress'] = Variable<String>(miniPlayerProgress.value);
+    }
+    if (desktopSidePanelOpen.present) {
+      map['desktop_side_panel_open'] = Variable<bool>(
+        desktopSidePanelOpen.value,
+      );
+    }
+    if (desktopSidePanelTab.present) {
+      map['desktop_side_panel_tab'] = Variable<String>(
+        desktopSidePanelTab.value,
+      );
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -8560,6 +8839,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('setupCardDismissedRelease: $setupCardDismissedRelease, ')
           ..write('lastFullSyncAppBuild: $lastFullSyncAppBuild, ')
           ..write('castDirectTokenNoteShown: $castDirectTokenNoteShown, ')
+          ..write('nowPlayingLayout: $nowPlayingLayout, ')
+          ..write('miniPlayerStyle: $miniPlayerStyle, ')
+          ..write('miniPlayerProgress: $miniPlayerProgress, ')
+          ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
+          ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -38509,6 +38793,11 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String?> setupCardDismissedRelease,
       Value<String?> lastFullSyncAppBuild,
       Value<bool> castDirectTokenNoteShown,
+      Value<String> nowPlayingLayout,
+      Value<String> miniPlayerStyle,
+      Value<String> miniPlayerProgress,
+      Value<bool> desktopSidePanelOpen,
+      Value<String> desktopSidePanelTab,
       required DateTime updatedAt,
     });
 typedef $$AppSettingsTableTableUpdateCompanionBuilder =
@@ -38644,6 +38933,11 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String?> setupCardDismissedRelease,
       Value<String?> lastFullSyncAppBuild,
       Value<bool> castDirectTokenNoteShown,
+      Value<String> nowPlayingLayout,
+      Value<String> miniPlayerStyle,
+      Value<String> miniPlayerProgress,
+      Value<bool> desktopSidePanelOpen,
+      Value<String> desktopSidePanelTab,
       Value<DateTime> updatedAt,
     });
 
@@ -39310,6 +39604,31 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get castDirectTokenNoteShown => $composableBuilder(
     column: $table.castDirectTokenNoteShown,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get nowPlayingLayout => $composableBuilder(
+    column: $table.nowPlayingLayout,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get miniPlayerStyle => $composableBuilder(
+    column: $table.miniPlayerStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get miniPlayerProgress => $composableBuilder(
+    column: $table.miniPlayerProgress,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get desktopSidePanelOpen => $composableBuilder(
+    column: $table.desktopSidePanelOpen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get desktopSidePanelTab => $composableBuilder(
+    column: $table.desktopSidePanelTab,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -39986,6 +40305,31 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get nowPlayingLayout => $composableBuilder(
+    column: $table.nowPlayingLayout,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get miniPlayerStyle => $composableBuilder(
+    column: $table.miniPlayerStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get miniPlayerProgress => $composableBuilder(
+    column: $table.miniPlayerProgress,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get desktopSidePanelOpen => $composableBuilder(
+    column: $table.desktopSidePanelOpen,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get desktopSidePanelTab => $composableBuilder(
+    column: $table.desktopSidePanelTab,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -40649,6 +40993,31 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get nowPlayingLayout => $composableBuilder(
+    column: $table.nowPlayingLayout,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get miniPlayerStyle => $composableBuilder(
+    column: $table.miniPlayerStyle,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get miniPlayerProgress => $composableBuilder(
+    column: $table.miniPlayerProgress,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get desktopSidePanelOpen => $composableBuilder(
+    column: $table.desktopSidePanelOpen,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get desktopSidePanelTab => $composableBuilder(
+    column: $table.desktopSidePanelTab,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -40827,6 +41196,11 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> setupCardDismissedRelease = const Value.absent(),
                 Value<String?> lastFullSyncAppBuild = const Value.absent(),
                 Value<bool> castDirectTokenNoteShown = const Value.absent(),
+                Value<String> nowPlayingLayout = const Value.absent(),
+                Value<String> miniPlayerStyle = const Value.absent(),
+                Value<String> miniPlayerProgress = const Value.absent(),
+                Value<bool> desktopSidePanelOpen = const Value.absent(),
+                Value<String> desktopSidePanelTab = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => AppSettingsTableCompanion(
                 id: id,
@@ -40962,6 +41336,11 @@ class $$AppSettingsTableTableTableManager
                 setupCardDismissedRelease: setupCardDismissedRelease,
                 lastFullSyncAppBuild: lastFullSyncAppBuild,
                 castDirectTokenNoteShown: castDirectTokenNoteShown,
+                nowPlayingLayout: nowPlayingLayout,
+                miniPlayerStyle: miniPlayerStyle,
+                miniPlayerProgress: miniPlayerProgress,
+                desktopSidePanelOpen: desktopSidePanelOpen,
+                desktopSidePanelTab: desktopSidePanelTab,
                 updatedAt: updatedAt,
               ),
           createCompanionCallback:
@@ -41103,6 +41482,11 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> setupCardDismissedRelease = const Value.absent(),
                 Value<String?> lastFullSyncAppBuild = const Value.absent(),
                 Value<bool> castDirectTokenNoteShown = const Value.absent(),
+                Value<String> nowPlayingLayout = const Value.absent(),
+                Value<String> miniPlayerStyle = const Value.absent(),
+                Value<String> miniPlayerProgress = const Value.absent(),
+                Value<bool> desktopSidePanelOpen = const Value.absent(),
+                Value<String> desktopSidePanelTab = const Value.absent(),
                 required DateTime updatedAt,
               }) => AppSettingsTableCompanion.insert(
                 id: id,
@@ -41238,6 +41622,11 @@ class $$AppSettingsTableTableTableManager
                 setupCardDismissedRelease: setupCardDismissedRelease,
                 lastFullSyncAppBuild: lastFullSyncAppBuild,
                 castDirectTokenNoteShown: castDirectTokenNoteShown,
+                nowPlayingLayout: nowPlayingLayout,
+                miniPlayerStyle: miniPlayerStyle,
+                miniPlayerProgress: miniPlayerProgress,
+                desktopSidePanelOpen: desktopSidePanelOpen,
+                desktopSidePanelTab: desktopSidePanelTab,
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0

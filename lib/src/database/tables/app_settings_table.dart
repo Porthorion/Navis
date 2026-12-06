@@ -488,6 +488,30 @@ class AppSettingsTable extends Table {
   BoolColumn get castDirectTokenNoteShown =>
       boolean().withDefault(const Constant(false))();
 
+  /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
+  /// What's Next) or 'justTheMusic'. Default 'classic'.
+  TextColumn get nowPlayingLayout =>
+      text().withDefault(const Constant('classic'))();
+
+  /// Mini player style: 'floating', 'docked' or 'compact'. Default
+  /// 'floating', for upgraders too.
+  TextColumn get miniPlayerStyle =>
+      text().withDefault(const Constant('floating'))();
+
+  /// Mini player progress display: 'ring' (around Play), 'edgeLine', 'fill',
+  /// 'coverRing' or 'off'. Default 'ring'.
+  TextColumn get miniPlayerProgress =>
+      text().withDefault(const Constant('ring'))();
+
+  /// Whether the desktop side panel is open. Default false. Kept apart from
+  /// the tab so the last tab survives closing the panel.
+  BoolColumn get desktopSidePanelOpen =>
+      boolean().withDefault(const Constant(false))();
+
+  /// Desktop side panel tab: 'queue' or 'info'. Default 'queue'.
+  TextColumn get desktopSidePanelTab =>
+      text().withDefault(const Constant('queue'))();
+
   DateTimeColumn get updatedAt => dateTime()();
 
   @override
