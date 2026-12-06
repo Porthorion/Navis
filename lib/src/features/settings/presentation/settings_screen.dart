@@ -235,16 +235,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // The search field and the results that replace the group list.
     final field = Focus(
       onKeyEvent: (node, event) {
-        if (!searching || event is! KeyDownEvent) {
-          return KeyEventResult.ignored;
-        }
-        // Escape clears on every layout; the shell's Escape policy also covers
-        // tablets. Enter opening the first result stays desktop-only.
-        if (event.logicalKey == LogicalKeyboardKey.escape) {
+        if (event is! KeyDownEvent) return KeyEventResult.ignored;
+        // Escape clears any text, even whitespace that is not a search yet, on
+        // every layout (the shell's Escape policy also covers tablets).
+        if (event.logicalKey == LogicalKeyboardKey.escape &&
+            _searchController.text.isNotEmpty) {
           _clearSearch();
           return KeyEventResult.handled;
         }
-        if (desktopShell &&
+        // Enter opening the first result stays desktop-only.
+        if (searching &&
+            desktopShell &&
             event.logicalKey == LogicalKeyboardKey.enter &&
             hits.isNotEmpty) {
           open(hits.first);
