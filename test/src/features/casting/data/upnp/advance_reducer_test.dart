@@ -39,6 +39,7 @@ List<String> describe(List<AdvanceOutput> outputs) => [
         RemoteExternalTakeover() => 'takeover',
       },
       IgnoredNext() => 'ignoredNext',
+      NextRefused() => 'refused',
       ReissueNext() => 'reissue',
       ReadMediaInfo() => 'readMedia',
     },
@@ -61,6 +62,7 @@ void main() {
     String? next,
     String? avTransport,
     bool readback = false,
+    int? readbackEpoch,
   }) => describe(
     reducer.report(
       RendererReport(
@@ -71,7 +73,7 @@ void main() {
         position: position == null ? null : s(position),
         duration: duration,
         nextUri: next,
-        readback: readback,
+        readbackEpoch: readback ? (readbackEpoch ?? reducer.epoch) : null,
       ),
     ),
   );
@@ -214,7 +216,8 @@ void main() {
       ]);
     });
 
-    test('the same URL queued twice advances on the position reset', () {
+    test('the same URL as current and next never advances: a seek-back or a '
+        'STOPPED 0:00 is not a flip', () {
       final one = entry(1, 'loop.flac', duration: trackLength);
       final two = entry(2, 'loop.flac', duration: trackLength);
       reducer.load(one, two);
@@ -225,29 +228,81 @@ void main() {
         position: 100,
         next: '',
       );
-      // A known-empty NextURI must not turn mid-track reports into advances.
-      expect(feed(101, track: uri('loop.flac'), position: 101), ['pos:101']);
       expect(feed(178, track: uri('loop.flac'), position: 178), ['pos:178']);
-      expect(feed(179, track: uri('loop.flac'), position: 1), [
-        'advanced:2',
-        'pos:1',
+      // Seek back (and NextURI known empty): still the current track.
+      expect(feed(179, track: uri('loop.flac'), position: 10, next: ''), [
+        'pos:10',
       ]);
+      expect(
+        feed(
+          180,
+          state: TransportState.stopped,
+          track: uri('loop.flac'),
+          position: 0,
+        ),
+        isEmpty,
+      );
+      expect(
+        feed(
+          181,
+          state: TransportState.playing,
+          track: uri('loop.flac'),
+          position: 1,
+        ),
+        ['pos:1'],
+      );
     });
   });
 
   group('epochs', () {
-    test('a URI an older command queued reconciles and never advances', () {
+    test('a replaced NEXT the renderer flips to advances with that entry\'s '
+        'token, and its reports still flow', () {
       playingAt(178);
       final epoch = reducer.epoch;
       reducer.setNext(entry(3, 'c.flac'));
       expect(reducer.epoch, epoch + 1);
       // The renderer flipped to the replaced b before the new SetNext landed.
-      expect(feed(179, track: uri('b.flac'), position: 1, next: ''), [
-        'reissue',
-      ]);
-      expect(feed(180, track: uri('b.flac'), position: 2), isEmpty);
+      expect(
+        feed(
+          179,
+          state: TransportState.pausedPlayback,
+          track: uri('b.flac'),
+          position: 1,
+          next: '',
+        ),
+        ['advanced:2', 'state:paused', 'pos:1'],
+      );
+      expect(feed(180, track: uri('b.flac'), position: 2), ['pos:2']);
+      // Once per token: replays of the flip do nothing more.
+      expect(feed(181, track: uri('b.flac'), position: 0, next: ''), ['pos:0']);
+    });
+
+    test('a replaced next only QUEUED on the renderer is re-issued once per '
+        'URI, not once per epoch', () {
+      playingAt(100);
+      reducer.setNext(entry(3, 'c.flac'));
+      expect(
+        feed(101, track: uri('a.flac'), position: 101, next: uri('b.flac')),
+        ['pos:101', 'reissue'],
+      );
+      expect(
+        feed(102, track: uri('a.flac'), position: 102, next: uri('b.flac')),
+        ['pos:102'],
+      );
+      // Another edit bumps the epoch; b was already re-issued, c is new.
       reducer.setNext(entry(4, 'd.flac'));
-      expect(feed(181, track: uri('b.flac'), position: 3), ['reissue']);
+      expect(
+        feed(103, track: uri('a.flac'), position: 103, next: uri('b.flac')),
+        ['pos:103'],
+      );
+      expect(
+        feed(104, track: uri('a.flac'), position: 104, next: uri('c.flac')),
+        ['pos:104', 'reissue'],
+      );
+      expect(
+        feed(105, track: uri('a.flac'), position: 105, next: uri('d.flac')),
+        ['pos:105'],
+      );
     });
 
     test('a flip seen before a queue edit still completes once', () {
@@ -262,15 +317,39 @@ void main() {
       expect(feed(181, track: uri('b.flac'), position: 2), ['pos:2']);
     });
 
-    test('a URI from before a load reconciles once', () {
+    test('a stale report of a replaced CURRENT after a load is silent', () {
       reducer.load(entry(7, 'x.flac'), null);
-      expect(feed(1, track: uri('a.flac'), position: 90), ['reissue']);
-      expect(feed(2, track: uri('a.flac'), position: 91), isEmpty);
+      expect(feed(1, track: uri('a.flac'), position: 90), isEmpty);
+      expect(
+        feed(2, state: TransportState.stopped, track: uri('a.flac')),
+        isEmpty,
+      );
+      expect(feed(9, track: uri('a.flac'), position: 91), isEmpty);
     });
 
     test('a URI nothing queued is a takeover, once', () {
       expect(feed(5, track: 'http://other/stream.mp3'), ['takeover']);
       expect(feed(6, track: uri('a.flac'), position: 6), isEmpty);
+    });
+
+    test('a passed URI is silent inside the stale window, foreign after it '
+        '(takeover after the grace)', () {
+      playingAt(178);
+      feed(179, track: uri('b.flac'), position: 0, next: '');
+      final c = entry(3, 'c.flac');
+      reducer.setNext(c);
+      // advanced at 179; a stale poll inside the window is silent.
+      expect(
+        feed(182, track: uri('a.flac'), position: 178, next: uri('b.flac')),
+        isEmpty,
+      );
+      // Past the window: a stray, tolerated for the grace.
+      expect(feed(185, track: uri('a.flac'), position: 5), isEmpty);
+      // The renderer shows the current track again: the stray is forgiven.
+      expect(feed(186, track: uri('b.flac'), position: 7), ['pos:7']);
+      expect(feed(190, track: uri('a.flac'), position: 5), isEmpty);
+      expect(feed(192, track: uri('a.flac'), position: 7), isEmpty);
+      expect(feed(193, track: uri('a.flac'), position: 8), ['takeover']);
     });
   });
 
@@ -421,6 +500,101 @@ void main() {
       );
     });
 
+    test('a bare PLAYING report does not clear a requested stop; play() '
+        'does', () {
+      playingAt(60);
+      reducer.stop();
+      feed(61, state: TransportState.playing, track: uri('a.flac'));
+      expect(feed(62, state: TransportState.stopped, position: 0), [
+        'state:stopped',
+      ]);
+      expect(feed(70, state: TransportState.stopped, position: 0), isEmpty);
+      reducer.play();
+      feed(71, state: TransportState.playing, track: uri('a.flac'));
+      feed(72, state: TransportState.stopped, position: 0);
+      expect(feed(76, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('after a load STOPPED is expected until the first PLAYING or '
+        'PAUSED: no takeover, ended or ignoredNext', () {
+      reducer.load(a, b, position: s(178));
+      expect(
+        feed(
+          1,
+          state: TransportState.stopped,
+          track: uri('a.flac'),
+          position: 0,
+        ),
+        isEmpty,
+      );
+      expect(feed(2, state: TransportState.transitioning), [
+        'state:transitioning',
+      ]);
+      expect(
+        feed(20, state: TransportState.noMediaPresent, position: 0),
+        isEmpty,
+      );
+      feed(21, state: TransportState.pausedPlayback, track: uri('a.flac'));
+      // Started: from here an unrequested stop counts (after the grace).
+      feed(22, state: TransportState.stopped, position: 0);
+      expect(feed(26, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('the load position is not an observed position for end detection', () {
+      reducer.load(a, null, position: s(178));
+      feed(1, state: TransportState.playing, track: uri('a.flac'));
+      // Nothing was ever observed near the end: a stop is a takeover.
+      expect(feed(2, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(6, state: TransportState.stopped, position: 0), ['takeover']);
+    });
+
+    test('a RelTime reset or split report cannot turn a real end into a '
+        'takeover: the peak position decides', () {
+      reducer.load(a, null);
+      feed(
+        0,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 178,
+      );
+      expect(feed(179, track: uri('a.flac'), position: 0), ['pos:0']);
+      expect(feed(180, state: TransportState.stopped), ['ended']);
+    });
+
+    test('an old track\'s peak is never judged against the new track', () {
+      playingAt(178);
+      expect(feed(179, track: uri('b.flac'), position: 0, next: ''), [
+        'advanced:2',
+      ]);
+      feed(180, track: uri('b.flac'), position: 1);
+      // b stopped at its start (not the end, a's peak was 178): takeover.
+      expect(feed(181, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(184, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('the grace also runs on tick reports', () {
+      playingAt(60);
+      expect(feed(61, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(63, track: uri('a.flac')), isEmpty);
+      expect(feed(64), ['takeover']);
+    });
+
+    test('STOPPED while a flip is pending is left to the window', () {
+      playingAt(178);
+      gena(179, fixtureChange('gmrender_notify_seq7_track_flip.xml'));
+      expect(feed(180, state: TransportState.stopped), isEmpty);
+      expect(feed(183, state: TransportState.stopped), isEmpty);
+      expect(feed(184, state: TransportState.stopped, position: 0), [
+        'advanced:2',
+      ]);
+    });
+
     test('a requested stop or a paused load is not a takeover', () {
       playingAt(60);
       reducer.stop();
@@ -434,7 +608,8 @@ void main() {
         'state:stopped',
       ]);
       expect(feed(90, state: TransportState.stopped, position: 0), isEmpty);
-      // Once it plays, an unrequested stop counts again.
+      // Once it plays (play() issued), an unrequested stop counts again.
+      reducer.play();
       feed(91, state: TransportState.playing, track: uri('a.flac'));
       feed(92, state: TransportState.stopped, position: 0);
       expect(feed(96, state: TransportState.stopped, position: 0), [
@@ -444,7 +619,8 @@ void main() {
   });
 
   group('readback and snapshots', () {
-    test('NextURI empty on a readback after setNext: ignoredNext, once', () {
+    test('NextURI empty on a readback after setNext: refused, once per '
+        'epoch', () {
       playingAt(10);
       expect(
         feed(
@@ -454,21 +630,57 @@ void main() {
           next: '',
           readback: true,
         ),
-        ['ignoredNext'],
+        ['refused'],
       );
       reducer.setNext(b);
       expect(
         feed(12, track: uri('a.flac'), next: uri('b.flac'), readback: true),
         isEmpty,
       );
+      expect(feed(13, track: uri('a.flac'), next: '', readback: true), isEmpty);
     });
 
-    test('NextURI empty on a readback right at a flip is not ignored', () {
-      playingAt(178);
-      // Consumed by the flip, not ignored: the renderer already shows b.
+    test('a refused next does not swallow the end-of-track ignoredNext', () {
+      playingAt(10);
+      expect(feed(11, track: uri('a.flac'), next: '', readback: true), [
+        'refused',
+      ]);
+      playingAt(179);
+      expect(feed(180, state: TransportState.stopped, track: uri('a.flac')), [
+        'ignoredNext',
+      ]);
+      expect(
+        feed(181, state: TransportState.stopped, track: uri('a.flac')),
+        isEmpty,
+      );
+    });
+
+    test('a readback for an older epoch is ignored', () {
+      playingAt(10);
+      final old = reducer.epoch;
+      reducer.setNext(entry(3, 'c.flac'));
       expect(
         feed(
-          179,
+          11,
+          track: uri('a.flac'),
+          next: '',
+          readback: true,
+          readbackEpoch: old,
+        ),
+        isEmpty,
+      );
+      // It did not consume the awaited readback of the current epoch.
+      expect(feed(12, track: uri('a.flac'), next: '', readback: true), [
+        'refused',
+      ]);
+    });
+
+    test('NextURI empty on a readback that shows the next consumed is not '
+        'refused, mid-track included', () {
+      playingAt(10);
+      expect(
+        feed(
+          11,
           track: uri('a.flac'),
           avTransport: uri('b.flac'),
           next: '',
@@ -488,6 +700,23 @@ void main() {
       expect(feed(180, state: TransportState.stopped, track: uri('a.flac')), [
         'ignoredNext',
       ]);
+    });
+
+    test('the next URI as current on a readback for an older epoch proves '
+        'nothing', () {
+      playingAt(178);
+      final old = reducer.epoch;
+      reducer.setNext(entry(3, 'c.flac'));
+      expect(
+        feed(
+          179,
+          track: uri('b.flac'),
+          next: '',
+          readback: true,
+          readbackEpoch: old,
+        ),
+        isEmpty,
+      );
     });
 
     test('a new-SID snapshot mid-track: no event', () {
@@ -520,6 +749,18 @@ void main() {
         ...feed(182, track: uri('a.flac'), position: 179),
       ];
       expect(inside, isEmpty);
+    });
+
+    test('an out-of-order poll of the old URI below the old last position '
+        'is not a fresh position', () {
+      playingAt(178);
+      gena(179, fixtureChange('gmrender_notify_seq7_track_flip.xml'));
+      expect(feed(180, track: uri('a.flac'), position: 170), isEmpty);
+      expect(feed(181, track: uri('a.flac'), position: 171), isEmpty);
+      expect(feed(182, track: uri('b.flac'), position: 1), [
+        'advanced:2',
+        'pos:1',
+      ]);
     });
   });
 }

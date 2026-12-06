@@ -26,7 +26,7 @@ class RendererReport {
     this.position,
     this.duration,
     this.nextUri,
-    this.readback = false,
+    this.readbackEpoch,
   });
 
   /// A GENA event (a report with only [now] works as a time tick).
@@ -54,7 +54,8 @@ class RendererReport {
   final String? nextUri;
 
   /// A `GetMediaInfo` after a `setNext`: its empty `NextURI` can mean ignored.
-  final bool readback;
+  final int? readbackEpoch;
+  bool get readback => readbackEpoch != null;
 }
 
 /// What the reducer asks for besides the events the player consumes.
@@ -66,6 +67,10 @@ class AdvanceEvent extends AdvanceOutput {
   const new(this.event);
 
   final RemoteTransportEvent event;
+}
+
+class NextRefused extends AdvanceOutput {
+  const new();
 }
 
 /// The renderer dropped the queued next (it stopped at the end of the track
@@ -166,6 +171,8 @@ class AdvanceReducer {
 
   /// The renderer was told to stop: STOPPED is expected, not a takeover.
   void stop() => _stopRequested = true;
+
+  void play() {}
 
   void _replace(RemoteEntry? entry) {
     if (entry != null) _remember(_replaced, entry.media.url);
