@@ -5876,7 +5876,7 @@ control is edited; approximation markers distinguish them from the hundredth gri
 New input uses integer hundredths: rulers/arrows/accessibility actions step 0.01,
 Shift+Arrow and speed buttons step 0.10, independent pitch buttons step one
 semitone; holding a − or + button repeats every 120 ms and persists once on
-release. Speed quick-pick chips (0.5×, 0.75×, 1×, 1.25× and 1.5×, filtered by the
+release. Speed quick-pick chips (0.6×, 0.8×, 1×, 1.2× and 1.4×, filtered by the
 backend range) select values in one tap. The chips sit in equal-width slots, so
 1× stays centred. Large text falls back to a centred wrap. Presets use the shared, data-driven `PresetPicker`
 (`common_widgets/preset_picker.dart`): a `DropdownMenu` over `PresetPickerEntry`
