@@ -543,4 +543,22 @@ void main() {
       expect(seen[0], isNot(seen[1]));
     });
   });
+
+  test('notifies counts every NOTIFY and dropNotifies ignores them', () async {
+    await sub.start();
+    expect(sub.notifies, 0);
+    notes.add(n('uuid:1', 1));
+    await settle();
+    expect(sub.notifies, 1);
+    expect(events, hasLength(1));
+    sub.dropNotifies = true;
+    notes.add(n('uuid:1', 2));
+    await settle();
+    expect(sub.notifies, 2);
+    expect(events, hasLength(1));
+    sub.dropNotifies = false;
+    notes.add(n('uuid:1', 3));
+    await settle();
+    expect(events, hasLength(2));
+  });
 }

@@ -64,6 +64,9 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
+import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/recommendation_service.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -3494,13 +3497,14 @@ class SyncDiagnosticsServer {
           await _respond(request, HttpStatus.ok, {'action': action});
           return;
         }
-        if (handler is! NavisAudioHandler) {
+        final inner = navisAudioHandlerOf(handler);
+        if (inner == null) {
           await _respond(request, HttpStatus.serviceUnavailable, {
             'error': 'native handler unavailable',
           });
           return;
         }
-        await handler.customAction(switch (action) {
+        await inner.customAction(switch (action) {
           'denyFocus' => 'navisDiagnosticsDenyFocus',
           'closeProxy' => 'navisDiagnosticsCloseProxy',
           'closeProxyNotified' => 'navisDiagnosticsCloseProxyNotified',
@@ -3626,6 +3630,21 @@ class SyncDiagnosticsServer {
           ...registered,
         });
         return;
+      }
+      if (path.startsWith('/v1/cast/') &&
+          const {
+            '/v1/cast/discover',
+            '/v1/cast/state',
+            '/v1/cast/connect',
+            '/v1/cast/disconnect',
+            '/v1/cast/debug',
+          }.contains(path)) {
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        final handled = await _handleCastRoute(request, path);
+        if (handled) return;
       }
       if (request.method == 'POST' && path == '/v1/playback/radio') {
         if (!allowsMutations) {
@@ -5117,6 +5136,109 @@ class SyncDiagnosticsServer {
         .read(queueProvider.notifier)
         .storeProvisionalSongs(fetched);
     return null;
+  }
+
+  /// The clone-only `/v1/cast/*` routes (gated by the caller). False when the
+  /// method does not match the route.
+  Future<bool> _handleCastRoute(HttpRequest request, String path) async {
+    final controller = _container.read(castControllerProvider);
+    final post = request.method == 'POST';
+    switch (path) {
+      case '/v1/cast/state' when request.method == 'GET':
+        await _respond(request, HttpStatus.ok, castStateJson(controller));
+      case '/v1/cast/discover' when post:
+        await controller.startDiscovery();
+        await _respond(request, HttpStatus.ok, castStateJson(controller));
+      case '/v1/cast/disconnect' when post:
+        await controller.disconnect();
+        await _respond(request, HttpStatus.ok, castStateJson(controller));
+      case '/v1/cast/connect' when post:
+        await _castConnect(request, controller);
+      case '/v1/cast/debug' when post:
+        await _castDebug(request, controller);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  Future<void> _castConnect(
+    HttpRequest request,
+    CastController controller,
+  ) async {
+    final body = await _readJson(request);
+    final deviceId = body['deviceId'];
+    final address = body['address'];
+    final advertiseRaw = body['advertiseHost'];
+    final advertise = advertiseRaw is String
+        ? InternetAddress.tryParse(advertiseRaw)
+        : null;
+    if ((deviceId is! String || deviceId.isEmpty) &&
+            (address is! String || address.isEmpty) ||
+        (advertiseRaw != null && advertise == null)) {
+      await _respond(request, HttpStatus.badRequest, <String, Object?>{
+        'error': 'invalid cast connect request',
+      });
+      return;
+    }
+    var id = deviceId is String && deviceId.isNotEmpty ? deviceId : null;
+    if (id == null) {
+      final before = {for (final d in controller.discovery.devices) d.id};
+      final result = await controller.addManualDevice(address! as String);
+      if (result != ManualDeviceResult.ok) {
+        await _respond(request, HttpStatus.conflict, <String, Object?>{
+          'error': result.name,
+        });
+        return;
+      }
+      final manual = controller.discovery.devices.where((d) => d.manual);
+      id =
+          manual.where((d) => !before.contains(d.id)).firstOrNull?.id ??
+          // Already listed: the most recently seen hand-added device.
+          (manual.toList()..sort((a, b) => b.lastSeen.compareTo(a.lastSeen)))
+              .firstOrNull
+              ?.id;
+    }
+    if (id == null || controller.discovery.devices.every((d) => d.id != id)) {
+      await _respond(request, HttpStatus.notFound, <String, Object?>{
+        'error': 'unknown device',
+      });
+      return;
+    }
+    // Only this clone session: the real controller reads it when it opens
+    // the media server (same idea as /v1/cast/proxy/session).
+    if (controller is UpnpCastController) {
+      controller.debugAdvertiseHost = advertise;
+    }
+    await controller.connect(id);
+    await _respond(request, HttpStatus.ok, castStateJson(controller));
+  }
+
+  Future<void> _castDebug(
+    HttpRequest request,
+    CastController controller,
+  ) async {
+    final body = await _readJson(request);
+    final action = body['action'];
+    if (action != 'dropNotify' && action != 'revokeCurrent') {
+      await _respond(request, HttpStatus.badRequest, <String, Object?>{
+        'error': 'invalid cast debug request',
+      });
+      return;
+    }
+    final ok =
+        controller is UpnpCastController &&
+        controller.session.status == CastStatus.casting &&
+        (action == 'revokeCurrent'
+            ? controller.debugRevokeCurrent()
+            : controller.debugDropNotify(enabled: body['enabled'] != false));
+    if (!ok) {
+      await _respond(request, HttpStatus.conflict, <String, Object?>{
+        'error': 'not casting',
+      });
+      return;
+    }
+    await _respond(request, HttpStatus.ok, castStateJson(controller));
   }
 
   Future<NavisPlaybackHandler> _waitForPlaybackHandler() async {
