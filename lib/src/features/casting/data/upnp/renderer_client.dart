@@ -1,0 +1,226 @@
+import 'dart:async';
+
+import 'package:navis/src/features/casting/data/upnp/last_change.dart';
+import 'package:navis/src/utils/credential_redaction.dart';
+import 'package:upnp_client/upnp_client.dart';
+import 'package:xml/xml.dart';
+
+/// Why a renderer call failed. UPnP error codes: 401 (invalid action) and 602
+/// (optional action not implemented) are [notImplemented]; 501 (action failed)
+/// and 701 (transition not available) are [transient]; any other code is
+/// [rejected] with `code` set.
+enum RendererErrorKind { notImplemented, transient, rejected, timeout, io }
+
+class RendererException implements Exception {
+  const new(this.kind, this.action, {this.code, this.message});
+
+  final RendererErrorKind kind;
+  final String action;
+
+  /// The UPnP error code, for the kinds that came from a SOAP fault.
+  final int? code;
+  final String? message;
+
+  @override
+  String toString() =>
+      'RendererException(${kind.name}, $action, code: $code, $message)';
+}
+
+typedef RendererPosition = ({
+  Duration? position,
+  Duration? duration,
+  String? trackUri,
+});
+typedef RendererMedia = ({String? currentUri, String? nextUri});
+
+/// Renderer replies can echo a whole HTML page; keep the head of it.
+String _capped(String s) => s.length <= 500 ? s : s.substring(0, 500);
+
+typedef _VolumeRange = ({int min, int max, int step});
+const _defaultRange = (min: 0, max: 100, step: 1);
+
+/// The app's narrow view of a UPnP `MediaRenderer`: AVTransport,
+/// RenderingControl volume and the ConnectionManager sink list, each call
+/// capped at [timeout] and failing only as a [RendererException]. The package
+/// opens a fresh `HttpClient` per action; a capped call abandons it to its own
+/// 30 s limit.
+// ponytail: no keep-alive; an in-house SOAP client replaces the package here.
+class RendererClient {
+  new(this._renderer, {this.timeout = const Duration(seconds: 3)});
+
+  final MediaRenderer _renderer;
+  final Duration timeout;
+  _VolumeRange? _volumeRange;
+
+  /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
+  /// is an http URL on the host the description was fetched from (the app
+  /// subscribes to it, so neither `URLBase` nor the URL may point elsewhere).
+  Uri? get eventSubUrl {
+    final path = _renderer.avTransport?.eventSubUrl?.trim();
+    final base = _renderer.urlBase ?? _renderer.url;
+    final description = _renderer.url;
+    if (path == null || path.isEmpty || base == null || description == null) {
+      return null;
+    }
+    try {
+      final url = Uri.parse(base).resolve(path);
+      final host = Uri.parse(description).host;
+      return url.scheme == 'http' && url.host == host ? url : null;
+    } on FormatException {
+      return null;
+    }
+  }
+
+  AvTransportService _av(String action) =>
+      _renderer.avTransport ??
+      (throw RendererException(RendererErrorKind.notImplemented, action));
+
+  Future<T> _call<T>(String action, Future<T> Function() call) async {
+    try {
+      return await call().timeout(timeout);
+    } on RendererException {
+      rethrow;
+    } on UPnPException catch (e) {
+      throw RendererException(
+        switch (e.errorCode) {
+          401 || 602 => RendererErrorKind.notImplemented,
+          501 || 701 => RendererErrorKind.transient,
+          _ => RendererErrorKind.rejected,
+        },
+        action,
+        code: e.errorCode,
+      );
+    } on TimeoutException {
+      throw RendererException(RendererErrorKind.timeout, action);
+    } on Exception catch (e) {
+      throw RendererException(
+        RendererErrorKind.io,
+        action,
+        message: _capped(redactCredentialQueryParameters(e.toString())),
+      );
+    }
+  }
+
+  Future<void> setUri(String uri, String didl) => _call(
+    'SetAVTransportURI',
+    () => _av('SetAVTransportURI').setAVTransportURI(uri, metadata: didl),
+  );
+
+  Future<void> setNext(String uri, String didl) => _call(
+    'SetNextAVTransportURI',
+    () =>
+        _av('SetNextAVTransportURI').setNextAVTransportURI(uri, metadata: didl),
+  );
+
+  Future<void> play() => _call('Play', () => _av('Play').play());
+
+  Future<void> pause() => _call('Pause', () => _av('Pause').pause());
+
+  Future<void> stop() => _call('Stop', () => _av('Stop').stop());
+
+  Future<void> seek(Duration position) {
+    final s = position.isNegative ? 0 : position.inSeconds;
+    final target =
+        '${s ~/ 3600}:${(s ~/ 60 % 60).toString().padLeft(2, '0')}:'
+        '${(s % 60).toString().padLeft(2, '0')}';
+    return _call('Seek', () => _av('Seek').seek(SeekMode.relTime, target));
+  }
+
+  Future<RendererPosition> positionInfo() => _call('GetPositionInfo', () async {
+    final p = await _av('GetPositionInfo').getPositionInfo();
+    return (
+      position: parseUpnpTime(p.relTime),
+      duration: parseUpnpTime(p.trackDuration),
+      trackUri: p.trackURI,
+    );
+  });
+
+  Future<TransportInfo> transportInfo() => _call(
+    'GetTransportInfo',
+    () => _av('GetTransportInfo').getTransportInfo(),
+  );
+
+  Future<RendererMedia> mediaInfo() => _call('GetMediaInfo', () async {
+    final m = await _av('GetMediaInfo').getMediaInfo();
+    return (currentUri: m.currentURI, nextUri: m.nextURI);
+  });
+
+  /// `CurrentTransportActions` as spelled; match case-insensitively.
+  Future<List<String>> actions() => _call(
+    'GetCurrentTransportActions',
+    () => _av('GetCurrentTransportActions').getCurrentTransportActions(),
+  );
+
+  /// The ConnectionManager sink list (empty when none parse).
+  Future<List<ProtocolInfo>> sinkProtocols() =>
+      _call('GetProtocolInfo', () async {
+        final cm = _renderer.connectionManager;
+        if (cm == null) {
+          throw const RendererException(
+            RendererErrorKind.notImplemented,
+            'GetProtocolInfo',
+          );
+        }
+        return (await cm.getProtocolInfo()).sink;
+      });
+
+  /// The `Volume` range from the RenderingControl SCPD, fetched once. A
+  /// failed or range-less SCPD gives 0..100 for this call only.
+  Future<_VolumeRange> _range() async {
+    if (_volumeRange case final cached?) return cached;
+    final rc = _renderer.renderingControl;
+    if (rc == null) return _defaultRange;
+    final ServiceDescription desc;
+    try {
+      desc = await _call('GetServiceDescription', rc.getDescription);
+    } on RendererException {
+      return _defaultRange;
+    }
+    final range = desc.stateVariables
+        .where((v) => v.name == 'Volume')
+        .firstOrNull
+        ?.xml
+        .getElement('allowedValueRange');
+    if (range == null) return _volumeRange = _defaultRange;
+    int number(String tag, int fallback) =>
+        int.tryParse(range.getElement(tag)?.innerText.trim() ?? '') ?? fallback;
+    final min = number('minimum', 0);
+    final max = number('maximum', 100);
+    final step = number('step', 1);
+    return _volumeRange = max > min && step > 0
+        ? (min: min, max: max, step: step)
+        : _defaultRange;
+  }
+
+  RenderingControlService _rc(String action) =>
+      _renderer.renderingControl ??
+      (throw RendererException(RendererErrorKind.notImplemented, action));
+
+  /// Receiver volume as 0..1 of the renderer's own range.
+  Future<double> volume() async {
+    final range = await _range();
+    final raw = await _call('GetVolume', () => _rc('GetVolume').getVolume());
+    if (raw < 0) {
+      throw const RendererException(
+        RendererErrorKind.io,
+        'GetVolume',
+        message: 'unparsable volume',
+      );
+    }
+    return ((raw - range.min) / (range.max - range.min)).clamp(0.0, 1.0);
+  }
+
+  /// Sets [fraction] (0..1, clamped) mapped onto the renderer's range and
+  /// snapped to its step.
+  Future<void> setVolume(double fraction) async {
+    final range = await _range();
+    final f = fraction.clamp(0.0, 1.0);
+    final scaled =
+        ((f * (range.max - range.min) / range.step).round()) * range.step;
+    // 1.0 is the range max even when the step does not divide the range.
+    final desired = f >= 1.0
+        ? range.max
+        : (range.min + scaled).clamp(range.min, range.max);
+    await _call('SetVolume', () => _rc('SetVolume').setVolume(volume: desired));
+  }
+}

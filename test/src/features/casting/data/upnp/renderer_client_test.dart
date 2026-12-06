@@ -1,0 +1,398 @@
+// ignore_for_file: missing_whitespace_between_adjacent_strings, async_return_with_no_await, XML fixtures are written as adjacent literals.
+
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:upnp_client/upnp_client.dart';
+import 'package:xml/xml.dart';
+
+const _avt = 'urn:schemas-upnp-org:service:AVTransport:1';
+const _rc = 'urn:schemas-upnp-org:service:RenderingControl:1';
+const _cm = 'urn:schemas-upnp-org:service:ConnectionManager:1';
+
+/// A renderer over loopback HTTP: description, SCPD and SOAP control. The
+/// package builds one HttpClient per action, so a real socket is the seam.
+class FakeRenderer {
+  late final HttpServer server;
+  final calls = <String>[];
+  final args = <String, Map<String, String>>{};
+  final responses = <String, String>{};
+  final faults = <String, int>{};
+  final stalled = <String>{};
+  final release = Completer<void>();
+  int scpdFetches = 0;
+  String volumeRange =
+      '<allowedValueRange><minimum>0</minimum><maximum>60</maximum>'
+      '<step>2</step></allowedValueRange>';
+  String? rawReply;
+  String avEventSub = '/av/event';
+  bool noServices = false;
+
+  Future<void> start() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(server.forEach(_handle));
+  }
+
+  Future<void> stop() async {
+    if (!release.isCompleted) release.complete();
+    await server.close(force: true);
+  }
+
+  String get base => 'http://127.0.0.1:${server.port}';
+
+  MediaRenderer renderer({String? urlBase}) {
+    final root = XmlDocument.parse(_description()).rootElement;
+    return MediaRenderer.fromXml(
+      root.getElement('device')!,
+      '$base/desc.xml',
+      urlBase ?? '$base/desc.xml',
+    );
+  }
+
+  String _description() =>
+      '''
+<root xmlns="urn:schemas-upnp-org:device-1-0"><device>
+<deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+<friendlyName>Fake</friendlyName><UDN>uuid:fake-1</UDN>
+${noServices ? '' : _services()}
+</device></root>''';
+
+  String _services() =>
+      '''
+<serviceList>
+<service><serviceType>$_avt</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
+<SCPDURL>/av/scpd.xml</SCPDURL><controlURL>/av/control</controlURL><eventSubURL>$avEventSub</eventSubURL></service>
+<service><serviceType>$_rc</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
+<SCPDURL>/rc/scpd.xml</SCPDURL><controlURL>/rc/control</controlURL><eventSubURL>/rc/event</eventSubURL></service>
+<service><serviceType>$_cm</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
+<SCPDURL>/cm/scpd.xml</SCPDURL><controlURL>/cm/control</controlURL><eventSubURL>/cm/event</eventSubURL></service>
+</serviceList>''';
+
+  Future<void> _handle(HttpRequest request) async {
+    final path = request.uri.path;
+    if (request.method == 'GET' && path == '/rc/scpd.xml') {
+      scpdFetches++;
+      request.response.write(
+        '<scpd xmlns="urn:schemas-upnp-org:service-1-0"><serviceStateTable>'
+        '<stateVariable><name>Mute</name><dataType>boolean</dataType>'
+        '</stateVariable>'
+        '<stateVariable><name>Volume</name><dataType>ui2</dataType>'
+        '$volumeRange</stateVariable>'
+        '</serviceStateTable></scpd>',
+      );
+      return request.response.close();
+    }
+    final body = await utf8.decodeStream(request);
+    final action = XmlDocument.parse(body).descendantElements
+        .firstWhere((e) => e.name.local == 'Body')
+        .childElements
+        .first;
+    final name = action.name.local;
+    final type = request.headers
+        .value('soapaction')!
+        .replaceAll('"', '')
+        .split('#')
+        .first;
+    calls.add(name);
+    args[name] = {
+      for (final c in action.childElements) c.name.local: c.innerText,
+    };
+    if (stalled.contains(name)) await release.future;
+    if (rawReply != null) {
+      request.response.write(rawReply);
+      return request.response.close();
+    }
+    final fault = faults[name];
+    if (fault != null) {
+      request.response.statusCode = 500;
+      request.response.write(
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+        '<s:Body><s:Fault><faultcode>s:Client</faultcode>'
+        '<faultstring>UPnPError</faultstring><detail>'
+        '<UPnPError xmlns="urn:schemas-upnp-org:control-1-0">'
+        '<errorCode>$fault</errorCode><errorDescription>x</errorDescription>'
+        '</UPnPError></detail></s:Fault></s:Body></s:Envelope>',
+      );
+      return request.response.close();
+    }
+    request.response.write(
+      '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+      '<s:Body><u:${name}Response xmlns:u="$type">'
+      '${responses[name] ?? ''}</u:${name}Response></s:Body></s:Envelope>',
+    );
+    return request.response.close();
+  }
+}
+
+void main() {
+  late FakeRenderer fake;
+  late RendererClient client;
+
+  setUp(() async {
+    fake = FakeRenderer();
+    await fake.start();
+    client = RendererClient(
+      fake.renderer(),
+      timeout: const Duration(milliseconds: 400),
+    );
+  });
+  tearDown(() => fake.stop());
+
+  test('the default cap is 3 s', () {
+    expect(RendererClient(fake.renderer()).timeout, const Duration(seconds: 3));
+  });
+
+  test('resolves eventSubUrl against the description location', () {
+    expect(client.eventSubUrl, Uri.parse('${fake.base}/av/event'));
+  });
+
+  group('eventSubUrl is only ever a same-host http URL', () {
+    for (final (name, value, ok) in [
+      ('empty', '', false),
+      ('blank', '   ', false),
+      ('another host', 'http://203.0.113.9/x', false),
+      ('https', 'https://127.0.0.1/x', false),
+      ('another scheme', 'ftp://127.0.0.1/x', false),
+      ('unparsable', 'http://[bad', false),
+      ('absolute same host', 'http://127.0.0.1:9/other', true),
+      ('relative', 'ev', true),
+    ]) {
+      test(name, () {
+        fake.avEventSub = value;
+
+        final url = RendererClient(fake.renderer()).eventSubUrl;
+
+        expect(url == null, !ok);
+      });
+    }
+  });
+
+  test('a URLBase on another host cannot move eventSubUrl off the '
+      'description host', () {
+    fake.avEventSub = '/ev';
+
+    final url = RendererClient(fake.renderer(urlBase: 'http://203.0.113.9/'))
+        .eventSubUrl;
+
+    expect(url, isNull);
+  });
+
+  test('a renderer without services fails typed as notImplemented', () async {
+    fake.noServices = true;
+    final bare = RendererClient(fake.renderer());
+
+    expect((await failure0(bare.play)).kind, RendererErrorKind.notImplemented);
+    expect(
+      (await failure0(bare.volume)).kind,
+      RendererErrorKind.notImplemented,
+    );
+    expect(bare.eventSubUrl, isNull);
+  });
+
+  test('seek clamps a negative position to zero', () async {
+    await client.seek(const Duration(seconds: -5));
+
+    expect(fake.args['Seek']!['Target'], '0:00:00');
+  });
+
+  test('a long reply body is capped in the exception message', () async {
+    fake.rawReply = 'x' * 5000;
+
+    final error = await failure0(() => client.play());
+
+    expect(error.message!.length, lessThanOrEqualTo(500));
+  });
+
+  test(
+    'setUri, setNext, play, pause, stop and seek send the right args',
+    () async {
+      await client.setUri('http://h/a.mp3?x=1&y=2', '<DIDL-Lite/>');
+      await client.setNext('http://h/b.mp3', '<DIDL-Lite id="b"/>');
+      await client.play();
+      await client.pause();
+      await client.seek(const Duration(hours: 1, minutes: 2, seconds: 3));
+      await client.stop();
+
+      expect(fake.calls, [
+        'SetAVTransportURI',
+        'SetNextAVTransportURI',
+        'Play',
+        'Pause',
+        'Seek',
+        'Stop',
+      ]);
+      expect(fake.args['SetAVTransportURI'], {
+        'InstanceID': '0',
+        'CurrentURI': 'http://h/a.mp3?x=1&y=2',
+        'CurrentURIMetaData': '<DIDL-Lite/>',
+      });
+      expect(fake.args['SetNextAVTransportURI']!['NextURI'], 'http://h/b.mp3');
+      expect(fake.args['Play']!['Speed'], '1');
+      expect(fake.args['Seek'], {
+        'InstanceID': '0',
+        'Unit': 'REL_TIME',
+        'Target': '1:02:03',
+      });
+    },
+  );
+
+  test('positionInfo parses times and tolerates NOT_IMPLEMENTED', () async {
+    fake.responses['GetPositionInfo'] =
+        '<Track>1</Track><TrackDuration>0:01:00</TrackDuration>'
+        '<TrackURI>http://h/b.flac</TrackURI><RelTime>0:00:57</RelTime>';
+    var info = await client.positionInfo();
+    expect(info.position, const Duration(seconds: 57));
+    expect(info.duration, const Duration(minutes: 1));
+    expect(info.trackUri, 'http://h/b.flac');
+
+    fake.responses['GetPositionInfo'] =
+        '<TrackDuration>NOT_IMPLEMENTED</TrackDuration><RelTime>x</RelTime>';
+    info = await client.positionInfo();
+    expect(info.position, isNull);
+    expect(info.duration, isNull);
+    expect(info.trackUri, isNull);
+  });
+
+  test('transportInfo, mediaInfo and actions', () async {
+    fake.responses['GetTransportInfo'] =
+        '<CurrentTransportState>PAUSED_PLAYBACK</CurrentTransportState>'
+        '<CurrentTransportStatus>OK</CurrentTransportStatus>'
+        '<CurrentSpeed>1</CurrentSpeed>';
+    fake.responses['GetMediaInfo'] =
+        '<NrTracks>1</NrTracks><CurrentURI>http://h/a</CurrentURI>'
+        '<NextURI>http://h/b</NextURI>';
+    fake.responses['GetCurrentTransportActions'] =
+        '<Actions>Play, Stop,Seek</Actions>';
+
+    expect(
+      (await client.transportInfo()).currentTransportState,
+      TransportState.pausedPlayback,
+    );
+    final media = await client.mediaInfo();
+    expect(media.currentUri, 'http://h/a');
+    expect(media.nextUri, 'http://h/b');
+    expect(await client.actions(), ['Play', 'Stop', 'Seek']);
+  });
+
+  test('sinkProtocols parses the ConnectionManager list', () async {
+    fake.responses['GetProtocolInfo'] =
+        '<Source></Source><Sink>http-get:*:audio/mpeg:*,bad,'
+        'http-get:*:audio/x-flac:*</Sink>';
+
+    final sink = await client.sinkProtocols();
+
+    expect(sink.map((e) => e.contentFormat), ['audio/mpeg', 'audio/x-flac']);
+  });
+
+  group('volume maps onto the SCPD allowedValueRange', () {
+    test(
+      '0..60 step 2: fraction to device units, snapped and clamped',
+      () async {
+        await client.setVolume(0.5);
+        expect(fake.args['SetVolume']!['DesiredVolume'], '30');
+        await client.setVolume(0.51);
+        expect(fake.args['SetVolume']!['DesiredVolume'], '30');
+        await client.setVolume(7);
+        expect(fake.args['SetVolume']!['DesiredVolume'], '60');
+        await client.setVolume(-1);
+        expect(fake.args['SetVolume']!['DesiredVolume'], '0');
+        expect(fake.args['SetVolume']!['Channel'], 'Master');
+      },
+    );
+
+    test('getVolume maps device units back to 0..1', () async {
+      fake.responses['GetVolume'] = '<CurrentVolume>15</CurrentVolume>';
+      expect(await client.volume(), 0.25);
+      fake.responses['GetVolume'] = '<CurrentVolume>999</CurrentVolume>';
+      expect(await client.volume(), 1);
+    });
+
+    test(
+      '1.0 reaches the max when the step does not divide the range',
+      () async {
+        fake.volumeRange =
+            '<allowedValueRange><minimum>0</minimum><maximum>10</maximum>'
+            '<step>3</step></allowedValueRange>';
+        await client.setVolume(1);
+        expect(fake.args['SetVolume']!['DesiredVolume'], '10');
+      },
+    );
+
+    test('a non-zero minimum', () async {
+      fake.volumeRange =
+          '<allowedValueRange><minimum>10</minimum><maximum>50</maximum>'
+          '</allowedValueRange>';
+      await client.setVolume(0.5);
+      expect(fake.args['SetVolume']!['DesiredVolume'], '30');
+      fake.responses['GetVolume'] = '<CurrentVolume>30</CurrentVolume>';
+      expect(await client.volume(), 0.5);
+    });
+
+    test('no range declared falls back to 0..100', () async {
+      fake.volumeRange = '';
+      await client.setVolume(0.33);
+      expect(fake.args['SetVolume']!['DesiredVolume'], '33');
+    });
+
+    test('the SCPD is fetched once', () async {
+      fake.responses['GetVolume'] = '<CurrentVolume>3</CurrentVolume>';
+      await client.setVolume(0.1);
+      await client.setVolume(0.2);
+      await client.volume();
+      expect(fake.scpdFetches, 1);
+    });
+  });
+
+  group('error typing', () {
+    for (final (code, kind) in [
+      (401, RendererErrorKind.notImplemented),
+      (602, RendererErrorKind.notImplemented),
+      (501, RendererErrorKind.transient),
+      (701, RendererErrorKind.transient),
+      (714, RendererErrorKind.rejected),
+      (710, RendererErrorKind.rejected),
+    ]) {
+      test('UPnP $code is $kind', () async {
+        fake.faults['SetNextAVTransportURI'] = code;
+
+        final error = await failure0(() => client.setNext('u', ''));
+
+        expect(error.kind, kind);
+        expect(error.code, code);
+        expect(error.action, 'SetNextAVTransportURI');
+      });
+    }
+
+    test('a stalled renderer times out at the cap, not at 30 s', () async {
+      fake.stalled.add('Pause');
+      final watch = Stopwatch()..start();
+
+      final error = await failure0(() => client.pause());
+
+      expect(error.kind, RendererErrorKind.timeout);
+      expect(error.code, isNull);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+    });
+
+    test('a connection failure and a garbled reply are io errors', () async {
+      fake.rawReply = 'not soap';
+      expect((await failure0(() => client.play())).kind, RendererErrorKind.io);
+
+      final dead = RendererClient(fake.renderer());
+      await fake.server.close(force: true);
+      expect((await failure0(dead.stop)).kind, RendererErrorKind.io);
+    });
+  });
+}
+
+Future<RendererException> failure0(Future<void> Function() call) async {
+  try {
+    await call();
+  } on RendererException catch (e) {
+    return e;
+  }
+  fail('expected a RendererException');
+}

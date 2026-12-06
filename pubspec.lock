@@ -1386,6 +1386,14 @@ packages:
       url: "https://pub.dev"
     source: hosted
     version: "1.1.0"
+  upnp_client:
+    dependency: "direct main"
+    description:
+      name: upnp_client
+      sha256: "728ef77ea2d8e977ed70088e4c35dd86f5c31ae2ecd9511940cc322152316bec"
+      url: "https://pub.dev"
+    source: hosted
+    version: "1.5.0"
   uri_parser:
     dependency: transitive
     description:
@@ -1587,7 +1595,7 @@ packages:
     source: hosted
     version: "1.1.0"
   xml:
-    dependency: transitive
+    dependency: "direct main"
     description:
       name: xml
       sha256: "67f0aff7be013d107995e9b75bf4e7f2c3ef2dfdb2c8e68024bba0a7fd5756a4"
