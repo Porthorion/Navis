@@ -1,7 +1,7 @@
 import 'package:navis/src/utils/semver.dart';
 
 /// The Settings page a [SetupHighlight] is shown on, which gets its tag.
-enum SetupHighlightPage { themes, interface, playback }
+enum SetupHighlightPage { colors, layout, shape, interface, playback }
 
 /// Setup options introduced together in a release, shown to updated users.
 enum SetupHighlight {
@@ -28,11 +28,13 @@ enum SetupHighlight {
   /// create the Home setup card. See [standaloneSetupHighlightsFor].
   final bool standalone;
 
-  /// The Settings page the option sits on (Themes unless it says otherwise).
+  /// The Settings page the option sits on (Colors unless it says otherwise).
   SetupHighlightPage get page => switch (this) {
+    nowPlayingBackground => SetupHighlightPage.layout,
+    flatSurfaces || flatAreas || cornerStyle => SetupHighlightPage.shape,
     genresPage => SetupHighlightPage.interface,
     loudnessPresets => SetupHighlightPage.playback,
-    _ => SetupHighlightPage.themes,
+    _ => SetupHighlightPage.colors,
   };
 
   /// Stable key stored in the seen-options JSON array.

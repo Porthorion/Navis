@@ -16,7 +16,8 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/player/presentation/adjustment_ruler.dart';
-import 'package:navis/src/features/settings/presentation/themes_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
@@ -128,7 +129,19 @@ void main() {
   final popover = find.byKey(const ValueKey<String>('desktopAnchoredPopover'));
 
   Future<void> openPanel(WidgetTester tester) async {
-    await tester.ensureVisible(row);
+    await tester.scrollUntilVisible(
+      row,
+      200,
+      scrollable: find
+          .descendant(
+            of: find.byType(AppearanceSettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    // Fully clear of the bottom edge: a half-visible row is hit-testable.
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -150));
+    await tester.pump();
     await tester.tap(row);
     await tester.pumpAndSettle();
   }
@@ -490,7 +503,9 @@ void main() {
       await openPanel(tester);
       expect(readout(tester, 'brightness'), '−3');
 
-      await tester.tap(find.text('Light'));
+      await tester.tap(
+        find.descendant(of: panel, matching: find.text('Light')),
+      );
       await tester.pumpAndSettle();
       expect(readout(tester, 'brightness'), 'Default');
       expect(tester.widget<Text>(key('applies')).data, 'Applies in Light mode');
@@ -505,7 +520,7 @@ void main() {
       expect(readout(tester, 'brightness'), '+1');
 
       // Back to the mode shown: Dark's value, no caption.
-      await tester.tap(find.text('Dark'));
+      await tester.tap(find.descendant(of: panel, matching: find.text('Dark')));
       await tester.pumpAndSettle();
       expect(readout(tester, 'brightness'), '−3');
       expect(key('applies'), findsNothing);
@@ -514,7 +529,7 @@ void main() {
     testWidgets('Dark names OLED too when Light is shown', (tester) async {
       await pumpScreen(tester, mode: 'light');
       await openPanel(tester);
-      await tester.tap(find.text('Dark'));
+      await tester.tap(find.descendant(of: panel, matching: find.text('Dark')));
       await tester.pumpAndSettle();
       expect(
         tester.widget<Text>(key('applies')).data,
@@ -582,7 +597,12 @@ void main() {
         }
 
         expectStrip(dark: mode != 'light', oled: mode == 'oled');
-        await tester.tap(find.text(mode == 'light' ? 'Dark' : 'Light'));
+        await tester.tap(
+          find.descendant(
+            of: panel,
+            matching: find.text(mode == 'light' ? 'Dark' : 'Light'),
+          ),
+        );
         await tester.pumpAndSettle();
         expectStrip(dark: mode == 'light', oled: false);
       });
@@ -592,7 +612,9 @@ void main() {
       await pumpScreen(tester);
       await openPanel(tester);
       final before = band(tester, 'color');
-      await tester.tap(find.text('Light'));
+      await tester.tap(
+        find.descendant(of: panel, matching: find.text('Light')),
+      );
       await tester.pumpAndSettle();
       expect(band(tester, 'color'), before);
     });
@@ -608,7 +630,10 @@ void main() {
         );
         await openPanel(tester);
         expect(tester.takeException(), isNull);
-        expect(find.byType(PresetPicker), findsNothing);
+        expect(
+          find.descendant(of: panel, matching: find.byType(PresetPicker)),
+          findsNothing,
+        );
         expect(find.byType(QuickPanelScaffold), findsOneWidget);
       });
     }
@@ -658,7 +683,9 @@ void main() {
       await pumpScreen(tester, desktop: true);
       await seedTuning(tester, const ColorTuning(vividness: 3, lightDepth: -2));
       await openPanel(tester);
-      await tester.tap(find.text('Light'));
+      await tester.tap(
+        find.descendant(of: panel, matching: find.text('Light')),
+      );
       await tester.pumpAndSettle();
       await expectLater(
         popover,
@@ -730,7 +757,7 @@ class _App extends ConsumerWidget {
           child: child!,
         ),
       ),
-      home: const ThemesSettingsScreen(),
+      home: const AppearanceSettingsScreen(page: AppearancePage.colors),
     );
   }
 }

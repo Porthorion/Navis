@@ -11,10 +11,13 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
+import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
+import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
+import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/color_style_selector.dart';
@@ -32,102 +35,25 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
-class ThemesSettingsScreen extends ConsumerWidget {
-  const new({super.key});
+/// Settings > Appearance: [page] null is the root listing Colors, Layout and
+/// Shape; a page shows that page's controls. The page comes from the
+/// constructor, never the router, so a pane can host it.
+class AppearanceSettingsScreen extends ConsumerWidget {
+  const new({super.key, this.page});
+
+  final AppearancePage? page;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final currentMode = ref.watch(themeModeProvider);
-    final currentSeed = ref.watch(colorSchemeSeedProvider);
-    final currentStyle = ref.watch(colorStyleProvider);
-    final previewSeed = resolveColorSchemeSeedColor(
-      ref.watch(effectiveColorSchemeSeedProvider),
-    );
-    final autoSource = ref.watch(autoThemeSourceProvider);
-    final previewBrightness = switch (currentMode) {
-      'light' => Brightness.light,
-      'system' => switch (ref.watch(effectiveDarkProvider)) {
-        true => Brightness.dark,
-        false => Brightness.light,
-        null => MediaQuery.platformBrightnessOf(context),
-      },
-      _ => Brightness.dark,
-    };
-    final oledForAuto = ref.watch(oledForAutoProvider);
-    final previewOled =
-        currentMode == 'oled' ||
-        (currentMode == 'system' &&
-            oledForAuto &&
-            previewBrightness == Brightness.dark);
-    final dynamicAlbumColorEnabled = ref.watch(
-      dynamicAlbumColorEnabledProvider,
-    );
-    final customPresetsAsync = ref.watch(customColorPresetsProvider);
-    final customPresets = customPresetsAsync.asData?.value ?? <int>[];
-    final theme = Theme.of(context);
     final isDesktop = resolveAdaptiveContextFor(context).useDesktopShell;
-    final tuningState = ref.watch(colorTuningControllerProvider);
-    final options = AppearanceOptionSet(
-      oledForAutoVisible: currentMode == 'system',
-      oledForAuto: oledForAuto,
-      onOledForAutoChanged: (enabled) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateOledForAuto(enabled: enabled);
-      },
-      nightSchedule: ref.watch(nightScheduleProvider),
-      userStyle: currentStyle,
-      now: ref.watch(nowProvider)(),
-      onNightScheduleChanged: (schedule) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateNightSchedule(
-          enabled: schedule.enabled,
-          startMinutes: schedule.startMinutes,
-          endMinutes: schedule.endMinutes,
-        );
-      },
-      flatSurfaces: ref.watch(flatSurfacesProvider),
-      onFlatSurfacesChanged: (enabled) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateFlatSurfaces(enabled: enabled);
-      },
-      flatAreas: ref.watch(flatAreasProvider),
-      onFlatAreasChanged: (areas) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateFlatAreas(areas.bits);
-      },
-      albumArtShade: ref.watch(albumArtShadeProvider),
-      onAlbumArtShadeChanged: (enabled) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateAlbumArtShade(enabled: enabled);
-      },
-      albumArtColoredShade: ref.watch(albumArtColoredShadeProvider),
-      onAlbumArtColoredShadeChanged: (enabled) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateAlbumArtColoredShade(enabled: enabled);
-      },
-      cornerStyle: ref.watch(cornerStyleProvider),
-      onCornerStyleChanged: (style) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateCornerStyle(style.name);
-      },
-      density: ref.watch(densityProvider),
-      onDensityChanged: (density) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateDensity(density);
-      },
-      nowPlayingBackground: ref.watch(nowPlayingBackgroundProvider),
-      onNowPlayingBackgroundChanged: (background) async {
-        final db = ref.read(navisDatabaseProvider);
-        await db.appSettingsDao.updateNowPlayingBackground(
-          background.storageKey,
-        );
-      },
-      colorTuning: tuningState.tuning,
-      onOpenColorTuning: (anchor) => unawaited(_openColorTuning(anchor, ref)),
-      previewBrightness: previewBrightness,
-      previewOled: previewOled,
-    );
+    final page = this.page;
+    final title = switch (page) {
+      null => l10n.settingsAppearanceTitle,
+      AppearancePage.colors => l10n.appearanceColorsTitle,
+      AppearancePage.layout => l10n.appearanceLayoutTitle,
+      AppearancePage.shape => l10n.appearanceShapeTitle,
+    };
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !isDesktop,
@@ -135,322 +61,568 @@ class ThemesSettingsScreen extends ConsumerWidget {
             ? IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back),
-                onPressed: () =>
-                    NavService.back(context, fallback: AppRoutes.settings),
+                onPressed: () => NavService.back(
+                  context,
+                  fallback: page == null
+                      ? AppRoutes.settings
+                      : SettingsPage.appearance.location,
+                ),
               )
             : null,
-        title: Text(l10n.settingsThemesTitle),
+        title: Text(title),
       ),
-      body: AppearanceVisitScope(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: ListView(
-              padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
-              children: <Widget>[
-                // ── Looks ───────────────────────────────────────────────
-                const AppearanceLooksOption(),
-                const Divider(height: 32),
+      body: page == null
+          ? const _AppearanceRoot()
+          : _AppearancePageBody(page: page, isDesktop: isDesktop),
+    );
+  }
+}
 
-                // ── Theme ───────────────────────────────────────────────
-                AppearanceHeading(
-                  title: l10n.appearanceSectionTheme,
-                  level: AppearanceHeadingLevel.section,
-                  topPadding: NavisSpace.xs,
-                ),
-                AppearanceHeading(title: l10n.appearanceThemeModeLabel),
-                ThemeModeSelector(
-                  currentMode: currentMode,
-                  onChanged: (mode) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateThemeMode(mode);
-                  },
-                ),
-                ...options.buildAll(const <AppearanceOptionKind>[
-                  AppearanceOptionKind.oledForAuto,
-                ]),
-                AutoThemeSourceOption(
-                  visible: currentMode == 'system',
-                  source: autoSource,
-                  window: ref.watch(autoDarkScheduleProvider),
-                  onSourceChanged: (source) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateAutoTheme(source: source);
-                  },
-                  onWindowChanged: (window) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateAutoTheme(
-                      darkStartMinutes: window.startMinutes,
-                      darkEndMinutes: window.endMinutes,
-                    );
-                  },
-                ),
-                AutoLooksOption(
-                  visible: currentMode == 'system',
-                  looks: ref.watch(
-                    appearanceLooksControllerProvider.select((s) => s.looks),
-                  ),
-                  enabled: ref.watch(autoLooksEnabledProvider),
-                  lightId: ref.watch(autoLightLookIdProvider),
-                  darkId: ref.watch(autoDarkLookIdProvider),
-                  onEnabledChanged: (enabled) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateAutoLooks(enabled: enabled);
-                  },
-                  onLightChanged: (id) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateAutoLooks(
-                      lightLookId: id ?? '',
-                    );
-                  },
-                  onDarkChanged: (id) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateAutoLooks(
-                      darkLookId: id ?? '',
-                    );
-                  },
-                ),
-                const Divider(height: 32),
+/// The root: one row per page, tagged while that page has pending highlights.
+class _AppearanceRoot extends ConsumerWidget {
+  const new();
 
-                // ── Color ───────────────────────────────────────────────
-                AppearanceHeading(
-                  title: l10n.appearanceSectionColor,
-                  level: AppearanceHeadingLevel.section,
-                  topPadding: 0,
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final rows =
+        <(AppearancePage, SetupHighlightPage, IconData, String, String)>[
+          (
+            AppearancePage.colors,
+            SetupHighlightPage.colors,
+            Icons.palette_outlined,
+            l10n.appearanceColorsTitle,
+            l10n.appearanceColorsSubtitle,
+          ),
+          (
+            AppearancePage.layout,
+            SetupHighlightPage.layout,
+            Icons.dashboard_outlined,
+            l10n.appearanceLayoutTitle,
+            l10n.appearanceLayoutSubtitle,
+          ),
+          (
+            AppearancePage.shape,
+            SetupHighlightPage.shape,
+            Icons.rounded_corner,
+            l10n.appearanceShapeTitle,
+            l10n.appearanceShapeSubtitle,
+          ),
+        ];
+    return Align(
+      alignment: Alignment.topCenter,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1040),
+        child: ListView(
+          children: <Widget>[
+            for (final (page, highlight, icon, title, subtitle) in rows)
+              ListTile(
+                leading: Icon(icon),
+                title: Text(title),
+                subtitle: Text(subtitle),
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (ref.watch(
+                      appearancePageHasNewOptionsProvider(highlight),
+                    ))
+                      const NewFeatureTag(),
+                    const Icon(Icons.chevron_right),
+                  ],
                 ),
-                ColorStyleOption(
-                  currentStyle: currentStyle,
-                  seed: previewSeed,
-                  brightness: previewBrightness,
-                  oled: previewOled,
-                  onChanged: (style) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateColorStyle(style.storageKey);
-                  },
-                ),
-                ...options.buildAll(const <AppearanceOptionKind>[
-                  AppearanceOptionKind.colorTuning,
-                  AppearanceOptionKind.nightSchedule,
-                ]),
-                AppearanceHeading(
-                  title: l10n.appearanceColorSchemeLabel,
-                  topPadding: NavisSpace.md,
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppearanceLayout.gutterOf(context),
-                    vertical: 8,
-                  ),
-                  child: Text(
-                    l10n.appearanceColorSchemeSub,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-                ColorSchemeGrid(
-                  currentSeed: currentSeed,
-                  style: currentStyle,
-                  dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
-                  customPresets: customPresets,
-                  onSelected: (seed) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateColorSchemeSeed(
-                      _normalizeColorSchemeSeed(seed),
-                    );
-                  },
-                  onCustomColorPicked: (colorValue) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateColorSchemeSeed(
-                      _normalizeColorSchemeSeed(colorValue),
-                    );
-                  },
-                  onSavePreset: (colorValue) async {
-                    if (_normalizeColorSchemeSeed(colorValue) == null) return;
-                    final db = ref.read(navisDatabaseProvider);
-                    final updated = {
-                      ...customPresets,
-                      colorValue,
-                    }.toList(growable: false);
-                    await db.appSettingsDao.updateCustomColorPresets(
-                      jsonEncode(updated),
-                    );
-                    if (context.mounted) {
-                      AppNoticeMessenger.of(context).clearSnackBars();
-                      showAppNotice(
-                        context,
-                        message: l10n.appearanceColorPresetSaved,
-                        level: AppNoticeLevel.success,
-                      );
-                    }
-                  },
-                  onDeletePreset: (colorValue) async {
-                    final confirmed = await showConfirmDialog(
-                      context,
-                      title: l10n.appearanceColorDeletePreset,
-                      message: l10n.appearanceColorDeletePresetConfirm,
-                      confirmLabel: l10n.appearanceColorDeletePreset,
-                    );
-                    if (!confirmed || !context.mounted) return;
-                    final db = ref.read(navisDatabaseProvider);
-                    final updated = List<int>.from(customPresets)
-                      ..remove(colorValue);
-                    await db.appSettingsDao.updateCustomColorPresets(
-                      updated.isEmpty ? null : jsonEncode(updated),
-                    );
-                    if (currentSeed == colorValue) {
-                      await db.appSettingsDao.updateColorSchemeSeed(null);
-                    }
-                    if (context.mounted) {
-                      AppNoticeMessenger.of(context).clearSnackBars();
-                      showAppNotice(
-                        context,
-                        message: l10n.appearanceColorPresetDeleted,
-                        level: AppNoticeLevel.success,
-                      );
-                    }
-                  },
-                ),
-                NavisSwitchListTile(
-                  contentPadding: appearanceSwitchPadding(context),
-                  title: Text(l10n.appearanceDynamicAlbumColorLabel),
-                  subtitle: Text(l10n.appearanceDynamicAlbumColorSub),
-                  value: dynamicAlbumColorEnabled,
-                  onChanged: (enabled) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateDynamicAlbumColorEnabled(
-                      enabled: enabled,
-                    );
-                  },
-                ),
-                options.buildAlbumArtShade(),
-                const Divider(height: 32),
+                onTap: () => NavService.openAppearancePage(context, ref, page),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
-                // ── Shape & Layout ──────────────────────────────────────
-                AppearanceHeading(
-                  title: l10n.appearanceSectionShapeLayout,
-                  level: AppearanceHeadingLevel.section,
-                  topPadding: 0,
-                ),
-                ...options.buildAll(const <AppearanceOptionKind>[
-                  AppearanceOptionKind.flatSurfaces,
-                  AppearanceOptionKind.cornerStyle,
-                ]),
-                AppearanceHeading(
-                  title: l10n.appearanceCoverArtShapeLabel,
-                  topPadding: NavisSpace.md,
-                ),
-                _ShapeSelector(
-                  label: l10n.appearanceCoverArtShapeSubLabel,
-                  value: ref.watch(coverArtShapeProvider),
-                  includeCircle: false,
-                  onChanged: (shape) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateCoverArtShape(shape);
-                  },
-                ),
-                _ShapeSelector(
-                  label: l10n.appearanceNpArtShapeLabel,
-                  value: ref.watch(nowPlayingArtShapeProvider),
-                  onChanged: (shape) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateNowPlayingArtShape(shape);
-                  },
-                ),
-                _ShapeSelector(
-                  label: l10n.appearanceArtistCardShapeLabel,
-                  value: ref.watch(artistCardShapeProvider),
-                  onChanged: (shape) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateArtistCardShape(shape);
-                  },
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppearanceLayout.gutterOf(context),
-                    vertical: NavisSpace.xxs,
-                  ),
-                  child: Text(
-                    l10n.appearanceCoverArtShapeNote,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-                AppearanceHeading(
-                  title: l10n.appearanceArtworkSizeLabel,
-                  topPadding: NavisSpace.md,
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppearanceLayout.gutterOf(context),
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    l10n.appearanceArtworkSizeSub,
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-                _ArtworkSizeSelector(
-                  current: ref.watch(gridArtworkSizeProvider),
-                  onChanged: (density) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateGridArtworkSize(density.name);
-                  },
-                ),
-                ...options.buildAll(const <AppearanceOptionKind>[
-                  AppearanceOptionKind.density,
-                ]),
-                AppearanceHeading(
-                  title: l10n.appearanceArtistViewModeLabel,
-                  topPadding: NavisSpace.md,
-                ),
-                Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal: AppearanceLayout.gutterOf(context),
-                    vertical: 8,
-                  ),
-                  child: SegmentedButton<String>(
-                    segments: <ButtonSegment<String>>[
-                      ButtonSegment<String>(
-                        value: 'list',
-                        label: Text(l10n.appearanceArtistViewModeList),
-                        icon: const Icon(Icons.view_list),
-                      ),
-                      ButtonSegment<String>(
-                        value: 'grid',
-                        label: Text(l10n.appearanceArtistViewModeGrid),
-                        icon: const Icon(Icons.grid_view),
-                      ),
-                    ],
-                    selected: {ref.watch(artistViewModeProvider)},
-                    onSelectionChanged: (selection) async {
-                      if (selection.isNotEmpty) {
-                        final db = ref.read(navisDatabaseProvider);
-                        await db.appSettingsDao.updateArtistViewMode(
-                          selection.first,
-                        );
-                      }
-                    },
-                    showSelectedIcon: false,
-                  ),
-                ),
-                const Divider(height: 32),
+/// One Appearance page's controls, in the order of its board.
+class _AppearancePageBody extends ConsumerWidget {
+  const new({required this.page, required this.isDesktop});
 
-                // ── Now Playing ─────────────────────────────────────────
-                AppearanceHeading(
-                  title: l10n.appearanceSectionNowPlaying,
-                  level: AppearanceHeadingLevel.section,
-                  topPadding: 0,
-                ),
-                ...options.buildAll(const <AppearanceOptionKind>[
-                  AppearanceOptionKind.nowPlayingBackground,
-                ]),
-                const SizedBox(height: 8),
-              ],
-            ),
+  final AppearancePage page;
+  final bool isDesktop;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final values = _appearanceValues(context, ref);
+    final children = switch (page) {
+      AppearancePage.colors => _colors(context, ref, values),
+      AppearancePage.layout => _layout(context, ref, values),
+      AppearancePage.shape => _shape(context, ref, values),
+    };
+    return AppearanceVisitScope(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 1040),
+          child: ListView(
+            padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
+            children: <Widget>[...children, const SizedBox(height: 8)],
           ),
         ),
       ),
     );
   }
+
+  List<Widget> _colors(
+    BuildContext context,
+    WidgetRef ref,
+    _AppearanceValues values,
+  ) {
+    final _AppearanceValues(
+      :l10n,
+      :theme,
+      :currentMode,
+      :currentSeed,
+      :currentStyle,
+      :previewSeed,
+      :previewBrightness,
+      :previewOled,
+      :autoSource,
+      :dynamicAlbumColorEnabled,
+      :customPresets,
+      :options,
+    ) = values;
+
+    return <Widget>[
+      // ── Looks ───────────────────────────────────────────────
+      const AppearanceLooksOption(),
+      const Divider(height: 32),
+
+      // ── Theme ───────────────────────────────────────────────
+      AppearanceHeading(
+        title: l10n.appearanceSectionTheme,
+        level: AppearanceHeadingLevel.section,
+        topPadding: NavisSpace.xs,
+      ),
+      AppearanceHeading(title: l10n.appearanceThemeModeLabel),
+      ThemeModeSelector(
+        currentMode: currentMode,
+        onChanged: (mode) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateThemeMode(mode);
+        },
+      ),
+      ...options.buildAll(const <AppearanceOptionKind>[
+        AppearanceOptionKind.oledForAuto,
+      ]),
+      AutoThemeSourceOption(
+        visible: currentMode == 'system',
+        source: autoSource,
+        window: ref.watch(autoDarkScheduleProvider),
+        onSourceChanged: (source) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateAutoTheme(source: source);
+        },
+        onWindowChanged: (window) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateAutoTheme(
+            darkStartMinutes: window.startMinutes,
+            darkEndMinutes: window.endMinutes,
+          );
+        },
+      ),
+      AutoLooksOption(
+        visible: currentMode == 'system',
+        looks: ref.watch(
+          appearanceLooksControllerProvider.select((s) => s.looks),
+        ),
+        enabled: ref.watch(autoLooksEnabledProvider),
+        lightId: ref.watch(autoLightLookIdProvider),
+        darkId: ref.watch(autoDarkLookIdProvider),
+        onEnabledChanged: (enabled) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateAutoLooks(enabled: enabled);
+        },
+        onLightChanged: (id) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateAutoLooks(lightLookId: id ?? '');
+        },
+        onDarkChanged: (id) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateAutoLooks(darkLookId: id ?? '');
+        },
+      ),
+      const Divider(height: 32),
+
+      // ── Color ───────────────────────────────────────────────
+      AppearanceHeading(
+        title: l10n.appearanceSectionColor,
+        level: AppearanceHeadingLevel.section,
+        topPadding: 0,
+      ),
+      ColorStyleOption(
+        currentStyle: currentStyle,
+        seed: previewSeed,
+        brightness: previewBrightness,
+        oled: previewOled,
+        onChanged: (style) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateColorStyle(style.storageKey);
+        },
+      ),
+      AppearanceHeading(
+        title: l10n.appearanceColorSchemeLabel,
+        topPadding: NavisSpace.md,
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppearanceLayout.gutterOf(context),
+          vertical: 8,
+        ),
+        child: Text(
+          l10n.appearanceColorSchemeSub,
+          style: theme.textTheme.bodySmall,
+        ),
+      ),
+      ColorSchemeGrid(
+        currentSeed: currentSeed,
+        style: currentStyle,
+        dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
+        customPresets: customPresets,
+        onSelected: (seed) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateColorSchemeSeed(
+            _normalizeColorSchemeSeed(seed),
+          );
+        },
+        onCustomColorPicked: (colorValue) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateColorSchemeSeed(
+            _normalizeColorSchemeSeed(colorValue),
+          );
+        },
+        onSavePreset: (colorValue) async {
+          if (_normalizeColorSchemeSeed(colorValue) == null) return;
+          final db = ref.read(navisDatabaseProvider);
+          final updated = {
+            ...customPresets,
+            colorValue,
+          }.toList(growable: false);
+          await db.appSettingsDao.updateCustomColorPresets(jsonEncode(updated));
+          if (context.mounted) {
+            AppNoticeMessenger.of(context).clearSnackBars();
+            showAppNotice(
+              context,
+              message: l10n.appearanceColorPresetSaved,
+              level: AppNoticeLevel.success,
+            );
+          }
+        },
+        onDeletePreset: (colorValue) async {
+          final confirmed = await showConfirmDialog(
+            context,
+            title: l10n.appearanceColorDeletePreset,
+            message: l10n.appearanceColorDeletePresetConfirm,
+            confirmLabel: l10n.appearanceColorDeletePreset,
+          );
+          if (!confirmed || !context.mounted) return;
+          final db = ref.read(navisDatabaseProvider);
+          final updated = List<int>.from(customPresets)..remove(colorValue);
+          await db.appSettingsDao.updateCustomColorPresets(
+            updated.isEmpty ? null : jsonEncode(updated),
+          );
+          if (currentSeed == colorValue) {
+            await db.appSettingsDao.updateColorSchemeSeed(null);
+          }
+          if (context.mounted) {
+            AppNoticeMessenger.of(context).clearSnackBars();
+            showAppNotice(
+              context,
+              message: l10n.appearanceColorPresetDeleted,
+              level: AppNoticeLevel.success,
+            );
+          }
+        },
+      ),
+      NavisSwitchListTile(
+        contentPadding: appearanceSwitchPadding(context),
+        title: Text(l10n.appearanceDynamicAlbumColorLabel),
+        subtitle: Text(l10n.appearanceDynamicAlbumColorSub),
+        value: dynamicAlbumColorEnabled,
+        onChanged: (enabled) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateDynamicAlbumColorEnabled(
+            enabled: enabled,
+          );
+        },
+      ),
+      ...options.buildAll(const <AppearanceOptionKind>[
+        AppearanceOptionKind.colorTuning,
+        AppearanceOptionKind.nightSchedule,
+      ]),
+      options.buildAlbumArtShade(),
+    ];
+  }
+
+  List<Widget> _layout(
+    BuildContext context,
+    WidgetRef ref,
+    _AppearanceValues values,
+  ) {
+    final _AppearanceValues(:l10n, :theme, :options) = values;
+
+    return <Widget>[
+      AppearanceHeading(
+        title: l10n.appearanceSectionNowPlaying,
+        level: AppearanceHeadingLevel.section,
+        topPadding: 0,
+      ),
+      ...options.buildAll(const <AppearanceOptionKind>[
+        AppearanceOptionKind.nowPlayingBackground,
+        AppearanceOptionKind.density,
+      ]),
+      AppearanceHeading(
+        title: l10n.appearanceArtworkSizeLabel,
+        topPadding: NavisSpace.md,
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppearanceLayout.gutterOf(context),
+          vertical: 4,
+        ),
+        child: Text(
+          l10n.appearanceArtworkSizeSub,
+          style: theme.textTheme.bodySmall,
+        ),
+      ),
+      _ArtworkSizeSelector(
+        current: ref.watch(gridArtworkSizeProvider),
+        onChanged: (density) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateGridArtworkSize(density.name);
+        },
+      ),
+      AppearanceHeading(
+        title: l10n.appearanceArtistViewModeLabel,
+        topPadding: NavisSpace.md,
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppearanceLayout.gutterOf(context),
+          vertical: 8,
+        ),
+        child: SegmentedButton<String>(
+          segments: <ButtonSegment<String>>[
+            ButtonSegment<String>(
+              value: 'list',
+              label: Text(l10n.appearanceArtistViewModeList),
+              icon: const Icon(Icons.view_list),
+            ),
+            ButtonSegment<String>(
+              value: 'grid',
+              label: Text(l10n.appearanceArtistViewModeGrid),
+              icon: const Icon(Icons.grid_view),
+            ),
+          ],
+          selected: {ref.watch(artistViewModeProvider)},
+          onSelectionChanged: (selection) async {
+            if (selection.isNotEmpty) {
+              final db = ref.read(navisDatabaseProvider);
+              await db.appSettingsDao.updateArtistViewMode(selection.first);
+            }
+          },
+          showSelectedIcon: false,
+        ),
+      ),
+    ];
+  }
+
+  List<Widget> _shape(
+    BuildContext context,
+    WidgetRef ref,
+    _AppearanceValues values,
+  ) {
+    final _AppearanceValues(:l10n, :theme, :options) = values;
+
+    return <Widget>[
+      ...options.buildAll(const <AppearanceOptionKind>[
+        AppearanceOptionKind.cornerStyle,
+      ]),
+      AppearanceHeading(
+        title: l10n.appearanceCoverArtShapeLabel,
+        topPadding: NavisSpace.md,
+      ),
+      _ShapeSelector(
+        label: l10n.appearanceNpArtShapeLabel,
+        value: ref.watch(nowPlayingArtShapeProvider),
+        onChanged: (shape) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateNowPlayingArtShape(shape);
+        },
+      ),
+      _ShapeSelector(
+        label: l10n.appearanceCoverArtShapeSubLabel,
+        value: ref.watch(coverArtShapeProvider),
+        includeCircle: false,
+        onChanged: (shape) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateCoverArtShape(shape);
+        },
+      ),
+      _ShapeSelector(
+        label: l10n.appearanceArtistCardShapeLabel,
+        value: ref.watch(artistCardShapeProvider),
+        onChanged: (shape) async {
+          final db = ref.read(navisDatabaseProvider);
+          await db.appSettingsDao.updateArtistCardShape(shape);
+        },
+      ),
+      Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppearanceLayout.gutterOf(context),
+          vertical: NavisSpace.xxs,
+        ),
+        child: Text(
+          l10n.appearanceCoverArtShapeNote,
+          style: theme.textTheme.bodySmall,
+        ),
+      ),
+      ...options.buildAll(const <AppearanceOptionKind>[
+        AppearanceOptionKind.flatSurfaces,
+      ]),
+    ];
+  }
+}
+
+/// What the Appearance controls read, shared by every page so the Looks
+/// option set stays the same wherever a control sits.
+class _AppearanceValues {
+  const new({
+    required this.l10n,
+    required this.theme,
+    required this.currentMode,
+    required this.currentSeed,
+    required this.currentStyle,
+    required this.previewSeed,
+    required this.previewBrightness,
+    required this.previewOled,
+    required this.autoSource,
+    required this.dynamicAlbumColorEnabled,
+    required this.customPresets,
+    required this.options,
+  });
+
+  final AppLocalizations l10n;
+  final ThemeData theme;
+  final String currentMode;
+  final int? currentSeed;
+  final NavisColorStyle currentStyle;
+  final Color previewSeed;
+  final Brightness previewBrightness;
+  final bool previewOled;
+  final String autoSource;
+  final bool dynamicAlbumColorEnabled;
+  final List<int> customPresets;
+  final AppearanceOptionSet options;
+}
+
+/// Reads everything the Appearance pages show from the providers.
+_AppearanceValues _appearanceValues(BuildContext context, WidgetRef ref) {
+  final l10n = AppLocalizations.of(context)!;
+  final currentMode = ref.watch(themeModeProvider);
+  final currentSeed = ref.watch(colorSchemeSeedProvider);
+  final currentStyle = ref.watch(colorStyleProvider);
+  final previewSeed = resolveColorSchemeSeedColor(
+    ref.watch(effectiveColorSchemeSeedProvider),
+  );
+  final autoSource = ref.watch(autoThemeSourceProvider);
+  final previewBrightness = switch (currentMode) {
+    'light' => Brightness.light,
+    'system' => switch (ref.watch(effectiveDarkProvider)) {
+      true => Brightness.dark,
+      false => Brightness.light,
+      null => MediaQuery.platformBrightnessOf(context),
+    },
+    _ => Brightness.dark,
+  };
+  final oledForAuto = ref.watch(oledForAutoProvider);
+  final previewOled =
+      currentMode == 'oled' ||
+      (currentMode == 'system' &&
+          oledForAuto &&
+          previewBrightness == Brightness.dark);
+  final dynamicAlbumColorEnabled = ref.watch(dynamicAlbumColorEnabledProvider);
+  final customPresetsAsync = ref.watch(customColorPresetsProvider);
+  final customPresets = customPresetsAsync.asData?.value ?? <int>[];
+  final theme = Theme.of(context);
+  final tuningState = ref.watch(colorTuningControllerProvider);
+  final options = AppearanceOptionSet(
+    oledForAutoVisible: currentMode == 'system',
+    oledForAuto: oledForAuto,
+    onOledForAutoChanged: (enabled) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateOledForAuto(enabled: enabled);
+    },
+    nightSchedule: ref.watch(nightScheduleProvider),
+    userStyle: currentStyle,
+    now: ref.watch(nowProvider)(),
+    onNightScheduleChanged: (schedule) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateNightSchedule(
+        enabled: schedule.enabled,
+        startMinutes: schedule.startMinutes,
+        endMinutes: schedule.endMinutes,
+      );
+    },
+    flatSurfaces: ref.watch(flatSurfacesProvider),
+    onFlatSurfacesChanged: (enabled) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateFlatSurfaces(enabled: enabled);
+    },
+    flatAreas: ref.watch(flatAreasProvider),
+    onFlatAreasChanged: (areas) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateFlatAreas(areas.bits);
+    },
+    albumArtShade: ref.watch(albumArtShadeProvider),
+    onAlbumArtShadeChanged: (enabled) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateAlbumArtShade(enabled: enabled);
+    },
+    albumArtColoredShade: ref.watch(albumArtColoredShadeProvider),
+    onAlbumArtColoredShadeChanged: (enabled) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateAlbumArtColoredShade(enabled: enabled);
+    },
+    cornerStyle: ref.watch(cornerStyleProvider),
+    onCornerStyleChanged: (style) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateCornerStyle(style.name);
+    },
+    density: ref.watch(densityProvider),
+    onDensityChanged: (density) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateDensity(density);
+    },
+    nowPlayingBackground: ref.watch(nowPlayingBackgroundProvider),
+    onNowPlayingBackgroundChanged: (background) async {
+      final db = ref.read(navisDatabaseProvider);
+      await db.appSettingsDao.updateNowPlayingBackground(background.storageKey);
+    },
+    colorTuning: tuningState.tuning,
+    onOpenColorTuning: (anchor) => unawaited(_openColorTuning(anchor, ref)),
+    previewBrightness: previewBrightness,
+    previewOled: previewOled,
+  );
+  return _AppearanceValues(
+    l10n: l10n,
+    theme: theme,
+    currentMode: currentMode,
+    currentSeed: currentSeed,
+    currentStyle: currentStyle,
+    previewSeed: previewSeed,
+    previewBrightness: previewBrightness,
+    previewOled: previewOled,
+    autoSource: autoSource,
+    dynamicAlbumColorEnabled: dynamicAlbumColorEnabled,
+    customPresets: customPresets,
+    options: options,
+  );
 }
 
 /// What Fine-Tune Colors paints from in Settings: the theme the app shows,

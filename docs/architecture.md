@@ -1808,7 +1808,7 @@ target-selection rules.
     subtitle points at the menu. Setup does not show Looks (they write settings directly).
   - Decision record:
     [decisions/2026-10-07-colour-styles.md](decisions/2026-10-07-colour-styles.md).
-  - Settings › Themes (`themes_settings_screen.dart`) has four
+  - Settings › Themes (`appearance_settings_screen.dart`) has four
     sections under one `AppearanceHeading` (`appearance_layout.dart`), below
     the Looks picker:
     Mode (Theme Mode, the Auto source and Use Different Presets for Auto, Use

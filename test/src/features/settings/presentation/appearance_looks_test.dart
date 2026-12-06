@@ -15,7 +15,8 @@ import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
-import 'package:navis/src/features/settings/presentation/themes_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
@@ -97,7 +98,7 @@ void main() {
         style: NavisColorStyle.pastel,
       ),
       home: screen
-          ? const ThemesSettingsScreen()
+          ? const AppearanceSettingsScreen(page: AppearancePage.colors)
           : Scaffold(
               body: Align(
                 alignment: Alignment.topCenter,

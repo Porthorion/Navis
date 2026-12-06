@@ -54,7 +54,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final tabletMode =
         !adaptiveContext.useDesktopShell &&
         adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
-    final themesHasNewOptions = ref.watch(themesHasNewOptionsProvider);
+    final appearanceHasNewOptions = ref.watch(appearanceHasNewOptionsProvider);
     final interfaceHasNewOptions = ref.watch(interfaceHasNewOptionsProvider);
     final playbackHasNewOptions = ref.watch(playbackHasNewOptionsProvider);
     final quickHasNewOptions = ref.watch(
@@ -137,10 +137,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       l10n.settingsGroupLookFeel: <_SettingsEntry>[
         _SettingsEntry(
           icon: Icons.palette_outlined,
-          title: l10n.settingsThemesTitle,
-          subtitle: l10n.settingsThemesSubtitle,
-          page: SettingsPage.themes,
-          adornment: themesHasNewOptions ? newOptionsTag : null,
+          title: l10n.settingsAppearanceTitle,
+          subtitle: l10n.settingsAppearanceSubtitle,
+          page: SettingsPage.appearance,
+          adornment: appearanceHasNewOptions ? newOptionsTag : null,
         ),
         _SettingsEntry(
           icon: Icons.dashboard_customize_outlined,

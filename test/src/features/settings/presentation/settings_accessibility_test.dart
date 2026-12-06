@@ -9,7 +9,8 @@ import 'package:navis/src/features/onboarding/presentation/setup_highlights_prov
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
-import 'package:navis/src/features/settings/presentation/themes_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/privacy_screen.dart';
@@ -37,7 +38,10 @@ void main() {
   final screens = <String, Widget>{
     'Settings': const SettingsScreen(),
     'Playback settings': const PlaybackSettingsScreen(),
-    'Themes': const ThemesSettingsScreen(),
+    'Appearance': const AppearanceSettingsScreen(),
+    'Colors': const AppearanceSettingsScreen(page: AppearancePage.colors),
+    'Layout': const AppearanceSettingsScreen(page: AppearancePage.layout),
+    'Shape': const AppearanceSettingsScreen(page: AppearancePage.shape),
     'Interface': const InterfaceSettingsScreen(),
     'Sync': const SyncSettingsScreen(),
     'Privacy': const PrivacyScreen(),
