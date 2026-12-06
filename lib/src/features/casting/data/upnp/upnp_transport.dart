@@ -57,8 +57,9 @@ class _Held {
 /// already capped by [RendererClient]. Polling always runs (1 s while playing,
 /// 5 s otherwise): one poll is `GetPositionInfo` + `GetTransportInfo` merged
 /// into one report for the [AdvanceReducer]. GENA only accelerates: its events
-/// feed the same reducer, a resync polls at once, and `gaveUp`, a closed
-/// stream or the `poll_only` flag leave polling alone. The reducer decides
+/// feed the same reducer, a resync only polls at once (its snapshot may be
+/// stale), and `gaveUp`, a closed stream or the `poll_only` flag leave polling
+/// alone. The reducer decides
 /// advances; this class acts on its outputs (manual advance on `IgnoredNext`,
 /// SetNext support on `NextRefused`, re-issue, `GetMediaInfo` reads) and owns
 /// everything with a timer: polls, the readback after a SetNext, the stall
@@ -508,9 +509,9 @@ class UpnpTransport implements RemoteTransport {
           _feed(RendererReport.fromChange(change, now: _now()));
         }
       case GenaEventKind.resync:
-        if (event.change case final change?) {
-          _feed(RendererReport.fromChange(change, now: _now()));
-        }
+        // The snapshot is not fed: after a hand-back the renderer still holds
+        // the previous session's URI and would read as a takeover. The poll
+        // runs on the same serial lane, after any SetAVTransportURI.
         _schedulePoll(Duration.zero);
       case GenaEventKind.gaveUp:
         break;
