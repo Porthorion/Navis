@@ -74,6 +74,10 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// ends, so a slow renderer startup is not counted as played time.
   bool _starting = false;
 
+  /// Fires when the window ends while [_starting], so ready is emitted even
+  /// if the renderer never reports.
+  Timer? _settleTimer;
+
   final _events = StreamController<PlaybackEvent>.broadcast();
   final _indices = StreamController<int?>.broadcast();
   final _discontinuities = StreamController<PositionDiscontinuity>.broadcast();
@@ -356,6 +360,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _anchor(position);
     _playing = false;
     _state = ProcessingState.idle;
+    _settleTimer?.cancel();
     _emit();
     if (_loaded) {
       _loaded = false;
@@ -397,6 +402,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// it. Control calls still update Dart state, so a late `pause` is harmless.
   void abandon() {
     _detached = true;
+    _settleTimer?.cancel();
     unawaited(_subscription?.cancel());
     _subscription = null;
   }
@@ -564,6 +570,20 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (!_playing || _current == null) return;
     _state = ProcessingState.buffering;
     _starting = true;
+    _commandAt = _now(); // the window opens here, before the call is queued
+    _armSettle();
+  }
+
+  void _armSettle() {
+    _settleTimer?.cancel();
+    _settleTimer = _starting && !_detached
+        ? Timer(_window, _onSettleTimer)
+        : null;
+  }
+
+  void _onSettleTimer() {
+    if (_inWindow) return _armSettle(); // a call is running or just ended
+    if (_starting) _emit();
   }
 
   /// Ends the startup buffering once the window is over, counting the played
@@ -623,6 +643,7 @@ class RemoteNavisPlayer implements NavisPlayer {
         .whenComplete(() {
           _busy--;
           _commandAt = _now();
+          _armSettle();
         });
   }
 
@@ -635,6 +656,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       case RemotePositionChanged(:final position):
         if (_inWindow) return;
         _anchor(position);
+        if (_state == ProcessingState.buffering) _state = ProcessingState.ready;
         _emit();
       case RemoteStateChanged(:final state):
         switch (state) {
@@ -644,6 +666,7 @@ class RemoteNavisPlayer implements NavisPlayer {
             _playing = state == RemotePlayState.playing;
             _state = ProcessingState.ready;
           case RemotePlayState.transitioning:
+            if (_inWindow) return;
             _anchor(position);
             _state = ProcessingState.buffering;
           case RemotePlayState.stopped:

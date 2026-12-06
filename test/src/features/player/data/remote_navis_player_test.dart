@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -354,6 +355,91 @@ void main() {
       clock = clock.add(const Duration(seconds: 2));
       expect(player.position, const Duration(seconds: 2));
       expect(player.bufferedPosition, player.position);
+    });
+
+    test('play after a long idle shows buffering, then ready (R1)', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await Future<void>.delayed(_tick); // the preload call settles
+      clock = clock.add(const Duration(seconds: 10));
+      final states = <ProcessingState>[];
+      player.playbackEventStream.listen((e) => states.add(e.processingState));
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      expect(states, [ProcessingState.buffering]);
+      expect(player.processingState, ProcessingState.buffering);
+      clock = clock.add(const Duration(seconds: 2));
+      expect(player.processingState, ProcessingState.ready);
+    });
+
+    test('loading a playing deck after a long idle buffers (R1b)', () async {
+      final player = build();
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 10));
+      final states = <ProcessingState>[];
+      player.playbackEventStream.listen((e) => states.add(e.processingState));
+      await player.setAudioSources([_song('a')]);
+      await Future<void>.delayed(_tick);
+      expect(states, isNotEmpty);
+      expect(states.last, ProcessingState.buffering);
+      expect(player.processingState, ProcessingState.buffering);
+      clock = clock.add(const Duration(seconds: 2));
+      expect(player.processingState, ProcessingState.ready);
+    });
+
+    test('seek, transitioning, playing: back to ready (R2)', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 3));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 1)));
+      await Future<void>.delayed(_tick);
+      await player.seek(const Duration(seconds: 10));
+      transport.emit(const RemoteStateChanged(RemotePlayState.transitioning));
+      transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+      await Future<void>.delayed(_tick);
+      expect(player.processingState, ProcessingState.ready, reason: 'window');
+      clock = clock.add(const Duration(seconds: 2));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 11)));
+      await Future<void>.delayed(_tick);
+      expect(player.processingState, ProcessingState.ready);
+      expect(player.position, const Duration(seconds: 11));
+    });
+
+    test(
+      'outside the window transitioning buffers, a report clears it',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a')]);
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        clock = clock.add(const Duration(seconds: 3));
+        transport.emit(const RemoteStateChanged(RemotePlayState.transitioning));
+        await Future<void>.delayed(_tick);
+        expect(player.processingState, ProcessingState.buffering);
+        transport.emit(const RemotePositionChanged(Duration(seconds: 4)));
+        await Future<void>.delayed(_tick);
+        expect(player.processingState, ProcessingState.ready);
+      },
+    );
+
+    test('the window end emits ready without a report (R3)', () {
+      fakeAsync((async) {
+        final player = build();
+        final states = <ProcessingState>[];
+        player.playbackEventStream.listen((e) => states.add(e.processingState));
+        unawaited(player.setAudioSources([_song('a')]));
+        unawaited(player.play());
+        async.flushMicrotasks();
+        expect(states.last, ProcessingState.buffering);
+        final before = states.length;
+        clock = clock.add(const Duration(seconds: 2));
+        async.elapse(const Duration(seconds: 2));
+        expect(states.length, before + 1);
+        expect(states.last, ProcessingState.ready);
+      });
     });
 
     test('a late playing report right after pause is ignored (S5)', () async {
