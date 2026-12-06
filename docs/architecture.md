@@ -5580,6 +5580,13 @@ one `LocalNavisPlayer(` construction (the static `buildBaseAudioPlayer`, with
 `handleInterruptions: false`), ignoring only the `case LocalNavisPlayer(` and
 `LocalNavisPlayer() =>` type patterns.
 
+Casting's LAN media server (`castMediaServerProvider`, `CastMediaServerHost`)
+owns at most one session that serves the current and next queue entries to one
+renderer; the host closes a session on sign-out, account switch, route change or
+a 5 s close timeout, and releases the Android Wi-Fi lock exactly once per
+session through `CastSessionKeepAlive`. Details and limits are in
+[features/casting.md](features/casting.md).
+
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)
 and album alive (the admin flag loads when the dialog opens), one request per song, cancelled on skip, deferred

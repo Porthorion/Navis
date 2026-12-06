@@ -15,6 +15,24 @@ class _Account extends Notifier<String?> {
   void set(String? value) => state = value;
 }
 
+/// A session whose close never completes.
+class _HungSession extends Fake implements CastMediaSession {
+  final _ended = Completer<CastMediaSessionEnd>();
+  int closes = 0;
+  @override
+  Future<CastMediaSessionEnd> get ended => _ended.future;
+  @override
+  Future<void> close([
+    CastMediaSessionEnd reason = CastMediaSessionEnd.closed,
+  ]) {
+    closes++;
+    return Completer<void>().future;
+  }
+
+  /// The close finally finishes, long after the host gave up on it.
+  void endLate() => _ended.complete(CastMediaSessionEnd.closed);
+}
+
 class _KeepAlive extends CastSessionKeepAlive {
   int opened = 0;
   int closed = 0;
@@ -159,6 +177,7 @@ void main() {
       final session = await open(host);
       final failing = CastMediaServerHost(
         keepAlive: keepAlive,
+        isSignedIn: () => true,
         routeTo: (_, _) async => throw const SocketException('down'),
       );
       final other = await failing.open(
@@ -188,6 +207,7 @@ void main() {
     var binds = 0;
     final host = CastMediaServerHost(
       keepAlive: keepAlive,
+      isSignedIn: () => true,
       routeTo: (_, _) async => routed,
       open: ({required renderer, required rendererPort, advertiseHost}) {
         binds++;
@@ -206,5 +226,93 @@ void main() {
     await result;
     expect(binds, 0);
     expect(host.session, isNull);
+  });
+
+  test('open is refused while signed out, and binds nothing', () async {
+    var binds = 0;
+    var signedIn = false;
+    final host = CastMediaServerHost(
+      keepAlive: keepAlive,
+      isSignedIn: () => signedIn,
+      routeTo: (_, _) async => routed,
+      open: ({required renderer, required rendererPort, advertiseHost}) {
+        binds++;
+        return CastMediaServer.openSession(
+          renderer: renderer,
+          rendererPort: rendererPort,
+        );
+      },
+    );
+    await expectLater(open(host), throwsA(isA<CastSignedOut>()));
+    expect(binds, 0);
+    expect(keepAlive.opened, 0);
+    expect(host.session, isNull);
+    signedIn = true;
+    expect(await open(host), isNotNull);
+  });
+
+  test('the provider refuses open once the account scope is null', () async {
+    final (:c, :account) = accountContainer();
+    final host = c.read(castMediaServerProvider);
+    c.read(account.notifier).set(null);
+    c.read(integrationAccountScopeProvider);
+    await expectLater(open(host), throwsA(isA<CastSignedOut>()));
+  });
+
+  test(
+    'a hung close times out, the next open binds, release fires once',
+    () async {
+      final hung = _HungSession();
+      var opens = 0;
+      final host = CastMediaServerHost(
+        keepAlive: keepAlive,
+        isSignedIn: () => true,
+        routeTo: (_, _) async => routed,
+        closeTimeout: const Duration(milliseconds: 50),
+        open: ({required renderer, required rendererPort, advertiseHost}) =>
+            opens++ == 0
+            ? Future.value(hung)
+            : CastMediaServer.openSession(
+                renderer: renderer,
+                rendererPort: rendererPort,
+              ),
+      );
+      await open(host);
+      expect(host.session, same(hung));
+      final second = await open(host);
+      expect(hung.closes, 1);
+      expect(host.session, same(second));
+      expect(keepAlive.opened, 2);
+      expect(keepAlive.closed, 1);
+      // The hung close finishes later: no second release.
+      hung.endLate();
+      await Future<void>.delayed(Duration.zero);
+      expect(keepAlive.closed, 1);
+      expect(host.session, same(second));
+      await host.close();
+      await second.ended;
+      await Future<void>.delayed(Duration.zero);
+      expect(keepAlive.closed, 2);
+    },
+  );
+
+  test('close() on a hung session returns and releases once', () async {
+    final hung = _HungSession();
+    final host = CastMediaServerHost(
+      keepAlive: keepAlive,
+      isSignedIn: () => true,
+      routeTo: (_, _) async => routed,
+      closeTimeout: const Duration(milliseconds: 50),
+      open: ({required renderer, required rendererPort, advertiseHost}) =>
+          Future.value(hung),
+    );
+    await open(host);
+    await host.close();
+    expect(host.session, isNull);
+    expect(host.keepAliveHeld, isFalse);
+    expect(keepAlive.closed, 1);
+    hung.endLate();
+    await Future<void>.delayed(Duration.zero);
+    expect(keepAlive.closed, 1);
   });
 }

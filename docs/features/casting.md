@@ -141,9 +141,44 @@ teardown step, for `clear()` and `signOutKeepData()`); a `close` that
 overtakes an open still binding discards the new session. A connectivity change
 re-resolves the route to the renderer: the same local address keeps the session,
 anything else (or an unreachable renderer) ends it with
-`CastMediaSessionEnd.sessionLost`, without rebinding. `castSessionKeepAliveProvider`
-is a no-op hook (`onSessionOpened`/`onSessionClosed`, the latter exactly once
-per session) that the Wi-Fi lock overrides later.
+`CastMediaSessionEnd.sessionLost`, without rebinding.
+
+**Lifecycle hardening.** `open` throws `CastSignedOut` when
+`integrationAccountScopeProvider` is null at that moment (the diagnostics route
+answers 409 `{error: 'signed out'}`), so a session can never start after
+sign-out. `_closeCurrent` waits at most 5 s for the old session's `close`; past
+that it drops the reference and releases the keep-alive, so the next `open`
+binds anyway. The release is guarded per session, so it fires exactly once even
+when the hung close finishes later.
+
+**Keep-alive and the Android Wi-Fi lock.** `castSessionKeepAliveProvider` is
+`CastWifiLockKeepAlive` (`data/cast_wifi_lock_keep_alive.dart`):
+`onSessionOpened` calls `acquireCastWifiLock` and `onSessionClosed` calls
+`releaseCastWifiLock` on the existing `com.navis.app/power` channel
+(`powerChannel`, shared with the battery-optimisation tip), serially, only on
+Android. A `PlatformException` or `MissingPluginException` is logged at debug
+and swallowed, never thrown into the host. `MainActivity.kt` holds one process
+wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, tag `navis:cast`, not
+reference counted, as media3's `WifiLockManager` does), so acquire and release
+are idempotent; it is released in `cleanUpFlutterEngine` (the audio_service
+engine is cached and outlives the activity, so `onDestroy` is not the owner).
+The manifest adds only `ACCESS_WIFI_STATE` (`WAKE_LOCK` was already declared)
+and the foreground service type stays `mediaPlayback`. Whether a session
+survives screen-off on a real phone is a pre-production check on hardware, not
+something the emulator proves (it only shows the lock is taken and dropped:
+`adb shell dumpsys wifi | grep -i navis`).
+
+**Security model on the LAN.** The `/c/<token>/` path token is not a secret:
+anyone on the LAN who can ask the renderer for its URL learns it. The barrier
+is the peer-IP check (only the renderer's address is served; everything else
+gets the same empty 404). Upstream credentials never leave the device.
+
+**Key flow.** The proxy's upstream fetches use the stored OpenSubsonic API key
+when one exists (see "API keys"); the key is attached by the device, never put
+in a URL handed to the renderer.
+
+**Known limit until phase 3.** On desktop a cold song is fetched twice, once by
+the proxy and once by the sidecar download. The cast player (phase 3) owns that.
 
 Playback keeps the current, next and previous songs out of rolling-cache
 eviction (`_rollingCacheKeepSongIds`, `rollingCacheProtectedSongIds`). A test
@@ -163,5 +198,6 @@ while a session serves it.
   `nothing playing`, 400 on a bad body.
 - `GET /v1/cast/proxy`: `{open: false}` or `{open, address, port, kindCounts,
   requests, ranged, head, notFound, bytes, upstreamRequests, wrongPeerDrops,
-  revocations, keepAlive}`; no URLs or tokens.
+  revocations, keepAlive, wifiLock}` (`wifiLock` is whether the keep-alive
+  reports its Wi-Fi lock held); no URLs or tokens.
 - `POST /v1/cast/proxy/close`.

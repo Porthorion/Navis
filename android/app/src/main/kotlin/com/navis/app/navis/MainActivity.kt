@@ -6,6 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -37,6 +38,12 @@ class MainActivity : AudioServiceActivity() {
     private val permanentDownloadStorageChannelName = "com.navis.app/permanent_download_storage"
     @Volatile
     private var pendingCloseAfterInstallerHandoff = false
+
+    private companion object {
+        // Process-wide, so a recreated activity can still release it.
+        @Volatile
+        var castWifiLock: WifiManager.WifiLock? = null
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -120,6 +127,21 @@ class MainActivity : AudioServiceActivity() {
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("POWER_ERROR", e.message, null)
+                    }
+                }
+                "acquireCastWifiLock" -> {
+                    try {
+                        result.success(acquireCastWifiLock())
+                    } catch (e: Exception) {
+                        result.error("WIFI_LOCK_ERROR", e.message, null)
+                    }
+                }
+                "releaseCastWifiLock" -> {
+                    try {
+                        releaseCastWifiLock()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("WIFI_LOCK_ERROR", e.message, null)
                     }
                 }
                 else -> result.notImplemented()
@@ -825,6 +847,31 @@ class MainActivity : AudioServiceActivity() {
 
         pendingCloseAfterInstallerHandoff = true
         startActivity(intent)
+    }
+
+    // The Wi-Fi lock follows the cached audio_service engine, which outlives
+    // this activity, so it is released only when that engine is cleaned up.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        releaseCastWifiLock()
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    // media3's WifiLockManager precedent: full high-perf, not reference counted,
+    // so acquire and release are idempotent.
+    @Suppress("DEPRECATION")
+    private fun acquireCastWifiLock(): Boolean {
+        val lock = castWifiLock ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "navis:cast")
+            .also {
+                it.setReferenceCounted(false)
+                castWifiLock = it
+            }
+        if (!lock.isHeld) lock.acquire()
+        return lock.isHeld
+    }
+
+    private fun releaseCastWifiLock() {
+        castWifiLock?.takeIf { it.isHeld }?.release()
     }
 
     override fun onStop() {

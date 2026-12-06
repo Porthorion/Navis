@@ -3537,6 +3537,11 @@ class SyncDiagnosticsServer {
             'error': error.failure.name,
           });
           return;
+        } on CastSignedOut {
+          await _respond(request, HttpStatus.conflict, <String, Object?>{
+            'error': 'signed out',
+          });
+          return;
         } on CastSessionCancelled {
           await _respond(request, HttpStatus.conflict, <String, Object?>{
             'error': 'cancelled',

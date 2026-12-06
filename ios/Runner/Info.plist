@@ -41,11 +41,13 @@
 		<string>INMediaCategoryMusic</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Navis connects to music servers on your local network.</string>
+	<string>Navis connects to music servers, TVs and speakers on your local network.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>
 		<false/>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
 	</dict>
 	<key>UIApplicationSceneManifest</key>
 	<dict>

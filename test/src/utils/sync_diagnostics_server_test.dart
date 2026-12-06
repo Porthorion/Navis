@@ -4516,6 +4516,7 @@ void main() {
     final clone = await _startFixture(
       SyncDiagnosticsMode.clone,
       handler: _idleHandler(),
+      overrides: _signedIn,
     );
     addTearDown(clone.close);
     for (final bad in <Map<String, Object?>>[
@@ -4554,6 +4555,7 @@ void main() {
       final clone = await _startFixture(
         SyncDiagnosticsMode.clone,
         handler: _idleHandler(),
+        overrides: _signedIn,
       );
       addTearDown(clone.close);
       final listener = await ServerSocket.bind('127.0.0.1', 0);
@@ -4583,6 +4585,7 @@ void main() {
       final clone = await _startFixture(
         SyncDiagnosticsMode.clone,
         handler: handler,
+        overrides: _signedIn,
       );
       addTearDown(clone.close);
       final listener = await ServerSocket.bind('127.0.0.1', 0);
@@ -4600,7 +4603,10 @@ void main() {
   );
 
   test('cast proxy status reports the session and close ends it', () async {
-    final clone = await _startFixture(SyncDiagnosticsMode.clone);
+    final clone = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      overrides: _signedIn,
+    );
     addTearDown(clone.close);
     expect((await clone.get('/v1/cast/proxy')).body, {'open': false});
     final listener = await ServerSocket.bind('127.0.0.1', 0);
@@ -4615,6 +4621,8 @@ void main() {
     expect(status['open'], isTrue);
     expect(status['address'], '127.0.0.1');
     expect(status['port'], session.port);
+    // The default keep-alive is the real one: no Android, so no lock.
+    expect(status['wifiLock'], isFalse);
     expect(
       status.keys,
       containsAll(<String>[
@@ -4628,6 +4636,7 @@ void main() {
         'wrongPeerDrops',
         'revocations',
         'keepAlive',
+        'wifiLock',
       ]),
     );
     expect(status.toString(), isNot(contains('/c/')));
@@ -4636,6 +4645,20 @@ void main() {
     });
     expect(await session.ended, CastMediaSessionEnd.closed);
     expect((await clone.get('/v1/cast/proxy')).body, {'open': false});
+  });
+
+  test('cast proxy session while signed out answers 409 signed out', () async {
+    final clone = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      handler: _idleHandler(),
+    );
+    addTearDown(clone.close);
+    final reply = await clone.post('/v1/cast/proxy/session', {
+      'renderer': '127.0.0.1',
+      'port': 9,
+    });
+    expect(reply.statusCode, HttpStatus.conflict);
+    expect(reply.body, {'error': 'signed out'});
   });
 
   test('current diagnostics playback source is resumed, not replaced', () {
@@ -4669,6 +4692,10 @@ void main() {
     );
   });
 }
+
+final _signedIn = <Override>[
+  integrationAccountScopeProvider.overrideWith((ref) => 'account'),
+];
 
 Future<_DiagnosticsFixture> _startFixture(
   SyncDiagnosticsMode mode, {

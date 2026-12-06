@@ -5,10 +5,13 @@ import 'package:navis/src/utils/app_logger.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+/// The Android power channel: battery optimisation and the cast Wi-Fi lock.
+const powerChannel = MethodChannel('com.navis.app/power');
+
 class BatteryOptimizationService {
   const new({this._now, this._supportDirectory});
 
-  static const _channel = MethodChannel('com.navis.app/power');
+  static const _channel = powerChannel;
   static const _snoozeDuration = Duration(days: 14);
   final DateTime Function()? _now;
   final Future<Directory> Function()? _supportDirectory;

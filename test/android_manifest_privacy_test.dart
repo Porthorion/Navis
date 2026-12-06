@@ -55,4 +55,34 @@ void main() {
       isTrue,
     );
   });
+  test('the cast Wi-Fi lock needs only its two permissions', () {
+    final permissions = manifest
+        .findAllElements('uses-permission')
+        .map((e) => e.getAttribute('android:name'))
+        .toSet();
+    expect(
+      permissions,
+      containsAll([
+        'android.permission.ACCESS_WIFI_STATE',
+        'android.permission.WAKE_LOCK',
+      ]),
+    );
+    // Discovery and the local-network runtime permission belong to phase 3.
+    expect(
+      permissions,
+      isNot(
+        anyOf(
+          contains('android.permission.NEARBY_WIFI_DEVICES'),
+          contains('android.permission.ACCESS_LOCAL_NETWORK'),
+          contains('android.permission.CHANGE_WIFI_MULTICAST_STATE'),
+        ),
+      ),
+    );
+    final service = manifest
+        .findAllElements('service')
+        .where((e) => e.getAttribute('android:foregroundServiceType') != null)
+        .map((e) => e.getAttribute('android:foregroundServiceType'));
+    expect(service, everyElement('mediaPlayback'));
+    expect(service, isNotEmpty);
+  });
 }

@@ -49,5 +49,6 @@ Map<String, Object?> castProxyStatusJson(CastMediaServerHost host) {
     'wrongPeerDrops': stats.wrongPeerDrops,
     'revocations': stats.revocations,
     'keepAlive': host.keepAliveHeld,
+    'wifiLock': host.wifiLockHeld,
   };
 }
