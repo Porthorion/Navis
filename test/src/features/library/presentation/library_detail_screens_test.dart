@@ -8,6 +8,8 @@ import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 
 import 'dart:async';
 
+import 'package:flutter/cupertino.dart' show CupertinoPageRoute;
+
 import 'package:audio_service/audio_service.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:drift/drift.dart' show Value;
@@ -2085,11 +2087,15 @@ void main() {
           ),
         );
         final nav = tester.state<NavigatorState>(find.byType(Navigator));
+        // Real routes have no duration under reduced motion.
+        final duration = reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 180);
         unawaited(
           nav.push(
             PageRouteBuilder<void>(
-              transitionDuration: const Duration(milliseconds: 180),
-              reverseTransitionDuration: const Duration(milliseconds: 180),
+              transitionDuration: duration,
+              reverseTransitionDuration: duration,
               pageBuilder: (_, _, _) => AdaptiveContextScope(
                 adaptiveContext: _tabletContext,
                 child: const AlbumDetailScreen(albumId: 'album-1'),
@@ -2124,7 +2130,39 @@ void main() {
         await _disposeApp(tester);
       });
 
-      testWidgets('does not move on pop', (tester) async {
+      testWidgets('keeps its subtree mounted when the rise ends', (
+        tester,
+      ) async {
+        await pumpRouted(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        final title = tester.element(find.text('Album 1').first);
+        await tester.pump(const Duration(seconds: 1));
+        expect(
+          tester.element(find.text('Album 1').first),
+          same(title),
+          reason: 'a remount at the end of the rise re-runs initState',
+        );
+        await _disposeApp(tester);
+      });
+
+      testWidgets('does not move on pop mid-rise', (tester) async {
+        // Not yet latched as arrived: only the status guard keeps it still.
+        final nav = await pumpRouted(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+        final mid = titleY(tester);
+        nav.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        final first = titleY(tester);
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(first, lessThan(mid), reason: 'a pop shows the final position');
+        expect(titleY(tester), first);
+        await _disposeApp(tester);
+      });
+
+      testWidgets('does not move on pop after arriving', (tester) async {
         final nav = await pumpRouted(tester);
         await tester.pump();
         await tester.pump(const Duration(seconds: 1));
@@ -2133,6 +2171,58 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 90));
         expect(titleY(tester), settled);
+        await _disposeApp(tester);
+      });
+
+      testWidgets('a header built after the route arrived stays put on an '
+          'iOS back swipe', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(420, 800));
+        final emitted = StreamController<AlbumWithSongs?>();
+        addTearDown(emitted.close);
+        await tester.pumpWidget(
+          _buildApp(
+            child: const SizedBox(),
+            database: database,
+            theme: ThemeData(platform: TargetPlatform.iOS),
+            overrides: [
+              albumProvider('album-1').overrideWith((ref) => emitted.stream),
+            ],
+          ),
+        );
+        final nav = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          nav.push(
+            CupertinoPageRoute<void>(
+              builder: (_) => AdaptiveContextScope(
+                adaptiveContext: _tabletContext,
+                child: const AlbumDetailScreen(albumId: 'album-1'),
+              ),
+            ),
+          ),
+        );
+        // The route finishes before the album, and so its header, exists.
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        emitted.add(_albumWithSongs(const <SongsTableData>[]));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        final title = find.text('Album 1').first;
+        final settled = tester.getTopLeft(title).dy;
+
+        final gesture = await tester.startGesture(const Offset(4, 400));
+        await gesture.moveBy(const Offset(30, 0));
+        await tester.pump();
+        await gesture.moveBy(const Offset(180, 0));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(tester.getTopLeft(title).dy, settled);
+        for (final fade in tester.widgetList<Opacity>(
+          find.ancestor(of: title, matching: find.byType(Opacity)),
+        )) {
+          expect(fade.opacity, 1);
+        }
+        await gesture.up();
+        await tester.pump(const Duration(seconds: 1));
         await _disposeApp(tester);
       });
     });

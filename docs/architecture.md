@@ -2343,15 +2343,20 @@ Album tiles (Library, Home, Search, artist and genre pages) are plain
 `CoverArtImage`s: opening an album does not fly the cover. Every layout opens
 `AlbumDetailScreen` through the album route, which is always a composed-page
 fade (`buildSlideFadePage(fadeOnly: true)`): 180 ms `MotionPolicy.surface` on
-Android and desktop, a `CupertinoPage` on iOS (edge-swipe back included); reduced
-motion is immediate on Android and desktop. `NavService.openAlbumDetail` carries no
+Android and desktop. On iOS every route built by `buildSlideFadePage` is a
+Cupertino route (`_IosPage`, edge-swipe back included) whose durations follow the
+page's `reduceMotion` flag; one page type serves both settings, so toggling
+Reduce Motion with a page open keeps its state. Reduced motion is immediate on
+Android, desktop and iOS. `NavService.openAlbumDetail` carries no
 route request.
 
 The header arrives with a short rise instead: `_HeaderRise` in
 `album_detail_screen.dart` fades and lifts the title/artist block (order 0) and
 the action row (order 1) by 12 px as the route animation runs forward. It is
-latched once the route completes, so pop and the iOS back swipe never move it,
-and reduced motion shows the header as is.
+latched once the route completes (or when the header is first built on an
+already completed route, as with late data), so pop and the iOS back swipe never
+move it. Its widget structure never changes, so the header keeps its state, and
+reduced motion needs no case: those routes have no duration.
 
 `HeroCoverArt` stays for the album page's own cover. The cover-art viewer
 (`showCoverArtViewer`) zooms from it with a Hero tagged

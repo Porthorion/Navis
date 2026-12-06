@@ -49,7 +49,7 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// (and slide-down + fade-out on pop). Used for all list-to-detail and
 /// settings sub-route pushes so navigation feels snappy and polished.
 ///
-/// On iOS this is a [CupertinoPage] so the edge-swipe back gesture works; a
+/// On iOS this is a Cupertino route so the edge-swipe back gesture works; a
 /// custom transition page has no gesture.
 Page<T> buildSlideFadePage<T>({
   required BuildContext context,
@@ -59,9 +59,11 @@ Page<T> buildSlideFadePage<T>({
 }) {
   final motion = MotionPolicy.of(context);
   if (Theme.of(context).platform == TargetPlatform.iOS) {
-    return motion.reduceMotion
-        ? _StillCupertinoPage<T>(key: key, child: child)
-        : CupertinoPage<T>(key: key, child: child);
+    return _IosPage<T>(
+      key: key,
+      child: child,
+      reduceMotion: motion.reduceMotion,
+    );
   }
   return CustomTransitionPage<T>(
     key: key,
@@ -105,24 +107,28 @@ Page<T> buildSlideFadePage<T>({
   );
 }
 
-/// A [CupertinoPage] without the slide, for reduced motion: Flutter's iOS
-/// route ignores the accessibility setting. The edge-swipe back gesture stays.
-class _StillCupertinoPage<T> extends Page<T> {
-  const _StillCupertinoPage({required this.child, super.key});
+/// The iOS page of [buildSlideFadePage]: [CupertinoPage] behaviour, except that
+/// reduced motion removes the slide (Flutter's iOS route ignores the
+/// accessibility setting). The edge-swipe back gesture stays. One page type for
+/// both settings, so toggling Reduce Motion updates the open route in place
+/// instead of replacing it and losing the page's state.
+class _IosPage<T> extends Page<T> {
+  const _IosPage({required this.child, required this.reduceMotion, super.key});
 
   final Widget child;
+  final bool reduceMotion;
 
   @override
-  Route<T> createRoute(BuildContext context) => _StillCupertinoRoute<T>(this);
+  Route<T> createRoute(BuildContext context) => _IosRoute<T>(this);
 }
 
-class _StillCupertinoRoute<T> extends PageRoute<T>
-    with CupertinoRouteTransitionMixin<T> {
-  _StillCupertinoRoute(_StillCupertinoPage<T> page) : super(settings: page);
+class _IosRoute<T> extends PageRoute<T> with CupertinoRouteTransitionMixin<T> {
+  _IosRoute(_IosPage<T> page) : super(settings: page);
+
+  _IosPage<T> get _page => settings as _IosPage<T>;
 
   @override
-  Widget buildContent(BuildContext context) =>
-      (settings as _StillCupertinoPage<T>).child;
+  Widget buildContent(BuildContext context) => _page.child;
 
   @override
   String? get title => null;
@@ -131,10 +137,22 @@ class _StillCupertinoRoute<T> extends PageRoute<T>
   bool get maintainState => true;
 
   @override
-  Duration get transitionDuration => Duration.zero;
+  Duration get transitionDuration =>
+      _page.reduceMotion ? Duration.zero : super.transitionDuration;
 
   @override
-  Duration get reverseTransitionDuration => Duration.zero;
+  Duration get reverseTransitionDuration =>
+      _page.reduceMotion ? Duration.zero : super.reverseTransitionDuration;
+
+  /// The open route follows a Reduce Motion toggle; its controller only reads
+  /// the durations when it is created.
+  @override
+  void changedInternalState() {
+    controller
+      ?..duration = transitionDuration
+      ..reverseDuration = reverseTransitionDuration;
+    super.changedInternalState();
+  }
 
   @override
   String get debugLabel => '${super.debugLabel}(${settings.name})';

@@ -22,7 +22,6 @@ import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/type_to_filter.dart';
 import 'package:navis/src/utils/search_text.dart';
 import 'package:navis/src/common_widgets/hero_cover_art.dart';
-import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -3306,9 +3305,9 @@ class _PaneWidthScope extends InheritedWidget {
 
 /// Fades and lifts an album header block into place while the page's route
 /// arrives (order 0 = title and artist, 1 = actions, 0.17 route-progress apart),
-/// replacing the cover Hero. Forward only and latched once the route has
-/// completed, so pop and the iOS back swipe never move it. Reduced motion and a
-/// page with no route animation show the child as is.
+/// replacing the cover Hero. Forward only, and latched once the route has
+/// completed, so pop and the iOS back swipe never move it. The widget structure
+/// never changes, so the child keeps its state when the rise ends.
 class _HeaderRise extends StatefulWidget {
   const _HeaderRise({required this.order, required this.child});
 
@@ -3325,10 +3324,8 @@ class _HeaderRiseState extends State<_HeaderRise> {
 
   @override
   Widget build(BuildContext context) {
-    final animation = ModalRoute.of(context)?.animation;
-    if (animation == null || MotionPolicy.of(context).reduceMotion) {
-      return widget.child;
-    }
+    final route = ModalRoute.of(context);
+    final animation = route?.animation ?? kAlwaysCompleteAnimation;
     final interval = Interval(
       widget.order * 0.17,
       1,
@@ -3338,18 +3335,19 @@ class _HeaderRiseState extends State<_HeaderRise> {
       animation: animation,
       child: widget.child,
       builder: (context, child) {
-        // The route's first, offstage build reports a completed animation, so
-        // only a completion that followed a forward run ends the rise.
-        if (animation.status == AnimationStatus.forward) {
+        final status = animation.status;
+        if (status == AnimationStatus.forward) {
           _sawForward = true;
-        } else if (animation.status == AnimationStatus.completed &&
-            _sawForward) {
+        } else if (status == AnimationStatus.completed &&
+            (_sawForward || !(route?.offstage ?? false))) {
+          // Done rising, or built after the route finished (late data): a
+          // back-swipe drag reads as forward and must not move it. Only the
+          // route's first offstage build reports completed before its push.
           _arrived = true;
         }
-        if (_arrived || animation.status != AnimationStatus.forward) {
-          return child!;
-        }
-        final t = interval.transform(animation.value);
+        final t = _arrived || status != AnimationStatus.forward
+            ? 1.0
+            : interval.transform(animation.value);
         return Opacity(
           opacity: t,
           child: Transform.translate(

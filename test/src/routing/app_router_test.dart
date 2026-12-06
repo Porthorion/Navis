@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/cupertino.dart';
@@ -46,6 +47,26 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../helpers/test_database.dart';
+
+class _InitProbe extends StatefulWidget {
+  const _InitProbe(this.onInit);
+
+  final VoidCallback onInit;
+
+  @override
+  State<_InitProbe> createState() => _InitProbeState();
+}
+
+class _InitProbeState extends State<_InitProbe> {
+  @override
+  void initState() {
+    super.initState();
+    widget.onInit();
+  }
+
+  @override
+  Widget build(BuildContext context) => const Scaffold(body: Text('Probe'));
+}
 
 class _StaticReachabilityController extends ServerReachabilityController {
   new(this._state);
@@ -1788,7 +1809,10 @@ void main() {
         ),
       ),
     );
-    expect(page, isA<CupertinoPage<void>>());
+    expect(
+      page.createRoute(tester.element(find.byType(SizedBox))),
+      isA<CupertinoRouteTransitionMixin<void>>(),
+    );
   });
 
   for (final (platform, reduce) in <(TargetPlatform, bool)>[
@@ -1862,12 +1886,7 @@ void main() {
           pageRoute.reverseTransitionDuration,
           reduce ? Duration.zero : const Duration(milliseconds: 500),
         );
-        expect(
-          page,
-          reduce
-              ? isNot(isA<CupertinoPage<void>>())
-              : isA<CupertinoPage<void>>(),
-        );
+        expect(route, isA<CupertinoRouteTransitionMixin<void>>());
       } else {
         expect(page, isA<CustomTransitionPage<void>>());
         final custom = page as CustomTransitionPage<void>;
@@ -1920,6 +1939,55 @@ void main() {
       expect(find.text('Open'), findsOneWidget);
     });
   }
+
+  testWidgets('toggling Reduce Motion keeps an open iOS page alive', (
+    tester,
+  ) async {
+    var inits = 0;
+    final router = GoRouter(
+      routes: [
+        GoRoute(
+          path: '/',
+          pageBuilder: (context, state) => buildSlideFadePage<void>(
+            context: context,
+            key: state.pageKey,
+            child: const Scaffold(body: Text('Root')),
+          ),
+        ),
+        GoRoute(
+          path: '/detail',
+          pageBuilder: (context, state) => buildSlideFadePage<void>(
+            context: context,
+            key: state.pageKey,
+            child: _InitProbe(() => inits++),
+          ),
+        ),
+      ],
+    );
+    addTearDown(router.dispose);
+    addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    await tester.pumpWidget(
+      MaterialApp.router(
+        theme: ThemeData(platform: TargetPlatform.iOS),
+        routerConfig: router,
+      ),
+    );
+    unawaited(router.push<void>('/detail'));
+    await tester.pumpAndSettle();
+    expect(inits, 1);
+
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    await tester.pumpAndSettle();
+    expect(inits, 1, reason: 'the page state must survive the toggle');
+    expect(find.text('Probe'), findsOneWidget);
+
+    // The open route now pops without travel.
+    router.pop();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('Probe'), findsNothing);
+  });
 
   testWidgets('every AppRoutes location resolves to a real route', (
     tester,
