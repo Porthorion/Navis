@@ -11959,6 +11959,36 @@ abstract class AppLocalizations {
   /// **'Added manually'**
   String get castDeviceAddedManually;
 
+  /// No description provided for @castKnownDevicesSectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Cast Devices'**
+  String get castKnownDevicesSectionTitle;
+
+  /// No description provided for @castForgetDeviceTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget {name}'**
+  String castForgetDeviceTooltip(String name);
+
+  /// No description provided for @castForgetDeviceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget Device?'**
+  String get castForgetDeviceTitle;
+
+  /// No description provided for @castForgetDeviceMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis will forget {name} and its settings. It shows up again when it\'s found on your network.'**
+  String castForgetDeviceMessage(String name);
+
+  /// No description provided for @castForgetDeviceConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Forget'**
+  String get castForgetDeviceConfirm;
+
   /// No description provided for @castDeviceKindUpnp.
   ///
   /// In en, this message translates to:

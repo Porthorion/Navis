@@ -1,4 +1,5 @@
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_known_devices_section.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
@@ -583,6 +584,7 @@ class _PlaybackSettingsScreenState
                           l10n.playbackSettingsFastSeekingSubtitle,
                         ),
                       ),
+                    const CastKnownDevicesSection(),
                     _sectionHeader(l10n.playbackSettingsLyricsSectionTitle),
                     NavisSwitchListTile(
                       contentPadding: EdgeInsets.zero,

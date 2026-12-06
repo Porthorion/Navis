@@ -123,3 +123,8 @@ final castMediaServerProvider = Provider<CastMediaServerHost>((ref) {
   ref.onDispose(() => unawaited(host.close()));
   return host;
 });
+
+/// The devices listed under Cast Devices in Playback settings, newest first.
+final castKnownDevicesProvider = StreamProvider<List<CastDevice>>(
+  (ref) => ref.watch(castDeviceSettingsStoreProvider).watchKnownDevices(),
+);
