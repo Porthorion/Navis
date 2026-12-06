@@ -194,25 +194,43 @@ void main() {
   );
 
   test(
-    'an unreachable renderer after a change ends it as sessionLost',
+    'a probe that times out or is refused after a change keeps the session',
     () async {
-      final c = container();
-      final host = c.read(castMediaServerProvider);
-      final session = await open(host);
-      final failing = CastMediaServerHost(
-        keepAlive: keepAlive,
-        isSignedIn: () => true,
-        routeTo: (_, _) async => throw const SocketException('down'),
-      );
-      final other = await failing.open(
-        renderer: InternetAddress.loopbackIPv4,
-        rendererPort: renderer.port,
-      );
-      await failing.onConnectivityChanged();
-      expect(await other.ended, CastMediaSessionEnd.sessionLost);
-      expect(host.session, same(session));
+      for (final error in <Object>[
+        const SocketException('refused'),
+        TimeoutException('probe'),
+      ]) {
+        final failing = CastMediaServerHost(
+          keepAlive: keepAlive,
+          isSignedIn: () => true,
+          routeTo: (_, _) async => throw error,
+        );
+        final other = await failing.open(
+          renderer: InternetAddress.loopbackIPv4,
+          rendererPort: renderer.port,
+        );
+        await failing.onConnectivityChanged();
+        await Future<void>.delayed(Duration.zero);
+        expect(failing.session, same(other), reason: '$error');
+        await failing.close();
+      }
     },
   );
+
+  test('no private address left to bind ends it as sessionLost', () async {
+    final failing = CastMediaServerHost(
+      keepAlive: keepAlive,
+      isSignedIn: () => true,
+      routeTo: (_, _) async =>
+          throw const CastServerException(CastServerFailure.publicBindAddress),
+    );
+    final other = await failing.open(
+      renderer: InternetAddress.loopbackIPv4,
+      rendererPort: renderer.port,
+    );
+    await failing.onConnectivityChanged();
+    expect(await other.ended, CastMediaSessionEnd.sessionLost);
+  });
 
   test('close while a session is opening discards the new session', () async {
     final host = container().read(castMediaServerProvider);

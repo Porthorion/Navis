@@ -492,6 +492,24 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Marks the one-time "direct stream carries a token" cast note as shown;
+  /// true for the single caller that flipped it (atomic), false ever after.
+  Future<bool> claimCastDirectTokenNote() async {
+    final changed =
+        await (update(appSettingsTable)..where(
+              (t) =>
+                  t.id.equals(primarySettingsId) &
+                  t.castDirectTokenNoteShown.equals(false),
+            ))
+            .write(
+              AppSettingsTableCompanion(
+                castDirectTokenNoteShown: const Value(true),
+                updatedAt: Value(DateTime.now()),
+              ),
+            );
+    return changed > 0;
+  }
+
   // ---------------------------------------------------------------------------
   // Cache budget helpers
   // ---------------------------------------------------------------------------

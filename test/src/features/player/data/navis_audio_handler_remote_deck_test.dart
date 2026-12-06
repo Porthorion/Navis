@@ -762,6 +762,28 @@ void main() {
       expect(decks, isEmpty);
     });
 
+    test(
+      'a radio start on a remote deck, then the hand-back, plays it locally',
+      () async {
+        await makeLocal(radioAllowed: (_) => true);
+        await start();
+        await handler.switchOutput(remoteDeck);
+        await handler.playRadioStream(
+          stationId: 'fixture',
+          stationName: 'Fixture',
+          streamUrl: 'https://radio.example/live',
+        );
+        await settle();
+        // The cast controller's hand-back on radio mode finds it done.
+        await handler.switchOutput(null);
+        await settle();
+        expect(handler.debugActivePlayer.isRemote, isFalse);
+        expect(handler.snapshot.isRadioMode, isTrue);
+        expect(handler.playbackState.value.playing, isTrue);
+        expect(active().playing, isTrue);
+      },
+    );
+
     test('a replace made during the switch beats its stale reload', () async {
       await makeLocal();
       await start();

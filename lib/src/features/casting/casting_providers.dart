@@ -10,6 +10,7 @@ import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/cast_wifi_lock_keep_alive.dart';
 import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/navidrome_native_client.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
@@ -68,6 +69,33 @@ final castControllerProvider = Provider<CastController>((ref) {
         ref.read(subsonicApiProvider)?.streamUrl(id: item.id, format: 'mp3'),
     reacquireLocks: () =>
         ref.read(castSessionKeepAliveProvider).onSessionOpened(),
+    isIOS: Platform.isIOS,
+    direct: CastDirectAccess(
+      serverId: () => ref.read(integrationAccountScopeProvider),
+      apiKey: () async {
+        final id = ref.read(integrationAccountScopeProvider);
+        if (id == null) return null;
+        return (await ref.read(castApiKeyStoreProvider).read(id))?.key;
+      },
+      verifyKey: (key) async {
+        final server = await ref
+            .read(serverConfigRepositoryProvider)
+            .getActiveServer();
+        if (server == null) return ApiKeyCheck.unreachable;
+        return NavidromeNativeClient().verifyApiKey(Uri.parse(server.url), key);
+      },
+      markRejected: (id) {
+        final keys = ref.read(castApiKeyControllerProvider);
+        if (keys is NavisCastApiKeyController) keys.markRejected(id);
+      },
+      streamUrl: (item, {required mp3, apiKey}) => ref
+          .read(subsonicApiProvider)
+          ?.streamUrl(id: item.id, format: mp3 ? 'mp3' : null, apiKey: apiKey),
+      claimTokenNote: () => ref
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .claimCastDirectTokenNote(),
+    ),
     radioMode: () =>
         ref
             .read(audioHandlerProvider)

@@ -13,6 +13,8 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
+    show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
@@ -105,7 +107,10 @@ class FakeRenderer implements RendererClient {
 class FakeTransport implements RemoteTransport {
   final eventsC = StreamController<RemoteTransportEvent>.broadcast();
   var stops = 0;
+  var resumes = 0;
   var disposed = false;
+  @override
+  Future<void> resume() async => resumes++;
   final volumes = <double>[];
   @override
   Stream<RemoteTransportEvent> get events => eventsC.stream;
@@ -122,7 +127,13 @@ class FakeTransport implements RemoteTransport {
 typedef Switch = ({bool remote, Duration? position, bool? play});
 
 class Rig {
-  Rig({this.openError, this.directSwitchError}) {
+  Rig({
+    this.openError,
+    this.directSwitchError,
+    this.isIOS = false,
+    this.keyCheck = ApiKeyCheck.ok,
+    Set<bool>? shown,
+  }) : noteClaimed = shown ?? {} {
     host = CastMediaServerHost(
       keepAlive: const CastSessionKeepAlive(),
       routeTo: (_, _) async => InternetAddress.loopbackIPv4,
@@ -159,6 +170,17 @@ class Rig {
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
       reacquireLocks: () => relocks++,
       radioMode: () => radio.stream,
+      isIOS: isIOS,
+      direct: CastDirectAccess(
+        serverId: () => 'acct',
+        apiKey: () async => 'nds_key',
+        verifyKey: (_) async => keyCheck,
+        markRejected: rejected.add,
+        streamUrl: (item, {required mp3, apiKey}) => Uri.parse(
+          'https://srv/stream?id=${item.id}&mp3=$mp3&apiKey=$apiKey',
+        ),
+        claimTokenNote: () async => noteClaimed.add(true),
+      ),
       transportFactory:
           ({
             required client,
@@ -186,6 +208,13 @@ class Rig {
 
   final Object? openError;
   final Object? directSwitchError;
+  final bool isIOS;
+  final ApiKeyCheck keyCheck;
+
+  /// Stands for app_settings.cast_direct_token_note_shown: shared by two rigs
+  /// it models a restart.
+  final Set<bool> noteClaimed;
+  final rejected = <String>[];
   final io = FakeSsdpIo();
   var session = FakeSession();
   final renderer = FakeRenderer();
@@ -223,8 +252,20 @@ class Rig {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late Rig rig;
-  Future<Rig> make({Object? openError, Object? switchError}) async {
-    rig = Rig(openError: openError, directSwitchError: switchError);
+  Future<Rig> make({
+    Object? openError,
+    Object? switchError,
+    bool isIOS = false,
+    ApiKeyCheck keyCheck = ApiKeyCheck.ok,
+    Set<bool>? noteClaimed,
+  }) async {
+    rig = Rig(
+      openError: openError,
+      directSwitchError: switchError,
+      isIOS: isIOS,
+      keyCheck: keyCheck,
+      shown: noteClaimed,
+    );
     addTearDown(rig.controller.dispose);
     return rig;
   }
@@ -500,6 +541,122 @@ void main() {
       async.elapse(const Duration(minutes: 1));
       expect(r.io.searches, 2);
       r.controller.dispose();
+    });
+  });
+
+  Future<void> setMode(Rig r, CastStreamMode mode) =>
+      r.store.write(CastDeviceSettings(deviceId: 'uuid:tv', streamMode: mode));
+
+  group('direct mode and keys', () {
+    test('error 44: ApiKeyNeeded, markRejected, and the proxy', () async {
+      final r = await make(keyCheck: ApiKeyCheck.rejected);
+      await setMode(r, CastStreamMode.directApiKey);
+      await r.connect();
+      expect(r.rejected, ['acct']);
+      expect((r.notices.single as ApiKeyNeeded).serverId, 'acct');
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.controller.session.streamMode, CastStreamMode.proxy);
+      expect(r.opens, 1);
+    });
+
+    test('error 44 on iOS abandons the cast: only ApiKeyNeeded', () async {
+      final r = await make(isIOS: true, keyCheck: ApiKeyCheck.rejected);
+      await r.connect();
+      expect(r.notices.single, isA<ApiKeyNeeded>());
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.opens, 0);
+      expect(r.decks, isEmpty);
+    });
+
+    test('iOS casts directly: no server, no GENA callback', () async {
+      final r = await make(isIOS: true);
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.controller.session.streamMode, CastStreamMode.directApiKey);
+      expect(r.opens, 0);
+      expect(r.factoryArgs!.gena, isNull);
+      expect(r.notices, isEmpty);
+    });
+
+    test('FirstDirectTokenCast is emitted once across restarts', () async {
+      final shown = <bool>{};
+      final first = await make(noteClaimed: shown);
+      await setMode(first, CastStreamMode.directToken);
+      await first.connect();
+      expect(first.notices.single, isA<FirstDirectTokenCast>());
+      final second = await make(noteClaimed: shown);
+      await setMode(second, CastStreamMode.directToken);
+      await second.connect();
+      expect(second.controller.session.status, CastStatus.casting);
+      expect(second.notices, isEmpty);
+    });
+
+    test('a song queued twice is two direct URLs, key in each', () async {
+      final song = AudioSource.uri(
+        Uri.parse('https://srv/rest/stream.view?id=s1'),
+        tag: MediaItem(id: 's1', title: 'T', extras: {'resolvedFormat': 'mp3'}),
+      );
+      final b = UpnpSourceBridge(
+        session: null,
+        sink: const [],
+        alwaysTranscodeMp3: false,
+        plainProtocolInfo: false,
+        mp3Url: (_) => null,
+        directUrl: (item, {required mp3}) =>
+            Uri.parse('https://srv/stream?id=${item.id}&apiKey=k'),
+      );
+      final media = b.map(song);
+      final one = await b.present(
+        RemoteEntry(token: 1, source: song, media: media),
+      );
+      final two = await b.present(
+        RemoteEntry(token: 2, source: song, media: media),
+      );
+      expect(one.url, isNot(two.url));
+      expect(one.url.queryParameters['apiKey'], 'k');
+    });
+  });
+
+  group('sign-out, resume and background', () {
+    test(
+      'sign-out mid-cast: local paused, renderer stopped, no notice',
+      () async {
+        final r = await make();
+        await r.connect();
+        // SessionLifecycleService closes the host session (and disconnects).
+        await r.host.close();
+        await r.settle();
+        await r.settle();
+        expect(r.controller.session.status, CastStatus.idle);
+        expect(r.switches.last, (remote: false, position: null, play: false));
+        expect(r.transport.stops, 1);
+        expect(r.transport.disposed, isTrue);
+        expect(r.notices, isEmpty);
+      },
+    );
+
+    test(
+      'resume polls the renderer; going to the background does not',
+      () async {
+        final r = await make();
+        await r.connect();
+        r.controller.onLifecycle(AppLifecycleState.paused);
+        r.controller.onLifecycle(AppLifecycleState.hidden);
+        await r.settle();
+        expect(r.controller.session.status, CastStatus.casting);
+        expect(r.transport.resumes, 0);
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        expect(r.transport.resumes, 1);
+        expect(r.controller.session.status, CastStatus.casting);
+      },
+    );
+
+    test('a song with no mp3 transcode fails the connect once', () async {
+      final r = await make(switchError: UnsupportedError('No MP3 transcode'));
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices.single, isA<HandedBackAfterFailure>());
+      expect(r.switches.map((s) => s.remote), [true, false]);
     });
   });
 

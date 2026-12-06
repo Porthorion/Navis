@@ -3965,6 +3965,24 @@ class NavisAudioHandler extends BaseAudioHandler
           throw ArgumentError('Radio streams require a hosted HTTP(S) URL.');
         }
 
+        // A remote deck cannot play a station: the output comes back to this
+        // device first (the cast controller then stops the renderer). The
+        // queue is replaced by the station below, so a failed reload only
+        // leaves the new local deck empty.
+        if (_remoteDeck) {
+          try {
+            await _switchOutput(null, token, play: false);
+          } on OperationCancelledException {
+            rethrow;
+          } on Object catch (error) {
+            AppLogger.warning(
+              'Radio start could not leave the remote deck: $error',
+            );
+          }
+          _checkQueueWorkCurrent(token, generation);
+          _supersedeTransportIntent(shouldPlay: true);
+        }
+
         // If a stream is already active, stop the current player cleanly
         // before loading the new source.
         if (_radioStation != null) {

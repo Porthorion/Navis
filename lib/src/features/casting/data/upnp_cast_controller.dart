@@ -6,6 +6,9 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
+    show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
@@ -41,6 +44,35 @@ typedef UpnpTransportFactory = RemoteTransport Function({
 
 const _mp3 = 'audio/mpeg';
 
+/// What direct mode (iOS: no server on the phone, the renderer fetches from
+/// the Navidrome server itself) needs from the signed-in account.
+class CastDirectAccess {
+  const new({
+    required this.serverId,
+    required this.apiKey,
+    required this.verifyKey,
+    required this.markRejected,
+    required this.streamUrl,
+    required this.claimTokenNote,
+  });
+
+  /// `integrationAccountScopeProvider`'s id, null while signed out.
+  final String? Function() serverId;
+
+  /// The stored cast API key of the account, null when there is none.
+  final Future<String?> Function() apiKey;
+  final Future<ApiKeyCheck> Function(String key) verifyKey;
+  final void Function(String serverId) markRejected;
+
+  /// The server stream URL ([mp3]: its MP3 transcode); null without an API
+  /// client. A null [apiKey] signs with the account token.
+  final Uri? Function(MediaItem item, {required bool mp3, String? apiKey})
+  streamUrl;
+
+  /// True exactly once ever: the "direct stream carries a token" note.
+  final Future<bool> Function() claimTokenNote;
+}
+
 /// Proxy-mode mapper and presenter in one: a source the renderer's sink list
 /// lacks (or every source with `always_transcode_mp3`) is offered as the
 /// server's MP3 transcode, which is not ranged (so the player refuses seeks
@@ -48,16 +80,19 @@ const _mp3 = 'audio/mpeg';
 /// [proxyPresenter] unchanged.
 class UpnpSourceBridge {
   new({
-    required CastMediaSession session,
+    required CastMediaSession? session,
     required this.sink,
     required this.alwaysTranscodeMp3,
     required this.plainProtocolInfo,
     required this.mp3Url,
-  }) : _present = proxyPresenter(
-         session,
-         sink: sink,
-         plainProtocolInfo: plainProtocolInfo,
-       );
+    this.directUrl,
+  }) : _present = session == null
+           ? null
+           : proxyPresenter(
+               session,
+               sink: sink,
+               plainProtocolInfo: plainProtocolInfo,
+             );
 
   final List<ProtocolInfo> sink;
   final bool alwaysTranscodeMp3;
@@ -65,7 +100,10 @@ class UpnpSourceBridge {
 
   /// The server's MP3 transcode of [MediaItem]'s song, or null without one.
   final Uri? Function(MediaItem item) mp3Url;
-  final UpnpPresenter _present;
+
+  /// Direct mode: the URL the renderer fetches (no [CastMediaSession]).
+  final Uri? Function(MediaItem item, {required bool mp3})? directUrl;
+  final UpnpPresenter? _present;
   final _transcoded = Set<AudioSource>.identity();
 
   /// The [RemoteSourceMapper]. Throws for what the proxy cannot serve.
@@ -87,7 +125,12 @@ class UpnpSourceBridge {
   /// The [UpnpPresenter].
   Future<UpnpPresentation> present(RemoteEntry entry) {
     final source = entry.source;
-    if (!_transcoded.contains(source)) return _present(entry);
+    final direct = directUrl;
+    if (direct != null) {
+      return Future.sync(() => _presentDirect(entry, direct));
+    }
+    final present = _present!;
+    if (!_transcoded.contains(source)) return present(entry);
     final tag = source is IndexedAudioSource ? source.tag : null;
     final item = tag is MediaItem ? tag : null;
     final url = item == null ? null : mp3Url(item);
@@ -97,7 +140,7 @@ class UpnpSourceBridge {
     final mp3Item = item.copyWith(
       extras: {...?item.extras, 'resolvedFormat': 'mp3'},
     );
-    return _present(
+    return present(
       RemoteEntry(
         token: entry.token,
         source: AudioSource.uri(url, tag: mp3Item),
@@ -107,6 +150,47 @@ class UpnpSourceBridge {
           duration: entry.media.duration,
           ranged: false,
         ),
+      ),
+    );
+  }
+}
+
+/// The direct presentation: the server URL of the song with an occurrence
+/// parameter, so a song queued twice is two URLs (the renderer only reports
+/// URIs).
+extension on UpnpSourceBridge {
+  UpnpPresentation _presentDirect(
+    RemoteEntry entry,
+    Uri? Function(MediaItem item, {required bool mp3}) direct,
+  ) {
+    final source = entry.source;
+    final tag = source is IndexedAudioSource ? source.tag : null;
+    final item = tag is MediaItem ? tag : null;
+    final base = item == null
+        ? null
+        : direct(item, mp3: _transcoded.contains(source));
+    if (item == null || base == null) {
+      throw UnsupportedError('No direct URL for this source');
+    }
+    final url = base.replace(
+      queryParameters: {
+        ...base.queryParameters,
+        'navisOccurrence': '${entry.token}',
+      },
+    );
+    return (
+      url: url,
+      didl: buildTrackDidl(
+        id: item.id,
+        uri: url.toString(),
+        title: item.title,
+        artist: item.artist,
+        album: item.album ?? '',
+        duration: entry.media.duration ?? item.duration ?? Duration.zero,
+        artUri: null,
+        format: matchFormat(sink, entry.media.mime),
+        ranged: entry.media.ranged,
+        plainProtocolInfo: plainProtocolInfo,
       ),
     );
   }
@@ -130,6 +214,8 @@ class UpnpCastController implements CastController {
     required this._mp3Url,
     required this._reacquireLocks,
     this._radioMode,
+    this._direct,
+    this._isIOS = false,
     this._transportFactory = UpnpTransport.new,
     this._now = DateTime.now,
     this._stopCap = const Duration(seconds: 1),
@@ -144,6 +230,8 @@ class UpnpCastController implements CastController {
   final Uri? Function(MediaItem item) _mp3Url;
   final void Function() _reacquireLocks;
   final Stream<bool> Function()? _radioMode;
+  final CastDirectAccess? _direct;
+  final bool _isIOS;
   final UpnpTransportFactory _transportFactory;
   final DateTime Function() _now;
   final Duration _stopCap;
@@ -205,6 +293,16 @@ class UpnpCastController implements CastController {
   /// activity detaches: scanning stops with it and resumes with the picker.
   void onLifecycle(AppLifecycleState state) {
     if (_disposed) return;
+    // Backgrounded (iOS suspends the app): nothing is done, the renderer
+    // plays on; coming back reconciles from one poll.
+    if (state == AppLifecycleState.resumed &&
+        _session.status == CastStatus.casting) {
+      unawaited(
+        _transport?.resume().catchError(
+          (Object e) => AppLogger.debug('Cast resume failed: $e'),
+        ),
+      );
+    }
     if (state == AppLifecycleState.detached) {
       if (_wantsDiscovery && !_pausedByDetach) {
         _pausedByDetach = true;
@@ -272,17 +370,52 @@ class UpnpCastController implements CastController {
       } on RendererException catch (e) {
         AppLogger.debug('sink list unavailable: $e');
       }
-      final address = InternetAddress.tryParse(location.host);
-      if (address == null) throw StateError('Renderer host is not an address');
-      final hostSession = await _host.open(
-        renderer: address,
-        rendererPort: location.hasPort ? location.port : 80,
-      );
-      if (overtaken()) return;
+      final direct = _direct;
+      var mode = _isIOS && settings.streamMode == CastStreamMode.proxy
+          ? CastStreamMode.directApiKey
+          : settings.streamMode;
+      String? apiKey;
+      if (direct == null) {
+        mode = CastStreamMode.proxy;
+      } else if (mode == CastStreamMode.directApiKey) {
+        final serverId = direct.serverId();
+        final key = await direct.apiKey();
+        if (overtaken()) return;
+        final check = key == null
+            ? ApiKeyCheck.rejected
+            : await direct.verifyKey(key);
+        if (overtaken()) return;
+        if (check == ApiKeyCheck.rejected) {
+          if (serverId != null) {
+            if (key != null) direct.markRejected(serverId);
+            _notices.add(ApiKeyNeeded(serverId));
+          }
+          // iOS has no proxy: the cast is abandoned, the notice says why.
+          if (_isIOS) throw const _DirectAborted();
+          mode = CastStreamMode.proxy;
+        } else {
+          apiKey = key;
+        }
+      }
+      final isDirect = mode != CastStreamMode.proxy;
+      CastMediaSession? hostSession;
+      if (!isDirect) {
+        final address = InternetAddress.tryParse(location.host);
+        if (address == null) {
+          throw StateError('Renderer host is not an address');
+        }
+        hostSession = await _host.open(
+          renderer: address,
+          rendererPort: location.hasPort ? location.port : 80,
+        );
+        if (overtaken()) return;
+      }
       final flags = settings.enabledFlagIds;
       final eventUrl = client.eventSubUrl;
       GenaSubscriber? gena;
-      if (eventUrl != null && !flags.contains('poll_only')) {
+      if (hostSession != null &&
+          eventUrl != null &&
+          !flags.contains('poll_only')) {
         final registration = hostSession.registerGena();
         gena = GenaSubscriber(
           eventUrl: eventUrl,
@@ -296,11 +429,15 @@ class UpnpCastController implements CastController {
         alwaysTranscodeMp3: flags.contains('always_transcode_mp3'),
         plainProtocolInfo: flags.contains('plain_protocol_info'),
         mp3Url: _mp3Url,
+        directUrl: isDirect
+            ? (item, {required mp3}) =>
+                  direct!.streamUrl(item, mp3: mp3, apiKey: apiKey)
+            : null,
       );
       final transport = _transportFactory(
         client: client,
         present: bridge.present,
-        unregister: hostSession.unregister,
+        unregister: hostSession?.unregister ?? (_) {},
         gena: gena,
         gapless: settings.gapless,
         supportsSetNext: settings.supportsSetNext,
@@ -311,9 +448,10 @@ class UpnpCastController implements CastController {
       _transport = transport;
       _hostSession = hostSession;
       _eventSub = transport.events.listen(_onTransportEvent);
-      unawaited(
-        hostSession.ended.then((end) => _onHostEnded(hostSession, end)),
-      );
+      if (hostSession != null) {
+        final opened = hostSession;
+        unawaited(opened.ended.then((end) => _onHostEnded(opened, end)));
+      }
       await _store.remember(
         CastDevice(
           id: device.id,
@@ -357,6 +495,11 @@ class UpnpCastController implements CastController {
         }
       });
       _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
+      if (mode == CastStreamMode.directToken &&
+          await direct!.claimTokenNote()) {
+        _notices.add(const FirstDirectTokenCast());
+      }
+      if (overtaken()) return;
       _emit(
         CastSessionState(
           status: CastStatus.casting,
@@ -368,10 +511,12 @@ class UpnpCastController implements CastController {
           ),
           volume: volume ?? 1,
           volumeStep: settings.volumeStep,
-          streamMode: CastStreamMode.proxy,
+          streamMode: mode,
           queueOnReceiver: false,
         ),
       );
+    } on _DirectAborted {
+      await _handBack(notify: false, play: false);
     } on CastSessionCancelled {
       return;
     } on Object catch (e) {
@@ -554,10 +699,16 @@ class UpnpCastController implements CastController {
     _gen++;
     final transport = _transport;
     _release();
-    if (transport != null)
+    if (transport != null) {
       unawaited(transport.dispose().catchError((Object _) {}));
+    }
     _discovery.dispose();
     unawaited(_sessions.close());
     unawaited(_notices.close());
   }
+}
+
+/// Direct mode was refused (the API key is rejected and iOS has no proxy).
+class _DirectAborted implements Exception {
+  const new();
 }

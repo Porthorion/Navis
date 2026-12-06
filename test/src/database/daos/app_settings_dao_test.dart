@@ -21,6 +21,17 @@ void main() {
       await database.close();
     });
 
+    test('the direct-token cast note is claimed exactly once', () async {
+      await database.appSettingsDao.getSettings();
+      final dao = database.appSettingsDao;
+      final results = await Future.wait([
+        dao.claimCastDirectTokenNote(),
+        dao.claimCastDirectTokenNote(),
+      ]);
+      expect(results.where((r) => r), hasLength(1));
+      expect(await dao.claimCastDirectTokenNote(), isFalse);
+    });
+
     group('haptics', () {
       test('a fresh database has every haptic on', () async {
         final row = (await database.appSettingsDao.getSettings())!;
