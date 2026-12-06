@@ -60,6 +60,10 @@ import 'package:navis/src/features/library/presentation/artist_playback_controll
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/home/presentation/home_onboarding_warmup.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/recommendation_service.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -3468,6 +3472,106 @@ class SyncDiagnosticsServer {
           _ => 'navisDiagnosticsRecreateService',
         });
         await _respond(request, HttpStatus.ok, {'action': action});
+        return;
+      }
+      if (path == '/v1/cast/proxy' && request.method == 'GET') {
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        await _respond(
+          request,
+          HttpStatus.ok,
+          castProxyStatusJson(_container.read(castMediaServerProvider)),
+        );
+        return;
+      }
+      if (path == '/v1/cast/proxy/close' && request.method == 'POST') {
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        await _container.read(castMediaServerProvider).close();
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'open': false,
+        });
+        return;
+      }
+      if (path == '/v1/cast/proxy/session' && request.method == 'POST') {
+        // Clone only, so the advertise host (an emulator's port redirect) can
+        // never change what a real session advertises.
+        if (!allowsMutations) {
+          await _forbidden(request);
+          return;
+        }
+        final body = await _readJson(request);
+        final renderer = switch (body['renderer']) {
+          final String value => InternetAddress.tryParse(value),
+          _ => null,
+        };
+        final port = body['port'];
+        final advertiseRaw = body['advertiseHost'];
+        final advertise = advertiseRaw is String
+            ? InternetAddress.tryParse(advertiseRaw)
+            : null;
+        if (renderer == null ||
+            port is! int ||
+            port < 1 ||
+            port > 65535 ||
+            (advertiseRaw != null && advertise == null)) {
+          await _respond(request, HttpStatus.badRequest, <String, Object?>{
+            'error': 'invalid cast proxy request',
+          });
+          return;
+        }
+        final host = _container.read(castMediaServerProvider);
+        final CastMediaSession session;
+        try {
+          session = await host.open(
+            renderer: renderer,
+            rendererPort: port,
+            advertiseHost: advertise,
+          );
+        } on CastServerException catch (error) {
+          await _respond(request, HttpStatus.conflict, <String, Object?>{
+            'error': error.failure.name,
+          });
+          return;
+        } on CastSessionCancelled {
+          await _respond(request, HttpStatus.conflict, <String, Object?>{
+            'error': 'cancelled',
+          });
+          return;
+        }
+        final handler = _container.read(audioHandlerProvider);
+        final sources = handler is NavisAudioHandler
+            ? handler.castQueueSources()
+            : null;
+        if (handler is! NavisAudioHandler || sources == null) {
+          await host.close();
+          await _respond(
+            request,
+            handler is NavisAudioHandler
+                ? HttpStatus.conflict
+                : HttpStatus.serviceUnavailable,
+            <String, Object?>{
+              'error': handler is NavisAudioHandler
+                  ? 'nothing playing'
+                  : 'native handler unavailable',
+            },
+          );
+          return;
+        }
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'address': session.address.address,
+          'port': session.port,
+          ...await registerCastProxyQueue(
+            session,
+            current: sources.current,
+            next: sources.next,
+            currentItem: handler.mediaItem.value,
+          ),
+        });
         return;
       }
       if (request.method == 'POST' && path == '/v1/playback/radio') {

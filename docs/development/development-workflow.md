@@ -1022,6 +1022,10 @@ the tree remains otherwise usable.
 - Song-row presentation exposes the read-only
   `GET /v1/presentation/song-indicator?songId=<id>` endpoint. It reports only
   production indicator and presentation roles; it never returns song metadata.
+- Cast proxy validation uses clone-only, authenticated
+  `POST /v1/cast/proxy/session`, `GET /v1/cast/proxy` and
+  `POST /v1/cast/proxy/close` (403 in primary-certification mode); see
+  `docs/features/casting.md`. Status holds counters only, never URLs or tokens.
 - Mix validation uses clone-only, authenticated `GET /v1/mix/status` and
   `POST /v1/mix/start`, `/v1/mix/stop`, and `/v1/mix/retry`. Start accepts
   `mode` (`server`, `lastfm`, `radio`, or `selected`), a `seedId` for song modes,

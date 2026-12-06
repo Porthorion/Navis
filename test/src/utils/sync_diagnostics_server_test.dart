@@ -23,6 +23,8 @@ import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
@@ -4480,6 +4482,129 @@ void main() {
     expect(bad.body['error'], contains('playlists, radio'));
   });
 
+  test(
+    'cast proxy diagnostics are clone-only and ignore advertiseHost',
+    () async {
+      final primary = await _startFixture(
+        SyncDiagnosticsMode.primaryCertification,
+      );
+      addTearDown(primary.close);
+      final body = {
+        'renderer': '127.0.0.1',
+        'port': 9,
+        'advertiseHost': '10.0.2.2',
+      };
+      expect(
+        (await primary.post('/v1/cast/proxy/session', body)).statusCode,
+        HttpStatus.forbidden,
+      );
+      expect(
+        (await primary.get('/v1/cast/proxy')).statusCode,
+        HttpStatus.forbidden,
+      );
+      expect(
+        (await primary.post('/v1/cast/proxy/close', {})).statusCode,
+        HttpStatus.forbidden,
+      );
+      expect(primary.container.read(castMediaServerProvider).session, isNull);
+    },
+  );
+
+  test('cast proxy session maps failures to their enum name', () async {
+    final clone = await _startFixture(
+      SyncDiagnosticsMode.clone,
+      handler: _idleHandler(),
+    );
+    addTearDown(clone.close);
+    for (final bad in <Map<String, Object?>>[
+      {'port': 9},
+      {'renderer': 'nope', 'port': 9},
+      {'renderer': '127.0.0.1', 'port': 0},
+      {'renderer': '127.0.0.1', 'port': 9, 'advertiseHost': 'nope'},
+    ]) {
+      expect(
+        (await clone.post('/v1/cast/proxy/session', bad)).statusCode,
+        HttpStatus.badRequest,
+        reason: '$bad',
+      );
+    }
+    final closed = await ServerSocket.bind('127.0.0.1', 0);
+    final closedPort = closed.port;
+    await closed.close();
+    for (final (renderer, port, name) in <(String, int, String)>[
+      ('8.8.8.8', 80, 'publicRenderer'),
+      ('::1', 80, 'ipv6Unsupported'),
+      ('127.0.0.1', closedPort, 'rendererUnreachable'),
+    ]) {
+      final reply = await clone.post('/v1/cast/proxy/session', {
+        'renderer': renderer,
+        'port': port,
+      });
+      expect(reply.statusCode, HttpStatus.conflict, reason: name);
+      expect(reply.body, {'error': name});
+    }
+    expect(clone.container.read(castMediaServerProvider).session, isNull);
+  });
+
+  test(
+    'cast proxy session without a native handler closes what it opened',
+    () async {
+      final clone = await _startFixture(
+        SyncDiagnosticsMode.clone,
+        handler: _idleHandler(),
+      );
+      addTearDown(clone.close);
+      final listener = await ServerSocket.bind('127.0.0.1', 0);
+      addTearDown(listener.close);
+      final reply = await clone.post('/v1/cast/proxy/session', {
+        'renderer': '127.0.0.1',
+        'port': listener.port,
+      });
+      expect(reply.statusCode, HttpStatus.serviceUnavailable);
+      expect(reply.body['error'], 'native handler unavailable');
+      expect(clone.container.read(castMediaServerProvider).session, isNull);
+    },
+  );
+
+  test('cast proxy status reports the session and close ends it', () async {
+    final clone = await _startFixture(SyncDiagnosticsMode.clone);
+    addTearDown(clone.close);
+    expect((await clone.get('/v1/cast/proxy')).body, {'open': false});
+    final listener = await ServerSocket.bind('127.0.0.1', 0);
+    addTearDown(listener.close);
+    final session = await clone.container
+        .read(castMediaServerProvider)
+        .open(
+          renderer: InternetAddress.loopbackIPv4,
+          rendererPort: listener.port,
+        );
+    final status = (await clone.get('/v1/cast/proxy')).body;
+    expect(status['open'], isTrue);
+    expect(status['address'], '127.0.0.1');
+    expect(status['port'], session.port);
+    expect(
+      status.keys,
+      containsAll(<String>[
+        'kindCounts',
+        'requests',
+        'ranged',
+        'head',
+        'notFound',
+        'bytes',
+        'upstreamRequests',
+        'wrongPeerDrops',
+        'revocations',
+        'keepAlive',
+      ]),
+    );
+    expect(status.toString(), isNot(contains('/c/')));
+    expect((await clone.post('/v1/cast/proxy/close', {})).body, {
+      'open': false,
+    });
+    expect(await session.ended, CastMediaSessionEnd.closed);
+    expect((await clone.get('/v1/cast/proxy')).body, {'open': false});
+  });
+
   test('current diagnostics playback source is resumed, not replaced', () {
     const active = PlaybackSnapshot(
       queueSongIds: <String>['song-1'],
@@ -4586,6 +4711,12 @@ class _MockPlaybackHandler extends Mock implements NavisPlaybackHandler {
 
   @override
   Stream<PlaybackSnapshot> get snapshotStream => const Stream.empty();
+}
+
+_MockPlaybackHandler _idleHandler() {
+  final handler = _MockPlaybackHandler();
+  when(() => handler.loadFailureStream).thenAnswer((_) => const Stream.empty());
+  return handler;
 }
 
 class _MockDownloadService extends Mock implements DownloadService;

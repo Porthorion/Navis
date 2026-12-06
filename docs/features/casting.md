@@ -106,3 +106,53 @@ link-local, IPv6 ULA, 100.64/10) before any byte is written, ignore proxies and
 never follow redirects. All native-client requests use `createNavisHttpClient`
 (app User-Agent). A secure-storage read failure throws `CredentialReadException`
 and never reads as "no key"; clone runs keep keys in memory only.
+
+## LAN media server (proxy mode)
+
+`CastMediaServer.openSession` (`data/cast_media_server.dart`) binds the private
+address the OS routes to the renderer, never a wildcard, and serves only that
+renderer (peer-IP check; every denial is the same empty 404). The path token
+`/c/<token>/` is redacted to `/c/REDACTED/` in logs and traces
+(`redactCredentialQueryParameters`).
+
+`registerQueueSource(IndexedAudioSource, {tag})` maps what the resolver produced
+to an adapter and never throws for an unservable kind (`CastSourceRegistered(url)`
+or `CastSourceUnsupported(reason)`): a `file:` `UriAudioSource` (a permanent
+download or a completed rolling-cache file) is served from disk with no network;
+an http(s) `UriAudioSource` is relayed upstream (credentials stay on the device,
+app User-Agent); `LockCachingAudioSource` and `LockCacheFollowerSource` go
+through their writer, so an uncached song is fetched once and fills the rolling
+cache; HLS/DASH, radio and any other kind are `Unsupported`. The source order
+(permanent download, rolling cache, stream) is the resolver's, untouched.
+The format comes from the file, cache path or `resolvedFormat` extra.
+
+`castMediaServerProvider` (`casting_providers.dart`, `CastMediaServerHost`) owns
+at most one open session: opening a new one closes the old. It is closed when
+the provider is disposed, when `integrationAccountScopeProvider` changes
+(server switch, or null on sign-out) and by sign-out (`close cast session`, 5 s,
+beside `reset playback`, for `clear()` and `signOutKeepData()`); a `close` that
+overtakes an open still binding discards the new session. A connectivity change
+re-resolves the route to the renderer: the same local address keeps the session,
+anything else (or an unreachable renderer) ends it with
+`CastMediaSessionEnd.sessionLost`, without rebinding. `castSessionKeepAliveProvider`
+is a no-op hook (`onSessionOpened`/`onSessionClosed`, the latter exactly once
+per session) that the Wi-Fi lock overrides later.
+
+Playback keeps the current, next and previous songs out of rolling-cache
+eviction (`_rollingCacheKeepSongIds`), which covers the current and next entries
+a session serves (tested against `enforceBudget`).
+
+### Diagnostics (clone mode only, refused with 403 otherwise)
+
+- `POST /v1/cast/proxy/session {renderer, port, advertiseHost?}`: opens a
+  session (closing any other), registers the handler's current and next queue
+  sources (`NavisAudioHandler.castQueueSources`, shuffle and loop-all aware) and
+  the cached cover (`MediaItem.extras['artCacheFile']`), and returns
+  `{address, port, current, next, artUrl}` where `current`/`next` are
+  `{url}` or `{unsupported: reason}`. A `CastServerException` answers 409
+  `{error: <CastServerFailure name>}`; 503 `native handler unavailable`, 409
+  `nothing playing`, 400 on a bad body.
+- `GET /v1/cast/proxy`: `{open: false}` or `{open, address, port, kindCounts,
+  requests, ranged, head, notFound, bytes, upstreamRequests, wrongPeerDrops,
+  revocations, keepAlive}`; no URLs or tokens.
+- `POST /v1/cast/proxy/close`.
