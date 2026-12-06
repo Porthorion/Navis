@@ -402,7 +402,14 @@ class UpnpDiscovery {
           )
           .timeout(unicastTimeout * 2);
       if (r == null) return ManualDeviceResult.notARenderer;
-      _upsert(r, manual: true);
+      // Keep the vetted address, not the name: a later connect then reaches
+      // exactly the host that passed (no re-resolve, no rebinding window).
+      final pinned = vetted.address;
+      final stored =
+          InternetAddress.tryParse(r.location.host) != null || pinned == null
+          ? r.location
+          : r.location.replace(host: pinned.address);
+      _upsert((udn: r.udn, name: r.name, location: stored), manual: true);
       _emit();
       return ManualDeviceResult.ok;
     } on Object catch (_) {

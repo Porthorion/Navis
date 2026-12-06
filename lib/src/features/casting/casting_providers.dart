@@ -41,7 +41,13 @@ final _fakeCastProvider = Provider<FakeCastController>((ref) {
 final castControllerProvider = Provider<CastController>((ref) {
   if (!ref.watch(castingEnabledProvider)) return ref.watch(_fakeCastProvider);
   final io = DartSsdpIo();
-  final controller = UpnpCastController(
+  // Created on first use: a headless container has no WidgetsBinding.
+  AppLifecycleListener? lifecycle;
+  late final UpnpCastController controller;
+  controller = UpnpCastController(
+    onActive: () => lifecycle ??= AppLifecycleListener(
+      onStateChange: controller.onLifecycle,
+    ),
     discovery: UpnpDiscovery(
       io: io,
       connectivity: () => Connectivity().checkConnectivity(),
@@ -95,6 +101,16 @@ final castControllerProvider = Provider<CastController>((ref) {
           .read(navisDatabaseProvider)
           .appSettingsDao
           .claimCastDirectTokenNote(),
+      coverArtUrl: (item, {apiKey}) {
+        final art = item.artUri;
+        final id = art == null || art.scheme == 'file'
+            ? null
+            : art.queryParameters['id'];
+        if (id == null || id.isEmpty) return null;
+        return ref
+            .read(subsonicApiProvider)
+            ?.getCoverArtUrl(id: id, size: 512, apiKey: apiKey);
+      },
     ),
     radioMode: () =>
         ref
@@ -103,9 +119,8 @@ final castControllerProvider = Provider<CastController>((ref) {
             .map((snapshot) => snapshot.isRadioMode) ??
         const Stream<bool>.empty(),
   );
-  final lifecycle = AppLifecycleListener(onStateChange: controller.onLifecycle);
   ref.onDispose(() {
-    lifecycle.dispose();
+    lifecycle?.dispose();
     controller.dispose();
   });
   return controller;

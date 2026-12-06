@@ -19,6 +19,8 @@ import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show UpnpPresenter;
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
@@ -44,6 +46,25 @@ class FakeSsdpIo implements SsdpIo {
   Future<Stream<SsdpNotify>> listenNotify() async {
     listens++;
     return const Stream.empty();
+  }
+
+  /// Manual add by name: resolves to the TV's address; records the pin.
+  InternetAddress? pinnedTo;
+  @override
+  Future<List<InternetAddress>> resolve(String host) async => [
+    InternetAddress('192.168.1.50'),
+  ];
+  @override
+  Future<Uri?> unicastSearch(InternetAddress a, int port, Duration t) async =>
+      Uri.parse('http://tv.local:8080/desc.xml');
+  @override
+  Future<FoundRenderer?> fetchRenderer(
+    Uri location, {
+    InternetAddress? pinTo,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    pinnedTo = pinTo;
+    return (udn: 'uuid:named', name: 'Named', location: location);
   }
 
   @override
@@ -91,8 +112,13 @@ class FakeRenderer implements RendererClient {
   Uri? get eventSubUrl => Uri.parse('http://192.168.1.50:8080/event');
   @override
   Future<List<ProtocolInfo>> sinkProtocols() async => const [];
+  Completer<void>? actionsGate;
   @override
-  Future<List<String>> actions() async => ['Play', 'Seek'];
+  Future<List<String>> actions() async {
+    await actionsGate?.future;
+    return ['Play', 'Seek'];
+  }
+
   @override
   Future<double> volume() async => hasVolumeControl
       ? 0.4
@@ -131,6 +157,7 @@ class Rig {
     this.openError,
     this.directSwitchError,
     this.isIOS = false,
+    this.signedIn = true,
     this.keyCheck = ApiKeyCheck.ok,
     Set<bool>? shown,
   }) : noteClaimed = shown ?? {} {
@@ -171,8 +198,9 @@ class Rig {
       reacquireLocks: () => relocks++,
       radioMode: () => radio.stream,
       isIOS: isIOS,
+      onActive: () => actives++,
       direct: CastDirectAccess(
-        serverId: () => 'acct',
+        serverId: () => signedIn ? 'acct' : null,
         apiKey: () async => 'nds_key',
         verifyKey: (_) async => keyCheck,
         markRejected: rejected.add,
@@ -180,6 +208,8 @@ class Rig {
           'https://srv/stream?id=${item.id}&mp3=$mp3&apiKey=$apiKey',
         ),
         claimTokenNote: () async => noteClaimed.add(true),
+        coverArtUrl: (item, {apiKey}) =>
+            Uri.parse('https://srv/art?id=art-${item.id}&apiKey=$apiKey'),
       ),
       transportFactory:
           ({
@@ -192,6 +222,7 @@ class Rig {
             required flags,
             required persistSupportsSetNext,
           }) {
+            lastPresent = present;
             factoryArgs = (
               gapless: gapless,
               supportsSetNext: supportsSetNext,
@@ -209,6 +240,8 @@ class Rig {
   final Object? openError;
   final Object? directSwitchError;
   final bool isIOS;
+  final bool signedIn;
+  var actives = 0;
   final ApiKeyCheck keyCheck;
 
   /// Stands for app_settings.cast_direct_token_note_shown: shared by two rigs
@@ -227,6 +260,7 @@ class Rig {
   final notices = <CastNotice>[];
   final statuses = <CastStatus>[];
   Completer<void>? backGate;
+  UpnpPresenter? lastPresent;
   var opens = 0;
   var relocks = 0;
   ({
@@ -256,6 +290,7 @@ void main() {
     Object? openError,
     Object? switchError,
     bool isIOS = false,
+    bool signedIn = true,
     ApiKeyCheck keyCheck = ApiKeyCheck.ok,
     Set<bool>? noteClaimed,
   }) async {
@@ -263,6 +298,7 @@ void main() {
       openError: openError,
       directSwitchError: switchError,
       isIOS: isIOS,
+      signedIn: signedIn,
       keyCheck: keyCheck,
       shown: noteClaimed,
     );
@@ -700,6 +736,248 @@ void main() {
         ),
       );
       expect(bridge(s, always: true).map(mp3).ranged, isFalse);
+    });
+  });
+
+  group('fix round 1', () {
+    Future<void> turns(Rig r, [int n = 20]) async {
+      for (var i = 0; i < n; i++) {
+        await r.settle();
+      }
+    }
+
+    /// Starts a connect and parks it in the post-switch `actions()` read.
+    Future<List<Future<void>>> parkedConnect(Rig r) async {
+      r.renderer.actionsGate = Completer<void>();
+      await r.controller.startDiscovery();
+      final connecting = r.controller.connect(_tv.udn);
+      await turns(r);
+      expect(r.switches.single.remote, isTrue);
+      return [connecting];
+    }
+
+    test('F1 RemoteFailed while connecting after the switch: idle, one '
+        'notice', () async {
+      final r = await make();
+      final connecting = (await parkedConnect(r)).single;
+      r.transport.eventsC.add(const RemoteFailed());
+      await r.settle();
+      r.renderer.actionsGate!.complete();
+      await connecting;
+      await turns(r, 5);
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices.single, isA<HandedBackAfterFailure>());
+      expect(r.statuses, isNot(contains(CastStatus.casting)));
+    });
+
+    test(
+      'F1 the host session lost while connecting: idle, one notice',
+      () async {
+        final r = await make();
+        final connecting = (await parkedConnect(r)).single;
+        await r.session.close(CastMediaSessionEnd.sessionLost);
+        await r.settle();
+        r.renderer.actionsGate!.complete();
+        await connecting;
+        await turns(r, 5);
+        expect(r.controller.session.status, CastStatus.idle);
+        expect(r.notices.single, isA<HandedBackAfterFailure>());
+      },
+    );
+
+    test(
+      'F2 a host closed from outside while binding hands back silently',
+      () async {
+        final r = await make(openError: const CastSessionCancelled());
+        await r.connect();
+        expect(r.controller.session.status, CastStatus.idle);
+        expect(r.notices, isEmpty);
+        expect(r.switches, isEmpty);
+      },
+    );
+
+    test('F3 sign-out stops the renderer and closes the host before the '
+        'paused hand-back', () async {
+      final r = await make();
+      await r.connect();
+      r.backGate = Completer<void>();
+      final out = r.controller.disconnect(signOut: true);
+      await turns(r);
+      expect(r.transport.stops, 1, reason: 'renderer stopped first');
+      expect(r.session.closes, 1, reason: 'host closed first');
+      expect(r.switches.last, (remote: false, position: null, play: false));
+      r.backGate!.complete();
+      await out;
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.transport.stops, 1);
+      expect(r.notices, isEmpty);
+    });
+
+    test('F3 a plain disconnect keeps the order: local first', () async {
+      final r = await make();
+      await r.connect();
+      r.backGate = Completer<void>();
+      final out = r.controller.disconnect();
+      await turns(r);
+      expect(r.transport.stops, 0);
+      r.backGate!.complete();
+      await out;
+      expect(r.transport.stops, 1);
+    });
+
+    test('F4 both tracks ended on resume: back at the next track, zero, '
+        'paused', () async {
+      final r = await make();
+      await r.connect();
+      r.transport.eventsC
+        ..add(const RemoteAdvanced(2))
+        ..add(const RemoteExternalTakeover());
+      await turns(r, 5);
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.switches.last, (
+        remote: false,
+        position: Duration.zero,
+        play: false,
+      ));
+      expect(r.notices, isEmpty);
+    });
+
+    test('F4 a takeover mid-track keeps the deck position', () async {
+      final r = await make();
+      await r.connect();
+      r.transport.eventsC
+        ..add(const RemoteAdvanced(2))
+        ..add(const RemotePositionChanged(Duration(seconds: 30)))
+        ..add(const RemoteExternalTakeover());
+      await turns(r, 5);
+      expect(r.switches.last.position, isNull);
+    });
+
+    test('F5 direct mode never touches the Wi-Fi lock timer', () {
+      fakeAsync((async) {
+        final r = Rig(isIOS: true);
+        unawaited(r.connect());
+        async.elapse(const Duration(seconds: 1));
+        expect(r.controller.session.status, CastStatus.casting);
+        async.elapse(const Duration(minutes: 11));
+        expect(r.relocks, 0);
+        r.controller.dispose();
+      });
+    });
+
+    test('F6 a manual add by host name stores the vetted address and '
+        'connects', () async {
+      final r = await make();
+      expect(
+        await r.controller.addManualDevice('tv.local'),
+        ManualDeviceResult.ok,
+      );
+      expect(r.io.pinnedTo?.address, '192.168.1.50');
+      await r.controller.connect('uuid:named');
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.opened.single.host, '192.168.1.50');
+      expect(r.switches.single.remote, isTrue);
+    });
+
+    test('F7 dispose mid-cast sends the output back, paused', () async {
+      final r = await make();
+      await r.connect();
+      r.controller.dispose();
+      await r.settle();
+      expect(r.switches.last, (remote: false, position: null, play: false));
+    });
+
+    test('F8 a failed connect does not remember the device', () async {
+      final r = await make(switchError: StateError('boom'));
+      await r.connect();
+      expect(await r.store.watchKnownDevices().first, isEmpty);
+    });
+
+    test('F8 a signed-out host.open is a silent hand-back', () async {
+      final r = await make(openError: const CastSignedOut());
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, isEmpty);
+    });
+
+    test('F8 an iOS direct abort with no account notifies once', () async {
+      final r = await make(
+        isIOS: true,
+        signedIn: false,
+        keyCheck: ApiKeyCheck.rejected,
+      );
+      await r.connect();
+      expect(r.notices.single, isA<HandedBackAfterFailure>());
+      expect(r.controller.session.status, CastStatus.idle);
+    });
+
+    test(
+      'F8 the token note is not spent by a cast lost while connecting',
+      () async {
+        final shown = <bool>{};
+        final r = await make(noteClaimed: shown);
+        await setMode(r, CastStreamMode.directToken);
+        final connecting = (await parkedConnect(r)).single;
+        r.transport.eventsC.add(const RemoteFailed());
+        await r.settle();
+        r.renderer.actionsGate!.complete();
+        await connecting;
+        await turns(r, 5);
+        expect(shown, isEmpty);
+        expect(r.notices.whereType<FirstDirectTokenCast>(), isEmpty);
+      },
+    );
+
+    test('F8 the lifecycle hook is requested once, on first use', () async {
+      final r = await make();
+      expect(r.actives, 0);
+      await r.controller.startDiscovery();
+      await r.controller.connect(_tv.udn);
+      await r.controller.disconnect();
+      await r.controller.connect(_tv.udn);
+      expect(r.actives, 1);
+    });
+
+    test('F9 the connected direct deck presents the cover art', () async {
+      final r = await make(isIOS: true);
+      await r.connect();
+      final song = AudioSource.uri(
+        Uri.parse('https://srv/rest/stream.view?id=s1'),
+        tag: MediaItem(id: 's1', title: 'T', extras: {'resolvedFormat': 'mp3'}),
+      );
+      final out = await r.lastPresent!(
+        RemoteEntry(
+          token: 1,
+          source: song,
+          media: RemoteMedia(
+            url: Uri.parse('https://srv/rest/stream.view?id=s1'),
+            mime: 'audio/mpeg',
+            ranged: true,
+          ),
+        ),
+      );
+      expect(out.didl, contains('art?id=art-s1'));
+    });
+
+    test('F9 direct mode puts the signed cover art in the DIDL', () async {
+      final song = AudioSource.uri(
+        Uri.parse('https://srv/rest/stream.view?id=s1'),
+        tag: MediaItem(id: 's1', title: 'T', extras: {'resolvedFormat': 'mp3'}),
+      );
+      final b = UpnpSourceBridge(
+        session: null,
+        sink: const [],
+        alwaysTranscodeMp3: false,
+        plainProtocolInfo: false,
+        mp3Url: (_) => null,
+        directUrl: (item, {required mp3}) => Uri.parse('https://srv/s?id=s1'),
+        directArt: (item) => Uri.parse('https://srv/art?id=a1&apiKey=k'),
+      );
+      final out = await b.present(
+        RemoteEntry(token: 1, source: song, media: b.map(song)),
+      );
+      expect(out.didl, contains('albumArtURI'));
+      expect(out.didl, contains('art?id=a1'));
     });
   });
 
