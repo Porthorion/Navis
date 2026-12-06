@@ -504,16 +504,21 @@ class UpnpCastController implements CastController {
       if (_lostWhileConnecting) {
         throw StateError('The renderer was lost while connecting');
       }
-      await _store.remember(
-        CastDevice(
-          id: device.id,
-          name: device.name,
-          kind: CastDeviceKind.upnp,
-          manual: device.manual,
-          lastSeen: _now(),
-        ),
-        location: location.toString(),
-      );
+      // A failed write must not end a cast that is already playing.
+      try {
+        await _store.remember(
+          CastDevice(
+            id: device.id,
+            name: device.name,
+            kind: CastDeviceKind.upnp,
+            manual: device.manual,
+            lastSeen: _now(),
+          ),
+          location: location.toString(),
+        );
+      } on Object catch (e) {
+        AppLogger.warning('Cast remember failed: $e');
+      }
       if (overtaken()) return;
       // The transport lists what it can do only once something is loaded.
       final seek = await _canSeek(client);
@@ -548,10 +553,14 @@ class UpnpCastController implements CastController {
         ),
       );
       // Once ever, and only for a cast that is really up.
-      if (mode == CastStreamMode.directToken &&
-          await direct!.claimTokenNote() &&
-          !_notices.isClosed) {
-        _notices.add(const FirstDirectTokenCast());
+      try {
+        if (mode == CastStreamMode.directToken &&
+            await direct!.claimTokenNote() &&
+            !_notices.isClosed) {
+          _notices.add(const FirstDirectTokenCast());
+        }
+      } on Object catch (e) {
+        AppLogger.warning('Cast token note claim failed: $e');
       }
     } on _DirectAborted catch (e) {
       // ApiKeyNeeded already told the user why; without an account it did not.
@@ -791,7 +800,7 @@ class UpnpCastController implements CastController {
     // The output is not left on a deck nobody controls any more.
     if (_switchAttempted) {
       unawaited(
-        _switchOutput(null, play: false).catchError(
+        Future.sync(() => _switchOutput(null, play: false)).catchError(
           (Object e) => AppLogger.warning('Cast dispose hand-back: $e'),
         ),
       );

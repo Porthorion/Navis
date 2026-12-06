@@ -43,6 +43,8 @@ final castControllerProvider = Provider<CastController>((ref) {
   final io = DartSsdpIo();
   // Created on first use: a headless container has no WidgetsBinding.
   AppLifecycleListener? lifecycle;
+  var currentHandler = ref.read(audioHandlerProvider);
+  ref.listen(audioHandlerProvider, (_, next) => currentHandler = next);
   late final UpnpCastController controller;
   controller = UpnpCastController(
     onActive: () => lifecycle ??= AppLifecycleListener(
@@ -61,7 +63,9 @@ final castControllerProvider = Provider<CastController>((ref) {
       return RendererClient(device);
     },
     switchOutput: (remote, {position, play}) {
-      final handler = ref.read(audioHandlerProvider);
+      // Read from a listened copy: the dispose hand-back runs inside
+      // ref.onDispose, where ref.read is not allowed.
+      final handler = currentHandler;
       if (handler is! OutputSwitchingHandler) {
         throw StateError('The player is not ready');
       }
