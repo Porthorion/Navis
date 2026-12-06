@@ -116,12 +116,17 @@ final castControllerProvider = Provider<CastController>((ref) {
             ?.getCoverArtUrl(id: id, size: 512, apiKey: apiKey);
       },
     ),
-    radioMode: () =>
-        ref
-            .read(audioHandlerProvider)
-            ?.snapshotStream
-            .map((snapshot) => snapshot.isRadioMode) ??
-        const Stream<bool>.empty(),
+    radioNow: () =>
+        ref.read(audioHandlerProvider)?.snapshot.isRadioMode ?? false,
+    radioMode: () async* {
+      final handler = ref.read(audioHandlerProvider);
+      if (handler == null) return;
+      // The snapshot stream does not replay: the current value first.
+      yield handler.snapshot.isRadioMode;
+      yield* handler.snapshotStream
+          .map((snapshot) => snapshot.isRadioMode)
+          .distinct();
+    },
   );
   ref.onDispose(() {
     lifecycle?.dispose();

@@ -9,6 +9,7 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart' show TargetPlatform;
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -23,11 +24,17 @@ import 'package:navis/src/features/player/data/scrobble_service.dart';
 import 'fake_remote_transport.dart';
 import 'navis_audio_handler_navigation_harness.dart';
 
-RemoteMedia _map(AudioSource source) => RemoteMedia(
-  url: Uri.parse('https://renderer.example.invalid/${source.hashCode}'),
-  mime: 'audio/flac',
-  duration: const Duration(minutes: 3),
-);
+RemoteMedia _map(AudioSource source) {
+  final tag = source is IndexedAudioSource ? source.tag : null;
+  final station = tag is MediaItem && tag.extras?['isRadio'] == true;
+  return RemoteMedia(
+    url: Uri.parse('https://renderer.example.invalid/${source.hashCode}'),
+    mime: station ? 'audio/mpeg' : 'audio/flac',
+    duration: station ? null : const Duration(minutes: 3),
+    ranged: !station,
+    live: station,
+  );
+}
 
 /// A remote deck that records every local-only write the handler makes.
 class _Deck extends RemoteNavisPlayer {
@@ -740,74 +747,99 @@ void main() {
       expect(handler.debugActivePlayer, same(decks.last));
     });
 
-    test('a radio station cannot be cast: nothing changes', () async {
+    Future<void> playStation() => handler.playRadioStream(
+      stationId: 'fixture',
+      stationName: 'Fixture',
+      streamUrl: 'https://radio.example/live',
+    );
+
+    test(
+      'switchOutput(remote) with a station loads one live entry, next null',
+      () async {
+        await makeLocal(radioAllowed: (_) => true);
+        await playStation();
+        await settle();
+        await handler.switchOutput(remoteDeck);
+        await settle();
+        expect(handler.debugActivePlayer.isRemote, isTrue);
+        expect(transport.loads, hasLength(1));
+        expect(transport.loads.single.current.media.live, isTrue);
+        expect(transport.loads.single.next, isNull);
+        expect(handler.snapshot.isRadioMode, isTrue);
+      },
+    );
+
+    test('a station started on a remote deck stays on the receiver', () async {
       await makeLocal(radioAllowed: (_) => true);
-      await handler.playRadioStream(
-        stationId: 'fixture',
-        stationName: 'Fixture',
-        streamUrl: 'https://radio.example/live',
-      );
+      await start();
+      await handler.switchOutput(remoteDeck);
+      await playStation();
       await settle();
-      final before = handler.debugActivePlayer;
-      var built = 0;
-      await expectLater(
-        handler.switchOutput(() {
-          built++;
-          return remoteDeck();
-        }),
-        throwsStateError,
-      );
-      expect(built, 0);
-      expect(handler.debugActivePlayer, same(before));
-      expect(decks, isEmpty);
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+      expect(transport.loads.last.current.media.live, isTrue);
+      expect(handler.snapshot.isRadioMode, isTrue);
     });
 
     test(
-      'a radio start on a remote deck, then the hand-back, plays it locally',
+      'a live entry never completes: no radio recovery on the deck',
       () async {
         await makeLocal(radioAllowed: (_) => true);
         await start();
         await handler.switchOutput(remoteDeck);
-        await handler.playRadioStream(
-          stationId: 'fixture',
-          stationName: 'Fixture',
-          streamUrl: 'https://radio.example/live',
-        );
+        await playStation();
         await settle();
-        // The cast controller's hand-back on radio mode finds it done.
-        await handler.switchOutput(null);
+        final loads = transport.loads.length;
+        await Future<void>.delayed(const Duration(milliseconds: 200));
         await settle();
-        expect(handler.debugActivePlayer.isRemote, isFalse);
+        expect(transport.loads, hasLength(loads));
         expect(handler.snapshot.isRadioMode, isTrue);
-        expect(handler.playbackState.value.playing, isTrue);
-        expect(active().playing, isTrue);
       },
     );
 
     test(
-      'a radio start aborts when the output cannot leave the remote deck',
+      'switchOutput(null, play: false) during a station opens no local source',
       () async {
         await makeLocal(radioAllowed: (_) => true);
         await start();
         await handler.switchOutput(remoteDeck);
-        final loads = transport.loads.length;
-        localBuildFails = true;
-        await expectLater(
-          handler.playRadioStream(
-            stationId: 'fixture',
-            stationName: 'Fixture',
-            streamUrl: 'https://radio.example/live',
-          ),
-          throwsStateError,
-        );
+        await playStation();
+        await settle();
+        await handler.switchOutput(null, play: false);
+        await settle();
+        expect(handler.debugActivePlayer.isRemote, isFalse);
+        expect(active().audioSources, isEmpty);
+        expect(handler.snapshot.isRadioMode, isTrue);
+      },
+    );
+
+    test('play() after that hand-back loads the station once', () async {
+      await makeLocal(radioAllowed: (_) => true);
+      await start();
+      await handler.switchOutput(remoteDeck);
+      await playStation();
+      await settle();
+      await handler.switchOutput(null, play: false);
+      await settle();
+      await handler.play();
+      await settle();
+      expect(active().audioSources, hasLength(1));
+      expect(handler.snapshot.isRadioMode, isTrue);
+    });
+
+    test(
+      'station then replaceQueue songs on the remote deck: songs load on the '
+      'receiver, isRadioMode false',
+      () async {
+        await makeLocal(radioAllowed: (_) => true);
+        await start();
+        await handler.switchOutput(remoteDeck);
+        await playStation();
+        await settle();
+        await handler.replaceQueue(['song-0', 'song-1'], startIndex: 0);
         await settle();
         expect(handler.debugActivePlayer.isRemote, isTrue);
-        expect(
-          transport.loads,
-          hasLength(loads),
-          reason: 'no load on the deck',
-        );
         expect(handler.snapshot.isRadioMode, isFalse);
+        expect(transport.loads.last.current.media.live, isFalse);
       },
     );
 

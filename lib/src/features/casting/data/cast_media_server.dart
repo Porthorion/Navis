@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/features/casting/data/icy_stream.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/lan_http.dart';
@@ -598,6 +599,12 @@ class CastMediaSession {
       live: true,
     );
   }
+
+  /// [uri] as a direct stream URL (a `.pls`/`.m3u` read through this
+  /// session's client, so [close] aborts a hung playlist fetch); throws
+  /// [StationNotCastable] for HLS or an unusable playlist.
+  Future<Uri> resolveStation(Uri uri) =>
+      resolveStationStreamUrl(uri, client: _client);
 
   /// Serves a cached cover image.
   Uri registerArt(File file, {String mime = 'image/jpeg'}) =>

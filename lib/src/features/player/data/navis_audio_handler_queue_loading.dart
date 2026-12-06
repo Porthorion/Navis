@@ -615,7 +615,8 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// The body of [switchOutput]: the new deck is built first, so a factory
   /// that throws changes nothing; the timeout-recovery rebuild then swaps it
   /// in and the queue reloads at the captured song and position. A failed
-  /// reload propagates. Casting a radio station is not supported.
+  /// reload propagates. A station loads on the new deck (a remote deck relays
+  /// it live); handed back with play false it is left idle, [play] loads it.
   Future<void> _switchOutput(
     NavisPlayer Function()? remote,
     OperationToken token, {
@@ -624,9 +625,6 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }) async {
     await _ready;
     if (remote == null && _outputFactory == null) return;
-    if (remote != null && _radioStation != null) {
-      throw StateError('A radio station cannot be cast.');
-    }
     final previous = _player;
     final capture = (
       index: previous.currentIndex,
@@ -661,7 +659,44 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
     // A newer command took the lane: its load lands on the new deck.
     token.checkCancelled();
-    await _reloadQueueAfterTimeout(capture, propagateFailure: true);
+    final station = _radioStation;
+    if (station == null) {
+      await _reloadQueueAfterTimeout(capture, propagateFailure: true);
+    } else if (remote != null || capture.playing) {
+      await _loadStationOnNewDeck(station, token, play: capture.playing);
+    }
+    // else: a station handed back paused stays idle on this device with its
+    // queue and media item intact; play() loads it.
+  }
+
+  Future<void> _loadStationOnNewDeck(
+    RadioStationMetadata station,
+    OperationToken token, {
+    required bool play,
+  }) async {
+    // A reconnect armed for the old output must not load over this one.
+    _pendingRadioRecovery = null;
+    _networkRetryTimer?.cancel();
+    final item = _mediaItemForRadioStation(station);
+    await _runTimedPlayerOperation(
+      generation: _loadGeneration,
+      operation: 'radio source apply',
+      action: () => _player.setAudioSource(
+        _radioAudioSource(Uri.parse(station.streamUrl), item),
+      ),
+      timeout: _playerLoadTimeout,
+    );
+    token.checkCancelled();
+    _radioMetadataService.stop();
+    final azura = NavisAudioHandler._tryExtractAzuracast(station.streamUrl);
+    _radioMetadataService.startListening(
+      stationId: station.stationId,
+      azuracastApiUrl: azura?.$1,
+      stationShortName: azura?.$2,
+    );
+    if (play) unawaited(_playWithFocusRecovery());
+    _broadcastPlaybackState();
+    _emitSnapshot();
   }
 
   Future<T> _runTimedPlayerOperation<T>({

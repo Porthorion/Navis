@@ -96,6 +96,15 @@ class FakeSession extends Fake implements CastMediaSession {
     url: Uri.parse('http://192.168.1.2:9/s/tok/gena/1'),
     events: const Stream.empty(),
   );
+  void Function(String title)? liveTitle;
+  @override
+  Future<Uri> resolveStation(Uri uri) async => uri;
+  @override
+  Uri registerLiveUpstream(Uri uri, {void Function(String title)? onIcyTitle}) {
+    liveTitle = onIcyTitle;
+    return registerUrl;
+  }
+
   @override
   Future<CastSourceRegistration> registerQueueSource(
     IndexedAudioSource source, {
@@ -203,6 +212,7 @@ class Rig {
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
       reacquireLocks: () => relocks++,
       radioMode: () => radio.stream,
+      radioNow: () => stationNow,
       isIOS: isIOS,
       onActive: () => actives++,
       direct: CastDirectAccess(
@@ -280,6 +290,7 @@ class Rig {
   final Object? noteError;
   final bool rememberError;
   final radio = StreamController<bool>.broadcast();
+  var stationNow = false;
   final switches = <Switch>[];
   final decks = <NavisPlayer>[];
   final opened = <Uri>[];
@@ -513,9 +524,9 @@ void main() {
   );
 
   test(
-    'radio playing at connect: switchOutput throws, connect fails',
+    'a failing switchOutput at connect switches back and hands back',
     () async {
-      final r = await make(switchError: StateError('radio'));
+      final r = await make(switchError: StateError('deck'));
       await r.connect();
       expect(r.controller.session.status, CastStatus.idle);
       expect(r.notices, hasLength(1));
@@ -524,20 +535,112 @@ void main() {
     },
   );
 
+  test('station at connect: casting, seek false', () async {
+    final r = await make();
+    await r.connect();
+    expect(r.controller.session.capabilities.seek, isTrue);
+    r.radio.add(true);
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.casting);
+    expect(r.controller.session.capabilities.seek, isFalse);
+  });
+
   test(
-    'radio started while casting ends the cast; the station plays locally',
+    'radio while casting keeps the cast; seek false, true again on radio off',
     () async {
       final r = await make();
       await r.connect();
       r.radio.add(true);
       await r.settle();
       await r.settle();
-      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.controller.session.status, CastStatus.casting);
       expect(r.notices, isEmpty);
-      expect(r.switches.last, (remote: false, position: null, play: null));
-      expect(r.transport.stops, 1);
+      expect(r.switches, hasLength(1), reason: 'no hand-back');
+      expect(r.transport.stops, 0);
+      expect(r.controller.session.capabilities.seek, isFalse);
+      r.radio.add(false);
+      await r.settle();
+      expect(r.controller.session.capabilities.seek, isTrue);
     },
   );
+
+  test('RemoteFailed from a station load: exactly one HandedBackAfterFailure, '
+      'ends idle', () async {
+    final r = await make();
+    await r.connect();
+    r.radio.add(true);
+    await r.settle();
+    r.transport.eventsC.add(const RemoteFailed());
+    r.transport.eventsC.add(const RemoteFailed());
+    await r.settle();
+    await r.settle();
+    expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
+    expect(r.controller.session.status, CastStatus.idle);
+  });
+
+  test('direct mode while a station plays: no switch, one notice', () async {
+    final r = await make(isIOS: true);
+    r.stationNow = true;
+    await r.connect();
+    expect(r.switches, isEmpty);
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
+  });
+
+  test('ICY title after hand-back: no throw, not delivered', () async {
+    final r = await make();
+    await r.connect();
+    final deck = r.decks.single;
+    final seen = <String?>[];
+    deck.icyMetadataStream.listen((m) => seen.add(m?.info?.title));
+    final src = AudioSource.uri(
+      Uri.parse('http://radio.example/live'),
+      tag: const MediaItem(
+        id: 'radio:a',
+        title: 'A',
+        extras: {'isRadio': true},
+      ),
+    );
+    await r.lastPresent!(
+      RemoteEntry(
+        token: 1,
+        source: src,
+        media: RemoteMedia(
+          url: Uri.parse('navis-source://queue/1'),
+          mime: 'audio/mpeg',
+          duration: null,
+          ranged: false,
+          live: true,
+        ),
+      ),
+    );
+    r.session.liveTitle!('one');
+    await r.settle();
+    expect(seen, ['one']);
+    await r.controller.disconnect();
+    await r.settle();
+    r.session.liveTitle!('two');
+    await r.settle();
+    expect(seen, ['one']);
+  });
+
+  test('sign-out mid-station: renderer stop and host close before '
+      'switchOutput(null, play:false), no notice', () async {
+    final r = await make();
+    await r.connect();
+    r.radio.add(true);
+    await r.settle();
+    r.backGate = Completer<void>();
+    final done = r.controller.disconnect(signOut: true);
+    await r.settle();
+    await r.settle();
+    expect(r.switches.last, (remote: false, position: null, play: false));
+    expect(r.transport.stops, 1);
+    expect(r.session.closes, 1);
+    r.backGate!.complete();
+    await done;
+    expect(r.notices, isEmpty);
+  });
 
   test(
     'a reload failure in switchOutput switches back and hands back',

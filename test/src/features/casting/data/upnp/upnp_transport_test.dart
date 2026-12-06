@@ -1105,7 +1105,7 @@ void main() {
       );
     });
 
-    test('mapper: mime and ranged from the source, radio refused', () {
+    test('mapper: mime and ranged from the source, radio maps live', () {
       final flac = proxyRemoteSourceMapper(
         AudioSource.uri(
           Uri.file('/m/a.flac'),
@@ -1124,14 +1124,15 @@ void main() {
       );
       expect(transcoded.mime, 'audio/mpeg');
       expect(transcoded.ranged, isFalse);
-      expect(
-        () => proxyRemoteSourceMapper(
-          AudioSource.uri(
-            Uri.parse('https://radio/live'),
-            tag: const MediaItem(id: 'radio:7', title: 'r'),
-          ),
+      final station = proxyRemoteSourceMapper(
+        AudioSource.uri(
+          Uri.parse('https://radio/live'),
+          tag: const MediaItem(id: 'radio:7', title: 'r'),
         ),
-        throwsA(isA<UnsupportedError>()),
+      );
+      expect(
+        (station.live, station.ranged, station.duration),
+        (true, false, null),
       );
     });
   });
@@ -1227,6 +1228,12 @@ void main() {
       expect(rig.count('stop'), 2, reason: 'second drop reloads again');
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
       expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('load() unregisters a replaced live entry at once', (rig) {
+      rig.loadLive(1);
+      rig.loadLive(2);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
     });
 
     rigTest('live: a load queued before ReloadLive is not reloaded', (rig) {

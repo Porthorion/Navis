@@ -6,6 +6,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/upnp/advance_reducer.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
@@ -285,6 +286,15 @@ class UpnpTransport implements RemoteTransport {
       _cur = cur;
       _nxt = nxt;
       _prune();
+      // A live relay never ends on its own: a replaced one is cut now, not
+      // left to the replaced-next cap.
+      for (final h
+          in _held
+              .where((h) => h.entry.media.live && h != cur && h != nxt)
+              .toList()) {
+        _held.remove(h);
+        _unregister(h.url);
+      }
       final start = current.media.ranged ? position : Duration.zero;
       _reducer.load(cur.entry, nxt?.entry, position: start, play: play);
       _loads++;
@@ -884,8 +894,8 @@ class UpnpTransport implements RemoteTransport {
 /// The proxy [RemoteSourceMapper]: what the renderer will be offered, without
 /// registering anything (the [proxyPresenter] does that when the transport
 /// loads the entry). The URL is a placeholder, never sent to a renderer.
-/// Throws [UnsupportedError] for what the proxy cannot serve (radio, an
-/// offset transcode, adaptive streams).
+/// A station maps to a live entry. Throws [UnsupportedError] for what the
+/// proxy cannot serve (an offset transcode, adaptive streams).
 // ponytail: a Subsonic `format` query on a remote URL means a transcode, so
 // not ranged; B7a's direct mapper may know better.
 RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
@@ -896,7 +906,19 @@ RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
   final item = tag is MediaItem ? tag : null;
   if (item?.extras?['isRadio'] == true ||
       (item?.id.startsWith('radio:') ?? false)) {
-    throw UnsupportedError('Radio cannot be cast');
+    // The presenter resolves and relays the real URL; HLS is refused there
+    // (a throw here would strand a start-while-casting on a silent deck).
+    return RemoteMedia(
+      url: Uri(
+        scheme: 'navis-source',
+        host: 'queue',
+        path: '/${identityHashCode(source)}',
+      ),
+      mime: 'audio/mpeg',
+      duration: null,
+      ranged: false,
+      live: true,
+    );
   }
   if (source.positionOffset > Duration.zero) {
     throw UnsupportedError('An offset stream cannot be cast');
@@ -936,6 +958,7 @@ UpnpPresenter proxyPresenter(
   CastMediaSession session, {
   required List<ProtocolInfo> sink,
   bool plainProtocolInfo = false,
+  void Function(RemoteEntry entry, String title)? onIcyTitle,
 }) {
   final art = <String, Uri>{};
   return (entry) async {
@@ -945,6 +968,36 @@ UpnpPresenter proxyPresenter(
     }
     final tag = source.tag;
     final item = tag is MediaItem ? tag : null;
+    if (entry.media.live) {
+      if (source is! UriAudioSource) {
+        throw const StationNotCastable('not a uri source');
+      }
+      final match = matchFormat(sink, entry.media.mime);
+      if (match.transcode) {
+        throw const StationNotCastable('renderer rejects the format');
+      }
+      final url = session.registerLiveUpstream(
+        await session.resolveStation(source.uri),
+        onIcyTitle: onIcyTitle == null
+            ? null
+            : (title) => onIcyTitle(entry, title),
+      );
+      return (
+        url: url,
+        didl: buildTrackDidl(
+          id: item?.id ?? '${entry.token}',
+          uri: url.toString(),
+          title: item?.title ?? '',
+          artist: item?.artist,
+          album: item?.album ?? '',
+          duration: null,
+          artUri: null,
+          format: match,
+          ranged: false,
+          plainProtocolInfo: plainProtocolInfo,
+        ),
+      );
+    }
     final url = switch (await session.registerQueueSource(source, tag: item)) {
       CastSourceRegistered(:final url) => url,
       CastSourceUnsupported(:final reason) => throw UnsupportedError(
