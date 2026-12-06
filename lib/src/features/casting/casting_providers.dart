@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/cast_wifi_lock_keep_alive.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
@@ -81,10 +82,9 @@ final castNoticesProvider = StreamProvider<CastNotice>(
   (ref) => ref.watch(castControllerProvider).notices,
 );
 
-/// The keep-alive hook of an open cast session; B4 overrides it with the
-/// Wi-Fi lock.
+/// The keep-alive hook of an open cast session: the Android Wi-Fi lock.
 final castSessionKeepAliveProvider = Provider<CastSessionKeepAlive>(
-  (ref) => const CastSessionKeepAlive(),
+  (ref) => CastWifiLockKeepAlive(),
 );
 
 /// The local address the OS routes to a renderer; tests override it.
@@ -101,6 +101,8 @@ final castMediaServerProvider = Provider<CastMediaServerHost>((ref) {
   final host = CastMediaServerHost(
     keepAlive: ref.watch(castSessionKeepAliveProvider),
     routeTo: ref.watch(castRouteResolverProvider),
+    // `.value` keeps the previous config while it reloads, unlike the scope.
+    isSignedIn: () => ref.read(serverConfigStateProvider).value != null,
   );
   // Null is also a config reload (AsyncLoading/AsyncError while signed in), so
   // it is ignored: sign-out closes explicitly, a switch is a new non-null scope.

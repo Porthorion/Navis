@@ -9,10 +9,19 @@ class CastSessionCancelled implements Exception {
   const new();
 }
 
-/// Where B4 attaches the Wi-Fi lock: called when a session opens and, exactly
-/// once for it, when it ends for any reason. The default does nothing.
+/// [CastMediaServerHost.open] was refused: no account is signed in.
+class CastSignedOut implements Exception {
+  const new();
+}
+
+/// Called when a session opens and, exactly once for it, when it ends for any
+/// reason (or the host gives up waiting for its close). The default does
+/// nothing; `CastWifiLockKeepAlive` holds the Android Wi-Fi lock.
 class CastSessionKeepAlive {
   const new();
+
+  /// Whether a Wi-Fi lock is currently held for the session.
+  bool get wifiLockHeld => false;
   void onSessionOpened() {}
   void onSessionClosed() {}
 }
@@ -24,12 +33,16 @@ class CastMediaServerHost {
   new({
     required this._keepAlive,
     required this._routeTo,
+    required this._isSignedIn,
+    this._closeTimeout = const Duration(seconds: 5),
     this._open = CastMediaServer.openSession,
   });
 
   final CastSessionKeepAlive _keepAlive;
   final Future<InternetAddress> Function(InternetAddress renderer, int port)
   _routeTo;
+  final bool Function() _isSignedIn;
+  final Duration _closeTimeout;
   final Future<CastMediaSession> Function({
     required InternetAddress renderer,
     required int rendererPort,
@@ -38,6 +51,9 @@ class CastMediaServerHost {
   _open;
 
   CastMediaSession? _session;
+  // Releases the keep-alive of [_session]; idempotent, so the close timeout and
+  // `ended` can both call it.
+  void Function()? _release;
   InternetAddress? _renderer;
   int _rendererPort = 0;
   // Bumped by every open and close: an open that finds it moved was overtaken.
@@ -49,14 +65,19 @@ class CastMediaServerHost {
   /// Whether the keep-alive hook is held (a session is open).
   bool get keepAliveHeld => _session != null;
 
+  /// Whether the keep-alive reports its Wi-Fi lock held.
+  bool get wifiLockHeld => _keepAlive.wifiLockHeld;
+
   /// Opens a session to [renderer], closing the previous one first. Throws
   /// [CastServerException], or [CastSessionCancelled] when [close] or
-  /// another open overtook this one while it was binding.
+  /// another open overtook this one while it was binding, or [CastSignedOut]
+  /// when no account is signed in.
   Future<CastMediaSession> open({
     required InternetAddress renderer,
     required int rendererPort,
     InternetAddress? advertiseHost,
   }) async {
+    if (!_isSignedIn()) throw const CastSignedOut();
     final generation = ++_generation;
     await _closeCurrent();
     // Overtaken while closing the old session: do not bind at all.
@@ -73,11 +94,22 @@ class CastMediaServerHost {
     _session = session;
     _renderer = renderer;
     _rendererPort = rendererPort;
+    var released = false;
+    void release() {
+      if (released) return;
+      released = true;
+      _keepAlive.onSessionClosed();
+    }
+
+    _release = release;
     _keepAlive.onSessionOpened();
     unawaited(
       session.ended.then((_) {
-        if (identical(_session, session)) _session = null;
-        _keepAlive.onSessionClosed();
+        if (identical(_session, session)) {
+          _session = null;
+          _release = null;
+        }
+        release();
       }),
     );
     return session;
@@ -89,7 +121,22 @@ class CastMediaServerHost {
     return _closeCurrent();
   }
 
-  Future<void> _closeCurrent() async => await _session?.close();
+  /// Waits at most [_closeTimeout] for the old session: past it the reference
+  /// is dropped and the keep-alive released, so the next open is not blocked.
+  Future<void> _closeCurrent() async {
+    final session = _session;
+    if (session == null) return;
+    final release = _release;
+    try {
+      await session.close().timeout(_closeTimeout);
+    } on TimeoutException {
+      if (identical(_session, session)) {
+        _session = null;
+        _release = null;
+      }
+      release?.call();
+    }
+  }
 
   /// The network changed: keep the session only while the route to the
   /// renderer still leaves through the address it listens on.
