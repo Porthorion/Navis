@@ -398,10 +398,7 @@ void main() {
         ManualDeviceResult.notARenderer,
         "That device can't play music from Navis.",
       ),
-      (
-        ManualDeviceResult.notLocal,
-        "This device isn't on your local network.",
-      ),
+      (ManualDeviceResult.notLocal, "This device isn't on your local network."),
     ]) {
       testWidgets('manual add shows the $result message', (tester) async {
         await pump(tester);
