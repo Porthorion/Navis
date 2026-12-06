@@ -44,11 +44,20 @@ class _Deck extends RemoteNavisPlayer {
   final volumes = <double>[];
   final speeds = <double>[];
   var abandoned = false;
+  var disposed = false;
+  var throwOnAbandon = false;
 
   @override
   void abandon() {
     abandoned = true;
+    if (throwOnAbandon) throw StateError('abandon failed');
     super.abandon();
+  }
+
+  @override
+  Future<void> dispose() {
+    disposed = true;
+    return super.dispose();
   }
 
   final replayGain = <String>[];
@@ -132,6 +141,7 @@ void main() {
     bool? desktop,
     int songSeconds = 180,
     NavisPlayer Function()? build,
+    NavisPlayer Function()? crossfadeBuild,
     ScrobbleService? scrobbles,
     bool Function(Uri)? radioAllowed,
   }) async {
@@ -160,6 +170,7 @@ void main() {
       deck: initial,
       scrobbleService: scrobbles,
       readRadioPlaybackAllowed: radioAllowed,
+      crossfadeDeckFactory: crossfadeBuild,
       deckFactory: useDeckParameter
           ? null
           : build ??
@@ -450,10 +461,12 @@ void main() {
 
     Future<void> makeLocal({
       bool crossfade = false,
+      NavisPlayer Function()? crossfadeBuild,
       ScrobbleService? scrobbles,
       bool Function(Uri)? radioAllowed,
     }) => make(
       crossfade: crossfade,
+      crossfadeBuild: crossfadeBuild,
       scrobbles: scrobbles,
       radioAllowed: radioAllowed,
       build: () {
@@ -774,9 +787,49 @@ void main() {
       await start();
       await expectLater(
         handler.switchOutput(() => _RefusingDeck(transport)),
-        throwsStateError,
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'refused'),
+        ),
       );
       expect(handler.debugActivePlayer.isRemote, isTrue);
+    });
+
+    test(
+      'a recovery that fails before the slot disposes the new deck',
+      () async {
+        await makeLocal();
+        await start();
+        await handler.switchOutput(remoteDeck);
+        final old = decks.single..throwOnAbandon = true;
+        addTearDown(() => old.throwOnAbandon = false);
+        final unused = _Deck(transport);
+        await expectLater(handler.switchOutput(() => unused), throwsStateError);
+        await pumpEventQueue(times: 30);
+        expect(unused.disposed, isTrue);
+        expect(handler.debugActivePlayer, same(old));
+      },
+    );
+
+    test('a recovery that fails after the slot keeps the new output', () async {
+      var crossfadeFails = false;
+      await makeLocal(
+        crossfade: true,
+        crossfadeBuild: () {
+          if (crossfadeFails) throw StateError('no crossfade deck');
+          return ControllableAudioPlayer();
+        },
+      );
+      await start();
+      await handler.switchOutput(remoteDeck);
+      crossfadeFails = true;
+      await expectLater(handler.switchOutput(null), throwsStateError);
+      expect(handler.debugActivePlayer.isRemote, isFalse);
+      // A later rebuild must follow the active (local) deck, not the old
+      // remote output.
+      crossfadeFails = false;
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer.isRemote, isFalse);
     });
 
     test('a switch resets the interrupted transport generation', () async {

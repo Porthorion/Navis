@@ -647,12 +647,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
         operation: 'output switch',
         reason: 'output switch',
       );
-      _outputFactory = remote;
     } finally {
-      // A rebuild that never reached the slot leaves the new deck unused.
+      // A rebuild that never reached the slot leaves the new deck unused; one
+      // that took it made the new output active even if it threw afterwards,
+      // so later rebuilds must follow it.
       final unused = _prebuiltDeck;
       _prebuiltDeck = null;
-      if (unused != null) unawaited(_disposeAbandonedPlayer(unused));
+      if (unused != null) {
+        unawaited(_disposeAbandonedPlayer(unused));
+      } else {
+        _outputFactory = remote;
+      }
     }
     // A newer command took the lane: its load lands on the new deck.
     token.checkCancelled();
