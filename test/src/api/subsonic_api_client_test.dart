@@ -1165,6 +1165,65 @@ void main() {
       expect(failures, 2);
     });
 
+    test('an empty apiKey falls back to token auth', () {
+      final client = createClient(
+        dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
+      );
+      final stream = client.streamUrl(id: 'song-1', apiKey: '');
+      final cover = client.getCoverArtUrl(id: 'cover-1', apiKey: '');
+      for (final uri in [stream, cover]) {
+        expect(uri.queryParameters, isNot(contains('apiKey')));
+        expect(uri.queryParameters, containsPair('u', isNotEmpty));
+      }
+    });
+
+    test('apiKey signs stream and cover urls with apiKey only', () {
+      final client = createClient(
+        dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
+      );
+      final stream = client.streamUrl(
+        id: 'song-1',
+        maxBitRate: 320,
+        apiKey: 'nds_k',
+      );
+      final cover = client.getCoverArtUrl(
+        id: 'cover-1',
+        size: 500,
+        apiKey: 'nds_k',
+      );
+      expect(stream.path, '/rest/stream.view');
+      expect(stream.queryParameters, {
+        'apiKey': 'nds_k',
+        'v': '1.16.1',
+        'c': subsonicClientName,
+        'f': 'json',
+        'id': 'song-1',
+        'maxBitRate': '320',
+      });
+      expect(cover.path, '/rest/getCoverArt.view');
+      expect(cover.queryParameters, {
+        'apiKey': 'nds_k',
+        'v': '1.16.1',
+        'c': subsonicClientName,
+        'f': 'json',
+        'id': 'cover-1',
+        'size': '500',
+      });
+    });
+
+    test('without an apiKey the urls keep the token auth query', () {
+      final client = createClient(
+        dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
+      );
+      for (final uri in [
+        client.streamUrl(id: 's'),
+        client.getCoverArtUrl(id: 'c'),
+      ]) {
+        expect(uri.queryParameters.keys, containsAll(['u', 't', 's']));
+        expect(uri.queryParameters.containsKey('apiKey'), isFalse);
+      }
+    });
+
     test('builds media urls without fetching', () {
       final client = createClient(
         dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
