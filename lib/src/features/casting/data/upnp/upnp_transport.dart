@@ -382,6 +382,8 @@ class UpnpTransport implements RemoteTransport {
       // pause() stopped the station: start it afresh, no recovery spent. A
       // failed attempt leaves _playingDueSince for the not-PLAYING rule.
       _livePaused = false;
+      // A user resume is a fresh start: a later drop reloads, never a takeover.
+      _liveReloadAt = null;
       await _attempt();
       return;
     }
