@@ -1,0 +1,567 @@
+// ignore_for_file: type_annotate_public_apis, the scripted fakes are test-local.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
+import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
+
+final _tv = (
+  udn: 'uuid:tv',
+  name: 'TV',
+  location: Uri.parse('http://192.168.1.50:8080/desc.xml'),
+);
+
+class FakeSsdpIo implements SsdpIo {
+  var searches = 0;
+  var listens = 0;
+  @override
+  Future<List<FoundRenderer>> search(Duration timeout) async {
+    searches++;
+    return [_tv];
+  }
+
+  @override
+  Future<Stream<SsdpNotify>> listenNotify() async {
+    listens++;
+    return const Stream.empty();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeSession extends Fake implements CastMediaSession {
+  final endedC = Completer<CastMediaSessionEnd>();
+  final unregistered = <Uri>[];
+  final registered = <IndexedAudioSource>[];
+  var closes = 0;
+  var registerUrl = Uri.parse('http://192.168.1.2:9/s/tok/a.mp3');
+  @override
+  InternetAddress get address => InternetAddress.loopbackIPv4;
+  @override
+  Future<CastMediaSessionEnd> get ended => endedC.future;
+  @override
+  Future<void> close([
+    CastMediaSessionEnd reason = CastMediaSessionEnd.closed,
+  ]) async {
+    closes++;
+    if (!endedC.isCompleted) endedC.complete(reason);
+  }
+
+  @override
+  void unregister(Uri url) => unregistered.add(url);
+  @override
+  ({Uri url, Stream<CastGenaNotification> events}) registerGena() => (
+    url: Uri.parse('http://192.168.1.2:9/s/tok/gena/1'),
+    events: const Stream.empty(),
+  );
+  @override
+  Future<CastSourceRegistration> registerQueueSource(
+    IndexedAudioSource source, {
+    MediaItem? tag,
+  }) async {
+    registered.add(source);
+    return CastSourceRegistered(registerUrl);
+  }
+}
+
+class FakeRenderer implements RendererClient {
+  var hasVolumeControl = true;
+  @override
+  Uri? get eventSubUrl => Uri.parse('http://192.168.1.50:8080/event');
+  @override
+  Future<List<ProtocolInfo>> sinkProtocols() async => const [];
+  @override
+  Future<List<String>> actions() async => ['Play', 'Seek'];
+  @override
+  Future<double> volume() async => hasVolumeControl
+      ? 0.4
+      : throw const RendererException(
+          RendererErrorKind.notImplemented,
+          'GetVolume',
+        );
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class FakeTransport implements RemoteTransport {
+  final eventsC = StreamController<RemoteTransportEvent>.broadcast();
+  var stops = 0;
+  var disposed = false;
+  final volumes = <double>[];
+  @override
+  Stream<RemoteTransportEvent> get events => eventsC.stream;
+  @override
+  Future<void> stop() async => stops++;
+  @override
+  Future<void> dispose() async => disposed = true;
+  @override
+  Future<void> setVolume(double volume) async => volumes.add(volume);
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+typedef Switch = ({bool remote, Duration? position, bool? play});
+
+class Rig {
+  Rig({this.openError, this.directSwitchError}) {
+    host = CastMediaServerHost(
+      keepAlive: const CastSessionKeepAlive(),
+      routeTo: (_, _) async => InternetAddress.loopbackIPv4,
+      isSignedIn: () => true,
+      open: ({required renderer, required rendererPort, advertiseHost}) async {
+        opens++;
+        if (session.closes > 0) session = FakeSession();
+        if (openError != null) throw openError!;
+        return session;
+      },
+    );
+    discovery = UpnpDiscovery(
+      io: io,
+      connectivity: () async => [ConnectivityResult.wifi],
+      lock: MulticastLock(isAndroid: false),
+    );
+    controller = UpnpCastController(
+      discovery: discovery,
+      store: store,
+      host: host,
+      openRenderer: (location) async {
+        opened.add(location);
+        return renderer;
+      },
+      switchOutput: (remote, {position, play}) async {
+        switches.add((remote: remote != null, position: position, play: play));
+        if (remote != null) {
+          if (directSwitchError != null) throw directSwitchError!;
+          decks.add(remote());
+        }
+      },
+      mp3Url: (item) =>
+          Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
+      reacquireLocks: () => relocks++,
+      radioMode: () => radio.stream,
+      transportFactory:
+          ({
+            required client,
+            required present,
+            required unregister,
+            required gena,
+            required gapless,
+            required supportsSetNext,
+            required flags,
+            required persistSupportsSetNext,
+          }) {
+            factoryArgs = (
+              gapless: gapless,
+              supportsSetNext: supportsSetNext,
+              flags: flags,
+              persist: persistSupportsSetNext,
+              gena: gena,
+            );
+            return transport;
+          },
+    );
+    controller.notices.listen(notices.add);
+    controller.sessionChanges.listen((s) => statuses.add(s.status));
+  }
+
+  final Object? openError;
+  final Object? directSwitchError;
+  final io = FakeSsdpIo();
+  var session = FakeSession();
+  final renderer = FakeRenderer();
+  final transport = FakeTransport();
+  final store = FakeCastController();
+  final radio = StreamController<bool>.broadcast();
+  final switches = <Switch>[];
+  final decks = <NavisPlayer>[];
+  final opened = <Uri>[];
+  final notices = <CastNotice>[];
+  final statuses = <CastStatus>[];
+  var opens = 0;
+  var relocks = 0;
+  ({
+    bool gapless,
+    bool? supportsSetNext,
+    Set<String> flags,
+    FutureOr<void> Function({required bool supported}) persist,
+    GenaSubscriber? gena,
+  })?
+  factoryArgs;
+  late final CastMediaServerHost host;
+  late final UpnpDiscovery discovery;
+  late final UpnpCastController controller;
+
+  Future<void> connect() async {
+    await controller.startDiscovery();
+    await controller.connect(_tv.udn);
+  }
+
+  Future<void> settle() => Future<void>.delayed(Duration.zero);
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Rig rig;
+  Future<Rig> make({Object? openError, Object? switchError}) async {
+    rig = Rig(openError: openError, directSwitchError: switchError);
+    addTearDown(rig.controller.dispose);
+    return rig;
+  }
+
+  test(
+    'connect hands the output to a remote deck and remembers the device',
+    () async {
+      final r = await make();
+      await r.connect();
+      expect(r.switches, hasLength(1));
+      expect(r.switches.single.remote, isTrue);
+      expect(r.decks.single.isRemote, isTrue);
+      final s = r.controller.session;
+      expect(s.status, CastStatus.casting);
+      expect(s.device?.id, _tv.udn);
+      expect(s.streamMode, CastStreamMode.proxy);
+      expect(s.volume, 0.4);
+      expect(
+        (s.capabilities.seek, s.capabilities.gapless, s.capabilities.volume),
+        (true, true, true),
+      );
+      expect(
+        (
+          s.capabilities.crossfade,
+          s.capabilities.replayGain,
+          s.capabilities.eq,
+        ),
+        (false, false, false),
+      );
+      expect(r.statuses, [CastStatus.connecting, CastStatus.casting]);
+      expect((await r.store.watchKnownDevices().first).single.name, 'TV');
+      expect(r.opened.single, _tv.location);
+    },
+  );
+
+  test('settings reach the transport and the probe result is stored', () async {
+    final r = await make();
+    await r.store.write(
+      const CastDeviceSettings(
+        deviceId: 'uuid:tv',
+        gapless: false,
+        enabledFlagIds: {'poll_only'},
+        supportsSetNext: true,
+      ),
+    );
+    await r.connect();
+    final a = r.factoryArgs!;
+    expect([a.gapless, a.supportsSetNext], [false, true]);
+    expect(a.flags, {'poll_only'});
+    expect(a.gena, isNull, reason: 'poll_only registers no callback');
+    await a.persist(supported: false);
+    expect((await r.store.read('uuid:tv')).supportsSetNext, isFalse);
+  });
+
+  test(
+    'a renderer without RenderingControl has no volume capability',
+    () async {
+      final r = await make();
+      r.renderer.hasVolumeControl = false;
+      await r.connect();
+      expect(r.controller.session.capabilities.volume, isFalse);
+    },
+  );
+
+  test('no_volume hides the volume capability', () async {
+    final r = await make();
+    await r.store.write(
+      const CastDeviceSettings(
+        deviceId: 'uuid:tv',
+        enabledFlagIds: {'no_volume'},
+      ),
+    );
+    await r.connect();
+    expect(r.controller.session.capabilities.volume, isFalse);
+  });
+
+  test('disconnect hands back paused at the deck position', () async {
+    final r = await make();
+    await r.connect();
+    await r.controller.disconnect();
+    expect(r.switches.last, (remote: false, position: null, play: false));
+    expect(r.transport.stops, 1);
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.statuses.contains(CastStatus.handingBack), isTrue);
+    await r.settle();
+    expect(r.transport.disposed, isTrue);
+    expect(r.session.closes, 1);
+    expect(r.notices, isEmpty);
+  });
+
+  test('a connect during a hand-back waits for it and then casts', () async {
+    final r = await make();
+    await r.connect();
+    final back = r.controller.disconnect();
+    await r.controller.connect(_tv.udn);
+    await back;
+    expect(r.controller.session.status, CastStatus.casting);
+    expect(r.statuses.last, CastStatus.casting);
+    expect(r.switches.map((s) => s.remote), [true, false, true]);
+  });
+
+  test('volume goes to the renderer only', () async {
+    final r = await make();
+    await r.connect();
+    await r.controller.setVolume(0.8);
+    await r.controller.stepVolume(-1);
+    expect(r.transport.volumes, [0.8, closeTo(0.75, 1e-9)]);
+    expect(r.controller.session.volume, closeTo(0.75, 1e-9));
+  });
+
+  test('two failures give two distinct notice instances', () async {
+    final r = await make(switchError: StateError('boom'));
+    await r.connect();
+    await r.controller.connect(_tv.udn);
+    expect(r.notices, hasLength(2));
+    expect(r.notices, everyElement(isA<HandedBackAfterFailure>()));
+    expect(identical(r.notices[0], r.notices[1]), isFalse);
+    expect(r.controller.session.status, CastStatus.idle);
+  });
+
+  test('sessionLost hands back and tells the user', () async {
+    final r = await make();
+    await r.connect();
+    await r.session.close(CastMediaSessionEnd.sessionLost);
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices.single, isA<HandedBackAfterFailure>());
+    expect(r.switches.last.remote, isFalse);
+    expect(r.transport.stops, 1);
+  });
+
+  test(
+    'a failed transport hands back with a notice, a takeover silently',
+    () async {
+      final r = await make();
+      await r.connect();
+      r.transport.eventsC.add(const RemoteFailed());
+      await r.settle();
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect((r.notices.single as HandedBackAfterFailure).deviceName, 'TV');
+
+      final q = await make();
+      await q.connect();
+      q.transport.eventsC.add(const RemoteExternalTakeover());
+      await q.settle();
+      await q.settle();
+      expect(q.controller.session.status, CastStatus.idle);
+      expect(q.notices, isEmpty);
+      // One renderer-side hiccup (position events) never hands back.
+      final w = await make();
+      await w.connect();
+      w.transport.eventsC.add(const RemotePositionChanged(Duration.zero));
+      await w.settle();
+      expect(w.controller.session.status, CastStatus.casting);
+    },
+  );
+
+  test(
+    'a refused server (public renderer) is an ordinary connect failure',
+    () async {
+      final r = await make(
+        openError: const CastServerException(CastServerFailure.publicRenderer),
+      );
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices.single, isA<HandedBackAfterFailure>());
+      expect(r.statuses, [
+        CastStatus.connecting,
+        CastStatus.handingBack,
+        CastStatus.idle,
+      ]);
+      expect(r.decks, isEmpty);
+    },
+  );
+
+  test(
+    'radio playing at connect: switchOutput throws, connect fails',
+    () async {
+      final r = await make(switchError: StateError('radio'));
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, hasLength(1));
+      expect(r.switches.last.remote, isFalse, reason: 'back to local');
+      expect(r.transport.stops, 1);
+    },
+  );
+
+  test(
+    'radio started while casting ends the cast; the station plays locally',
+    () async {
+      final r = await make();
+      await r.connect();
+      r.radio.add(true);
+      await r.settle();
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, isEmpty);
+      expect(r.switches.last, (remote: false, position: null, play: null));
+      expect(r.transport.stops, 1);
+    },
+  );
+
+  test(
+    'a reload failure in switchOutput switches back and hands back',
+    () async {
+      final r = await make(switchError: const FormatException('reload'));
+      await r.connect();
+      expect(r.switches.map((s) => s.remote), [true, false]);
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices.single, isA<HandedBackAfterFailure>());
+      expect(r.transport.disposed || r.transport.stops == 1, isTrue);
+    },
+  );
+
+  test('startDiscovery twice gives one device list and one listener', () async {
+    final r = await make();
+    await r.controller.startDiscovery();
+    await r.controller.startDiscovery();
+    expect(r.controller.discovery.devices.map((d) => d.id), ['uuid:tv']);
+    expect(r.io.listens, 1);
+    await r.controller.stopDiscovery();
+  });
+
+  test('no I/O before startDiscovery or connect', () async {
+    final r = await make();
+    await r.settle();
+    expect(
+      [r.io.searches, r.io.listens, r.opens, r.switches.length],
+      [0, 0, 0, 0],
+    );
+    expect(r.opened, isEmpty);
+  });
+
+  test('the wake lock is re-acquired every 5 minutes while casting', () {
+    fakeAsync((async) {
+      final r = Rig();
+      unawaited(r.connect());
+      async.elapse(const Duration(seconds: 1));
+      expect(r.controller.session.status, CastStatus.casting);
+      final before = r.relocks;
+      async.elapse(const Duration(minutes: 11));
+      expect(r.relocks - before, 2);
+      unawaited(r.controller.disconnect());
+      async.elapse(const Duration(seconds: 5));
+      final after = r.relocks;
+      async.elapse(const Duration(minutes: 11));
+      expect(r.relocks, after);
+      r.controller.dispose();
+    });
+  });
+
+  test('discovery stops when the activity detaches and restarts on resume', () {
+    fakeAsync((async) {
+      final r = Rig();
+      unawaited(r.controller.startDiscovery());
+      async.elapse(const Duration(seconds: 1));
+      expect(r.io.searches, 1);
+      r.controller.onLifecycle(AppLifecycleState.detached);
+      async.elapse(const Duration(minutes: 1));
+      expect(r.io.searches, 1, reason: 'no scans while detached');
+      r.controller.onLifecycle(AppLifecycleState.resumed);
+      async.elapse(const Duration(seconds: 1));
+      expect(r.io.searches, 2);
+      // A picker that already closed is not restarted.
+      unawaited(r.controller.stopDiscovery());
+      r.controller.onLifecycle(AppLifecycleState.detached);
+      r.controller.onLifecycle(AppLifecycleState.resumed);
+      async.elapse(const Duration(minutes: 1));
+      expect(r.io.searches, 2);
+      r.controller.dispose();
+    });
+  });
+
+  group('source bridge (mp3 fallback)', () {
+    final flac = AudioSource.uri(
+      Uri.parse('https://srv/rest/stream.view?id=s1'),
+      tag: MediaItem(id: 's1', title: 'T', extras: {'resolvedFormat': 'flac'}),
+    );
+    UpnpSourceBridge bridge(FakeSession s, {bool always = false}) =>
+        UpnpSourceBridge(
+          session: s,
+          sink: const [],
+          alwaysTranscodeMp3: always,
+          plainProtocolInfo: false,
+          mp3Url: (item) =>
+              Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
+        );
+
+    test('a format the sink lacks is served as non-ranged MP3', () async {
+      final s = FakeSession();
+      final b = bridge(s);
+      final media = b.map(flac);
+      expect((media.mime, media.ranged), ('audio/mpeg', false));
+      final out = await b.present(
+        RemoteEntry(token: 1, source: flac, media: media),
+      );
+      final registered = s.registered.single as UriAudioSource;
+      expect(registered.uri.queryParameters['format'], 'mp3');
+      expect((registered.tag as MediaItem).extras?['resolvedFormat'], 'mp3');
+      expect(out.url, s.registerUrl);
+    });
+
+    test('always_transcode_mp3 transcodes even a matching format', () {
+      final s = FakeSession();
+      final mp3 = AudioSource.uri(
+        Uri.parse('https://srv/rest/stream.view?id=s2'),
+        tag: MediaItem(
+          id: 's2',
+          title: 'T',
+          extras: {'resolvedFormat': 'flac'},
+        ),
+      );
+      expect(bridge(s, always: true).map(mp3).ranged, isFalse);
+    });
+  });
+
+  group('providers', () {
+    test('flag off uses the fake controller', () {
+      final c = ProviderContainer(
+        overrides: [castingEnabledProvider.overrideWithValue(false)],
+      );
+      addTearDown(c.dispose);
+      expect(c.read(castControllerProvider), isA<FakeCastController>());
+    });
+
+    test('flag on builds the real controller without doing I/O', () {
+      final c = ProviderContainer(
+        overrides: [
+          castingEnabledProvider.overrideWithValue(true),
+          castDeviceSettingsStoreProvider.overrideWithValue(
+            FakeCastController(),
+          ),
+        ],
+      );
+      addTearDown(c.dispose);
+      final controller = c.read(castControllerProvider);
+      expect(controller, isA<UpnpCastController>());
+      expect(controller.session.status, CastStatus.idle);
+    });
+  });
+}

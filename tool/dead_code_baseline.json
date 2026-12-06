@@ -14,12 +14,6 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/cast_media_server.dart",
-      "name": "CastMediaSession.registerGena",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/casting/data/fake_cast_controller.dart",
       "name": "FakeCastController.forceSession",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
@@ -35,54 +29,6 @@
       "path": "lib/src/features/casting/data/fake_cast_controller.dart",
       "name": "FakeCastController.setBlock",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient.sinkProtocols",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/ssdp_io.dart",
-      "name": "DartSsdpIo",
-      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
-      "name": "UpnpDiscovery",
-      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
-      "name": "UpnpDiscovery.addManual",
-      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
-      "name": "UpnpDiscovery.locationOf",
-      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
-      "name": "UpnpTransport",
-      "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
-      "name": "proxyPresenter",
-      "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
-      "name": "proxyRemoteSourceMapper",
-      "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
     },
     {
       "kind": "declaration",
@@ -113,12 +59,6 @@
       "path": "lib/src/features/library/domain/sync_run_contract.dart",
       "name": "SyncSafeReason.providerUnsupported",
       "reason": "deliberate: enum index retained for decoding historical sync diagnostics rows in library_sync_dao.dart"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/player/data/navis_audio_handler.dart",
-      "name": "NavisAudioHandler.switchOutput",
-      "reason": "deliberate: casting output switch (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
     },
     {
       "kind": "dependency",

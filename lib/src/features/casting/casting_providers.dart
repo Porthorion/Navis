@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
@@ -9,8 +11,13 @@ import 'package:navis/src/features/casting/data/cast_wifi_lock_keep_alive.dart';
 import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
+import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/constants.dart';
 
@@ -27,9 +34,54 @@ final _fakeCastProvider = Provider<FakeCastController>((ref) {
   return fake;
 });
 
-final castControllerProvider = Provider<CastController>(
-  (ref) => ref.watch(_fakeCastProvider),
-);
+/// The real UPnP controller when casting is enabled, else the fake (no
+/// sockets with the feature off). Building it does no I/O: discovery and the
+/// renderer are first touched by `startDiscovery`/`connect`.
+final castControllerProvider = Provider<CastController>((ref) {
+  if (!ref.watch(castingEnabledProvider)) return ref.watch(_fakeCastProvider);
+  final io = DartSsdpIo();
+  final controller = UpnpCastController(
+    discovery: UpnpDiscovery(
+      io: io,
+      connectivity: () => Connectivity().checkConnectivity(),
+      lock: MulticastLock(),
+    ),
+    store: ref.watch(castDeviceSettingsStoreProvider),
+    host: ref.watch(castMediaServerProvider),
+    openRenderer: (location) async {
+      final device = await io.fetchMediaRenderer(location);
+      if (device == null) throw StateError('Not a media renderer: $location');
+      return RendererClient(device);
+    },
+    switchOutput: (remote, {position, play}) {
+      final handler = ref.read(audioHandlerProvider);
+      if (handler is! OutputSwitchingHandler) {
+        throw StateError('The player is not ready');
+      }
+      return (handler as OutputSwitchingHandler).switchOutput(
+        remote,
+        position: position,
+        play: play,
+      );
+    },
+    mp3Url: (item) =>
+        ref.read(subsonicApiProvider)?.streamUrl(id: item.id, format: 'mp3'),
+    reacquireLocks: () =>
+        ref.read(castSessionKeepAliveProvider).onSessionOpened(),
+    radioMode: () =>
+        ref
+            .read(audioHandlerProvider)
+            ?.snapshotStream
+            .map((snapshot) => snapshot.isRadioMode) ??
+        const Stream<bool>.empty(),
+  );
+  final lifecycle = AppLifecycleListener(onStateChange: controller.onLifecycle);
+  ref.onDispose(() {
+    lifecycle.dispose();
+    controller.dispose();
+  });
+  return controller;
+});
 
 /// The `cast_devices` table when casting is enabled, else the fake (no
 /// database access with the feature off).
