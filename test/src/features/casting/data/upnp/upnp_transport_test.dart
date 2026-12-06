@@ -50,6 +50,15 @@ class ScriptedRenderer implements RendererClient {
   /// Runs on every Stop call (to script events around a recovery).
   void Function()? onStop;
 
+  /// A call's answer takes this long (fake time).
+  final delays = <String, Duration>{};
+
+  /// A call does not answer until its gate completes.
+  final gates = <String, Completer<void>>{};
+
+  /// GetPositionInfo answers NOT_IMPLEMENTED RelTime: no position.
+  var nullPosition = false;
+
   @override
   Duration get timeout => const Duration(seconds: 3);
   @override
@@ -58,6 +67,8 @@ class ScriptedRenderer implements RendererClient {
   Future<void> _act(String name, [String? detail]) async {
     calls.add(detail == null ? name : '$name:$detail');
     (callTimes[name] ??= []).add(clock());
+    if (delays[name] case final wait?) await Future<void>.delayed(wait);
+    if (gates[name] case final gate?) await gate.future;
     final queued = faults[name];
     if (queued != null && queued.isNotEmpty) throw queued.removeAt(0);
   }
@@ -117,7 +128,11 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<RendererPosition> positionInfo() async {
     await _act('positionInfo');
-    return (position: position, duration: duration, trackUri: trackUri);
+    return (
+      position: nullPosition ? null : position,
+      duration: duration,
+      trackUri: trackUri,
+    );
   }
 
   @override
@@ -177,6 +192,12 @@ class Rig {
     t = UpnpTransport(
       client: r,
       present: (entry) async {
+        if (presentDelay > Duration.zero) {
+          await Future<void>.delayed(presentDelay);
+        }
+        if (failTokens.contains(entry.token)) {
+          throw UnsupportedError('cannot serve ${entry.token}');
+        }
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
         return (url: url, didl: 'didl${entry.token}');
@@ -199,6 +220,8 @@ class Rig {
   final events = <RemoteTransportEvent>[];
   final persisted = <bool>[];
   final unregistered = <Uri>[];
+  final failTokens = <int>{};
+  var presentDelay = Duration.zero;
   final presented = <int, List<String>>{};
   late final UpnpTransport t;
   var _seq = 0;
@@ -767,6 +790,194 @@ void main() {
       unawaited(rig.t.setVolume(0.5));
       rig.pump();
       expect(rig.r.calls, contains('setVolume:0.5'));
+    });
+  });
+
+  group('review fixes (B6b round 1)', () {
+    /// The renderer ignored the queued next at the end of track 1 and the
+    /// poll that sees it is held on the lane; [during] queues work behind it.
+    void heldEndIgnore(Rig rig, void Function() during) {
+      rig.load(1);
+      rig.seconds(4);
+      rig.r.position = const Duration(seconds: 178);
+      rig.seconds(1);
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      rig.r.gates['transportInfo'] = Completer<void>();
+      rig.seconds(2);
+      during();
+      rig.r.gates.remove('transportInfo')!.complete();
+      rig.seconds(2);
+    }
+
+    rigTest('T1: a manual advance queued before a load never runs', (rig) {
+      heldEndIgnore(rig, () {
+        rig.r.state = TransportState.stopped;
+        unawaited(rig.t.load(rig.entry(3), rig.entry(4)));
+        rig.pump();
+      });
+      final after = rig.cmds.skip(rig.cmds.indexOf('setUri:${rig.u(3)}') + 1);
+      expect(after.where((c) => c.startsWith('setUri')), isEmpty);
+      expect(rig.cmds.where((c) => c == 'setUri:${rig.u(2)}'), isEmpty);
+    }, gapless: false);
+
+    rigTest('T1: a manual advance queued before stop() never runs', (rig) {
+      heldEndIgnore(rig, () {
+        unawaited(rig.t.stop());
+        rig.pump();
+      });
+      expect(rig.cmds.where((c) => c == 'setUri:${rig.u(2)}'), isEmpty);
+    }, gapless: false);
+
+    rigTest('T2: a SetNext queued before a load waits for PLAYING', (rig) {
+      rig.r.playingAfter = const Duration(seconds: 2);
+      rig.load(1);
+      rig.seconds(1);
+      rig.r.gates['transportInfo'] = Completer<void>();
+      rig.seconds(3);
+      unawaited(rig.t.load(rig.entry(3), rig.entry(4)));
+      rig.pump();
+      rig.r.gates.remove('transportInfo')!.complete();
+      rig.pump();
+      expect(rig.count('setNext'), 0);
+      expect(rig.persisted, isEmpty);
+    });
+
+    rigTest('T10: a recovery queued before a load never runs', (rig) {
+      rig.r.stalled = true;
+      rig.load(1, next: null);
+      rig.seconds(13);
+      rig.r.gates['transportInfo'] = Completer<void>();
+      rig.seconds(4);
+      unawaited(rig.t.load(rig.entry(3), null));
+      rig.pump();
+      rig.r.gates.remove('transportInfo')!.complete();
+      rig.pump();
+      expect(rig.count('stop'), 0);
+      expect(rig.count('setUri'), 2);
+    });
+
+    rigTest('T3: an unsupported source fails the load and rethrows', (rig) {
+      rig.failTokens.add(1);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect(error, isA<UnsupportedError>());
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest('T3: a next that cannot be held clears the queued next', (rig) {
+      rig.load(1);
+      rig.seconds(4);
+      rig.failTokens.add(3);
+      Object? error;
+      unawaited(
+        rig.t.setNext(rig.entry(3)).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(3);
+      expect(error, isA<UnsupportedError>());
+      expect(rig.cmds.last, 'setNext:');
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>(), isEmpty);
+      expect(rig.count('setUri'), 1);
+    });
+
+    rigTest('T4: a late-race end-ignore keeps SetNext on for the session', (
+      rig,
+    ) {
+      rig.load(1, next: null);
+      rig.r.position = const Duration(seconds: 176);
+      rig.seconds(1);
+      unawaited(rig.t.setNext(rig.entry(2)));
+      rig.seconds(2);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      unawaited(rig.t.setNext(rig.entry(3)));
+      rig.seconds(4);
+      expect(rig.count('setNext'), 2);
+      expect(rig.persisted, isEmpty);
+    });
+
+    rigTest('T5: a load disposed mid-SetURI makes no further call', (rig) {
+      rig.r.delays['setUri'] = const Duration(seconds: 2);
+      rig.load(1, next: null);
+      rig.seconds(1);
+      unawaited(rig.t.dispose());
+      rig.seconds(6);
+      expect(rig.cmds, ['setUri:${rig.u(1)}']);
+    });
+
+    rigTest('T5: a load disposed mid-registration starts no GENA', (rig) {
+      rig.presentDelay = const Duration(seconds: 2);
+      rig.load(1, next: null);
+      rig.seconds(1);
+      unawaited(rig.t.dispose());
+      rig.seconds(6);
+      expect(rig.cmds, isEmpty);
+      expect(rig.gena.starts, 0);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
+    }, withGena: true);
+
+    rigTest('T6: a recovery forgets the confirmed next', (rig) {
+      rig.load(1);
+      rig.seconds(4);
+      rig.r.stalled = true;
+      rig.r.faults['mediaInfo'] = [
+        _fault('GetMediaInfo', RendererErrorKind.timeout),
+      ];
+      rig.seconds(19);
+      expect(rig.count('stop'), 1);
+      rig.r.stalled = false;
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.persisted, isEmpty);
+    });
+
+    rigTest('T7: TRANSITIONING without a position still stalls', (rig) {
+      rig.r.nullPosition = true;
+      rig.r.playResults.add(TransportState.transitioning);
+      rig.load(1, next: null);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(3);
+      expect(rig.count('stop'), 1);
+    });
+
+    rigTest('T7: PLAYING without a position is never a stall', (rig) {
+      rig.r.nullPosition = true;
+      rig.load(1, next: null);
+      rig.seconds(40);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('T8: a renderer that sits STOPPED recovers twice, then fails', (
+      rig,
+    ) {
+      rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
+      rig.load(1, next: null);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(40);
+      expect(rig.count('stop'), 2);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    rigTest('T8: a paused renderer is not waiting for PLAYING', (rig) {
+      rig.load(1, next: null, play: false);
+      rig.seconds(40);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
     });
   });
 

@@ -23,6 +23,7 @@ const _idlePoll = Duration(seconds: 5);
 const _readbackDelay = Duration(seconds: 1);
 const _stallAfterLoad = Duration(seconds: 15);
 const _stall = Duration(seconds: 10);
+const _noPlayingAfter = Duration(seconds: 15);
 const _playingWait = Duration(seconds: 5);
 const _recoveryForgiven = Duration(seconds: 30);
 const _confirmedEarly = Duration(seconds: 10);
@@ -131,6 +132,15 @@ class UpnpTransport implements RemoteTransport {
   var _setNextOk = true;
   var _persisted = false;
   var _playingSeen = false;
+
+  /// Bumped by every `AdvanceReducer.load`; a queued lane item that captured
+  /// an older value was overtaken by a load and does nothing.
+  // ponytail: own counter, the reducer's epoch also moves on `setNext`, which
+  // must not cancel a manual advance.
+  var _loads = 0;
+
+  /// When the renderer was last told to play and has not been seen PLAYING.
+  Duration? _playingDueSince;
   var _nextDirty = false;
   var _pollQueued = false;
   var _recovering = false;
@@ -223,8 +233,14 @@ class UpnpTransport implements RemoteTransport {
 
   // ---- registration -------------------------------------------------------
 
-  Future<_Held> _hold(RemoteEntry entry) async {
+  /// Null when the transport was disposed while the entry was registering
+  /// (the registration is undone).
+  Future<_Held?> _hold(RemoteEntry entry) async {
     final presented = await _present(entry);
+    if (_disposed) {
+      _unregister(presented.url);
+      return null;
+    }
     final held = _Held(
       RemoteEntry(
         token: entry.token,
@@ -263,12 +279,14 @@ class UpnpTransport implements RemoteTransport {
     _failed = false;
     try {
       final cur = await _hold(current);
-      final nxt = next == null ? null : await _hold(next);
+      final nxt = next == null || cur == null ? null : await _hold(next);
+      if (cur == null || (next != null && nxt == null)) return;
       _cur = cur;
       _nxt = nxt;
       _prune();
       final start = current.media.ranged ? position : Duration.zero;
       _reducer.load(cur.entry, nxt?.entry, position: start, play: play);
+      _loads++;
       _active = true;
       _readbackTimer?.cancel();
       _pushedUri = null;
@@ -280,14 +298,18 @@ class UpnpTransport implements RemoteTransport {
       _confirmedRemaining = Duration.zero;
       _startGena();
       if (flags.contains('stop_before_load')) await _quiet(_client.stop());
+      if (_disposed) return;
       await _c(_client.setUri(cur.url.toString(), cur.didl));
+      if (_disposed) return;
       if (start > Duration.zero) {
         // Seeking needs a playing renderer: Play, wait, Seek, then Pause.
         await _c(_client.play());
+        if (_disposed) return;
         if (await _waitPlaying()) {
           _playingSeen = true;
           _reducer.seek(start, now: _now());
           await _seek(start);
+          if (_disposed) return;
         }
         if (!play) await _quiet(_client.pause());
       } else if (play) {
@@ -295,8 +317,9 @@ class UpnpTransport implements RemoteTransport {
       }
       _resetWatchdog();
       _lastLiveAt = _now();
+      _playingDueSince = play && !_playingSeen ? _now() : null;
       _schedulePoll();
-    } on Exception {
+    } on Object {
       _fail();
       rethrow;
     }
@@ -304,7 +327,19 @@ class UpnpTransport implements RemoteTransport {
 
   @override
   Future<void> setNext(RemoteEntry? next) => _serial(() async {
-    final held = next == null ? null : await _hold(next);
+    _Held? held;
+    try {
+      held = next == null ? null : await _hold(next);
+      if (next != null && held == null) return;
+    } on Object {
+      // Never leave a stale next queued behind a source we cannot serve.
+      _queueNext(null);
+      rethrow;
+    }
+    _queueNext(held);
+  });
+
+  void _queueNext(_Held? held) {
     _nxt = held;
     _reducer.setNext(held?.entry);
     _confirmedRemaining = Duration.zero;
@@ -312,12 +347,13 @@ class UpnpTransport implements RemoteTransport {
     _nextDirty = held != null || _pushedUri != null;
     _prune();
     _maybePushNext();
-  });
+  }
 
   @override
   Future<void> play() => _serial(() async {
     _reducer.play();
     _resetWatchdog();
+    _playingDueSince = _now();
     if (!_active && _cur != null && !_failed) {
       _active = true;
       _schedulePoll();
@@ -326,7 +362,10 @@ class UpnpTransport implements RemoteTransport {
   });
 
   @override
-  Future<void> pause() => _serial(() => _quiet(_client.pause()));
+  Future<void> pause() => _serial(() {
+    _playingDueSince = null;
+    return _quiet(_client.pause());
+  });
 
   @override
   Future<void> seek(Duration position) => _serial(() async {
@@ -338,6 +377,7 @@ class UpnpTransport implements RemoteTransport {
   @override
   Future<void> stop() => _serial(() async {
     _reducer.stop();
+    _playingDueSince = null;
     _stopActivity();
     await _quiet(_client.stop());
   });
@@ -458,18 +498,21 @@ class UpnpTransport implements RemoteTransport {
   void _manualAdvance() {
     final next = _nxt;
     if (next == null) return;
+    // Only an end-ignore after a readback confirmed the next well before the
+    // end proves the renderer cannot do SetNext; a late race says nothing.
     if (_confirmedRemaining >= _confirmedEarly) {
       _disableSetNext(persist: true);
-    } else {
-      _setNextOk = false;
     }
     _playingSeen = false;
     _startNewTrack(next);
     _reducer.load(next.entry, null);
+    final loads = ++_loads;
     _bg(() async {
+      if (loads != _loads || !_active) return;
       try {
         await _c(_client.setUri(next.url.toString(), next.didl));
         await _c(_client.play());
+        _playingDueSince = _now();
       } on RendererException {
         _fail();
       }
@@ -496,10 +539,17 @@ class UpnpTransport implements RemoteTransport {
   void _maybePushNext() {
     if (!_nextDirty || !_active || !_playingSeen) return;
     _nextDirty = false;
-    if (_canSetNext) _bg(_pushNext);
+    if (!_canSetNext) return;
+    final epoch = _reducer.epoch;
+    _bg(() => _pushNext(epoch));
   }
 
-  Future<void> _pushNext() async {
+  Future<void> _pushNext(int epoch) async {
+    // Lane items queued before a load or another setNext run after it: only
+    // the current state may push.
+    if (!_active || !_playingSeen || !_canSetNext || epoch != _reducer.epoch) {
+      return;
+    }
     final next = _nxt;
     if (next == null && _pushedUri == null) return;
     try {
@@ -518,7 +568,6 @@ class UpnpTransport implements RemoteTransport {
     }
     _pushedUri = next?.url;
     if (next == null) return;
-    final epoch = _reducer.epoch;
     _readbackTimer?.cancel();
     _readbackTimer = timer(_readbackDelay, () => _bg(() => _readback(epoch)));
   }
@@ -615,6 +664,7 @@ class UpnpTransport implements RemoteTransport {
         ),
       );
       if (!_active) return;
+      if (state == TransportState.playing) _playingDueSince = null;
       _watch(now, state, position.position);
       if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
         _playingSeen = true;
@@ -640,11 +690,21 @@ class UpnpTransport implements RemoteTransport {
   }
 
   /// PLAYING/TRANSITIONING with no position change for 10 s (15 s until the
-  /// position has moved once after a load or advance) is a stall.
-  void _watch(Duration now, TransportState? state, Duration? position) {
+  /// position has moved once after a load or advance) is a stall, and so is a
+  /// renderer that sits in any other state 15 s after we told it to play.
+  void _watch(Duration now, TransportState? state, Duration? reported) {
     final live =
         state == TransportState.playing ||
         state == TransportState.transitioning;
+    final due = _playingDueSince;
+    if (!live && due != null && now - due >= _noPlayingAfter) {
+      return _startRecovery();
+    }
+    // No RelTime while TRANSITIONING counts as not moving; while PLAYING it
+    // proves nothing.
+    final position =
+        reported ??
+        (state == TransportState.transitioning ? Duration.zero : null);
     if (!live || position == null) return _resetWatchdog();
     if (!_wdBaseline) {
       _wdBaseline = true;
@@ -661,13 +721,17 @@ class UpnpTransport implements RemoteTransport {
       }
       return;
     }
-    if (_recovering || now - _changedAt < (_moved ? _stall : _stallAfterLoad)) {
-      return;
-    }
+    if (now - _changedAt < (_moved ? _stall : _stallAfterLoad)) return;
+    _startRecovery();
+  }
+
+  void _startRecovery() {
+    if (_recovering) return;
     _recovering = true;
+    final loads = _loads;
     _bg(() async {
       try {
-        await _recover();
+        await _recover(loads);
       } finally {
         _recovering = false;
       }
@@ -676,12 +740,15 @@ class UpnpTransport implements RemoteTransport {
 
   /// Stop, SetURI, Play, wait for PLAYING, Seek back; the third stall in a
   /// row is [RemoteFailed].
-  Future<void> _recover() async {
-    while (_active) {
+  Future<void> _recover(int queuedAt) async {
+    // A load queued before this ran owns the renderer now.
+    var loads = queuedAt;
+    while (_active && loads == _loads) {
       if (_recoveries >= _maxRecoveries) return _fail();
       _recoveries++;
       _lastRecoveryAt = _now();
       if (await _attempt()) return;
+      loads = _loads;
     }
   }
 
@@ -692,15 +759,19 @@ class UpnpTransport implements RemoteTransport {
     // SetURI wipes the renderer's NextURI: the reducer and the SetNext path
     // start over, and our own STOPPED is not a takeover.
     _reducer.load(cur.entry, _nxt?.entry, position: at);
+    _loads++;
     _readbackTimer?.cancel();
     _pushedUri = null;
     _playingSeen = false;
     _nextDirty = _nxt != null;
+    _confirmedRemaining = Duration.zero;
     try {
       await _quiet(_client.stop());
+      if (_disposed) return true;
       await _c(_client.setUri(cur.url.toString(), cur.didl));
+      if (_disposed) return true;
       await _c(_client.play());
-      if (!await _waitPlaying()) return false;
+      if (!await _waitPlaying()) return _disposed;
       _playingSeen = true;
       if (at > Duration.zero && cur.entry.media.ranged) {
         _reducer.seek(at, now: _now());
@@ -709,6 +780,7 @@ class UpnpTransport implements RemoteTransport {
     } on RendererException {
       return false;
     }
+    _playingDueSince = null;
     _resetWatchdog();
     _lastLiveAt = _now();
     _maybePushNext();
@@ -717,7 +789,7 @@ class UpnpTransport implements RemoteTransport {
 
   Future<bool> _waitPlaying() async {
     final end = _now() + _playingWait;
-    while (true) {
+    while (_active) {
       try {
         final info = await _c(_client.transportInfo());
         if (info.currentTransportState == TransportState.playing) return true;
@@ -727,12 +799,13 @@ class UpnpTransport implements RemoteTransport {
       if (_now() >= end || !_active) return false;
       await Future<void>.delayed(const Duration(milliseconds: 500));
     }
+    return false;
   }
 
   /// Seek, retried once (701 right after Play); still refused, play on from
   /// the start.
   Future<void> _seek(Duration position) async {
-    for (var attempt = 0; attempt < 2; attempt++) {
+    for (var attempt = 0; attempt < 2 && !_disposed; attempt++) {
       try {
         await _c(_client.seek(position));
         return;
