@@ -3463,7 +3463,7 @@
   "castVolumeSetOnDevice": "Volume is set on {device}",
   "@castVolumeSetOnDevice": {"placeholders": {"device": {"type": "String"}}},
   "castNotAvailableWhileCasting": "Not available while casting",
-  "castRadioUnavailable": "Radio can't be cast yet",
+  "castRadioUnavailable": "This station can't be cast",
   "castNoticeHandedBack": "Lost connection to {device}. Playback moved back to this device.",
   "@castNoticeHandedBack": {"placeholders": {"device": {"type": "String"}}},
   "castNoticeApiKeyRejected": "{server} no longer accepts the cast key.",

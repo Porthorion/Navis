@@ -1,6 +1,8 @@
 import 'dart:async';
 
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, debugDefaultTargetPlatformOverride;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -505,8 +507,8 @@ void main() {
   });
 
   group('CastButton on radio', () {
-    const radio = PlaybackSnapshot(
-      queueSongIds: <String>[],
+    PlaybackSnapshot radioAt(String url) => PlaybackSnapshot(
+      queueSongIds: const <String>[],
       currentSongId: null,
       currentIndex: null,
       playing: true,
@@ -519,23 +521,64 @@ void main() {
       radioStation: RadioStationMetadata(
         stationId: 'r',
         stationName: 'Radio',
-        streamUrl: 'https://example.com/r',
+        streamUrl: url,
       ),
     );
 
-    testWidgets('is disabled with a reason while idle', (tester) async {
+    Future<void> pumpRadio(WidgetTester tester, String url) async {
       final fake = FakeCastController();
       addTearDown(fake.dispose);
       final c = _container(
         fake,
-        extra: <Override>[playerStateProvider.overrideWithValue(radio)],
+        extra: <Override>[playerStateProvider.overrideWithValue(radioAt(url))],
       );
       await tester.pumpWidget(_app(c, const CastButton()));
-      expect(find.byTooltip("Radio can't be cast yet"), findsOneWidget);
-      expect(
-        tester.widget<IconButton>(find.byType(IconButton)).onPressed,
-        isNull,
+    }
+
+    VoidCallback? onPressed(WidgetTester tester) =>
+        tester.widget<IconButton>(find.byType(IconButton)).onPressed;
+
+    testWidgets('a castable station is enabled', (tester) async {
+      await pumpRadio(tester, 'https://example.com/r');
+      expect(find.byTooltip('Cast to Device'), findsOneWidget);
+      expect(onPressed(tester), isNotNull);
+    });
+
+    testWidgets('an HLS station is blocked with a reason', (tester) async {
+      await pumpRadio(tester, 'https://example.com/live.m3u8');
+      expect(find.byTooltip("This station can't be cast"), findsOneWidget);
+      expect(onPressed(tester), isNull);
+    });
+
+    testWidgets('iOS is blocked even for a castable station', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      // The framework checks foundation vars before tearDowns run.
+      try {
+        await pumpRadio(tester, 'https://example.com/r');
+        expect(find.byTooltip("This station can't be cast"), findsOneWidget);
+        expect(onPressed(tester), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
+    testWidgets('an HLS station stays usable while a session is active', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      fake.forceSession(_casting());
+      final c = _container(
+        fake,
+        extra: <Override>[
+          playerStateProvider.overrideWithValue(
+            radioAt('https://example.com/live.m3u8'),
+          ),
+        ],
       );
+      await tester.pumpWidget(_app(c, const CastButton()));
+      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      expect(onPressed(tester), isNotNull);
     });
 
     testWidgets('stays usable for a song', (tester) async {

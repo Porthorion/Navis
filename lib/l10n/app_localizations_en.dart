@@ -7505,7 +7505,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castNotAvailableWhileCasting => 'Not available while casting';
 
   @override
-  String get castRadioUnavailable => 'Radio can\'t be cast yet';
+  String get castRadioUnavailable => 'This station can\'t be cast';
 
   @override
   String castNoticeHandedBack(String device) {

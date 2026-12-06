@@ -279,8 +279,7 @@ class _DesktopMiniPlayerTightPlaybackState
     );
     final castEqOk = !ref.watch(castFeatureUnavailableProvider(CastFeature.eq));
     final castingEnabled = ref.watch(castingEnabledProvider);
-    final castBlockedByRadio =
-        playback.isRadioMode && !ref.watch(castActiveProvider);
+    final castBlockedByRadio = ref.watch(castRadioBlockedProvider);
     final title = (songTitle ?? '').trim().isEmpty
         ? l10n.miniPlayerUnknownTrack
         : songTitle!.trim();

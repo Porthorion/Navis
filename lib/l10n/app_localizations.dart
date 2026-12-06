@@ -12064,7 +12064,7 @@ abstract class AppLocalizations {
   /// No description provided for @castRadioUnavailable.
   ///
   /// In en, this message translates to:
-  /// **'Radio can\'t be cast yet'**
+  /// **'This station can\'t be cast'**
   String get castRadioUnavailable;
 
   /// No description provided for @castNoticeHandedBack.
