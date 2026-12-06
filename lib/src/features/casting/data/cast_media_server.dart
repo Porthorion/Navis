@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -114,6 +115,13 @@ class _Entry {
   final String mime;
   final _Fetch fetch;
 }
+
+/// One raw GENA `NOTIFY`: the `SID` and `SEQ` headers (`''` and `-1` when
+/// missing or unparseable) and the undecoded-as-XML body.
+typedef CastGenaNotification = ({String sid, int seq, String body});
+
+/// The largest `NOTIFY` body read; a bigger one is answered 413.
+const _genaMaxBody = 64 * 1024;
 
 class _RangeNotSatisfiable implements Exception {
   const new(this.length);
@@ -351,6 +359,8 @@ class CastMediaSession {
   final Duration _headerTimeout;
   final _random = Random.secure();
   final _entries = <String, _Entry>{};
+  final _gena = <String, StreamController<CastGenaNotification>>{};
+  var _genaInFlight = 0;
   final _detached = <Socket>{};
   final _headerTimers = <int, Timer>{};
   final _ended = Completer<CastMediaSessionEnd>();
@@ -480,6 +490,21 @@ class CastMediaSession {
     return _mint(entryKey);
   }
 
+  /// A callback URL the renderer's `NOTIFY` events go to, and their raw
+  /// stream (buffered until listened to; closed by [unregister] or [close]).
+  /// Only `NOTIFY` from the renderer on this exact path is read: at most 64
+  /// KiB, answered 200 empty, never parsed here and never gated on `SID`
+  /// (the subscriber filters). At most half the connection slots can be
+  /// busy with `NOTIFY` at once, so media requests are never starved.
+  ({Uri url, Stream<CastGenaNotification> events}) registerGena() {
+    if (_closed) throw StateError('Cast media session is closed');
+    _kindCounts.update('gena', (n) => n + 1, ifAbsent: () => 1);
+    final id = _randomId(16);
+    final controller = StreamController<CastGenaNotification>();
+    _gena[id] = controller;
+    return (url: _mint('gena/$id'), events: controller.stream);
+  }
+
   /// Serves [file] (opened per request, closed as soon as the response ends).
   Uri registerFile(File file, {required String format}) {
     final mime = audioMimeTypeFor(format);
@@ -603,7 +628,15 @@ class CastMediaSession {
   /// Stops serving [url]; in-flight responses finish.
   void unregister(Uri url) {
     final segments = url.pathSegments;
-    if (segments.length > 2 && segments[1] == _token) {
+    if (segments.length == 4 &&
+        segments[1] == _token &&
+        segments[2] == 'gena') {
+      final channel = _gena.remove(segments[3]);
+      if (channel != null) {
+        _revocations++;
+        unawaited(channel.close());
+      }
+    } else if (segments.length > 2 && segments[1] == _token) {
       if (_entries.remove(segments.skip(2).join('/')) != null) _revocations++;
     }
   }
@@ -615,6 +648,10 @@ class CastMediaSession {
   ]) => _closing ??= () async {
     _closed = true;
     _entries.clear();
+    for (final channel in _gena.values) {
+      unawaited(channel.close());
+    }
+    _gena.clear();
     for (final timer in _headerTimers.values) {
       timer.cancel();
     }
@@ -709,16 +746,31 @@ class CastMediaSession {
   }
 
   Future<void> _onRequest(HttpRequest request) async {
+    final info = request.connectionInfo;
+    final segments = request.uri.pathSegments;
+    final fromRenderer =
+        !_closed && info?.remoteAddress.address == _renderer.address;
+    final channel =
+        fromRenderer &&
+            request.method == 'NOTIFY' &&
+            segments.length == 4 &&
+            segments[0] == 'c' &&
+            segments[1] == _token &&
+            segments[2] == 'gena'
+        ? _gena[segments[3]]
+        : null;
+    if (channel != null) {
+      _requests++;
+      if (info != null) _headerTimers.remove(info.remotePort)?.cancel();
+      return await _onNotify(request, channel);
+    }
     // A reset client errors the request stream; nobody else listens to it.
     request.listen(null, onError: (Object _) {});
     _requests++;
     final response = request.response;
-    final info = request.connectionInfo;
     if (info != null) _headerTimers.remove(info.remotePort)?.cancel();
-    final segments = request.uri.pathSegments;
     final entry =
-        !_closed &&
-            info?.remoteAddress.address == _renderer.address &&
+        fromRenderer &&
             (request.method == 'GET' || request.method == 'HEAD') &&
             segments.length > 2 &&
             segments[0] == 'c' &&
@@ -773,6 +825,71 @@ class CastMediaSession {
       unsatisfiable = true; // a number too large for an int
     }
     await _serve(request, entry, range, suffix, unsatisfiable: unsatisfiable);
+  }
+
+  /// Reads one `NOTIFY` body (the whole read bounded by the header timeout,
+  /// at most [_genaMaxBody] bytes kept) and answers 200, 413 or 503.
+  Future<void> _onNotify(
+    HttpRequest request,
+    StreamController<CastGenaNotification> channel,
+  ) async {
+    final response = request.response..persistentConnection = false;
+    if (_genaInFlight >= max(1, _maxConnections ~/ 2)) {
+      // The sender may still owe a body: answer on the raw socket and drop
+      // it, so it holds no slot.
+      try {
+        final socket = await response.detachSocket(writeHeaders: false);
+        socket.write(
+          'HTTP/1.1 503 Service Unavailable\r\ncontent-length: 0\r\n'
+          'connection: close\r\n\r\n',
+        );
+        await socket.flush();
+        socket.destroy();
+      } on Object {
+        // The client left.
+      }
+      return;
+    }
+    _genaInFlight++;
+    try {
+      final bytes = BytesBuilder(copy: false);
+      var size = 0;
+      try {
+        await request
+            .forEach((chunk) {
+              size += chunk.length;
+              if (size <= _genaMaxBody) bytes.add(chunk);
+            })
+            .timeout(_headerTimeout);
+      } on TimeoutException {
+        // A stalled sender: drop the connection, no answer.
+        try {
+          (await response.detachSocket(writeHeaders: false)).destroy();
+        } on Object {
+          // Already gone.
+        }
+        return;
+      } on Object {
+        return; // a reset sender: the connection is gone
+      }
+      if (size > _genaMaxBody) {
+        response.statusCode = HttpStatus.requestEntityTooLarge;
+      } else if (!_closed && !channel.isClosed) {
+        channel.add((
+          sid: request.headers.value('sid') ?? '',
+          seq: int.tryParse(request.headers.value('seq') ?? '') ?? -1,
+          body: utf8.decode(bytes.takeBytes(), allowMalformed: true),
+        ));
+      }
+      response.contentLength = 0;
+      try {
+        await response.close();
+      } on Exception {
+        // The client left.
+      }
+    } finally {
+      _genaInFlight--;
+    }
   }
 
   /// The one writer: status line and whitelisted headers, then the body with
