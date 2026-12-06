@@ -104,12 +104,6 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/last_change.dart",
-      "name": "parseAvTransportNotify",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
       "name": "RendererClient",
       "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
@@ -148,6 +142,18 @@
       "kind": "declaration",
       "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
       "name": "RendererClient.transportInfo",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/cast_media_server.dart",
+      "name": "CastMediaSession.registerGena",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/gena_subscriber.dart",
+      "name": "GenaSubscriber",
       "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
     }
   ],
