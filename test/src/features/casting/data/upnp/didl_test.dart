@@ -178,4 +178,30 @@ void main() {
 
     expect(text, didl);
   });
+
+  test('live item: no duration, OP=00, audioBroadcast, art kept', () {
+    final didl = buildTrackDidl(
+      id: 'radio:1',
+      uri: 'http://192.168.1.2:8000/c/t/k.mp3',
+      title: 'Station',
+      artist: null,
+      album: '',
+      duration: null,
+      artUri: 'http://192.168.1.2:8000/a/abc',
+      format: _mp3,
+      ranged: false,
+    );
+    final doc = XmlDocument.parse(didl);
+    final res = doc.findAllElements('res').single;
+    expect(res.getAttribute('duration'), isNull);
+    expect(
+      res.getAttribute('protocolInfo'),
+      'http-get:*:audio/mpeg:DLNA.ORG_PN=MP3;DLNA.ORG_OP=00;'
+      'DLNA.ORG_FLAGS=01700000000000000000000000000000',
+    );
+    expect(didl, contains('<upnp:class>object.item.audioItem.audioBroadcast'));
+    expect(didl, isNot(contains('musicTrack')));
+    expect(didl, contains('<dc:title>Station</dc:title>'));
+    expect(didl, contains('albumArtURI'));
+  });
 }

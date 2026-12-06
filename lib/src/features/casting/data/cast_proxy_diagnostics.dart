@@ -46,6 +46,7 @@ Map<String, Object?> castProxyStatusJson(CastMediaServerHost host) {
     'notFound': stats.notFound,
     'bytes': stats.bytes,
     'upstreamRequests': stats.upstreamRequests,
+    'upstreamFailures': stats.upstreamFailures,
     'wrongPeerDrops': stats.wrongPeerDrops,
     'revocations': stats.revocations,
     'keepAlive': host.keepAliveHeld,

@@ -1,0 +1,192 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+
+typedef _Reply = ({int status, Map<String, String> headers, List<int> body});
+
+Future<_Reply> _get(Uri url, {Map<String, String> headers = const {}}) async {
+  final client = HttpClient()..autoUncompress = false;
+  try {
+    final request = await client.getUrl(url)
+      ..followRedirects = false;
+    headers.forEach(request.headers.set);
+    final response = await request.close();
+    final body = <int>[];
+    await response.forEach(body.addAll);
+    final seen = <String, String>{};
+    response.headers.forEach((n, v) => seen[n] = v.join(','));
+    return (status: response.statusCode, headers: seen, body: body);
+  } finally {
+    client.close(force: true);
+  }
+}
+
+List<int> _block(String text) {
+  final bytes = utf8.encode(text);
+  final len = (bytes.length + 15) ~/ 16;
+  return [len, ...bytes, ...List.filled(len * 16 - bytes.length, 0)];
+}
+
+void main() {
+  late CastMediaSession session;
+  late HttpServer origin;
+  final requests = <HttpRequest>[];
+  Future<void> Function(HttpRequest r)? handler;
+
+  final audio = List<int>.generate(48, (i) => 1 + i);
+  final wire = <int>[
+    ...audio.sublist(0, 16),
+    ..._block("StreamTitle='First';"),
+    ...audio.sublist(16, 32),
+    ..._block("StreamTitle='Second';"),
+    ...audio.sublist(32),
+  ];
+
+  Uri originUri([String path = '/live']) =>
+      Uri.parse('http://user:pass@127.0.0.1:${origin.port}$path?token=sekrit');
+
+  setUp(() async {
+    requests.clear();
+    handler = null;
+    final listener = await ServerSocket.bind('127.0.0.1', 0);
+    addTearDown(listener.close);
+    session = await CastMediaServer.openSession(
+      renderer: InternetAddress.loopbackIPv4,
+      rendererPort: listener.port,
+    );
+    addTearDown(session.close);
+    origin = await HttpServer.bind('127.0.0.1', 0);
+    addTearDown(() => origin.close(force: true));
+    origin.listen((r) async {
+      requests.add(r);
+      final h = handler;
+      if (h != null) return await h(r);
+      final res = r.response;
+      res.headers
+        ..set('content-type', 'audio/mpeg')
+        ..set('icy-metaint', '16');
+      res.add(wire.sublist(0, 20));
+      await res.flush();
+      res.add(wire.sublist(20));
+      await res.close();
+    });
+  });
+
+  test(
+    'renderer Range gets 200 full stream, ICY stripped, titles reported',
+    () async {
+      final titles = <String>[];
+      final url = session.registerLiveUpstream(
+        originUri(),
+        onIcyTitle: titles.add,
+      );
+      final r = await _get(url, headers: {'range': 'bytes=1000-'});
+      expect(r.status, 200);
+      expect(r.body, audio);
+      expect(r.headers['content-type'], 'audio/mpeg');
+      expect(r.headers.containsKey('content-length'), isFalse);
+      expect(r.headers['transfer-encoding'], 'chunked');
+      expect(requests.single.headers.value('range'), isNull);
+      expect(requests.single.headers.value('icy-metadata'), '1');
+      expect(titles, ['First', 'Second']);
+      expect(session.stats.kindCounts['live'], 1);
+    },
+  );
+
+  test('upstream credentials never reach the url, stats or json', () async {
+    final url = session.registerLiveUpstream(originUri());
+    await _get(url);
+    final text =
+        '$url ${session.stats.kindCounts} ${session.stats.upstreamRequests}';
+    for (final secret in ['sekrit', 'user', 'pass', '${origin.port}']) {
+      expect(text.contains(secret), isFalse, reason: secret);
+    }
+  });
+
+  test(
+    'content type follows the upstream; no metaint passes bytes through',
+    () async {
+      handler = (r) async {
+        r.response.headers.set('content-type', 'audio/aacp');
+        r.response.add(audio);
+        await r.response.close();
+      };
+      final r = await _get(session.registerLiveUpstream(originUri()));
+      expect(r.status, 200);
+      expect(r.headers['content-type'], 'audio/aacp');
+      expect(r.body, audio);
+    },
+  );
+
+  for (final type in [
+    'application/vnd.apple.mpegurl',
+    'application/x-mpegURL',
+    'audio/mpegurl',
+    'audio/x-mpegurl',
+    'audio/x-scpls',
+  ]) {
+    test('$type -> 502 and counted', () async {
+      handler = (r) async {
+        r.response.headers.set('content-type', type);
+        r.response.write('#EXTM3U');
+        await r.response.close();
+      };
+      final r = await _get(session.registerLiveUpstream(originUri()));
+      expect(r.status, 502);
+      expect(session.stats.upstreamFailures, 1);
+    });
+  }
+
+  test('upstream 500 -> 502 and counted', () async {
+    handler = (r) async {
+      r.response.statusCode = 500;
+      await r.response.close();
+    };
+    final r = await _get(session.registerLiveUpstream(originUri()));
+    expect(r.status, 502);
+    expect(session.stats.upstreamFailures, 1);
+  });
+
+  test('renderer disconnect cancels the upstream', () async {
+    final gone = Completer<void>();
+    handler = (r) async {
+      // HttpResponse.done does not see a hang-up; the raw socket does.
+      final socket = await r.response.detachSocket();
+      socket.done.ignore();
+      socket.listen(
+        (_) {},
+        onDone: gone.complete,
+        onError: (Object _) => gone.complete(),
+      );
+      while (!gone.isCompleted) {
+        try {
+          socket.add(audio);
+          await socket.flush();
+        } on Object {
+          gone.complete();
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
+    };
+    final url = session.registerLiveUpstream(originUri());
+    final socket = await Socket.connect(url.host, url.port);
+    final first = Completer<void>();
+    socket.listen((_) {
+      if (!first.isCompleted) first.complete();
+    });
+    socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+    await first.future.timeout(const Duration(seconds: 3));
+    socket.destroy();
+    await gone.future.timeout(const Duration(seconds: 3));
+  });
+
+  test('non-http scheme is refused', () {
+    expect(
+      () => session.registerLiveUpstream(Uri.parse('rtsp://x/y')),
+      throwsArgumentError,
+    );
+  });
+}

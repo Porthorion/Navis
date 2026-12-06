@@ -9,6 +9,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/api/http_client_factory.dart';
+import 'package:navis/src/features/casting/data/icy_stream.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/lan_http.dart';
@@ -60,6 +61,7 @@ class CastServerStats {
     required this.bytes,
     required this.upstreamRequests,
     required this.wrongPeerDrops,
+    this.upstreamFailures = 0,
     this.ranged = 0,
     this.head = 0,
     this.revocations = 0,
@@ -81,6 +83,9 @@ class CastServerStats {
   /// Connections dropped at accept because the peer was not the renderer.
   final int wrongPeerDrops;
 
+  /// Live relays refused or failed (HLS or playlist type, non-2xx).
+  final int upstreamFailures;
+
   /// Of the served requests, the ones carrying a `Range` header.
   final int ranged;
 
@@ -90,7 +95,7 @@ class CastServerStats {
   /// Entries removed by [CastMediaSession.unregister].
   final int revocations;
 
-  /// Registrations per kind: `file`, `source`, `upstream`, `art`.
+  /// Registrations per kind: `file`, `source`, `upstream`, `live`, `art`.
   final Map<String, int> kindCounts;
 }
 
@@ -111,9 +116,13 @@ final class CastSourceUnsupported extends CastSourceRegistration {
 }
 
 class _Entry {
-  const new(this.mime, this.fetch);
+  const new(this.mime, this.fetch, {this.live = false});
   final String mime;
   final _Fetch fetch;
+
+  /// A live station: the renderer's Range is ignored (always 200 whole) and
+  /// the content type is the upstream's.
+  final bool live;
 }
 
 /// One raw GENA `NOTIFY`: the `SID` and `SEQ` headers (`''` and `-1` when
@@ -379,6 +388,7 @@ class CastMediaSession {
   int _bytes = 0;
   int _upstreamRequests = 0;
   int _wrongPeerDrops = 0;
+  int _upstreamFailures = 0;
   int _ranged = 0;
   int _head = 0;
   int _revocations = 0;
@@ -400,6 +410,7 @@ class CastMediaSession {
     bytes: _bytes,
     upstreamRequests: _upstreamRequests,
     wrongPeerDrops: _wrongPeerDrops,
+    upstreamFailures: _upstreamFailures,
     ranged: _ranged,
     head: _head,
     revocations: _revocations,
@@ -480,13 +491,14 @@ class CastMediaSession {
     String name,
     String format,
     String mime,
-    _Fetch fetch,
-  ) {
+    _Fetch fetch, {
+    bool live = false,
+  }) {
     if (_closed) throw StateError('Cast media session is closed');
     _kindCounts.update(kind, (n) => n + 1, ifAbsent: () => 1);
     final key = '${_randomId(16)}.${safeFileExtension(format)}';
     final entryKey = name.isEmpty ? key : '$name/$key';
-    _entries[entryKey] = _Entry(mime, fetch);
+    _entries[entryKey] = _Entry(mime, fetch, live: live);
     return _mint(entryKey);
   }
 
@@ -554,6 +566,32 @@ class CastMediaSession {
       format,
       mime,
       (start, endEx, cancelled) => _fetchUpstream(uri, start, endEx, cancelled),
+    );
+  }
+
+  /// Relays a live station [uri] (credentials stay on the device): one
+  /// upstream GET per renderer GET with `Icy-MetaData: 1` and never a Range;
+  /// the renderer always gets a 200 with the whole stream (chunked, no
+  /// length) minus the ICY metadata blocks, whose changed titles go to
+  /// [onIcyTitle]. HLS, playlist content types and non-2xx answer 502.
+  Uri registerLiveUpstream(Uri uri, {void Function(String title)? onIcyTitle}) {
+    if (uri.scheme != 'http' && uri.scheme != 'https') {
+      throw ArgumentError.value(uri.scheme, 'uri', 'must be http or https');
+    }
+    return _register(
+      'live',
+      '',
+      'bin',
+      'audio/mpeg',
+      (_, _, cancelled) => _fetchUpstream(
+        uri,
+        null,
+        null,
+        cancelled,
+        live: true,
+        onIcyTitle: onIcyTitle,
+      ),
+      live: true,
     );
   }
 
@@ -676,8 +714,10 @@ class CastMediaSession {
     Uri uri,
     int? start,
     int? endExclusive,
-    Future<void> cancelled,
-  ) async {
+    Future<void> cancelled, {
+    bool live = false,
+    void Function(String title)? onIcyTitle,
+  }) async {
     _upstreamRequests++;
     var target = uri;
     for (var hops = 0; ; hops++) {
@@ -686,6 +726,7 @@ class CastMediaSession {
       var consumed = false;
       unawaited(cancelled.then((_) => consumed ? null : request.abort()));
       request.followRedirects = false;
+      if (live) request.headers.set('icy-metadata', '1');
       if (start != null) {
         request.headers.set(
           HttpHeaders.rangeHeader,
@@ -719,6 +760,27 @@ class CastMediaSession {
           },
         ),
       );
+      if (live) {
+        final type = (response.headers.contentType?.mimeType ?? '')
+            .toLowerCase();
+        if (status < 200 || status > 299 || _playlistTypes.contains(type)) {
+          _upstreamFailures++;
+          await response.listen(null).cancel();
+          throw const HttpException('Live origin refused');
+        }
+        final metaint = int.tryParse(
+          response.headers.value('icy-metaint') ?? '',
+        );
+        return StreamAudioResponse(
+          sourceLength: null,
+          contentLength: null,
+          offset: null,
+          stream: metaint != null && metaint > 0
+              ? stripIcyMetadata(body, metaint, onIcyTitle ?? (_) {})
+              : body,
+          contentType: type.isEmpty ? 'audio/mpeg' : type,
+        );
+      }
       if (status == HttpStatus.partialContent && contentRange != null) {
         final first = int.parse(contentRange[1]!);
         return StreamAudioResponse(
@@ -799,6 +861,11 @@ class CastMediaSession {
     try {
       final header = request.headers[HttpHeaders.rangeHeader];
       if (header != null && header.isNotEmpty) _ranged++;
+      // A live stream has no ranges: whatever the renderer asks, 200 whole.
+      if (entry.live) {
+        await _serve(request, entry, null, null, unsatisfiable: false);
+        return;
+      }
       final first = header == null || header.isEmpty ? '' : header.first;
       final tail = RegExp(r'^bytes=-(\d+)$').firstMatch(first);
       if (tail != null) {
@@ -990,7 +1057,9 @@ class CastMediaSession {
       final chunked =
           length == null && !head && request.protocolVersion != '1.0';
       send(ranged ? '206 Partial Content' : '200 OK', {
-        'content-type': entry.mime,
+        'content-type': entry.live && r.contentType.isNotEmpty
+            ? r.contentType
+            : entry.mime,
         if (r.rangeRequestsSupported) 'accept-ranges': 'bytes',
         if (ranged)
           'content-range':
@@ -1070,6 +1139,14 @@ class CastMediaSession {
     }
   }
 }
+
+const _playlistTypes = {
+  'application/vnd.apple.mpegurl',
+  'application/x-mpegurl',
+  'audio/mpegurl',
+  'audio/x-mpegurl',
+  'audio/x-scpls',
+};
 
 /// Whether the origin of a relayed stream may redirect from [from] to [to]:
 /// http or https only, and never https down to http.
