@@ -52,17 +52,20 @@ class RendererClient {
   final Duration timeout;
   _VolumeRange? _volumeRange;
 
-  /// The AVTransport `eventSubURL` resolved against the description location;
-  /// null unless it is an http URL on the renderer's own host (the app
-  /// subscribes to it, so a renderer must not point it elsewhere).
+  /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
+  /// is an http URL on the host the description was fetched from (the app
+  /// subscribes to it, so neither `URLBase` nor the URL may point elsewhere).
   Uri? get eventSubUrl {
     final path = _renderer.avTransport?.eventSubUrl?.trim();
-    final base = _renderer.urlBase;
-    if (path == null || path.isEmpty || base == null) return null;
+    final base = _renderer.urlBase ?? _renderer.url;
+    final description = _renderer.url;
+    if (path == null || path.isEmpty || base == null || description == null) {
+      return null;
+    }
     try {
-      final baseUri = Uri.parse(base);
-      final url = baseUri.resolve(path);
-      return url.scheme == 'http' && url.host == baseUri.host ? url : null;
+      final url = Uri.parse(base).resolve(path);
+      final host = Uri.parse(description).host;
+      return url.scheme == 'http' && url.host == host ? url : null;
     } on FormatException {
       return null;
     }

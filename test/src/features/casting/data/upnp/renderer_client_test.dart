@@ -43,12 +43,12 @@ class FakeRenderer {
 
   String get base => 'http://127.0.0.1:${server.port}';
 
-  MediaRenderer renderer() {
+  MediaRenderer renderer({String? urlBase}) {
     final root = XmlDocument.parse(_description()).rootElement;
     return MediaRenderer.fromXml(
       root.getElement('device')!,
       '$base/desc.xml',
-      '$base/desc.xml',
+      urlBase ?? '$base/desc.xml',
     );
   }
 
@@ -168,6 +168,16 @@ void main() {
         expect(url == null, !ok);
       });
     }
+  });
+
+  test('a URLBase on another host cannot move eventSubUrl off the '
+      'description host', () {
+    fake.avEventSub = '/ev';
+
+    final url = RendererClient(fake.renderer(urlBase: 'http://203.0.113.9/'))
+        .eventSubUrl;
+
+    expect(url, isNull);
   });
 
   test('a renderer without services fails typed as notImplemented', () async {
