@@ -36,6 +36,7 @@ import 'package:navis/src/features/auto/data/android_auto_browse_notifier.dart';
 import 'package:navis/src/features/auto/data/auto_media_tree_service.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
@@ -232,6 +233,11 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Builds the main player instead of the platform player (tests).
   final NavisPlayer Function()? _playerFactory;
+
+  /// The deck factory of the output being cast to; null plays on this device.
+  /// Every deck the handler builds goes through [_buildAudioPlayer], so a
+  /// rebuild (timeout recovery, EQ bypass) keeps the active output.
+  NavisPlayer Function()? _outputFactory;
   final NavisPlaybackTimeouts _timeouts;
   @visibleForTesting
   final bool? desktopRuntimeOverride;
@@ -1067,7 +1073,31 @@ class NavisAudioHandler extends BaseAudioHandler
 
   NavisPlayer _buildAudioPlayer({required bool enableEqualizer}) {
     _equalizerPipelineEnabled = enableEqualizer;
-    return _playerFactory?.call() ?? _buildBaseAudioPlayer();
+    return _outputFactory?.call() ??
+        _playerFactory?.call() ??
+        _buildBaseAudioPlayer();
+  }
+
+  /// Moves playback to the deck [remote] builds, or back to this device when
+  /// it is null, at the current song and [position] (default: where the old
+  /// deck is). [play] defaults to what was requested. The old remote deck only
+  /// detaches; the cast controller alone stops its renderer.
+  ///
+  /// Runs in the queue lane behind any load in flight. A replace that cancels
+  /// the waiting switch does not drop it: it is queued again behind the
+  /// replace and moves that queue.
+  Future<void> switchOutput(
+    NavisPlayer Function()? remote, {
+    Duration? position,
+    bool? play,
+  }) async {
+    var started = false;
+    while (!started && !_disposeHandlerStarted) {
+      await _queueLane.enqueue((token) async {
+        started = true;
+        await _switchOutput(remote, position: position, play: play);
+      });
+    }
   }
 
   // Ride out brief outages and leave a reserve for playback recovery.

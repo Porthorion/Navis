@@ -608,6 +608,45 @@ extension _NavisQueueLoading on NavisAudioHandler {
     }
   }
 
+  /// The body of [switchOutput]: the timeout-recovery rebuild with the new
+  /// output factory, then the queue reloaded at the captured song and
+  /// position. A radio station has no queue to reload.
+  Future<void> _switchOutput(
+    NavisPlayer Function()? remote, {
+    Duration? position,
+    bool? play,
+  }) async {
+    await _ready;
+    final previous = _player;
+    final capture = (
+      index: previous.currentIndex,
+      position: position ?? previous.position,
+      playing: play ?? _requestedPlaying,
+    );
+    final previousFactory = _outputFactory;
+    // The old remote deck detaches before its successor exists (decision 9).
+    if (previous is RemoteNavisPlayer) previous.abandon();
+    // Audio-session callbacks are no-ops on a remote deck, so a duck or
+    // interruption that began on the other output would never end.
+    _isDucked = false;
+    _audioInterrupted = false;
+    _interruptedTransportGeneration = null;
+    _supersedeTransportIntent(shouldPlay: capture.playing);
+    _outputFactory = remote;
+    try {
+      await _recoverPlayersFromTimeout(
+        generation: _loadGeneration,
+        operation: 'output switch',
+      );
+    } on Object {
+      // The factory threw: the old deck is still the active one.
+      _outputFactory = previousFactory;
+      if (identical(_player, previous)) _wirePlayerListeners();
+      rethrow;
+    }
+    await _reloadQueueAfterTimeout(capture);
+  }
+
   Future<T> _runTimedPlayerOperation<T>({
     required int generation,
     required String operation,
