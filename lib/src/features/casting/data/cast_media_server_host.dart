@@ -138,8 +138,11 @@ class CastMediaServerHost {
     }
   }
 
-  /// The network changed: keep the session only while the route to the
-  /// renderer still leaves through the address it listens on.
+  /// The network changed: the session ends only when the route to the
+  /// renderer now leaves through another address, or no private LAN address
+  /// is left to bind (`publicBindAddress`). A probe that times out or is
+  /// refused says nothing about the route: the session stays and the
+  /// transport's three-failed-calls rule decides.
   Future<void> onConnectivityChanged() async {
     final session = _session;
     final renderer = _renderer;
@@ -147,11 +150,13 @@ class CastMediaServerHost {
     InternetAddress? local;
     try {
       local = await _routeTo(renderer, _rendererPort);
+    } on CastServerException {
+      // No private address routes to it any more: lost like a route change.
     } on Object {
-      // Unreachable now: the session is lost like any other route change.
+      return;
     }
     if (!identical(_session, session)) return;
-    if (local?.address == session.address.address) return;
+    if (local != null && local.address == session.address.address) return;
     await session.close(CastMediaSessionEnd.sessionLost);
   }
 }

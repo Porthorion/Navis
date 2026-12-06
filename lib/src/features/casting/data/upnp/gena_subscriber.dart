@@ -79,6 +79,14 @@ class GenaSubscriber {
     return _busy = _fresh();
   }
 
+  /// Renews now: the app may have been suspended past a renewal. A refused
+  /// renewal (412) subscribes afresh, a moved SID triggers a resync event.
+  Future<void> renewNow() {
+    if (_stopped || _gaveUp || _sid == null) return Future.value();
+    _renewTimer?.cancel();
+    return _busy = _busy.then((_) => _renew());
+  }
+
   /// Unsubscribes (best effort, one second) and releases everything. Every
   /// call returns the same future, so a second one waits for the UNSUBSCRIBE.
   Future<void> stop() => _stopping ??= _stop();

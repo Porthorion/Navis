@@ -11,8 +11,10 @@ abstract interface class CastController {
   Future<ManualDeviceResult> addManualDevice(String address);
   Future<void> connect(String deviceId);
 
-  /// Hands playback back to local at the same position.
-  Future<void> disconnect();
+  /// Hands playback back to local at the same position (paused). [signOut]
+  /// stops the renderer and closes the media server first (the account is
+  /// going away).
+  Future<void> disconnect({bool signOut = false});
   Future<void> setVolume(double volume);
 
   /// [direction] is +1 or -1; moves by [CastSessionState.volumeStep].

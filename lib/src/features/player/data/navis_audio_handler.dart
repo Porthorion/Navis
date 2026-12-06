@@ -106,7 +106,11 @@ List<String> navisQueueSourceIds(
 
 class NavisAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler
-    implements NavisPlaybackHandler, PlaybackStartupObserver, QueueBatchEditor {
+    implements
+        NavisPlaybackHandler,
+        OutputSwitchingHandler,
+        PlaybackStartupObserver,
+        QueueBatchEditor {
   new({
     required this._libraryDao,
     required this._playlistDao,
@@ -1095,6 +1099,7 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Runs in the queue lane behind any load in flight. A replace that cancels
   /// the waiting switch does not drop it: it is queued again behind the
   /// replace and moves that queue.
+  @override
   Future<void> switchOutput(
     NavisPlayer Function()? remote, {
     Duration? position,
@@ -3958,6 +3963,26 @@ class NavisAudioHandler extends BaseAudioHandler
         final streamUri = Uri.tryParse(streamUrl);
         if (streamUri == null || !isHostedHttpUri(streamUri)) {
           throw ArgumentError('Radio streams require a hosted HTTP(S) URL.');
+        }
+
+        // A remote deck cannot play a station: the output comes back to this
+        // device first (the cast controller then stops the renderer). The
+        // queue is replaced by the station below.
+        if (_remoteDeck) {
+          try {
+            await _switchOutput(null, token, play: false);
+          } on OperationCancelledException {
+            rethrow;
+          } on Object catch (error) {
+            // Loading the station onto the remote deck would fail there:
+            // the start is abandoned and the cast goes on.
+            AppLogger.warning(
+              'Radio start could not leave the remote deck: $error',
+            );
+            rethrow;
+          }
+          _checkQueueWorkCurrent(token, generation);
+          _supersedeTransportIntent(shouldPlay: true);
         }
 
         // If a stream is already active, stop the current player cleanly

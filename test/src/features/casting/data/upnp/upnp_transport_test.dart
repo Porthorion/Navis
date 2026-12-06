@@ -179,6 +179,9 @@ class FakeGena implements GenaSubscriber {
   Future<void> start() async => starts++;
   @override
   Future<void> stop() async => stops++;
+  var renewals = 0;
+  @override
+  Future<void> renewNow() async => renewals++;
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -1120,5 +1123,55 @@ void main() {
         throwsA(isA<UnsupportedError>()),
       );
     });
+  });
+
+  group('resume (the app came back from the background)', () {
+    rigTest('one missed advance is mapped to its occurrence: +1, not blind', (
+      rig,
+    ) {
+      rig.load(1);
+      rig.seconds(100);
+      // The app slept through the flip: only the poll now sees track 2.
+      rig.flip(2);
+      rig.r.state = TransportState.playing;
+      unawaited(rig.t.resume());
+      rig.pump();
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('a renderer still on the same track advances nothing', (rig) {
+      rig.load(1);
+      rig.seconds(100);
+      unawaited(rig.t.resume());
+      rig.pump();
+      rig.seconds(10);
+      expect(rig.ev<RemoteAdvanced>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    rigTest('current and next both ended: index at next, then stopped', (rig) {
+      rig.load(1);
+      rig.seconds(100);
+      // Track 1 ended, flipped to 2, which also ended: STOPPED on track 2.
+      rig.r.trackUri = rig.u(2);
+      rig.r.nextUri = '';
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      unawaited(rig.t.resume());
+      rig.pump();
+      rig.seconds(8);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.events.last, isA<RemoteExternalTakeover>());
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('resume renews the event subscription', (rig) {
+      rig.load(1);
+      rig.seconds(5);
+      unawaited(rig.t.resume());
+      rig.pump();
+      expect(rig.gena.renewals, 1);
+    }, withGena: true);
   });
 }

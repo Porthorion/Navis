@@ -78,6 +78,9 @@ class FakeRemoteTransport implements RemoteTransport {
   Future<void> stop() => _call('stop');
 
   @override
+  Future<void> resume() => _call('resume');
+
+  @override
   Future<void> setVolume(double volume) => _call('setVolume');
 
   @override

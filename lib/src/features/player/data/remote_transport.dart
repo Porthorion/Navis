@@ -112,6 +112,11 @@ abstract interface class RemoteTransport {
   Future<void> seek(Duration position);
   Future<void> stop();
 
+  /// The app came back to the foreground (its timers may have been frozen):
+  /// poll now, renew the event subscription, and let the renderer's report
+  /// settle which entry plays. Never a blind advance.
+  Future<void> resume();
+
   /// The renderer's own volume, 0..1. Only the cast controller calls this.
   Future<void> setVolume(double volume);
 

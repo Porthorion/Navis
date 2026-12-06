@@ -167,7 +167,7 @@ class FakeCastController
   }
 
   @override
-  Future<void> disconnect() async {
+  Future<void> disconnect({bool signOut = false}) async {
     if (_session.status == CastStatus.idle) return;
     _setSession(_with(status: CastStatus.handingBack));
     await Future<void>.value();

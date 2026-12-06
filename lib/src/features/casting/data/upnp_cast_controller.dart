@@ -1,0 +1,824 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart' show MediaItem;
+import 'package:flutter/widgets.dart' show AppLifecycleState;
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
+    show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/upnp/didl.dart';
+import 'package:navis/src/features/casting/data/upnp/format_match.dart';
+import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
+import 'package:navis/src/features/casting/domain/cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:navis/src/utils/app_logger.dart';
+import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
+
+/// `NavisAudioHandler.switchOutput`.
+typedef SwitchOutput = Future<void> Function(
+  NavisPlayer Function()? remote, {
+  Duration? position,
+  bool? play,
+});
+
+/// Builds the transport of one session (the real one is [UpnpTransport]).
+typedef UpnpTransportFactory = RemoteTransport Function({
+  required RendererClient client,
+  required UpnpPresenter present,
+  required void Function(Uri) unregister,
+  required GenaSubscriber? gena,
+  required bool gapless,
+  required bool? supportsSetNext,
+  required Set<String> flags,
+  required FutureOr<void> Function({required bool supported})
+  persistSupportsSetNext,
+});
+
+const _mp3 = 'audio/mpeg';
+
+/// What direct mode (iOS: no server on the phone, the renderer fetches from
+/// the Navidrome server itself) needs from the signed-in account.
+class CastDirectAccess {
+  const new({
+    required this.serverId,
+    required this.apiKey,
+    required this.verifyKey,
+    required this.markRejected,
+    required this.streamUrl,
+    required this.claimTokenNote,
+    required this.coverArtUrl,
+  });
+
+  /// `integrationAccountScopeProvider`'s id, null while signed out.
+  final String? Function() serverId;
+
+  /// The stored cast API key of the account, null when there is none.
+  final Future<String?> Function() apiKey;
+  final Future<ApiKeyCheck> Function(String key) verifyKey;
+  final void Function(String serverId) markRejected;
+
+  /// The server stream URL ([mp3]: its MP3 transcode); null without an API
+  /// client. A null [apiKey] signs with the account token.
+  final Uri? Function(MediaItem item, {required bool mp3, String? apiKey})
+  streamUrl;
+
+  /// True exactly once ever: the "direct stream carries a token" note.
+  final Future<bool> Function() claimTokenNote;
+
+  /// The signed cover URL of [MediaItem]'s album art for the renderer to
+  /// fetch (same credentials as the stream); null when it has no cover.
+  final Uri? Function(MediaItem item, {String? apiKey}) coverArtUrl;
+}
+
+/// Proxy-mode mapper and presenter in one: a source the renderer's sink list
+/// lacks (or every source with `always_transcode_mp3`) is offered as the
+/// server's MP3 transcode, which is not ranged (so the player refuses seeks
+/// in it). Everything else goes through [proxyRemoteSourceMapper] and
+/// [proxyPresenter] unchanged.
+class UpnpSourceBridge {
+  new({
+    required CastMediaSession? session,
+    required this.sink,
+    required this.alwaysTranscodeMp3,
+    required this.plainProtocolInfo,
+    required this.mp3Url,
+    this.directUrl,
+    this.directArt,
+  }) : _present = session == null
+           ? null
+           : proxyPresenter(
+               session,
+               sink: sink,
+               plainProtocolInfo: plainProtocolInfo,
+             );
+
+  final List<ProtocolInfo> sink;
+  final bool alwaysTranscodeMp3;
+  final bool plainProtocolInfo;
+
+  /// The server's MP3 transcode of [MediaItem]'s song, or null without one.
+  final Uri? Function(MediaItem item) mp3Url;
+
+  /// Direct mode: the URL the renderer fetches (no [CastMediaSession]).
+  final Uri? Function(MediaItem item, {required bool mp3})? directUrl;
+
+  /// Direct mode: the signed cover URL for the DIDL, null without art.
+  final Uri? Function(MediaItem item)? directArt;
+  final UpnpPresenter? _present;
+  final _transcoded = Set<AudioSource>.identity();
+
+  /// The [RemoteSourceMapper]. Throws for what the proxy cannot serve.
+  RemoteMedia map(AudioSource source) {
+    final base = proxyRemoteSourceMapper(source);
+    final transcode =
+        (alwaysTranscodeMp3 && base.mime != _mp3) ||
+        matchFormat(sink, base.mime).transcode;
+    if (!transcode) return base;
+    _transcoded.add(source);
+    return RemoteMedia(
+      url: base.url,
+      mime: _mp3,
+      duration: base.duration,
+      ranged: false,
+    );
+  }
+
+  /// The [UpnpPresenter].
+  Future<UpnpPresentation> present(RemoteEntry entry) {
+    final source = entry.source;
+    final direct = directUrl;
+    if (direct != null) {
+      return Future.sync(() => _presentDirect(entry, direct));
+    }
+    final present = _present!;
+    if (!_transcoded.contains(source)) return present(entry);
+    final tag = source is IndexedAudioSource ? source.tag : null;
+    final item = tag is MediaItem ? tag : null;
+    final url = item == null ? null : mp3Url(item);
+    if (item == null || url == null) {
+      throw UnsupportedError('No MP3 transcode for this source');
+    }
+    final mp3Item = item.copyWith(
+      extras: {...?item.extras, 'resolvedFormat': 'mp3'},
+    );
+    return present(
+      RemoteEntry(
+        token: entry.token,
+        source: AudioSource.uri(url, tag: mp3Item),
+        media: RemoteMedia(
+          url: entry.media.url,
+          mime: _mp3,
+          duration: entry.media.duration,
+          ranged: false,
+        ),
+      ),
+    );
+  }
+}
+
+/// The direct presentation: the server URL of the song with an occurrence
+/// parameter, so a song queued twice is two URLs (the renderer only reports
+/// URIs).
+extension on UpnpSourceBridge {
+  UpnpPresentation _presentDirect(
+    RemoteEntry entry,
+    Uri? Function(MediaItem item, {required bool mp3}) direct,
+  ) {
+    final source = entry.source;
+    final tag = source is IndexedAudioSource ? source.tag : null;
+    final item = tag is MediaItem ? tag : null;
+    final base = item == null
+        ? null
+        : direct(item, mp3: _transcoded.contains(source));
+    if (item == null || base == null) {
+      throw UnsupportedError('No direct URL for this source');
+    }
+    final url = base.replace(
+      queryParameters: {
+        ...base.queryParameters,
+        'navisOccurrence': '${entry.token}',
+      },
+    );
+    return (
+      url: url,
+      didl: buildTrackDidl(
+        id: item.id,
+        uri: url.toString(),
+        title: item.title,
+        artist: item.artist,
+        album: item.album ?? '',
+        duration: entry.media.duration ?? item.duration ?? Duration.zero,
+        artUri: directArt?.call(item)?.toString(),
+        format: matchFormat(sink, entry.media.mime),
+        ranged: entry.media.ranged,
+        plainProtocolInfo: plainProtocolInfo,
+      ),
+    );
+  }
+}
+
+/// The real UPnP/DLNA [CastController] (proxy mode; phase 2 adds direct mode,
+/// sign-out and resume). One session at a time: discovery, a LAN media
+/// session, one [RemoteTransport] and a remote deck on the handler. Nothing
+/// touches the network before [startDiscovery] or [connect].
+///
+/// Hand-back (`_handBack`) is the only way a session ends: the deck goes back
+/// to this device, then the controller alone stops the renderer (1 s cap) and
+/// disposes the transport without waiting (its GENA stop can take seconds).
+class UpnpCastController implements CastController {
+  new({
+    required this._discovery,
+    required this._store,
+    required this._host,
+    required this._openRenderer,
+    required this._switchOutput,
+    required this._mp3Url,
+    required this._reacquireLocks,
+    this._radioMode,
+    this._direct,
+    this._onActive,
+    this._isIOS = false,
+    this._transportFactory = UpnpTransport.new,
+    this._now = DateTime.now,
+    this._stopCap = const Duration(seconds: 1),
+    this._relockEvery = const Duration(minutes: 5),
+  });
+
+  final UpnpDiscovery _discovery;
+  final CastDeviceSettingsStore _store;
+  final CastMediaServerHost _host;
+  final Future<RendererClient> Function(Uri location) _openRenderer;
+  final SwitchOutput _switchOutput;
+  final Uri? Function(MediaItem item) _mp3Url;
+  final void Function() _reacquireLocks;
+  final Stream<bool> Function()? _radioMode;
+  final CastDirectAccess? _direct;
+  final void Function()? _onActive;
+  final bool _isIOS;
+  final UpnpTransportFactory _transportFactory;
+  final DateTime Function() _now;
+  final Duration _stopCap;
+  final Duration _relockEvery;
+
+  final _sessions = StreamController<CastSessionState>.broadcast(sync: true);
+  final _notices = StreamController<CastNotice>.broadcast(sync: true);
+  var _session = const CastSessionState.idle();
+  // Bumped by every connect and hand-back: an attempt that finds it moved was
+  // overtaken and leaves the state alone.
+  var _gen = 0;
+  var _disposed = false;
+  var _wantsDiscovery = false;
+  var _pausedByDetach = false;
+
+  RemoteTransport? _transport;
+  StreamSubscription<RemoteTransportEvent>? _eventSub;
+  StreamSubscription<bool>? _radioSub;
+  Timer? _relockTimer;
+  CastMediaSession? _hostSession;
+  var _switchAttempted = false;
+  var _lostWhileConnecting = false;
+  // Position of the current track as the renderer last reported it, zero
+  // right after an advance, null before anything is known.
+  Duration? _reported;
+  // The hand-back in flight: a connect or a second hand-back waits for it.
+  Future<void>? _handingBack;
+
+  @override
+  CastSessionState get session => _session;
+  @override
+  Stream<CastSessionState> get sessionChanges => _sessions.stream;
+  @override
+  CastDiscoveryState get discovery => _discovery.state;
+  @override
+  Stream<CastDiscoveryState> get discoveryChanges => _discovery.changes;
+  @override
+  Stream<CastNotice> get notices => _notices.stream;
+
+  void _emit(CastSessionState state) {
+    _session = state;
+    if (!_sessions.isClosed) _sessions.add(state);
+  }
+
+  // ---- discovery ----------------------------------------------------------
+
+  var _activated = false;
+
+  /// The first use (discovery or connect) asks the owner to start listening
+  /// to the app lifecycle: building the controller needs no binding.
+  void _activate() {
+    if (_activated) return;
+    _activated = true;
+    _onActive?.call();
+  }
+
+  @override
+  Future<void> startDiscovery() {
+    _activate();
+    _wantsDiscovery = true;
+    _pausedByDetach = false;
+    return _discovery.start();
+  }
+
+  @override
+  Future<void> stopDiscovery() {
+    _wantsDiscovery = false;
+    _pausedByDetach = false;
+    return _discovery.stop();
+  }
+
+  /// `MainActivity.cleanUpFlutterEngine` releases the multicast lock when the
+  /// activity detaches: scanning stops with it and resumes with the picker.
+  void onLifecycle(AppLifecycleState state) {
+    if (_disposed) return;
+    // Backgrounded (iOS suspends the app): nothing is done, the renderer
+    // plays on; coming back reconciles from one poll.
+    if (state == AppLifecycleState.resumed &&
+        _session.status == CastStatus.casting) {
+      unawaited(
+        _transport?.resume().catchError(
+          (Object e) => AppLogger.debug('Cast resume failed: $e'),
+        ),
+      );
+    }
+    if (state == AppLifecycleState.detached) {
+      if (_wantsDiscovery && !_pausedByDetach) {
+        _pausedByDetach = true;
+        unawaited(_discovery.stop());
+      }
+    } else if (state == AppLifecycleState.resumed && _pausedByDetach) {
+      _pausedByDetach = false;
+      if (_wantsDiscovery) unawaited(_discovery.start());
+    }
+  }
+
+  @override
+  Future<ManualDeviceResult> addManualDevice(String address) async {
+    final before = {for (final d in _discovery.state.devices) d.id};
+    final result = await _discovery.addManual(address);
+    if (result == ManualDeviceResult.ok) {
+      for (final d in _discovery.state.devices.where(
+        (d) => !before.contains(d.id),
+      )) {
+        await _store.remember(
+          d,
+          location: _discovery.locationOf(d.id)?.toString(),
+        );
+      }
+    }
+    return result;
+  }
+
+  // ---- connect ------------------------------------------------------------
+
+  @override
+  Future<void> connect(String deviceId) async {
+    _activate();
+    final device = _discovery.state.devices
+        .where((d) => d.id == deviceId)
+        .firstOrNull;
+    final location = _discovery.locationOf(deviceId);
+    if (device == null || location == null) {
+      throw StateError('Unknown cast device $deviceId');
+    }
+    if (_session.status != CastStatus.idle) {
+      await _handBack(notify: false, play: false);
+    }
+    final gen = ++_gen;
+    _lostWhileConnecting = false;
+    _emit(
+      CastSessionState(
+        status: CastStatus.connecting,
+        device: device,
+        capabilities: const CastCapabilities.none(),
+        volume: 1,
+        volumeStep: 5,
+        streamMode: CastStreamMode.proxy,
+        queueOnReceiver: false,
+      ),
+    );
+    bool overtaken() => gen != _gen || _disposed;
+    try {
+      final settings = await _store.read(deviceId);
+      if (overtaken()) return;
+      final client = await _openRenderer(location);
+      if (overtaken()) return;
+      var sink = const <ProtocolInfo>[];
+      try {
+        sink = await client.sinkProtocols();
+      } on RendererException catch (e) {
+        AppLogger.debug('sink list unavailable: $e');
+      }
+      final direct = _direct;
+      var mode = _isIOS && settings.streamMode == CastStreamMode.proxy
+          ? CastStreamMode.directApiKey
+          : settings.streamMode;
+      String? apiKey;
+      if (direct == null) {
+        mode = CastStreamMode.proxy;
+      } else if (mode == CastStreamMode.directApiKey) {
+        final serverId = direct.serverId();
+        final key = await direct.apiKey();
+        if (overtaken()) return;
+        final check = key == null
+            ? ApiKeyCheck.rejected
+            : await direct.verifyKey(key);
+        if (overtaken()) return;
+        if (check == ApiKeyCheck.rejected) {
+          if (serverId != null) {
+            if (key != null) direct.markRejected(serverId);
+            _notices.add(ApiKeyNeeded(serverId));
+          }
+          // iOS has no proxy: the cast is abandoned, the notice says why.
+          if (_isIOS) throw _DirectAborted(noticed: serverId != null);
+          mode = CastStreamMode.proxy;
+        } else {
+          apiKey = key;
+        }
+      }
+      final isDirect = mode != CastStreamMode.proxy;
+      CastMediaSession? hostSession;
+      if (!isDirect) {
+        final address = InternetAddress.tryParse(location.host);
+        if (address == null) {
+          throw StateError('Renderer host is not an address');
+        }
+        hostSession = await _host.open(
+          renderer: address,
+          rendererPort: location.hasPort ? location.port : 80,
+        );
+        if (overtaken()) return;
+      }
+      final flags = settings.enabledFlagIds;
+      final eventUrl = client.eventSubUrl;
+      GenaSubscriber? gena;
+      if (hostSession != null &&
+          eventUrl != null &&
+          !flags.contains('poll_only')) {
+        final registration = hostSession.registerGena();
+        gena = GenaSubscriber(
+          eventUrl: eventUrl,
+          callbackUrl: registration.url,
+          notifications: registration.events,
+        );
+      }
+      final bridge = UpnpSourceBridge(
+        session: hostSession,
+        sink: sink,
+        alwaysTranscodeMp3: flags.contains('always_transcode_mp3'),
+        plainProtocolInfo: flags.contains('plain_protocol_info'),
+        mp3Url: _mp3Url,
+        directUrl: isDirect
+            ? (item, {required mp3}) =>
+                  direct!.streamUrl(item, mp3: mp3, apiKey: apiKey)
+            : null,
+        directArt: isDirect
+            ? (item) => direct!.coverArtUrl(item, apiKey: apiKey)
+            : null,
+      );
+      final transport = _transportFactory(
+        client: client,
+        present: bridge.present,
+        unregister: hostSession?.unregister ?? (_) {},
+        gena: gena,
+        gapless: settings.gapless,
+        supportsSetNext: settings.supportsSetNext,
+        flags: flags,
+        persistSupportsSetNext: ({required supported}) =>
+            _persistSetNext(deviceId, supported),
+      );
+      _transport = transport;
+      _hostSession = hostSession;
+      _eventSub = transport.events.listen(_onTransportEvent);
+      if (hostSession != null) {
+        final opened = hostSession;
+        unawaited(opened.ended.then((end) => _onHostEnded(opened, end)));
+      }
+      // No RenderingControl (or the no_volume flag): no volume capability.
+      final volume = flags.contains('no_volume')
+          ? null
+          : await _readVolume(client);
+      final hasVolume = volume != null;
+      if (overtaken()) return;
+      final capabilities = CastCapabilities(
+        seek: true,
+        gapless: settings.gapless && settings.supportsSetNext != false,
+        volume: hasVolume,
+      );
+      _switchAttempted = true;
+      await _switchOutput(
+        () => RemoteNavisPlayer(
+          transport,
+          bridge.map,
+          capabilities: capabilities,
+        ),
+      );
+      if (overtaken()) return;
+      if (_lostWhileConnecting) {
+        throw StateError('The renderer was lost while connecting');
+      }
+      // A failed write must not end a cast that is already playing.
+      try {
+        await _store.remember(
+          CastDevice(
+            id: device.id,
+            name: device.name,
+            kind: CastDeviceKind.upnp,
+            manual: device.manual,
+            lastSeen: _now(),
+          ),
+          location: location.toString(),
+        );
+      } on Object catch (e) {
+        AppLogger.warning('Cast remember failed: $e');
+      }
+      if (overtaken()) return;
+      // The transport lists what it can do only once something is loaded.
+      final seek = await _canSeek(client);
+      if (overtaken()) return;
+      // The renderer may have failed or the host closed during the reads.
+      if (_lostWhileConnecting) {
+        throw StateError('The renderer was lost while connecting');
+      }
+      _radioSub = _radioMode?.call().listen((isRadio) {
+        if (isRadio && _session.status == CastStatus.casting) {
+          // The station plays locally; nothing to pause.
+          unawaited(_handBack(notify: false));
+        }
+      });
+      // Direct mode has no host session and never touches the Wi-Fi lock.
+      if (hostSession != null) {
+        _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
+      }
+      _emit(
+        CastSessionState(
+          status: CastStatus.casting,
+          device: device,
+          capabilities: CastCapabilities(
+            seek: seek,
+            gapless: capabilities.gapless,
+            volume: hasVolume,
+          ),
+          volume: volume ?? 1,
+          volumeStep: settings.volumeStep,
+          streamMode: mode,
+          queueOnReceiver: false,
+        ),
+      );
+      // Once ever, and only for a cast that is really up.
+      try {
+        if (mode == CastStreamMode.directToken &&
+            await direct!.claimTokenNote() &&
+            !_notices.isClosed) {
+          _notices.add(const FirstDirectTokenCast());
+        }
+      } on Object catch (e) {
+        AppLogger.warning('Cast token note claim failed: $e');
+      }
+    } on _DirectAborted catch (e) {
+      // ApiKeyNeeded already told the user why; without an account it did not.
+      await _handBack(notify: !e.noticed, play: false);
+    } on CastSessionCancelled {
+      // Another open or an outside close (account switch) ended the bind.
+      if (overtaken()) return;
+      await _handBack(notify: false, play: false);
+    } on CastSignedOut {
+      if (overtaken()) return;
+      await _handBack(notify: false, play: false);
+    } on Object catch (e) {
+      if (overtaken()) return;
+      AppLogger.warning('Cast connect to ${device.name} failed: $e');
+      await _handBack(notify: true, play: false);
+    }
+  }
+
+  Future<void> _persistSetNext(String id, bool supported) async {
+    final s = await _store.read(id);
+    await _store.write(
+      CastDeviceSettings(
+        deviceId: id,
+        gapless: s.gapless,
+        enabledFlagIds: s.enabledFlagIds,
+        volumeStep: s.volumeStep,
+        streamMode: s.streamMode,
+        supportsSetNext: supported,
+      ),
+    );
+  }
+
+  /// The renderer's volume; null when it has no volume control, 1 when the
+  /// read failed for another reason.
+  Future<double?> _readVolume(RendererClient client) async {
+    try {
+      return await client.volume();
+    } on RendererException catch (e) {
+      return e.kind == RendererErrorKind.notImplemented ? null : 1;
+    }
+  }
+
+  /// False only when the renderer lists actions and `Seek` is not among them.
+  Future<bool> _canSeek(RendererClient client) async {
+    try {
+      final actions = await client.actions();
+      return actions.isEmpty || actions.contains('Seek');
+    } on RendererException {
+      return true;
+    }
+  }
+
+  // ---- events -------------------------------------------------------------
+
+  void _onTransportEvent(RemoteTransportEvent event) {
+    switch (event) {
+      case RemoteAdvanced():
+        _reported = Duration.zero;
+      case RemotePositionChanged(:final position):
+        _reported = position;
+      default:
+    }
+    final (bool handBack, bool notify) = switch (event) {
+      RemoteFailed() => (true, true),
+      RemoteExternalTakeover() => (true, false),
+      _ => (false, false),
+    };
+    if (!handBack) return;
+    if (_session.status == CastStatus.connecting) {
+      _lostWhileConnecting = true;
+    } else if (_session.status == CastStatus.casting) {
+      // Resume found the current and the next track both ended: the deck sits
+      // at the start of the next one with nothing reported since, and its
+      // clock must not run on through the stop.
+      final atStart =
+          event is RemoteExternalTakeover && _reported == Duration.zero;
+      unawaited(
+        _handBack(
+          notify: notify,
+          play: false,
+          position: atStart ? Duration.zero : null,
+        ),
+      );
+    }
+  }
+
+  void _onHostEnded(CastMediaSession ended, CastMediaSessionEnd end) {
+    if (!identical(_hostSession, ended)) return;
+    if (_session.status == CastStatus.connecting) {
+      _lostWhileConnecting = true;
+    } else if (_session.status == CastStatus.casting) {
+      // `closed` without our asking is a server switch or sign-out.
+      unawaited(
+        _handBack(notify: end == CastMediaSessionEnd.sessionLost, play: false),
+      );
+    }
+  }
+
+  // ---- hand-back ----------------------------------------------------------
+
+  @override
+  Future<void> disconnect({bool signOut = false}) =>
+      _handBack(notify: false, play: false, signOut: signOut);
+
+  /// Ends the session: the deck goes back to this device ([play] null keeps
+  /// what was requested, false pauses at the deck's position), then the
+  /// renderer is stopped and everything released.
+  Future<void> _handBack({
+    required bool notify,
+    bool? play,
+    Duration? position,
+    bool signOut = false,
+  }) => _handingBack ??= _doHandBack(
+    notify: notify,
+    play: play,
+    position: position,
+    signOut: signOut,
+  ).whenComplete(() => _handingBack = null);
+
+  Future<void> _doHandBack({
+    required bool notify,
+    bool? play,
+    Duration? position,
+    bool signOut = false,
+  }) async {
+    final status = _session.status;
+    if (status == CastStatus.idle || status == CastStatus.handingBack) return;
+    _gen++;
+    final device = _session.device;
+    _emit(
+      CastSessionState(
+        status: CastStatus.handingBack,
+        device: device,
+        capabilities: _session.capabilities,
+        volume: _session.volume,
+        volumeStep: _session.volumeStep,
+        streamMode: _session.streamMode,
+        queueOnReceiver: false,
+      ),
+    );
+    final transport = _transport;
+    final attempted = _switchAttempted;
+    _release();
+    // Sign-out: the renderer stops pulling media and the server session goes
+    // first (the local reload may take seconds); then the paused hand-back.
+    var stopped = false;
+    if (signOut && transport != null) {
+      stopped = true;
+      await Future.wait([_stopRenderer(transport), _closeHost()]);
+    }
+    if (attempted) {
+      try {
+        await _switchOutput(null, position: position, play: play);
+      } on Object catch (e) {
+        AppLogger.warning('Cast hand-back could not switch the output: $e');
+      }
+    }
+    if (transport != null) {
+      if (!stopped) await _stopRenderer(transport);
+      // Its GENA stop can take seconds: never waited for.
+      unawaited(
+        transport.dispose().catchError(
+          (Object e) => AppLogger.warning('Cast transport dispose: $e'),
+        ),
+      );
+    }
+    unawaited(_closeHost());
+    if (_disposed) return;
+    _emit(const CastSessionState.idle());
+    if (notify && device != null) {
+      _notices.add(HandedBackAfterFailure(device.name));
+    }
+  }
+
+  Future<void> _stopRenderer(RemoteTransport transport) async {
+    try {
+      await transport.stop().timeout(_stopCap);
+    } on Object catch (e) {
+      AppLogger.debug('Cast renderer stop failed: $e');
+    }
+  }
+
+  Future<void> _closeHost() => _host.close().catchError(
+    (Object e) => AppLogger.warning('Cast host close: $e'),
+  );
+
+  void _release() {
+    unawaited(_eventSub?.cancel());
+    unawaited(_radioSub?.cancel());
+    _relockTimer?.cancel();
+    _eventSub = _radioSub = null;
+    _relockTimer = null;
+    _transport = null;
+    _hostSession = null;
+    _switchAttempted = false;
+    _lostWhileConnecting = false;
+    _reported = null;
+  }
+
+  // ---- volume -------------------------------------------------------------
+
+  @override
+  Future<void> setVolume(double volume) async {
+    final transport = _transport;
+    if (_session.status != CastStatus.casting || transport == null) return;
+    final v = volume.clamp(0.0, 1.0);
+    try {
+      await transport.setVolume(v);
+    } on Object catch (e) {
+      AppLogger.debug('Cast set volume failed: $e');
+      return;
+    }
+    if (_session.status != CastStatus.casting) return;
+    _emit(
+      CastSessionState(
+        status: _session.status,
+        device: _session.device,
+        capabilities: _session.capabilities,
+        volume: v,
+        volumeStep: _session.volumeStep,
+        streamMode: _session.streamMode,
+        queueOnReceiver: _session.queueOnReceiver,
+      ),
+    );
+  }
+
+  @override
+  Future<void> stepVolume(int direction) =>
+      setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _gen++;
+    final transport = _transport;
+    // The output is not left on a deck nobody controls any more.
+    if (_switchAttempted) {
+      unawaited(
+        Future.sync(() => _switchOutput(null, play: false)).catchError(
+          (Object e) => AppLogger.warning('Cast dispose hand-back: $e'),
+        ),
+      );
+    }
+    _release();
+    if (transport != null) {
+      unawaited(transport.dispose().catchError((Object _) {}));
+    }
+    _discovery.dispose();
+    unawaited(_sessions.close());
+    unawaited(_notices.close());
+  }
+}
+
+/// Direct mode was refused (the API key is rejected and iOS has no proxy).
+class _DirectAborted implements Exception {
+  const new({required this.noticed});
+
+  /// An [ApiKeyNeeded] notice was already sent.
+  final bool noticed;
+}

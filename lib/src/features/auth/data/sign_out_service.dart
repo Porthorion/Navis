@@ -103,7 +103,12 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
       ref.read(playerOverlayStackProvider.notifier).clear();
       resetPlaybackActionErrors(ref);
     },
-    closeCastSession: () => ref.read(castMediaServerProvider).close(),
+    // The controller first: it stops the renderer and hands back paused (in
+    // direct mode there is no server session to close).
+    closeCastSession: () async {
+      await ref.read(castControllerProvider).disconnect(signOut: true);
+      await ref.read(castMediaServerProvider).close();
+    },
     clearCoverArt: () => ref.read(clearCoverArtCachesProvider)(),
     revokeCastApiKey: () async {
       castKeyServerId = null;

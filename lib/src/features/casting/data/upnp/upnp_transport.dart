@@ -384,6 +384,22 @@ class UpnpTransport implements RemoteTransport {
   });
 
   @override
+  Future<void> resume() async {
+    if (!_active || _disposed) return;
+    // The gap was the app's, not a stall of the renderer.
+    _resetWatchdog();
+    _schedulePoll(Duration.zero);
+    final gena = _gena;
+    if (gena != null && _genaStarted) {
+      unawaited(
+        gena.renewNow().catchError(
+          (Object e) => AppLogger.warning('UPnP GENA renew: $e'),
+        ),
+      );
+    }
+  }
+
+  @override
   Future<void> setVolume(double volume) =>
       _serial(() => _quiet(_client.setVolume(volume)));
 
