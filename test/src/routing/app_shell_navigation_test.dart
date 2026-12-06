@@ -8195,35 +8195,38 @@ void main() {
         tester,
       ) async {
         if (ios) debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-        final fake = FakeCastController();
-        addTearDown(fake.dispose);
-        await openMiniOverflow(
-          tester,
-          fake,
-          playback: _activePlayback.copyWith(
-            radioStation: RadioStationMetadata(
-              stationId: 'radio-1',
-              stationName: 'Test Radio',
-              streamUrl: url,
+        try {
+          final fake = FakeCastController();
+          addTearDown(fake.dispose);
+          await openMiniOverflow(
+            tester,
+            fake,
+            playback: _activePlayback.copyWith(
+              radioStation: RadioStationMetadata(
+                stationId: 'radio-1',
+                stationName: 'Test Radio',
+                streamUrl: url,
+              ),
             ),
-          ),
-        );
-        final entry = find.byKey(
-          const ValueKey<String>('desktopMiniPlayerMenu-cast'),
-        );
-        expect(entry, findsOneWidget);
-        expect(tester.widget<PopupMenuItem<Object?>>(entry).enabled, enabled);
-        expect(
-          find.descendant(
-            of: entry,
-            matching: find.text(
-              enabled ? 'Cast to Device' : "This station can't be cast",
+          );
+          final entry = find.byKey(
+            const ValueKey<String>('desktopMiniPlayerMenu-cast'),
+          );
+          expect(entry, findsOneWidget);
+          expect(tester.widget<PopupMenuItem<Object?>>(entry).enabled, enabled);
+          expect(
+            find.descendant(
+              of: entry,
+              matching: find.text(
+                enabled ? 'Cast to Device' : "This station can't be cast",
+              ),
             ),
-          ),
-          findsOneWidget,
-        );
-        expect(tester.takeException(), isNull);
-        debugDefaultTargetPlatformOverride = null;
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
       });
     }
 

@@ -552,14 +552,17 @@ void main() {
 
     testWidgets('iOS is blocked even for a castable station', (tester) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      await pumpRadio(tester, 'https://example.com/r');
-      expect(find.byTooltip("This station can't be cast"), findsOneWidget);
-      expect(onPressed(tester), isNull);
       // The framework checks foundation vars before tearDowns run.
-      debugDefaultTargetPlatformOverride = null;
+      try {
+        await pumpRadio(tester, 'https://example.com/r');
+        expect(find.byTooltip("This station can't be cast"), findsOneWidget);
+        expect(onPressed(tester), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
 
-    testWidgets('shows Playing on {device} while casting a station', (
+    testWidgets('an HLS station stays usable while a session is active', (
       tester,
     ) async {
       final fake = FakeCastController();
@@ -569,14 +572,13 @@ void main() {
         fake,
         extra: <Override>[
           playerStateProvider.overrideWithValue(
-            radioAt('https://example.com/r'),
+            radioAt('https://example.com/live.m3u8'),
           ),
         ],
       );
-      await tester.pumpWidget(
-        _app(c, const CastTitleWithStatus(title: 'Radio')),
-      );
-      expect(find.text('Playing on Living Room TV'), findsOneWidget);
+      await tester.pumpWidget(_app(c, const CastButton()));
+      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      expect(onPressed(tester), isNotNull);
     });
 
     testWidgets('stays usable for a song', (tester) async {
