@@ -272,6 +272,8 @@ class UpnpDiscovery {
           _emit();
           return;
         }
+        // A hand-added address is the user's choice: never repoint it.
+        if (known != null && known.manual) return;
         final r = await _fetchNotified(location, n.udn, n.source);
         if (r == null || !_running) return;
         if (known == null) {

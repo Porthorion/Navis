@@ -453,6 +453,24 @@ void main() {
       });
     });
 
+    test('alive from another host never repoints a manual device', () {
+      const url = 'http://192.168.1.5:49152/desc.xml';
+      io.descriptions[url] = tv('uuid:m', ip: '192.168.1.5');
+      io.descriptions['http://192.168.1.30:49152/desc.xml'] = tv(
+        'uuid:m',
+        ip: '192.168.1.30',
+      );
+      run((async, d) {
+        unawaited(d.addManual(url));
+        async.flushMicrotasks();
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(notifyOf('ssdp:alive', 'uuid:m', ip: '192.168.1.30'));
+        async.flushMicrotasks();
+        expect(d.locationOf('uuid:m')?.host, '192.168.1.5');
+      });
+    });
+
     test('alive from a new host re-fetches and moves only the same UDN', () {
       io.scans = [
         [tv('uuid:a')],
@@ -910,6 +928,14 @@ void main() {
         const Duration(seconds: 3),
       );
       expect(location.toString(), 'http://127.0.0.1:1/a.xml');
+    });
+
+    test('a pinned fetch refuses https (the pin cannot carry TLS)', () async {
+      final r = await DartSsdpIo().fetchRenderer(
+        Uri.parse('https://127.0.0.1:1/d.xml'),
+        pinTo: InternetAddress.loopbackIPv4,
+      );
+      expect(r, isNull);
     });
 
     test('fetchRenderer does not follow a redirect', () async {

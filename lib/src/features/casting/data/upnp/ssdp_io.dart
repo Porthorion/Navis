@@ -219,10 +219,12 @@ class DartSsdpIo implements SsdpIo {
     InternetAddress? pinTo,
     Duration timeout = const Duration(seconds: 6),
   }) async {
+    // A pinned plain socket can't carry TLS; renderers describe over http.
+    if (pinTo != null && location.scheme == 'https') return null;
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     if (pinTo != null) {
       client.findProxy = (_) => 'DIRECT';
-      // Connect to the vetted address; the URL host still drives Host and TLS.
+      // Connect to the vetted address; the URL host still drives Host.
       client.connectionFactory = (url, _, _) =>
           Socket.startConnect(pinTo, url.port);
     }
