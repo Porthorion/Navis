@@ -442,6 +442,23 @@ void main() {
       });
     });
 
+    test('ready is emitted even if a getter settled it first (R3b)', () {
+      fakeAsync((async) {
+        final player = build();
+        final states = <ProcessingState>[];
+        player.playbackEventStream.listen((e) => states.add(e.processingState));
+        unawaited(player.setAudioSources([_song('a')]));
+        unawaited(player.play());
+        async.flushMicrotasks();
+        clock = clock.add(const Duration(seconds: 2));
+        async.elapse(const Duration(milliseconds: 1400));
+        expect(player.position, isNotNull); // a UI poll settles lazily
+        async.elapse(const Duration(seconds: 1));
+        expect(player.processingState, ProcessingState.ready);
+        expect(states.last, ProcessingState.ready);
+      });
+    });
+
     test('a late playing report right after pause is ignored (S5)', () async {
       final player = build();
       await player.setAudioSources([_song('a')]);

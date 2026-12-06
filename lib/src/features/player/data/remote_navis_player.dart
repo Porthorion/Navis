@@ -576,14 +576,20 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   void _armSettle() {
     _settleTimer?.cancel();
+    final at = _commandAt;
+    final left = _busy > 0 || at == null
+        ? _window
+        : _window - _now().difference(at);
     _settleTimer = _starting && !_detached
-        ? Timer(_window, _onSettleTimer)
+        ? Timer(left > Duration.zero ? left : Duration.zero, _onSettleTimer)
         : null;
   }
 
   void _onSettleTimer() {
     if (_inWindow) return _armSettle(); // a call is running or just ended
-    if (_starting) _emit();
+    _settle();
+    // A getter may have settled first without emitting.
+    if (_event.processingState != _state) _emit();
   }
 
   /// Ends the startup buffering once the window is over, counting the played
@@ -674,6 +680,7 @@ class RemoteNavisPlayer implements NavisPlayer {
         }
         _emit();
       case RemoteEnded():
+        _starting = false;
         _anchor(duration ?? position);
         _state = ProcessingState.completed;
         _emit();
@@ -709,6 +716,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _next = null;
     _refreshNext();
     _anchor(Duration.zero);
+    _starting = false;
     // The renderer is already playing the next track: no buffering flicker on
     // a gapless change, only the stale-report window.
     _state = ProcessingState.ready;
