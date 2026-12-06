@@ -144,6 +144,8 @@ extension _NavisMediaSession on NavisAudioHandler {
   void _wireAudioSession(AudioSession session) {
     _audioSession = session;
     _interruptionSubscription = session.interruptionEventStream.listen((event) {
+      // Phone-side focus and ducking say nothing about the renderer.
+      if (_remoteDeck) return;
       if (event.begin) {
         if (event.type == AudioInterruptionType.duck) {
           if (!_isDucked) {
@@ -184,6 +186,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     });
 
     _becomingNoisySubscription = session.becomingNoisyEventStream.listen((_) {
+      if (_remoteDeck) return;
       _cancelCrossfade();
       if (_player.playing || _focusDeniedGeneration != null) {
         unawaited(pause());
@@ -860,6 +863,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     NavisPlayer player, {
     bool live = false,
   }) async {
+    if (player.isRemote) return;
     if (!replayGainInPipeline) return _sendReplayGainBoostTo(player);
     // iOS carries the cut in each item's audio mix and the boost in the tap:
     // both go out, and a failure of one must not stop the other.
@@ -1283,6 +1287,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     NavisPlayer player,
     PlaybackAdjustments values,
   ) async {
+    if (player.isRemote) return; // the renderer plays the file as it is
     final effective = _radioStation != null
         ? const PlaybackAdjustments()
         : values;

@@ -1,0 +1,414 @@
+import 'dart:io';
+
+import 'package:audio_service_platform_interface/audio_service_platform_interface.dart'
+    show AudioServicePlatform;
+import 'package:audio_service_platform_interface/no_op_audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/material.dart' show TargetPlatform;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+
+import 'fake_remote_transport.dart';
+import 'navis_audio_handler_navigation_harness.dart';
+
+RemoteMedia _map(AudioSource source) => RemoteMedia(
+  url: Uri.parse('https://renderer.example.invalid/${source.hashCode}'),
+  mime: 'audio/flac',
+  duration: const Duration(minutes: 3),
+);
+
+/// A remote deck that records every local-only write the handler makes.
+class _Deck extends RemoteNavisPlayer {
+  new(RemoteTransport transport)
+    : super(
+        transport,
+        _map,
+        capabilities: const CastCapabilities(
+          seek: true,
+          gapless: true,
+          volume: true,
+        ),
+      );
+  final volumes = <double>[];
+  final speeds = <double>[];
+  final replayGain = <String>[];
+
+  @override
+  Future<void> setVolume(double volume) {
+    volumes.add(volume);
+    return super.setVolume(volume);
+  }
+
+  @override
+  Future<void> setSpeed(double speed) {
+    speeds.add(speed);
+    return super.setSpeed(speed);
+  }
+
+  @override
+  Future<void> setReplayGainLevels({
+    required Map<IndexedAudioSource, double> bySource,
+    bool live = false,
+  }) {
+    replayGain.add('levels');
+    return super.setReplayGainLevels(bySource: bySource, live: live);
+  }
+
+  @override
+  Future<void> setReplayGainBoost({
+    required double currentDb,
+    Map<IndexedAudioSource, double> bySource = const {},
+    Map<IndexedAudioSource, int> durationMsBySource = const {},
+  }) {
+    replayGain.add('boost');
+    return super.setReplayGainBoost(
+      currentDb: currentDb,
+      bySource: bySource,
+      durationMsBySource: durationMsBySource,
+    );
+  }
+}
+
+/// Handler consumers of a remote deck's `isRemote` / reduced capabilities: no
+/// local-only path (crossfade, EQ, ReplayGain, warm mute, ducking, offset and
+/// bridge seeks, recovery, watchdogs) touches it. The deck is injected through
+/// the handler's test `playerFactory`, as the output switch will build it.
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => AudioServicePlatform.instance = NoOpAudioService());
+  setUp(() => debugDefaultTargetPlatformOverride = TargetPlatform.linux);
+  tearDown(() => debugDefaultTargetPlatformOverride = null);
+
+  late FakeRemoteTransport transport;
+  late List<_Deck> decks;
+  late NavisAudioHandler handler;
+  var locals = 0;
+
+  _Deck deck() => decks.last;
+
+  Future<void> make({
+    bool crossfade = false,
+    bool Function()? readCrossfade,
+    String replayGainMode = 'off',
+    bool useDeckParameter = false,
+    EqCapabilities? equalizerCapabilities,
+    NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
+    BridgeSidecar? sidecar,
+    bool? desktop,
+    int songSeconds = 180,
+    NavisPlayer Function()? build,
+  }) async {
+    transport = FakeRemoteTransport();
+    decks = [];
+    locals = 0;
+    final directory = await Directory.systemTemp.createTemp('navis-remote-');
+    final initial = useDeckParameter ? _Deck(transport) : null;
+    if (initial != null) decks.add(initial);
+    final (created, _, database) = await createHandler(
+      directory,
+      3,
+      sidecarStreams: true,
+      cacheSongs: false,
+      nextSongPrefetchAllowed: false,
+      supportsTranscodeOffset: true,
+      crossfade: crossfade,
+      readCrossfade: readCrossfade,
+      replayGainMode: replayGainMode,
+      replayGainUntaggedDb: -6,
+      equalizerCapabilities: equalizerCapabilities,
+      timeouts: timeouts,
+      sidecarDownloader: sidecar,
+      desktopRuntimeOverride: desktop,
+      deck: initial,
+      deckFactory: useDeckParameter
+          ? null
+          : build ??
+                () {
+                  final built = _Deck(transport);
+                  decks.add(built);
+                  return built;
+                },
+      seed: (db) => db.libraryDao.upsertSongs([
+        for (var i = 0; i < 3; i++)
+          SongsTableCompanion.insert(
+            id: 'song-$i',
+            title: 'Song $i',
+            duration: Value(songSeconds),
+            suffix: const Value('flac'),
+            bitRate: const Value(1000),
+          ),
+      ]),
+    );
+    handler = created;
+    addTearDown(() async {
+      await handler.disposeHandler();
+      await database.close();
+      await directory.delete(recursive: true);
+    });
+  }
+
+  /// [settleQueue] without its native-mirror cast to the harness fake.
+  Future<void> settle() async {
+    if (handler.snapshot.isLoading) {
+      await handler.snapshotStream.firstWhere((s) => !s.isLoading);
+    }
+    for (var i = 0; i < 10000 && !handler.debugQueueLaneIdle; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    await pumpEventQueue();
+  }
+
+  Future<void> start({int startIndex = 1}) async {
+    await handler.replaceQueue(
+      ['song-0', 'song-1', 'song-2'],
+      startIndex: startIndex,
+      expandMatchFlows: false,
+    );
+    await settle();
+    await handler.play();
+    await pumpEventQueue();
+  }
+
+  group('crossfade', () {
+    test('a remote deck at start builds no second deck', () async {
+      await make(crossfade: true);
+      expect(handler.debugInactiveDeck, isNull);
+      expect(fade(handler)['enabled'], isFalse);
+    });
+
+    test('crossfade turned on mid-cast builds no deck', () async {
+      var on = false;
+      await make(readCrossfade: () => on);
+      on = true;
+      await handler.applyRuntimeSettings();
+      expect(handler.debugInactiveDeck, isNull);
+      expect(fade(handler)['enabled'], isFalse);
+    });
+  });
+
+  test(
+    'a cross-fade deck is dropped when a rebuild lands on a remote deck',
+    () async {
+      // The setting stays on; only the active deck decides what it can do.
+      await make(
+        crossfade: true,
+        build: () {
+          final first = decks.isEmpty && locals == 0;
+          if (first) {
+            locals++;
+            return ControllableAudioPlayer();
+          }
+          final built = _Deck(transport);
+          decks.add(built);
+          return built;
+        },
+      );
+      expect(handler.debugInactiveDeck, isNotNull);
+      expect(fade(handler)['enabled'], isTrue);
+      await start();
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(handler.debugActivePlayer, same(decks.last));
+      expect(handler.debugInactiveDeck, isNull);
+      expect(fade(handler)['enabled'], isFalse);
+    },
+  );
+
+  group('equalizer', () {
+    test('is unavailable on a remote deck', () async {
+      await make(
+        useDeckParameter: true,
+        equalizerCapabilities: EqCapabilities.available,
+      );
+      expect(handler.equalizerCapabilities.supported, isFalse);
+    });
+
+    test('never rebuilds the player', () async {
+      await make();
+      final before = decks.length;
+      await handler.debugRebuildPlayerWithoutEqualizer();
+      expect(decks, hasLength(before));
+      expect(handler.debugActivePlayer, same(decks.last));
+    });
+  });
+
+  group('volume, ReplayGain and speed', () {
+    test('no gain, volume write or speed reaches the remote deck', () async {
+      await make(replayGainMode: 'track');
+      await start();
+      await handler.setVolume(0.5);
+      await handler.setPlaybackSpeed(1.5);
+      await handler.applyRuntimeSettings();
+      expect(deck().volumes, isEmpty);
+      expect(deck().speeds, isEmpty);
+      expect(deck().replayGain, isEmpty);
+    });
+
+    test('skipping to a cold item arms no warm mute', () async {
+      // Off desktop nothing else stops the arm: only the remote guard does.
+      await make(desktop: false);
+      await start();
+      handler.debugArmWarmMute(handler.queue.value[2]);
+      await pumpEventQueue();
+      expect(handler.debugWarmMuteArmed, isFalse);
+      expect(deck().volumes, isEmpty);
+      expect(transport.calls, isNot(contains('setVolume')));
+    });
+  });
+
+  group('recovery', () {
+    test('timeout recovery sends no pause, stop or volume', () async {
+      await make();
+      await start();
+      transport.calls.clear();
+      final abandoned = deck();
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue(times: 30);
+      expect(decks.length, greaterThan(1));
+      expect(abandoned.volumes, isEmpty);
+      expect(
+        transport.calls,
+        everyElement(isNot(anyOf('pause', 'stop', 'setVolume'))),
+      );
+    });
+
+    test('remote playback failure recovery returns at once', () async {
+      await make();
+      await start();
+      transport.calls.clear();
+      final loads = transport.loads.length;
+      await handler.debugRecoverCurrentSong();
+      expect(transport.loads, hasLength(loads));
+      expect(transport.calls, isEmpty);
+    });
+
+    test('the handler stall watchdog stays off', () async {
+      await make(
+        timeouts: const NavisPlaybackTimeouts(
+          remoteStall: Duration(milliseconds: 100),
+          remoteLoad: Duration(milliseconds: 100),
+        ),
+      );
+      await start();
+      final loads = transport.loads.length;
+      expect(handler.debugRemoteStallTimerArmed, isFalse);
+      await Future<void>.delayed(const Duration(milliseconds: 600));
+      expect(handler.debugRemoteStallTimerArmed, isFalse);
+      expect(transport.loads, hasLength(loads));
+    });
+  });
+
+  group('sidecar', () {
+    test('navigating starts no sidecar download', () async {
+      final sidecar = BridgeSidecar();
+      await make(sidecar: sidecar);
+      await start();
+      await handler.skipToQueueItem(2);
+      await settle();
+      expect(sidecar.starts, 0);
+    });
+
+    test('no navigation waits on a sidecar download', () async {
+      await make(sidecar: BridgeSidecar());
+      await start();
+      expect(handler.debugSidecarWaitFor(handler.queue.value[2]), isNull);
+    });
+
+    test('a download started before the switch is cancelled', () async {
+      final sidecar = BridgeSidecar()..song = 'song-1';
+      await make(sidecar: sidecar);
+      await start();
+      handler.debugRepublishQueueItem(1);
+      await pumpEventQueue();
+      expect(sidecar.song, isNull);
+    });
+  });
+
+  group('position discontinuity', () {
+    test('an advance onto an offset entry does not reseek it', () async {
+      await make();
+      await start();
+      handler.debugSetQueueItemOffset(2, const Duration(seconds: 30));
+      final seeks = handler.debugSeekRevision;
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      await pumpEventQueue(times: 30);
+      expect(handler.currentMediaItem?.id, 'song-2');
+      expect(handler.debugSeekRevision, seeks);
+    });
+  });
+
+  group('transcode end', () {
+    test(
+      'a renderer ending a cut-looking offset stream is not retried',
+      () async {
+        // The renderer's file ends at 3 min while the song is 10 min long.
+        await make(songSeconds: 600);
+        await start(startIndex: 2);
+        handler.debugSetQueueItemOffset(2, const Duration(seconds: 30));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 47)));
+        await pumpEventQueue(times: 30);
+        // A pause and resume re-sample the playing occurrence.
+        await handler.pause();
+        await handler.play();
+        await pumpEventQueue(times: 30);
+        transport.calls.clear();
+        final loads = transport.loads.length;
+        transport.emit(const RemoteEnded());
+        await pumpEventQueue(times: 50);
+        expect(transport.calls, isNot(contains('pause')));
+        expect(transport.loads, hasLength(loads));
+      },
+    );
+  });
+
+  group('audio session', () {
+    test(
+      'interruptions and headphone removal leave the renderer alone',
+      () async {
+        await make();
+        await start();
+        final session = TestAudioSession();
+        handler.debugWireAudioSession(session);
+        addTearDown(session.close);
+        transport.calls.clear();
+        session.interruptions.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.pause),
+        );
+        session.interruptions.add(
+          AudioInterruptionEvent(true, AudioInterruptionType.duck),
+        );
+        session.noisy.add(null);
+        await pumpEventQueue();
+        expect(transport.calls, isEmpty);
+        expect(deck().volumes, isEmpty);
+        expect(handler.playbackState.value.playing, isTrue);
+      },
+    );
+  });
+
+  group('seek', () {
+    test('a far seek is native: no offset or bridge reload', () async {
+      // A slow link and a lossless song: a local deck would bridge the seek.
+      await make(sidecar: BridgeSidecar()..rate = 10000);
+      await start();
+      final loads = transport.loads.length;
+      // The deck shows buffering until the renderer's start window ends.
+      await Future<void>.delayed(const Duration(milliseconds: 1700));
+      await handler.seek(const Duration(seconds: 90));
+      await settle();
+      expect(transport.loads, hasLength(loads));
+      expect(transport.seeks, contains(const Duration(seconds: 90)));
+      expect(handler.mediaItem.value?.extras?['bridgeFormat'], isNull);
+    });
+  });
+}
