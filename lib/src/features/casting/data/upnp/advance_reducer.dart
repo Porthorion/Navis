@@ -107,6 +107,13 @@ class ReadMediaInfo extends AdvanceOutput {
   const new();
 }
 
+/// An unrequested STOPPED of a live entry (a station) outlasted the grace and
+/// the renderer still names our URI: it dropped the stream, so reload it. At
+/// most once per [AdvanceReducer.load] (the reducer is done until then).
+class ReloadLive extends AdvanceOutput {
+  const new();
+}
+
 /// The advance state machine for one renderer session: decides, from polls,
 /// GENA events and readbacks, when the renderer moved on to the queued next
 /// track, finished, ignored the next or was taken over. Pure and synchronous
@@ -495,6 +502,11 @@ class AdvanceReducer {
   }
 
   void _onUnrequestedStop(RendererReport report, List<AdvanceOutput> out) {
+    if (_current!.media.live) {
+      // A station never ends: skip the end-of-track rules.
+      _stoppedSince ??= report.now;
+      return _checkGrace(report.now, out);
+    }
     // A stopped renderer often resets RelTime (or the duration) to zero, so
     // the peak position observed counts too.
     final reported = report.position ?? Duration.zero;
@@ -527,7 +539,11 @@ class AdvanceReducer {
   void _checkGrace(Duration now, List<AdvanceOutput> out) {
     if (now - _stoppedSince! >= stoppedGrace) {
       _done = true;
-      out.add(const AdvanceEvent(RemoteExternalTakeover()));
+      out.add(
+        _current!.media.live
+            ? const ReloadLive()
+            : const AdvanceEvent(RemoteExternalTakeover()),
+      );
     }
   }
 

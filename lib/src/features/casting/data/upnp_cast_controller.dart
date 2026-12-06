@@ -128,6 +128,7 @@ class UpnpSourceBridge {
       mime: _mp3,
       duration: base.duration,
       ranged: false,
+      live: base.live,
     );
   }
 
@@ -158,6 +159,7 @@ class UpnpSourceBridge {
           mime: _mp3,
           duration: entry.media.duration,
           ranged: false,
+          live: entry.media.live,
         ),
       ),
     );

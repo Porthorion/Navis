@@ -116,13 +116,17 @@ final class CastSourceUnsupported extends CastSourceRegistration {
 }
 
 class _Entry {
-  const new(this.mime, this.fetch, {this.live = false});
+  new(this.mime, this.fetch, {this.live = false});
   final String mime;
   final _Fetch fetch;
 
   /// A live station: the renderer's Range is ignored (always 200 whole) and
   /// the content type is the upstream's.
   final bool live;
+
+  /// Cutters of this live entry's in-flight responses: `unregister` runs
+  /// them, since a live response never finishes by itself.
+  final cutters = <void Function()>{};
 }
 
 /// One raw GENA `NOTIFY`: the `SID` and `SEQ` headers (`''` and `-1` when
@@ -665,7 +669,8 @@ class CastMediaSession {
     }
   }
 
-  /// Stops serving [url]; in-flight responses finish.
+  /// Stops serving [url]; in-flight responses finish, except live ones (they
+  /// never would), which are cut.
   void unregister(Uri url) {
     final segments = url.pathSegments;
     if (segments.length == 4 &&
@@ -677,7 +682,13 @@ class CastMediaSession {
         unawaited(channel.close());
       }
     } else if (segments.length > 2 && segments[1] == _token) {
-      if (_entries.remove(segments.skip(2).join('/')) != null) _revocations++;
+      final entry = _entries.remove(segments.skip(2).join('/'));
+      if (entry != null) {
+        _revocations++;
+        for (final cut in entry.cutters.toList()) {
+          cut();
+        }
+      }
     }
   }
 
@@ -1007,6 +1018,7 @@ class CastMediaSession {
       onDone: cancel,
       onError: (Object _) => cancel(),
     );
+    if (entry.live) entry.cutters.add(cancel);
     void send(String status, [Map<String, Object> headers = const {}]) {
       final text = StringBuffer('HTTP/1.1 $status\r\nconnection: close\r\n');
       headers.forEach((name, value) => text.write('$name: $value\r\n'));
@@ -1130,6 +1142,7 @@ class CastMediaSession {
       // Never the cause: it may carry the credentialed origin URL.
       await reply('502 Bad Gateway', {'content-length': 0});
     } finally {
+      entry.cutters.remove(cancel);
       cancel();
       if (stream != null && body == null) {
         await stream.listen(null).cancel();

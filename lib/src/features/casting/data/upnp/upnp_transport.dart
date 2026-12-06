@@ -250,6 +250,7 @@ class UpnpTransport implements RemoteTransport {
           mime: entry.media.mime,
           duration: entry.media.duration,
           ranged: entry.media.ranged,
+          live: entry.media.live,
         ),
       ),
       presented.didl,
@@ -365,6 +366,13 @@ class UpnpTransport implements RemoteTransport {
   @override
   Future<void> pause() => _serial(() {
     _playingDueSince = null;
+    // A paused station would resume at a stale point or drop: stop it, and
+    // play() starts it again.
+    if (_cur?.entry.media.live ?? false) {
+      _reducer.stop();
+      _stopActivity();
+      return _quiet(_client.stop());
+    }
     return _quiet(_client.pause());
   });
 
@@ -471,8 +479,20 @@ class UpnpTransport implements RemoteTransport {
           _maybePushNext();
         case ReadMediaInfo():
           _bg(_readMediaInfo);
+        case ReloadLive():
+          _reloadLive();
       }
     }
+  }
+
+  /// A station's renderer went STOPPED on our URI: reload it through the
+  /// shared recovery budget. STOPPED again soon after a reload is the user's
+  /// Stop on the renderer, not another drop.
+  void _reloadLive() {
+    if (_recoveries > 0 && _now() - _lastRecoveryAt < _recoveryForgiven) {
+      return _onEvent(const RemoteExternalTakeover());
+    }
+    _startRecovery();
   }
 
   void _onEvent(RemoteTransportEvent event) {
@@ -688,7 +708,15 @@ class UpnpTransport implements RemoteTransport {
       );
       if (!_active) return;
       if (state == TransportState.playing) _playingDueSince = null;
-      _watch(now, state, position.position);
+      final station = _cur?.entry.media.live ?? false;
+      // A station has no RelTime worth judging: many renderers report 0:00:00.
+      _watch(now, state, station ? null : position.position, station: station);
+      if (station &&
+          state == TransportState.playing &&
+          _recoveries > 0 &&
+          now - _lastRecoveryAt >= _recoveryForgiven) {
+        _recoveries = 0; // the null-position watch never forgives
+      }
       if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
         _playingSeen = true;
         _maybePushNext();
@@ -715,12 +743,23 @@ class UpnpTransport implements RemoteTransport {
   /// PLAYING/TRANSITIONING with no position change for 10 s (15 s until the
   /// position has moved once after a load or advance) is a stall, and so is a
   /// renderer that sits in any other state 15 s after we told it to play.
-  void _watch(Duration now, TransportState? state, Duration? reported) {
+  void _watch(
+    Duration now,
+    TransportState? state,
+    Duration? reported, {
+    bool station = false,
+  }) {
     final live =
         state == TransportState.playing ||
         state == TransportState.transitioning;
     final due = _playingDueSince;
-    if (state != null && !live && due != null && now - due >= _noPlayingAfter) {
+    // A station is never judged by position, so TRANSITIONING forever (a 502
+    // relay) is caught by the not-PLAYING rule too.
+    final waiting = !live || (station && state == TransportState.transitioning);
+    if (state != null &&
+        waiting &&
+        due != null &&
+        now - due >= _noPlayingAfter) {
       return _startRecovery();
     }
     // No RelTime while TRANSITIONING counts as not moving; while PLAYING it

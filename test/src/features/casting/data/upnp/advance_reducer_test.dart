@@ -9,12 +9,22 @@ import 'package:upnp_client/upnp_client.dart' show TransportState;
 
 const _host = 'http://192.168.1.89:8765/';
 
-RemoteEntry entry(int token, String file, {Duration? duration}) {
+RemoteEntry entry(
+  int token,
+  String file, {
+  Duration? duration,
+  bool live = false,
+}) {
   final url = Uri.parse('$_host$file');
   return RemoteEntry(
     token: token,
     source: AudioSource.uri(url),
-    media: RemoteMedia(url: url, mime: 'audio/flac', duration: duration),
+    media: RemoteMedia(
+      url: url,
+      mime: 'audio/flac',
+      duration: duration,
+      live: live,
+    ),
   );
 }
 
@@ -42,6 +52,7 @@ List<String> describe(List<AdvanceOutput> outputs) => [
       NextRefused() => 'refused',
       ReissueNext() => 'reissue',
       ReadMediaInfo() => 'readMedia',
+      ReloadLive() => 'reloadLive',
     },
 ];
 
@@ -96,6 +107,81 @@ void main() {
   setUp(() {
     reducer = AdvanceReducer()..load(a, b);
     playingAt(0);
+  });
+
+  group('live', () {
+    final station = entry(7, 'radio.bin', live: true);
+
+    void playingStation() {
+      reducer = AdvanceReducer()..load(station, null);
+      feed(
+        1,
+        state: TransportState.playing,
+        track: uri('radio.bin'),
+        position: 0,
+      );
+    }
+
+    test('live: STOPPED past a reported duration is not ended', () {
+      playingStation();
+      // A renderer reporting a (bogus) finite duration and a position at it.
+      expect(
+        feed(
+          30,
+          state: TransportState.stopped,
+          track: uri('radio.bin'),
+          position: 60,
+          duration: s(60),
+        ),
+        isNot(contains('ended')),
+      );
+      final later = feed(
+        34,
+        state: TransportState.stopped,
+        track: uri('radio.bin'),
+        position: 60,
+        duration: s(60),
+      );
+      expect(later, isNot(contains('ended')));
+      expect(later, isNot(contains('ignoredNext')));
+    });
+
+    test('live: unrequested STOPPED with our URI after grace -> ReloadLive, '
+        'not takeover', () {
+      playingStation();
+      expect(
+        feed(10, state: TransportState.stopped, track: uri('radio.bin')),
+        isEmpty,
+      );
+      expect(feed(13, state: TransportState.stopped, track: uri('radio.bin')), [
+        'reloadLive',
+      ]);
+      expect(feed(20, state: TransportState.stopped), isEmpty);
+    });
+
+    test('live: STOPPED inside grace -> nothing', () {
+      playingStation();
+      expect(
+        feed(10, state: TransportState.stopped, track: uri('radio.bin')),
+        isEmpty,
+      );
+      expect(
+        feed(11, state: TransportState.playing, track: uri('radio.bin')),
+        isEmpty,
+      );
+      expect(
+        feed(20, state: TransportState.playing, track: uri('radio.bin')),
+        isEmpty,
+      );
+    });
+
+    test('live: foreign URI -> takeover', () {
+      playingStation();
+      expect(
+        feed(10, state: TransportState.playing, track: uri('other.flac')),
+        ['takeover'],
+      );
+    });
   });
 
   group('advance', () {

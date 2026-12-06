@@ -35,6 +35,7 @@ void main() {
   late HttpServer origin;
   final requests = <HttpRequest>[];
   Future<void> Function(HttpRequest r)? handler;
+  Uri? liveUrl;
 
   final audio = List<int>.generate(48, (i) => 1 + i);
   final wire = <int>[
@@ -195,7 +196,7 @@ void main() {
       await s.flush();
       s.listen((_) {}, onDone: upstreamClosed.complete, onError: (_) {});
     };
-    final url = session.registerLiveUpstream(originUri());
+    final url = liveUrl = session.registerLiveUpstream(originUri());
     final socket = await Socket.connect(url.host, url.port);
     final first = Completer<void>();
     socket.listen((_) {
@@ -217,6 +218,23 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 100));
     },
   );
+
+  test(
+    'unregister cuts an in-flight live relay (upstream sees close)',
+    () async {
+      final closed = Completer<void>();
+      await startStalledIcy(closed);
+      session.unregister(liveUrl!);
+      await closed.future.timeout(const Duration(seconds: 1));
+    },
+  );
+
+  test('close() cuts an in-flight live relay', () async {
+    final closed = Completer<void>();
+    await startStalledIcy(closed);
+    await session.close();
+    await closed.future.timeout(const Duration(seconds: 1));
+  });
 
   test('live responses carry no accept-ranges, GET or HEAD', () async {
     final url = session.registerLiveUpstream(originUri());
