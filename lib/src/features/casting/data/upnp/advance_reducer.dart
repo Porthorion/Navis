@@ -144,6 +144,11 @@ class AdvanceReducer {
   /// session advanced past, with the time of the advance (silent inside
   /// [advanceStaleWindow], foreign after it). Capped at 32 each.
   final _replacedCurrents = <Uri>{};
+
+  /// Nexts the [replacedNextCap] evicted: silent for [advanceStaleWindow]
+  /// after their first report (late polls), foreign after it (the renderer
+  /// really plays one the player forgot). The value is the first report time.
+  final _evicted = <Uri, Duration?>{};
   final _passed = <Uri, Duration>{};
 
   /// The latest accepted position: the old track's last value at a flip.
@@ -162,8 +167,9 @@ class AdvanceReducer {
   var _stopRequested = false;
   var _awaitingStart = true;
 
-  /// After [seek]: positions above target + [seekTolerance] are the old
-  /// track's until one within range arrives or [advanceStaleWindow] passed.
+  /// After [seek]: positions above target + elapsed + [seekTolerance] are the
+  /// old track's until one within range arrives or [advanceStaleWindow]
+  /// passed.
   ({Duration target, Duration at})? _seek;
   var _done = false;
   RemotePlayState? _state;
@@ -193,6 +199,8 @@ class AdvanceReducer {
     _replaceCurrent(_pending?.entry);
     _replacedNexts.values.forEach(_replaceCurrent);
     _replacedNexts.clear();
+    _replacedCurrents.addAll(_evicted.keys);
+    _evicted.clear();
     _forget(current.media.url);
     _current = current;
     _setNext(next);
@@ -247,6 +255,7 @@ class AdvanceReducer {
     _replacedNexts.remove(uri);
     _reissued.remove(uri);
     _replacedCurrents.remove(uri);
+    _evicted.remove(uri);
     _passed.remove(uri);
   }
 
@@ -262,9 +271,18 @@ class AdvanceReducer {
     if (entry == null) return;
     _replacedNexts[entry.media.url] = entry;
     if (_replacedNexts.length > replacedNextCap) {
-      _replaceCurrent(_replacedNexts.remove(_replacedNexts.keys.first));
+      _evicted[_replacedNexts.remove(_replacedNexts.keys.first)!.media.url] =
+          null;
+      if (_evicted.length > 32) _evicted.remove(_evicted.keys.first);
     }
   }
+
+  /// A next the cap evicted that nothing else explains.
+  bool _isEvicted(Uri uri) =>
+      _evicted.containsKey(uri) &&
+      uri != _current!.media.url &&
+      uri != _pending?.entry.media.url &&
+      _queuedEntry(uri) == null;
 
   /// A URI only a replaced current (or a retired next) explains, not the
   /// current, the flip under way, a queued next or an advance already made.
@@ -288,6 +306,14 @@ class AdvanceReducer {
     final now = report.now;
     final named = _trackUri(report.trackUri);
     if (named != null && _isReplacedCurrent(named)) return const [];
+    if (named != null && _isEvicted(named)) {
+      final first = _evicted[named] ??= now;
+      if (now - first < advanceStaleWindow) return const [];
+      final since = _strayAt ??= now;
+      if (now - since < stoppedGrace) return const [];
+      _done = true;
+      return [const AdvanceEvent(RemoteExternalTakeover())];
+    }
     // A flip under way that only old-URI reports have followed for longer
     // than the window did not happen (checked before any early return).
     if (_pending case final p?
@@ -383,15 +409,17 @@ class AdvanceReducer {
         state == TransportState.noMediaPresent;
     if (positionTrusted && !stopped && position != null) {
       if (_seek case final seek?) {
-        if (position <= seek.target + seekTolerance ||
+        if (position <= seek.target + (now - seek.at) + seekTolerance ||
             now - seek.at >= advanceStaleWindow) {
           _seek = null;
         }
       }
-      if (_seek == null && position > _peak) _peak = position;
-      if (position != _lastPosition) {
-        _lastPosition = position;
-        out.add(AdvanceEvent(RemotePositionChanged(position)));
+      if (_seek == null) {
+        if (position > _peak) _peak = position;
+        if (position != _lastPosition) {
+          _lastPosition = position;
+          out.add(AdvanceEvent(RemotePositionChanged(position)));
+        }
       }
     }
 
@@ -470,7 +498,12 @@ class AdvanceReducer {
     // A stopped renderer often resets RelTime (or the duration) to zero, so
     // the peak position observed counts too.
     final reported = report.position ?? Duration.zero;
-    final position = reported > _peak ? reported : _peak;
+    // After a seek the renderer has played on since: target + elapsed.
+    final peak = switch (_seek) {
+      (:final target, :final at) => target + (report.now - at),
+      _ => _peak,
+    };
+    final position = reported > peak ? reported : peak;
     final duration = [
       report.duration,
       _rendererDuration,

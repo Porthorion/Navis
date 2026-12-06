@@ -999,6 +999,63 @@ void main() {
       ]);
     });
 
+    test('X1: a seek landing ahead then playing on: positions follow target '
+        '+ elapsed, the stop at the end is not a takeover', () {
+      playingAt(100);
+      reducer.seek(s(175), now: s(101));
+      expect(
+        feed(
+          104,
+          state: TransportState.playing,
+          track: uri('a.flac'),
+          position: 178,
+        ),
+        ['pos:178'],
+      );
+      expect(feed(105, track: uri('a.flac'), position: 179), ['pos:179']);
+      expect(feed(106, state: TransportState.stopped, position: 0), [
+        'ignoredNext',
+      ]);
+    });
+
+    test('X1: a stop right after a seek near the end counts target + elapsed '
+        'as the position', () {
+      playingAt(176);
+      reducer.seek(s(177), now: s(176));
+      expect(feed(178, state: TransportState.stopped, position: 0), [
+        'ignoredNext',
+      ]);
+    });
+
+    test('nit: a position the seek guard rejected is not emitted', () {
+      playingAt(170);
+      reducer.seek(s(10), now: s(171));
+      expect(
+        feed(
+          172,
+          state: TransportState.playing,
+          track: uri('a.flac'),
+          position: 178,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('X2: a next evicted by the cap is silent for the window, then '
+        'foreign: takeover after the grace, once', () {
+      playingAt(178);
+      for (var i = 0; i <= replacedNextCap; i++) {
+        reducer.setNext(entry(10 + i, 'n$i.flac'));
+      }
+      expect(feed(179, track: uri('b.flac'), position: 1, next: ''), isEmpty);
+      expect(feed(250, track: uri('b.flac'), position: 70), isEmpty);
+      expect(feed(360, track: uri('b.flac'), position: 180), ['takeover']);
+      expect(
+        feed(400, state: TransportState.stopped, track: uri('b.flac')),
+        isEmpty,
+      );
+    });
+
     test('R5: a ReadMediaInfo answer (a plain report) never yields '
         'NextRefused', () {
       playingAt(100);
