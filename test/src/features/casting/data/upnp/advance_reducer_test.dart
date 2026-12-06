@@ -228,7 +228,7 @@ void main() {
         position: 100,
         next: '',
       );
-      expect(feed(178, track: uri('loop.flac'), position: 178), ['pos:178']);
+      expect(feed(178, track: uri('loop.flac'), position: 150), ['pos:150']);
       // Seek back (and NextURI known empty): still the current track.
       expect(feed(179, track: uri('loop.flac'), position: 10, next: ''), [
         'pos:10',
@@ -255,7 +255,7 @@ void main() {
   });
 
   group('epochs', () {
-    test('a replaced NEXT the renderer flips to advances with that entry\'s '
+    test("a replaced NEXT the renderer flips to advances with that entry's "
         'token, and its reports still flow', () {
       playingAt(178);
       final epoch = reducer.epoch;
@@ -283,7 +283,7 @@ void main() {
       reducer.setNext(entry(3, 'c.flac'));
       expect(
         feed(101, track: uri('a.flac'), position: 101, next: uri('b.flac')),
-        ['pos:101', 'reissue'],
+        ['reissue', 'pos:101'],
       );
       expect(
         feed(102, track: uri('a.flac'), position: 102, next: uri('b.flac')),
@@ -297,7 +297,7 @@ void main() {
       );
       expect(
         feed(104, track: uri('a.flac'), position: 104, next: uri('c.flac')),
-        ['pos:104', 'reissue'],
+        ['reissue', 'pos:104'],
       );
       expect(
         feed(105, track: uri('a.flac'), position: 105, next: uri('d.flac')),
@@ -520,26 +520,30 @@ void main() {
     test('after a load STOPPED is expected until the first PLAYING or '
         'PAUSED: no takeover, ended or ignoredNext', () {
       reducer.load(a, b, position: s(178));
+      // Even at the end of the track and past the grace.
       expect(
         feed(
           1,
           state: TransportState.stopped,
           track: uri('a.flac'),
-          position: 0,
+          position: 179,
         ),
         isEmpty,
       );
-      expect(feed(2, state: TransportState.transitioning), [
-        'state:transitioning',
-      ]);
       expect(
         feed(20, state: TransportState.noMediaPresent, position: 0),
         isEmpty,
       );
-      feed(21, state: TransportState.pausedPlayback, track: uri('a.flac'));
+      // TRANSITIONING is not the start.
+      expect(feed(21, state: TransportState.transitioning), [
+        'state:transitioning',
+      ]);
+      expect(feed(30, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(40, state: TransportState.stopped, position: 0), isEmpty);
+      feed(41, state: TransportState.pausedPlayback, track: uri('a.flac'));
       // Started: from here an unrequested stop counts (after the grace).
-      feed(22, state: TransportState.stopped, position: 0);
-      expect(feed(26, state: TransportState.stopped, position: 0), [
+      feed(42, state: TransportState.stopped, position: 0);
+      expect(feed(46, state: TransportState.stopped, position: 0), [
         'takeover',
       ]);
     });
@@ -565,7 +569,7 @@ void main() {
       expect(feed(180, state: TransportState.stopped), ['ended']);
     });
 
-    test('an old track\'s peak is never judged against the new track', () {
+    test("an old track's peak is never judged against the new track", () {
       playingAt(178);
       expect(feed(179, track: uri('b.flac'), position: 0, next: ''), [
         'advanced:2',
@@ -576,6 +580,31 @@ void main() {
       expect(feed(184, state: TransportState.stopped, position: 0), [
         'takeover',
       ]);
+    });
+
+    test('a load with play: true clears an earlier requested stop', () {
+      playingAt(60);
+      reducer.stop();
+      reducer.load(a, b);
+      feed(61, state: TransportState.playing, track: uri('a.flac'));
+      feed(62, state: TransportState.stopped, position: 0);
+      expect(feed(66, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('a STOPPED naming the unproven next is not the end with the URI '
+        'unchanged', () {
+      playingAt(179);
+      expect(
+        feed(
+          180,
+          state: TransportState.stopped,
+          track: uri('b.flac'),
+          position: 179,
+        ),
+        ['readMedia'],
+      );
     });
 
     test('the grace also runs on tick reports', () {

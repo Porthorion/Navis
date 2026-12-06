@@ -14,6 +14,10 @@ const stoppedGrace = Duration(seconds: 3);
 /// (tunable).
 const endTolerance = Duration(seconds: 2);
 
+/// Within this distance of the end a readback with an empty `NextURI` is left
+/// to the STOPPED-at-end rule (the renderer probably consumed it; tunable).
+const nearEndWindow = Duration(seconds: 5);
+
 /// One observation of the renderer, from a poll, a GENA event or a readback.
 /// A null field was not observed (GENA events are deltas); [nextUri] empty
 /// means the renderer reports nothing queued. [now] is monotonic time.
@@ -53,7 +57,9 @@ class RendererReport {
   final Duration? duration;
   final String? nextUri;
 
-  /// A `GetMediaInfo` after a `setNext`: its empty `NextURI` can mean ignored.
+  /// Set on a `GetMediaInfo` issued after a command: the [AdvanceReducer.epoch]
+  /// of the `load`/`setNext` it answers. An empty `NextURI` there can mean the
+  /// renderer refused the next; a readback for an older epoch is ignored.
   final int? readbackEpoch;
   bool get readback => readbackEpoch != null;
 }
@@ -69,17 +75,21 @@ class AdvanceEvent extends AdvanceOutput {
   final RemoteTransportEvent event;
 }
 
+/// A readback found `NextURI` empty after a `setNext`: the renderer may have
+/// refused it. Informational (B6b marks the session); at most once per epoch.
 class NextRefused extends AdvanceOutput {
   const new();
 }
 
-/// The renderer dropped the queued next (it stopped at the end of the track
-/// without moving on, or a readback found it empty): load next explicitly.
+/// The renderer stopped at the end of the track without moving on to the
+/// queued next (URI unchanged): load the next explicitly. At most once per
+/// epoch.
 class IgnoredNext extends AdvanceOutput {
   const new();
 }
 
-/// The renderer reports a URI a newer command replaced: re-issue the next.
+/// The renderer still has a next a newer command replaced queued: overwrite it
+/// again. Once per replaced URI.
 class ReissueNext extends AdvanceOutput {
   const new();
 }
@@ -96,36 +106,53 @@ class ReadMediaInfo extends AdvanceOutput {
 /// (no I/O, no timers): time arrives with each report, so an all-null report
 /// is a tick. Never emits [RemoteFailed]; the transport's watchdog owns that.
 ///
-/// The commands [load] and [setNext] bump [epoch]. A report naming a URI an
-/// older command queued is reconciled ([ReissueNext]), never an advance. An
-/// advance is never inferred from `CurrentTrackURI` alone: the queued next
-/// must be current and either `NextURI` read empty or the position must have
-/// gone back below the old track's last value.
+/// Contract: the URLs of queue occurrences are distinct (the proxy gives one
+/// per occurrence; direct mode must add an occurrence parameter), because the
+/// renderer only reports URIs. Two occurrences sharing a URL never advance.
+///
+/// The commands [load], [setNext], [play] and [stop] tell the reducer what
+/// was asked of the renderer; [load] and [setNext] bump [epoch]. An advance is
+/// never inferred from `CurrentTrackURI` alone: the queued next (or a next a
+/// newer command replaced) must be current and either `NextURI` read empty or
+/// the position must have gone back below the old track's last value. A
+/// replaced CURRENT (from a [load]) never advances and stays silent; a
+/// replaced next still queued on the renderer is re-issued once per URI.
 class AdvanceReducer {
   var _epoch = 0;
   RemoteEntry? _current;
   RemoteEntry? _next;
 
-  /// URIs a newer command replaced (reconcile) and URIs the session already
-  /// advanced past (stale, silent). ponytail: 32 each, then the oldest drop
-  /// out and an ancient URI reads as foreign.
-  final _replaced = <Uri>{};
-  final _passed = <Uri>{};
+  /// Nexts a newer command replaced: a flip to one still advances with its own
+  /// token (the player honours replaced tokens), and one still queued on the
+  /// renderer is re-issued once. ponytail: capped at 32, the oldest drop out.
+  final _replacedNexts = <Uri, RemoteEntry>{};
+  final _reissued = <Uri>{};
+
+  /// Currents a [load] replaced (stale reports are silent) and URIs the
+  /// session advanced past, with the time of the advance (silent inside
+  /// [advanceStaleWindow], foreign after it). Capped at 32 each.
+  final _replacedCurrents = <Uri>{};
+  final _passed = <Uri, Duration>{};
 
   /// The latest accepted position: the old track's last value at a flip.
   var _lastPosition = Duration.zero;
+
+  /// The highest position observed for the current URI in this epoch: the
+  /// load position never counts. Reset on [load] and on an advance.
+  var _peak = Duration.zero;
   Duration? _rendererDuration;
 
   /// `NextURI` as last observed: null unknown, empty nothing queued.
   String? _rendererNext;
   var _awaitingReadback = false;
-  var _ignoredNextSent = false;
-  var _reconciledEpoch = -1;
+  var _ignoredEpoch = -1;
   var _askedMediaEpoch = -1;
   var _stopRequested = false;
+  var _awaitingStart = true;
   var _done = false;
   RemotePlayState? _state;
   Duration? _stoppedSince;
+  Duration? _strayAt;
 
   /// The queued next showed up as current: advance once the window passes or
   /// a fresh position confirms it.
@@ -134,7 +161,8 @@ class AdvanceReducer {
   int get epoch => _epoch;
 
   /// The renderer was told to play [current] (with [next] queued) from
-  /// [position]. A load with `play: false` expects STOPPED until it plays.
+  /// [position]. Until its first PLAYING or PAUSED report a STOPPED is
+  /// expected; `play: false` also expects STOPPED until [play].
   void load(
     RemoteEntry current,
     RemoteEntry? next, {
@@ -142,91 +170,132 @@ class AdvanceReducer {
     bool play = true,
   }) {
     _epoch++;
-    _replace(_current);
-    _replace(_next);
-    _replace(_pending?.entry);
+    _replaceCurrent(_current);
+    _replaceNext(_next);
+    _replaceNext(_pending?.entry);
+    _forget(current.media.url);
     _current = current;
-    _next = next;
+    _setNext(next);
     _pending = null;
     _lastPosition = position;
+    _peak = Duration.zero;
     _rendererDuration = null;
-    _rendererNext = null;
-    _awaitingReadback = next != null;
-    _ignoredNextSent = false;
     _stopRequested = !play;
+    _awaitingStart = true;
     _done = false;
     _state = null;
     _stoppedSince = null;
+    _strayAt = null;
   }
 
   /// The renderer was told to queue [next] (null clears it).
   void setNext(RemoteEntry? next) {
     _epoch++;
-    _replace(_next);
+    _replaceNext(_next);
+    _setNext(next);
+  }
+
+  void _setNext(RemoteEntry? next) {
+    if (next != null) _forget(next.media.url);
     _next = next;
     _rendererNext = null;
     _awaitingReadback = next != null;
-    _ignoredNextSent = false;
   }
 
-  /// The renderer was told to stop: STOPPED is expected, not a takeover.
+  /// The renderer was told to play: STOPPED counts as a takeover again.
+  void play() => _stopRequested = false;
+
+  /// The renderer was told to stop: STOPPED is expected, not a takeover, until
+  /// [play] (a bare PLAYING report does not clear it).
   void stop() => _stopRequested = true;
 
-  void play() {}
-
-  void _replace(RemoteEntry? entry) {
-    if (entry != null) _remember(_replaced, entry.media.url);
+  void _forget(Uri uri) {
+    _replacedNexts.remove(uri);
+    _reissued.remove(uri);
+    _replacedCurrents.remove(uri);
+    _passed.remove(uri);
   }
 
-  static void _remember(Set<Uri> set, Uri uri) {
-    set.add(uri);
-    if (set.length > 32) set.remove(set.first);
+  void _replaceCurrent(RemoteEntry? entry) {
+    if (entry == null) return;
+    _replacedCurrents.add(entry.media.url);
+    if (_replacedCurrents.length > 32) {
+      _replacedCurrents.remove(_replacedCurrents.first);
+    }
   }
 
+  void _replaceNext(RemoteEntry? entry) {
+    if (entry == null) return;
+    _replacedNexts[entry.media.url] = entry;
+    if (_replacedNexts.length > 32) {
+      _replacedNexts.remove(_replacedNexts.keys.first);
+    }
+  }
+
+  RemoteEntry? _queuedEntry(Uri uri) =>
+      _next?.media.url == uri ? _next : _replacedNexts[uri];
+
+  /// Feed one observation. One poll is one combined report (GetPositionInfo
+  /// and GetTransportInfo merged): a split poll lets a position be judged
+  /// against another call's state.
   List<AdvanceOutput> report(RendererReport report) {
     if (_current == null || _done) return const [];
+    // An answer to an older command says nothing about the present.
+    if (report.readback && report.readbackEpoch != _epoch) return const [];
     final out = <AdvanceOutput>[];
     final now = report.now;
     final nextUri = report.nextUri;
-    if (nextUri != null) _rendererNext = nextUri;
+    if (nextUri != null) {
+      _rendererNext = nextUri;
+      final queued = Uri.tryParse(nextUri);
+      if (queued != null &&
+          nextUri.isNotEmpty &&
+          _replacedNexts.containsKey(queued) &&
+          _reissued.add(queued)) {
+        out.add(const ReissueNext());
+      }
+    }
 
+    var positionTrusted = true;
+    var unproven = false;
     final uri = _trackUri(report.trackUri);
-    final next = _next;
     if (uri != null) {
-      final isNext = next != null && uri == next.media.url;
-      final isCurrent = uri == _current!.media.url;
-      final isPending = uri == _pending?.entry.media.url;
-      if (isNext && _pending == null) {
+      final queued = _queuedEntry(uri);
+      if (uri == _current!.media.url) {
+        _strayAt = null;
+      } else if (uri == _pending?.entry.media.url) {
+        // The flip under way: resolved below.
+      } else if (queued != null) {
+        if (_pending != null) return out;
         final position = report.position;
         final fresh = position != null && position < _lastPosition;
-        // The same URL queued twice cannot be told apart by NextURI.
-        final proven = isCurrent ? fresh : fresh || _rendererNext == '';
-        if (proven) {
-          _pending = (entry: next, since: now, oldLast: _lastPosition);
-        } else if (!isCurrent) {
+        if (fresh || _rendererNext == '') {
+          _pending = (entry: queued, since: now, oldLast: _lastPosition);
+        } else {
           // Looks advanced but nothing proves it: ask once per epoch, unless
           // this very report says the renderer still has the next queued.
+          unproven = true;
+          positionTrusted = false;
           if (nextUri == null && _askedMediaEpoch != _epoch) {
             _askedMediaEpoch = _epoch;
             out.add(const ReadMediaInfo());
           }
-          return out;
         }
-      } else if (!isNext && !isCurrent && !isPending) {
-        if (_passed.contains(uri)) return out;
-        if (_replaced.contains(uri)) {
-          if (_reconciledEpoch != _epoch) {
-            _reconciledEpoch = _epoch;
-            out.add(const ReissueNext());
-          }
-          return out;
-        }
+      } else if (_passed[uri] case final at?) {
+        if (now - at < advanceStaleWindow) return out;
+        // Foreign once the window is over; a stray report may be a late poll.
+        final since = _strayAt ??= now;
+        if (now - since < stoppedGrace) return out;
+        _done = true;
+        return [const AdvanceEvent(RemoteExternalTakeover())];
+      } else if (_replacedCurrents.contains(uri)) {
+        return out;
+      } else {
         _done = true;
         return [const AdvanceEvent(RemoteExternalTakeover())];
       }
     }
 
-    var positionTrusted = true;
     final pending = _pending;
     if (pending != null) {
       // A report naming the old track while a flip is open is stale.
@@ -235,12 +304,12 @@ class AdvanceReducer {
       final fresh = position != null && position < pending.oldLast;
       if (fresh || now - pending.since >= advanceStaleWindow) {
         out.add(AdvanceEvent(RemoteAdvanced(pending.entry.token)));
-        _advance(pending.entry);
+        _advance(pending.entry, now);
       }
       positionTrusted = fresh;
     }
 
-    if (_pending == null) {
+    if (_pending == null && !unproven) {
       final duration = report.duration;
       if (duration != null && duration > Duration.zero) {
         _rendererDuration = duration;
@@ -248,7 +317,12 @@ class AdvanceReducer {
     }
 
     final state = report.state;
-    if (state != null) _onState(state, report, out);
+    if (state != null) {
+      _onState(state, report, out, unproven: unproven);
+    } else if (_stoppedSince != null && _pending == null && !unproven) {
+      // A tick: the grace of an earlier unrequested STOPPED may be up.
+      _checkGrace(now, out);
+    }
     if (_done) return out;
 
     // A stopped renderer resets RelTime: that is not the track's position.
@@ -256,17 +330,17 @@ class AdvanceReducer {
     final stopped =
         state == TransportState.stopped ||
         state == TransportState.noMediaPresent;
-    if (positionTrusted &&
-        !stopped &&
-        position != null &&
-        position != _lastPosition) {
-      _lastPosition = position;
-      out.add(AdvanceEvent(RemotePositionChanged(position)));
+    if (positionTrusted && !stopped && position != null) {
+      if (position > _peak) _peak = position;
+      if (position != _lastPosition) {
+        _lastPosition = position;
+        out.add(AdvanceEvent(RemotePositionChanged(position)));
+      }
     }
 
-    // A readback finding NextURI empty: ignored, unless the renderer shows
-    // it consumed it (a flip) or the track is about to end, where the
-    // STOPPED rule reports it.
+    // A readback finding NextURI empty: refused, unless the renderer shows it
+    // consumed it (a flip) or the track is about to end, where the STOPPED
+    // rule reports it.
     if (report.readback && nextUri != null && _awaitingReadback) {
       _awaitingReadback = false;
       final consumed = _sameUri(report.avTransportUri, _next?.media.url);
@@ -274,17 +348,17 @@ class AdvanceReducer {
           _next != null &&
           _pending == null &&
           !consumed &&
-          !_nearEnd() &&
-          !_ignoredNextSent) {
-        _ignoredNextSent = true;
-        out.add(const IgnoredNext());
+          !_nearEnd()) {
+        out.add(const NextRefused());
       }
     }
     return out;
   }
 
-  void _advance(RemoteEntry entry) {
-    _remember(_passed, _current!.media.url);
+  void _advance(RemoteEntry entry, Duration now) {
+    _passed[_current!.media.url] = now;
+    if (_passed.length > 32) _passed.remove(_passed.keys.first);
+    _replacedNexts.remove(entry.media.url);
     _current = entry;
     if (_next?.token == entry.token) {
       _next = null;
@@ -292,15 +366,18 @@ class AdvanceReducer {
     }
     _pending = null;
     _lastPosition = Duration.zero;
+    _peak = Duration.zero;
     _rendererDuration = null;
     _stoppedSince = null;
+    _strayAt = null;
   }
 
   void _onState(
     TransportState raw,
     RendererReport report,
-    List<AdvanceOutput> out,
-  ) {
+    List<AdvanceOutput> out, {
+    required bool unproven,
+  }) {
     final state = switch (raw) {
       TransportState.playing ||
       TransportState.recording => RemotePlayState.playing,
@@ -313,11 +390,13 @@ class AdvanceReducer {
     final stopped = state == RemotePlayState.stopped;
     if (!stopped) {
       _stoppedSince = null;
-      if (state != RemotePlayState.transitioning) _stopRequested = false;
-    }
-    if (stopped && !_stopRequested) {
-      // Mid-flip the URI is still being settled: the window resolves it.
-      if (_pending == null) _onUnrequestedStop(report, out);
+      if (state != RemotePlayState.transitioning) _awaitingStart = false;
+    } else if (!_stopRequested) {
+      // After a load STOPPED is expected; mid-flip the URI is still being
+      // settled and the window resolves it.
+      if (!_awaitingStart && _pending == null && !unproven) {
+        _onUnrequestedStop(report, out);
+      }
       return;
     }
     if (state != _state) {
@@ -328,9 +407,9 @@ class AdvanceReducer {
 
   void _onUnrequestedStop(RendererReport report, List<AdvanceOutput> out) {
     // A stopped renderer often resets RelTime (or the duration) to zero, so
-    // the last good position counts too.
+    // the peak position observed counts too.
     final reported = report.position ?? Duration.zero;
-    final position = reported > _lastPosition ? reported : _lastPosition;
+    final position = reported > _peak ? reported : _peak;
     final duration = [
       report.duration,
       _rendererDuration,
@@ -341,14 +420,18 @@ class AdvanceReducer {
       if (_next == null) {
         _done = true;
         out.add(const AdvanceEvent(RemoteEnded()));
-      } else if (!_ignoredNextSent) {
-        _ignoredNextSent = true;
+      } else if (_ignoredEpoch != _epoch) {
+        _ignoredEpoch = _epoch;
         out.add(const IgnoredNext());
       }
       return;
     }
-    final since = _stoppedSince ??= report.now;
-    if (report.now - since >= stoppedGrace) {
+    _stoppedSince ??= report.now;
+    _checkGrace(report.now, out);
+  }
+
+  void _checkGrace(Duration now, List<AdvanceOutput> out) {
+    if (now - _stoppedSince! >= stoppedGrace) {
       _done = true;
       out.add(const AdvanceEvent(RemoteExternalTakeover()));
     }
@@ -358,7 +441,7 @@ class AdvanceReducer {
     final duration = _rendererDuration ?? _current!.media.duration;
     return duration != null &&
         duration > Duration.zero &&
-        duration - _lastPosition <= advanceStaleWindow;
+        duration - _lastPosition <= nearEndWindow;
   }
 
   /// Empty and `NOT_IMPLEMENTED` mean the renderer did not say, not foreign.
