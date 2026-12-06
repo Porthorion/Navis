@@ -1,26 +1,73 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math';
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/upnp/advance_reducer.dart';
+import 'package:navis/src/features/casting/data/upnp/didl.dart';
+import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
-import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
+import 'package:navis/src/utils/app_logger.dart';
+import 'package:navis/src/utils/file_utils.dart';
+import 'package:upnp_client/upnp_client.dart'
+    show ProtocolInfo, TransportInfo, TransportState;
 
+// Tunables (decision 10): gmrender-measured only, re-tuned at O63.
+const _livePoll = Duration(seconds: 1);
+const _idlePoll = Duration(seconds: 5);
+const _readbackDelay = Duration(seconds: 1);
+const _stallAfterLoad = Duration(seconds: 15);
+const _stall = Duration(seconds: 10);
+const _playingWait = Duration(seconds: 5);
+const _recoveryForgiven = Duration(seconds: 30);
+const _confirmedEarly = Duration(seconds: 10);
+const _maxRecoveries = 2;
+const _unreachableCalls = 3;
+
+/// What one queue entry looks like to the renderer: the URL it fetches and the
+/// DIDL metadata for `SetAVTransportURI` / `SetNextAVTransportURI`.
 typedef UpnpPresentation = ({Uri url, String didl});
+
+/// Registers [entry] where the renderer can fetch it (the cast media proxy, or
+/// a direct URL) and returns its [UpnpPresentation]. May throw when the
+/// renderer cannot play the source.
 typedef UpnpPresenter = Future<UpnpPresentation> Function(RemoteEntry entry);
 
-UpnpPresenter proxyPresenter(
-  CastMediaSession session, {
-  required List<ProtocolInfo> sink,
-  bool plainProtocolInfo = false,
-}) => throw UnimplementedError();
+class _Held {
+  const new(this.entry, this.didl);
 
-RemoteMedia proxyRemoteSourceMapper(AudioSource source) =>
-    throw UnimplementedError();
+  /// The entry as the renderer knows it: `media.url` is the URL it fetches.
+  final RemoteEntry entry;
+  final String didl;
 
+  Uri get url => entry.media.url;
+}
+
+/// [RemoteTransport] over UPnP AVTransport (decisions 3, 4, 5, 6 and 10 of the
+/// phase-3 plan).
+///
+/// Every SOAP call (commands, polls, readbacks) runs on one serial lane, each
+/// already capped by [RendererClient]. Polling always runs (1 s while playing,
+/// 5 s otherwise): one poll is `GetPositionInfo` + `GetTransportInfo` merged
+/// into one report for the [AdvanceReducer]. GENA only accelerates: its events
+/// feed the same reducer, a resync polls at once, and `gaveUp`, a closed
+/// stream or the `poll_only` flag leave polling alone. The reducer decides
+/// advances; this class acts on its outputs (manual advance on `IgnoredNext`,
+/// SetNext support on `NextRefused`, re-issue, `GetMediaInfo` reads) and owns
+/// everything with a timer: polls, the readback after a SetNext, the stall
+/// watchdog (10 s, 15 s after a load or advance; two recoveries, then
+/// [RemoteFailed]) and the unreachable rule (three consecutive timeouts or IO
+/// errors: a SOAP fault means the renderer answered).
+///
+/// Queue URLs: each `load`/`setNext` registers its entries fresh through the
+/// [UpnpPresenter]; the current, the next and two older entries stay
+/// registered (a renderer may still flip to a replaced next), the rest are
+/// unregistered.
 class UpnpTransport implements RemoteTransport {
   new({
     required this._client,
@@ -38,35 +85,767 @@ class UpnpTransport implements RemoteTransport {
   final RendererClient _client;
   final UpnpPresenter _present;
   final void Function(Uri) _unregister;
+
+  /// Null in direct mode (iOS opens no server): polling only.
   final GenaSubscriber? _gena;
+
+  /// The device's gapless setting; off means the next track is always loaded
+  /// by hand when the current one ends.
   final bool gapless;
+
+  /// The stored result of the SetNext probe: false means never try.
   final bool? supportsSetNext;
+
+  /// The device's compatibility flags (`poll_only`, `stop_before_load`).
   final Set<String> flags;
-  final FutureOr<void> Function(bool supported)? persistSupportsSetNext;
+
+  /// Stores `supportsSetNext = false` (401/602, an empty readback, or an
+  /// end-ignore after a readback confirmed the next 10 s+ before the end).
+  /// Anything softer only turns SetNext off for this session.
+  final FutureOr<void> Function({required bool supported})?
+  persistSupportsSetNext;
+
+  /// Monotonic time; one clock for the reducer, the watchdog and the seek
+  /// guard. Defaults to a stopwatch.
   final Duration Function()? clock;
   final Timer Function(Duration, void Function()) timer;
 
+  final _events = StreamController<RemoteTransportEvent>.broadcast();
+  final _reducer = AdvanceReducer();
+  final _stopwatch = Stopwatch()..start();
+  final _held = <_Held>[];
+  Future<void> _lane = Future.value();
+  StreamSubscription<GenaEvent>? _genaSub;
+  Timer? _pollTimer;
+  Timer? _readbackTimer;
+
+  _Held? _cur;
+  _Held? _nxt;
+
+  /// What the renderer was last told to queue (null: nothing).
+  Uri? _pushedUri;
+  var _active = false;
+  var _disposed = false;
+  var _failed = false;
+  var _genaStarted = false;
+  var _setNextOk = true;
+  var _persisted = false;
+  var _playingSeen = false;
+  var _nextDirty = false;
+  var _pollQueued = false;
+  var _recovering = false;
+  var _failures = 0;
+  var _recoveries = 0;
+  var _lastRecoveryAt = Duration.zero;
+  Duration? _lastLiveAt;
+  var _lastPos = Duration.zero;
+  Duration? _lastDuration;
+
+  /// How long before the end of the track the last readback confirmed the
+  /// queued next (zero: not confirmed).
+  var _confirmedRemaining = Duration.zero;
+
+  // Watchdog.
+  var _wdBaseline = false;
+  Duration? _wdPos;
+  var _changedAt = Duration.zero;
+  var _moved = false;
+
+  Duration _now() => clock?.call() ?? _stopwatch.elapsed;
+
+  bool get _canSetNext => gapless && supportsSetNext != false && _setNextOk;
+
+  /// Broadcast: on an output switch the new deck subscribes before the old
+  /// one cancels.
   @override
-  Stream<RemoteTransportEvent> get events => throw UnimplementedError();
+  Stream<RemoteTransportEvent> get events => _events.stream;
+
+  void _emit(RemoteTransportEvent event) {
+    if (!_events.isClosed) _events.add(event);
+  }
+
+  // ---- lane and calls -----------------------------------------------------
+
+  Future<void> _serial(Future<void> Function() op) {
+    final result = _lane.then((_) async {
+      if (!_disposed) await op();
+    });
+    _lane = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  /// A lane item nobody awaits: errors are logged, never unhandled.
+  void _bg(Future<void> Function() op) => unawaited(
+    _serial(op)
+        .catchError((Object e) => AppLogger.warning('UPnP transport: $e')),
+  );
+
+  /// Counts timeouts and IO errors toward the unreachable rule; a SOAP fault
+  /// proves the renderer is there.
+  Future<T> _c<T>(Future<T> call) async {
+    try {
+      final value = await call;
+      _failures = 0;
+      return value;
+    } on RendererException catch (e) {
+      if (e.kind == RendererErrorKind.timeout ||
+          e.kind == RendererErrorKind.io) {
+        if (++_failures >= _unreachableCalls) _fail();
+      } else {
+        _failures = 0;
+      }
+      rethrow;
+    }
+  }
+
+  /// A best-effort command: a refusal (pause on a stopped renderer is 501) is
+  /// logged and swallowed.
+  Future<void> _quiet(Future<void> call) async {
+    try {
+      await _c(call);
+    } on RendererException catch (e) {
+      AppLogger.warning('UPnP transport: $e');
+    }
+  }
+
+  void _fail() {
+    if (_failed) return;
+    _failed = true;
+    _stopActivity();
+    _emit(const RemoteFailed());
+  }
+
+  void _stopActivity() {
+    _active = false;
+    _pollTimer?.cancel();
+    _readbackTimer?.cancel();
+  }
+
+  // ---- registration -------------------------------------------------------
+
+  Future<_Held> _hold(RemoteEntry entry) async {
+    final presented = await _present(entry);
+    final held = _Held(
+      RemoteEntry(
+        token: entry.token,
+        source: entry.source,
+        media: RemoteMedia(
+          url: presented.url,
+          mime: entry.media.mime,
+          duration: entry.media.duration,
+          ranged: entry.media.ranged,
+        ),
+      ),
+      presented.didl,
+    );
+    _held.add(held);
+    return held;
+  }
+
+  /// Keeps the current, the next and [replacedNextCap] older entries served.
+  void _prune() {
+    final others = _held.where((h) => h != _cur && h != _nxt).toList();
+    for (final h in others.take(max(0, others.length - replacedNextCap))) {
+      _held.remove(h);
+      _unregister(h.url);
+    }
+  }
+
+  // ---- RemoteTransport ----------------------------------------------------
+
   @override
   Future<void> load(
     RemoteEntry current,
     RemoteEntry? next, {
     Duration position = Duration.zero,
     bool play = true,
-  }) => throw UnimplementedError();
+  }) => _serial(() async {
+    _failed = false;
+    try {
+      final cur = await _hold(current);
+      final nxt = next == null ? null : await _hold(next);
+      _cur = cur;
+      _nxt = nxt;
+      _prune();
+      final start = current.media.ranged ? position : Duration.zero;
+      _reducer.load(cur.entry, nxt?.entry, position: start, play: play);
+      _active = true;
+      _readbackTimer?.cancel();
+      _pushedUri = null;
+      _playingSeen = false;
+      _nextDirty = nxt != null;
+      _recoveries = 0;
+      _lastPos = start;
+      _lastDuration = null;
+      _confirmedRemaining = Duration.zero;
+      _startGena();
+      if (flags.contains('stop_before_load')) await _quiet(_client.stop());
+      await _c(_client.setUri(cur.url.toString(), cur.didl));
+      if (start > Duration.zero) {
+        // Seeking needs a playing renderer: Play, wait, Seek, then Pause.
+        await _c(_client.play());
+        if (await _waitPlaying()) {
+          _playingSeen = true;
+          _reducer.seek(start, now: _now());
+          await _seek(start);
+        }
+        if (!play) await _quiet(_client.pause());
+      } else if (play) {
+        await _c(_client.play());
+      }
+      _resetWatchdog();
+      _lastLiveAt = _now();
+      _schedulePoll();
+    } on Exception {
+      _fail();
+      rethrow;
+    }
+  });
+
   @override
-  Future<void> setNext(RemoteEntry? next) => throw UnimplementedError();
+  Future<void> setNext(RemoteEntry? next) => _serial(() async {
+    final held = next == null ? null : await _hold(next);
+    _nxt = held;
+    _reducer.setNext(held?.entry);
+    _confirmedRemaining = Duration.zero;
+    _readbackTimer?.cancel();
+    _nextDirty = held != null || _pushedUri != null;
+    _prune();
+    _maybePushNext();
+  });
+
   @override
-  Future<void> play() => throw UnimplementedError();
+  Future<void> play() => _serial(() async {
+    _reducer.play();
+    _resetWatchdog();
+    if (!_active && _cur != null && !_failed) {
+      _active = true;
+      _schedulePoll();
+    }
+    await _quiet(_client.play());
+  });
+
   @override
-  Future<void> pause() => throw UnimplementedError();
+  Future<void> pause() => _serial(() => _quiet(_client.pause()));
+
   @override
-  Future<void> seek(Duration position) => throw UnimplementedError();
+  Future<void> seek(Duration position) => _serial(() async {
+    _reducer.seek(position, now: _now());
+    _resetWatchdog();
+    await _quiet(_client.seek(position));
+  });
+
   @override
-  Future<void> stop() => throw UnimplementedError();
+  Future<void> stop() => _serial(() async {
+    _reducer.stop();
+    _stopActivity();
+    await _quiet(_client.stop());
+  });
+
   @override
-  Future<void> setVolume(double volume) => throw UnimplementedError();
+  Future<void> setVolume(double volume) =>
+      _serial(() => _quiet(_client.setVolume(volume)));
+
+  /// Cancels the timers and the GENA subscription and closes [events]. The
+  /// renderer is left as it is: the controller alone stops it.
   @override
-  Future<void> dispose() => throw UnimplementedError();
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _stopActivity();
+    unawaited(_genaSub?.cancel());
+    await _gena?.stop();
+    for (final h in _held) {
+      _unregister(h.url);
+    }
+    _held.clear();
+    await _events.close();
+  }
+
+  // ---- GENA ---------------------------------------------------------------
+
+  void _startGena() {
+    final gena = _gena;
+    if (gena == null || _genaStarted || flags.contains('poll_only')) return;
+    _genaStarted = true;
+    // A closed stream (callback revoked) or `gaveUp` just leaves polling.
+    _genaSub = gena.events.listen(_onGena);
+    unawaited(
+      gena.start().catchError(
+        (Object e) => AppLogger.warning('UPnP GENA start: $e'),
+      ),
+    );
+  }
+
+  void _onGena(GenaEvent event) {
+    if (!_active) return;
+    switch (event.kind) {
+      case GenaEventKind.change:
+        if (event.change case final change?) {
+          _feed(RendererReport.fromChange(change, now: _now()));
+        }
+      case GenaEventKind.resync:
+        if (event.change case final change?) {
+          _feed(RendererReport.fromChange(change, now: _now()));
+        }
+        _schedulePoll(Duration.zero);
+      case GenaEventKind.gaveUp:
+        break;
+    }
+  }
+
+  // ---- reducer ------------------------------------------------------------
+
+  void _feed(RendererReport report) {
+    if (_active) _apply(_reducer.report(report));
+  }
+
+  void _apply(List<AdvanceOutput> outputs) {
+    for (final output in outputs) {
+      switch (output) {
+        case AdvanceEvent(:final event):
+          _onEvent(event);
+        case NextRefused():
+          _disableSetNext(persist: true);
+        case IgnoredNext():
+          _manualAdvance();
+        case ReissueNext():
+          _nextDirty = true;
+          _maybePushNext();
+        case ReadMediaInfo():
+          _bg(_readMediaInfo);
+      }
+    }
+  }
+
+  void _onEvent(RemoteTransportEvent event) {
+    switch (event) {
+      case RemoteAdvanced(:final token):
+        _onAdvanced(token);
+      case RemotePositionChanged(:final position):
+        _lastPos = position;
+      case RemoteEnded() || RemoteExternalTakeover() || RemoteFailed():
+        _stopActivity();
+      case RemoteStateChanged():
+        break;
+    }
+    _emit(event);
+  }
+
+  void _startNewTrack(_Held held) {
+    _cur = held;
+    if (_nxt?.entry.token == held.entry.token) _nxt = null;
+    _pushedUri = null;
+    _nextDirty = false;
+    _recoveries = 0;
+    _lastPos = Duration.zero;
+    _lastDuration = null;
+    _confirmedRemaining = Duration.zero;
+    _resetWatchdog();
+    _prune();
+  }
+
+  void _onAdvanced(int token) {
+    final held = _held.where((h) => h.entry.token == token).lastOrNull;
+    if (held == null) return;
+    _playingSeen = true;
+    _startNewTrack(held);
+  }
+
+  /// The renderer ended the track without playing the queued next: load it
+  /// and play. The renderer is told first, then the player (its `setNext`
+  /// for the following track lands behind this load on the lane).
+  void _manualAdvance() {
+    final next = _nxt;
+    if (next == null) return;
+    if (_confirmedRemaining >= _confirmedEarly) {
+      _disableSetNext(persist: true);
+    } else {
+      _setNextOk = false;
+    }
+    _playingSeen = false;
+    _startNewTrack(next);
+    _reducer.load(next.entry, null);
+    _bg(() async {
+      try {
+        await _c(_client.setUri(next.url.toString(), next.didl));
+        await _c(_client.play());
+      } on RendererException {
+        _fail();
+      }
+    });
+    _emit(RemoteAdvanced(next.entry.token));
+  }
+
+  // ---- SetNext ------------------------------------------------------------
+
+  void _disableSetNext({required bool persist}) {
+    _setNextOk = false;
+    if (!persist || _persisted) return;
+    _persisted = true;
+    final store = persistSupportsSetNext;
+    if (store == null) return;
+    unawaited(
+      Future.sync(() => store(supported: false))
+          .catchError((Object e) => AppLogger.warning('UPnP SetNext flag: $e')),
+    );
+  }
+
+  /// SetNext only once the renderer plays the current track (a SetNext before
+  /// PLAYING is dropped by some renderers), only when allowed.
+  void _maybePushNext() {
+    if (!_nextDirty || !_active || !_playingSeen) return;
+    _nextDirty = false;
+    if (_canSetNext) _bg(_pushNext);
+  }
+
+  Future<void> _pushNext() async {
+    final next = _nxt;
+    if (next == null && _pushedUri == null) return;
+    try {
+      await _c(_client.setNext(next?.url.toString() ?? '', next?.didl ?? ''));
+    } on RendererException catch (e) {
+      if (next == null) return;
+      switch (e.kind) {
+        case RendererErrorKind.notImplemented:
+          _disableSetNext(persist: true);
+        case RendererErrorKind.transient || RendererErrorKind.rejected:
+          _disableSetNext(persist: false);
+        case RendererErrorKind.timeout || RendererErrorKind.io:
+          _nextDirty = true; // the next poll tries again
+      }
+      return;
+    }
+    _pushedUri = next?.url;
+    if (next == null) return;
+    final epoch = _reducer.epoch;
+    _readbackTimer?.cancel();
+    _readbackTimer = timer(_readbackDelay, () => _bg(() => _readback(epoch)));
+  }
+
+  Future<RendererMedia?> _media() async {
+    try {
+      return await _c(_client.mediaInfo());
+    } on RendererException {
+      return null;
+    }
+  }
+
+  /// `GetMediaInfo` after a SetNext: did the renderer keep it?
+  Future<void> _readback(int epoch) async {
+    final media = await _media();
+    final next = media?.nextUri?.trim() ?? 'NOT_IMPLEMENTED';
+    if (media == null || next == 'NOT_IMPLEMENTED') return;
+    if (next.isNotEmpty && next == _nxt?.url.toString()) {
+      final total = _lastDuration ?? _cur?.entry.media.duration;
+      _confirmedRemaining = total == null ? Duration.zero : total - _lastPos;
+    }
+    _feed(
+      RendererReport(
+        now: _now(),
+        nextUri: next,
+        avTransportUri: media.currentUri,
+        readbackEpoch: epoch,
+      ),
+    );
+  }
+
+  /// The reducer asked about NextURI: answered as a plain report (never a
+  /// readback, never a `NextRefused`).
+  Future<void> _readMediaInfo() async {
+    final media = await _media();
+    final next = media?.nextUri?.trim();
+    if (next == null || next == 'NOT_IMPLEMENTED') return;
+    _feed(RendererReport(now: _now(), nextUri: next));
+  }
+
+  // ---- polling ------------------------------------------------------------
+
+  Duration _pollInterval() {
+    final live = _lastLiveAt;
+    // Keep the 1 s cadence through the 3 s STOPPED grace.
+    return live != null && _now() - live <= stoppedGrace + _livePoll
+        ? _livePoll
+        : _idlePoll;
+  }
+
+  void _schedulePoll([Duration? delay]) {
+    if (!_active || _disposed) return;
+    _pollTimer?.cancel();
+    _pollTimer = timer(delay ?? _pollInterval(), () {
+      if (_pollQueued) return;
+      _pollQueued = true;
+      _bg(_poll);
+    });
+  }
+
+  Future<(RendererPosition, TransportInfo)?> _pollOnce() async {
+    try {
+      final position = await _c(_client.positionInfo());
+      return (position, await _c(_client.transportInfo()));
+    } on RendererException {
+      return null;
+    }
+  }
+
+  Future<void> _poll() async {
+    _pollQueued = false;
+    if (!_active) return;
+    try {
+      final polled = await _pollOnce();
+      if (polled == null || !_active) return;
+      final (position, info) = polled;
+      final now = _now();
+      final state = info.currentTransportState;
+      if (state == TransportState.playing ||
+          state == TransportState.transitioning) {
+        _lastLiveAt = now;
+      }
+      final duration = position.duration;
+      if (duration != null && duration > Duration.zero) {
+        _lastDuration = duration;
+      }
+      _feed(
+        RendererReport(
+          now: now,
+          state: state,
+          trackUri: position.trackUri,
+          position: position.position,
+          duration: duration,
+        ),
+      );
+      if (!_active) return;
+      _watch(now, state, position.position);
+      if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
+        _playingSeen = true;
+        _maybePushNext();
+      }
+    } finally {
+      _schedulePoll();
+    }
+  }
+
+  bool _namesCurrent(String? uri) {
+    final v = uri?.trim();
+    return v == null || v.isEmpty || v == _cur?.url.toString();
+  }
+
+  // ---- watchdog -----------------------------------------------------------
+
+  void _resetWatchdog() {
+    _wdBaseline = false;
+    _wdPos = null;
+    _changedAt = _now();
+    _moved = false;
+  }
+
+  /// PLAYING/TRANSITIONING with no position change for 10 s (15 s until the
+  /// position has moved once after a load or advance) is a stall.
+  void _watch(Duration now, TransportState? state, Duration? position) {
+    final live =
+        state == TransportState.playing ||
+        state == TransportState.transitioning;
+    if (!live || position == null) return _resetWatchdog();
+    if (!_wdBaseline) {
+      _wdBaseline = true;
+      _wdPos = position;
+      return;
+    }
+    if (position != _wdPos) {
+      _wdPos = position;
+      _changedAt = now;
+      _moved = true;
+      // ponytail: progress for 30 s forgives earlier recoveries.
+      if (_recoveries > 0 && now - _lastRecoveryAt >= _recoveryForgiven) {
+        _recoveries = 0;
+      }
+      return;
+    }
+    if (_recovering || now - _changedAt < (_moved ? _stall : _stallAfterLoad)) {
+      return;
+    }
+    _recovering = true;
+    _bg(() async {
+      try {
+        await _recover();
+      } finally {
+        _recovering = false;
+      }
+    });
+  }
+
+  /// Stop, SetURI, Play, wait for PLAYING, Seek back; the third stall in a
+  /// row is [RemoteFailed].
+  Future<void> _recover() async {
+    while (_active) {
+      if (_recoveries >= _maxRecoveries) return _fail();
+      _recoveries++;
+      _lastRecoveryAt = _now();
+      if (await _attempt()) return;
+    }
+  }
+
+  Future<bool> _attempt() async {
+    final cur = _cur;
+    if (cur == null) return true;
+    final at = _lastPos;
+    // SetURI wipes the renderer's NextURI: the reducer and the SetNext path
+    // start over, and our own STOPPED is not a takeover.
+    _reducer.load(cur.entry, _nxt?.entry, position: at);
+    _readbackTimer?.cancel();
+    _pushedUri = null;
+    _playingSeen = false;
+    _nextDirty = _nxt != null;
+    try {
+      await _quiet(_client.stop());
+      await _c(_client.setUri(cur.url.toString(), cur.didl));
+      await _c(_client.play());
+      if (!await _waitPlaying()) return false;
+      _playingSeen = true;
+      if (at > Duration.zero && cur.entry.media.ranged) {
+        _reducer.seek(at, now: _now());
+        await _seek(at);
+      }
+    } on RendererException {
+      return false;
+    }
+    _resetWatchdog();
+    _lastLiveAt = _now();
+    _maybePushNext();
+    return true;
+  }
+
+  Future<bool> _waitPlaying() async {
+    final end = _now() + _playingWait;
+    while (true) {
+      try {
+        final info = await _c(_client.transportInfo());
+        if (info.currentTransportState == TransportState.playing) return true;
+      } on RendererException {
+        // Counted by _c; keep waiting out the 5 s.
+      }
+      if (_now() >= end || !_active) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+    }
+  }
+
+  /// Seek, retried once (701 right after Play); still refused, play on from
+  /// the start.
+  Future<void> _seek(Duration position) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      try {
+        await _c(_client.seek(position));
+        return;
+      } on RendererException catch (e) {
+        if (e.kind == RendererErrorKind.notImplemented || attempt == 1) return;
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+  }
+}
+
+// ---- proxy mapping --------------------------------------------------------
+
+/// The proxy [RemoteSourceMapper]: what the renderer will be offered, without
+/// registering anything (the [proxyPresenter] does that when the transport
+/// loads the entry). The URL is a placeholder, never sent to a renderer.
+/// Throws [UnsupportedError] for what the proxy cannot serve (radio, an
+/// offset transcode, adaptive streams).
+// ponytail: a Subsonic `format` query on a remote URL means a transcode, so
+// not ranged; B7a's direct mapper may know better.
+RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
+  if (source is! IndexedAudioSource) {
+    throw UnsupportedError('Not a queue source');
+  }
+  final tag = source.tag;
+  final item = tag is MediaItem ? tag : null;
+  if (item?.extras?['isRadio'] == true ||
+      (item?.id.startsWith('radio:') ?? false)) {
+    throw UnsupportedError('Radio cannot be cast');
+  }
+  if (source.positionOffset > Duration.zero) {
+    throw UnsupportedError('An offset stream cannot be cast');
+  }
+  if (source is HlsAudioSource || source is DashAudioSource) {
+    throw UnsupportedError('An adaptive stream cannot be cast');
+  }
+  final uri = source is UriAudioSource ? source.uri : null;
+  final path = uri?.path ?? '';
+  final dot = path.lastIndexOf('.');
+  final format =
+      item?.extras?['resolvedFormat'] as String? ??
+      uri?.queryParameters['format'] ??
+      (dot > path.lastIndexOf('/') && dot < path.length - 1
+          ? path.substring(dot + 1)
+          : 'bin');
+  return RemoteMedia(
+    url: Uri(
+      scheme: 'navis-source',
+      host: 'queue',
+      path: '/${identityHashCode(source)}',
+    ),
+    mime: audioMimeTypeFor(format),
+    duration: item?.duration,
+    ranged:
+        uri == null ||
+        uri.scheme == 'file' ||
+        !uri.queryParameters.containsKey('format'),
+  );
+}
+
+/// The proxy [UpnpPresenter]: registers the entry on the cast media [session]
+/// and describes it in DIDL for the renderer whose ConnectionManager sink list
+/// is [sink]. A format the renderer does not accept is refused with an
+/// [UnsupportedError] (B7a hands the transport an MP3 source for those).
+UpnpPresenter proxyPresenter(
+  CastMediaSession session, {
+  required List<ProtocolInfo> sink,
+  bool plainProtocolInfo = false,
+}) {
+  final art = <String, Uri>{};
+  return (entry) async {
+    final source = entry.source;
+    if (source is! IndexedAudioSource) {
+      throw UnsupportedError('Not a queue source');
+    }
+    final tag = source.tag;
+    final item = tag is MediaItem ? tag : null;
+    final url = switch (await session.registerQueueSource(source, tag: item)) {
+      CastSourceRegistered(:final url) => url,
+      CastSourceUnsupported(:final reason) => throw UnsupportedError(
+        'The cast proxy cannot serve this source: $reason',
+      ),
+    };
+    // The minted path ends in the served format.
+    final match = matchFormat(sink, url.pathSegments.last.split('.').last);
+    if (match.transcode) {
+      session.unregister(url);
+      throw UnsupportedError('The renderer does not accept this format');
+    }
+    final artPath = item?.extras?['artCacheFile'];
+    Uri? artUri;
+    if (artPath is String && artPath.isNotEmpty) {
+      final file = File(artPath);
+      // ignore: avoid_slow_async_io, once per cover, off the UI path.
+      if (art[artPath] == null && await file.exists()) {
+        art[artPath] = session.registerArt(file);
+      }
+      artUri = art[artPath];
+    }
+    return (
+      url: url,
+      didl: buildTrackDidl(
+        id: item?.id ?? '${entry.token}',
+        uri: url.toString(),
+        title: item?.title ?? '',
+        artist: item?.artist,
+        album: item?.album ?? '',
+        duration: entry.media.duration ?? item?.duration ?? Duration.zero,
+        artUri: artUri?.toString(),
+        format: match,
+        ranged: entry.media.ranged,
+        plainProtocolInfo: plainProtocolInfo,
+      ),
+    );
+  };
 }

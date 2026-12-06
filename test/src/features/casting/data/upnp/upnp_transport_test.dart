@@ -1,4 +1,4 @@
-// ignore_for_file: avoid_redundant_argument_values, the scripted renderer spells every knob it sets.
+// ignore_for_file: type_annotate_public_apis, the scripted fakes are test-local.
 import 'dart:async';
 import 'dart:io';
 
@@ -46,6 +46,9 @@ class ScriptedRenderer implements RendererClient {
   /// After a Play the renderer reports TRANSITIONING for this long.
   Duration? playingAfter;
   Duration? _playAt;
+
+  /// Runs on every Stop call (to script events around a recovery).
+  void Function()? onStop;
 
   @override
   Duration get timeout => const Duration(seconds: 3);
@@ -100,6 +103,7 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<void> stop() async {
     await _act('stop');
+    onStop?.call();
     state = TransportState.stopped;
     position = Duration.zero;
   }
@@ -162,7 +166,7 @@ class FakeGena implements GenaSubscriber {
 }
 
 class Rig {
-  Rig(
+  new(
     this.async, {
     Set<String> flags = const {},
     bool gapless = true,
@@ -182,7 +186,8 @@ class Rig {
       gapless: gapless,
       supportsSetNext: supportsSetNext,
       flags: flags,
-      persistSupportsSetNext: persisted.add,
+      persistSupportsSetNext: ({required supported}) =>
+          persisted.add(supported),
       clock: () => async.elapsed,
     );
     t.events.listen(events.add);
@@ -408,6 +413,30 @@ void main() {
   });
 
   group('load', () {
+    rigTest('start at 1:30 waits for PLAYING before the Seek', (rig) {
+      rig.r.playingAfter = const Duration(seconds: 2);
+      rig.load(1, next: null, position: const Duration(seconds: 90));
+      rig.seconds(5);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'play', 'seek:90']);
+      final play = rig.r.callTimes['play']!.first;
+      expect(
+        rig.r.callTimes['seek']!.first - play >= const Duration(seconds: 2),
+        isTrue,
+      );
+    });
+
+    rigTest('a SetNext while the renderer is not playing waits', (rig) {
+      rig.load(1, next: null, play: false);
+      unawaited(rig.t.setNext(rig.entry(3)));
+      rig.seconds(3);
+      expect(rig.count('setNext'), 0);
+      unawaited(rig.t.play());
+      rig.seconds(3);
+      expect(rig.cmds.where((c) => c.startsWith('setNext')), [
+        'setNext:${rig.u(3)}',
+      ]);
+    });
+
     rigTest('start at 1:30 paused: Play, Seek, Pause', (rig) {
       rig.load(
         1,
@@ -433,7 +462,9 @@ void main() {
       ];
       Object? error;
       unawaited(
-        rig.t.load(rig.entry(1), null).catchError((Object e) => error = e),
+        rig.t.load(rig.entry(1), null).catchError((Object e) {
+          error = e;
+        }),
       );
       rig.pump();
       expect(error, isA<RendererException>());
@@ -448,9 +479,14 @@ void main() {
       Object? error;
       var done = false;
       unawaited(
-        rig.t.pause().then((_) => done = true).catchError((Object e) {
-          error = e;
-        }),
+        rig.t.pause().then(
+          (_) {
+            done = true;
+          },
+          onError: (Object e) {
+            error = e;
+          },
+        ),
       );
       rig.pump();
       expect(done, isTrue);
@@ -514,6 +550,27 @@ void main() {
       expect(rig.count('stop'), 0);
       expect(rig.ev<RemoteFailed>(), isEmpty);
     });
+
+    rigTest('our own STOPPED during a recovery is not a takeover', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(20);
+      rig.r.stalled = true;
+      rig.r.playingAfter = const Duration(milliseconds: 4500);
+      void stopped() => rig.gena.controller.add(
+        const GenaEvent(
+          GenaEventKind.change,
+          AvTransportChange(transportState: TransportState.stopped),
+        ),
+      );
+      rig.r.onStop = () {
+        rig.r.onStop = null;
+        Timer(const Duration(milliseconds: 500), stopped);
+        Timer(const Duration(seconds: 4), stopped);
+      };
+      rig.seconds(20);
+      expect(rig.count('stop'), 1);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    }, withGena: true);
 
     rigTest('recovery Seek waits for PLAYING; 701 is retried once', (rig) {
       rig.load(1, next: null);
@@ -599,6 +656,32 @@ void main() {
       rig.pump();
       expect(rig.r.calls.where((c) => c == 'positionInfo').length, before + 1);
     }, withGena: true);
+
+    rigTest('a replaced next still queued on the renderer is re-issued', (rig) {
+      rig.load(1);
+      rig.seconds(4);
+      unawaited(rig.t.setNext(rig.entry(3)));
+      rig.seconds(2);
+      expect(rig.count('setNext'), 2);
+      rig.gena.controller.add(
+        GenaEvent(GenaEventKind.change, AvTransportChange(nextUri: rig.u(2))),
+      );
+      rig.seconds(2);
+      expect(rig.count('setNext'), 3);
+      expect(rig.cmds.last, 'setNext:${rig.u(3)}');
+    }, withGena: true);
+
+    rigTest('an unproven flip reads GetMediaInfo once, advances nothing', (
+      rig,
+    ) {
+      rig.load(1);
+      rig.seconds(5);
+      final reads = rig.r.calls.where((c) => c == 'mediaInfo').length;
+      rig.r.trackUri = rig.u(2); // position keeps counting up: not a flip
+      rig.seconds(6);
+      expect(rig.r.calls.where((c) => c == 'mediaInfo').length, reads + 1);
+      expect(rig.ev<RemoteAdvanced>(), isEmpty);
+    });
 
     rigTest(
       'poll_only never starts GENA',
