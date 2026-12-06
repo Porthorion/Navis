@@ -7442,6 +7442,25 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castDeviceAddedManually => 'Added manually';
 
   @override
+  String get castKnownDevicesSectionTitle => 'Cast Devices';
+
+  @override
+  String castForgetDeviceTooltip(String name) {
+    return 'Forget $name';
+  }
+
+  @override
+  String get castForgetDeviceTitle => 'Forget Device?';
+
+  @override
+  String castForgetDeviceMessage(String name) {
+    return 'Navis will forget $name and its settings. It shows up again when it\'s found on your network.';
+  }
+
+  @override
+  String get castForgetDeviceConfirm => 'Forget';
+
+  @override
   String get castDeviceKindUpnp => 'UPnP';
 
   @override

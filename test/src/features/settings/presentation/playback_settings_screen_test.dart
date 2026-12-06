@@ -257,6 +257,7 @@ void main() {
           extra: <Override>[
             castingEnabledProvider.overrideWithValue(true),
             castControllerProvider.overrideWithValue(fake),
+            castDeviceSettingsStoreProvider.overrideWithValue(fake),
           ],
         );
         // Crossfade subtitle, ReplayGain intro and the speed section.
@@ -278,6 +279,33 @@ void main() {
               .onChanged,
           isNotNull,
         );
+      });
+
+      testWidgets('Cast Devices sit between Streaming and Lyrics', (
+        tester,
+      ) async {
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        await fake.remember(
+          CastDevice(
+            id: 'tv',
+            name: 'Living Room TV',
+            kind: CastDeviceKind.upnp,
+            lastSeen: DateTime(2026),
+          ),
+        );
+        await pumpPlayback(
+          tester,
+          extra: <Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+            castDeviceSettingsStoreProvider.overrideWithValue(fake),
+          ],
+        );
+        double top(String title) => tester.getTopLeft(header(title).first).dy;
+        expect(find.text('Living Room TV'), findsOneWidget);
+        expect(top('Cast Devices'), greaterThan(top('Streaming Quality')));
+        expect(top('Cast Devices'), lessThan(top('Lyrics')));
       });
 
       testWidgets('with the flag off the same screen is unchanged', (
@@ -1287,6 +1315,7 @@ void main() {
           extra: <Override>[
             castingEnabledProvider.overrideWithValue(true),
             castControllerProvider.overrideWithValue(fake),
+            castDeviceSettingsStoreProvider.overrideWithValue(fake),
           ],
         );
         expect(
