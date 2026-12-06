@@ -23,7 +23,17 @@ class RemoteMedia {
 /// Maps a queue source to what the renderer is given: a proxy URL (B6b) or a
 /// direct URL (B7a). Pure and synchronous; it throws when a source cannot be
 /// played remotely.
+///
+/// Every queue occurrence needs its own URL: the renderer only reports URIs,
+/// so the advance reducer cannot tell two occurrences with one URL apart (it
+/// never advances between them). The proxy gives one URL per occurrence;
+/// direct mode must add an occurrence parameter.
 typedef RemoteSourceMapper = RemoteMedia Function(AudioSource source);
+
+/// How many replaced next entries are remembered (the renderer may still flip
+/// to one before it has seen the newer `setNext`): shared by RemoteNavisPlayer
+/// and the advance reducer, so both agree on which flips still count.
+const replacedNextCap = 2;
 
 /// One queue occurrence handed to the renderer. [token] is unique per
 /// occurrence (loop-one gives each repeat its own), so a report from the

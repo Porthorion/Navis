@@ -155,6 +155,18 @@
       "path": "lib/src/features/casting/data/upnp/gena_subscriber.dart",
       "name": "GenaSubscriber",
       "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/advance_reducer.dart",
+      "name": "AdvanceReducer",
+      "reason": "deliberate: casting UPnP advance reducer (#2) behind NAVIS_CASTING; consumed by the UPnP transport PR (B6b)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/advance_reducer.dart",
+      "name": "RendererReport.fromChange",
+      "reason": "deliberate: casting UPnP advance reducer (#2) behind NAVIS_CASTING; consumed by the UPnP transport PR (B6b)"
     }
   ],
   "dependencyUses": [

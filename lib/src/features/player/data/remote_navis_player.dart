@@ -44,7 +44,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   RemoteEntry? _next;
   int _tokens = 0;
 
-  /// The last two next entries a queue edit replaced: the renderer may still
+  /// The last [replacedNextCap] next entries a queue edit replaced: the renderer may still
   /// advance to one of them before it has seen the new setNext.
   final _replaced = <RemoteEntry>[];
 
@@ -486,7 +486,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     final changed = !identical(before, _next);
     if (before != null && changed) {
       _replaced.add(before);
-      if (_replaced.length > 2) _replaced.removeAt(0);
+      if (_replaced.length > replacedNextCap) _replaced.removeAt(0);
     }
     return changed;
   }
