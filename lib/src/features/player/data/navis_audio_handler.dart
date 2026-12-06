@@ -180,8 +180,9 @@ class NavisAudioHandler extends BaseAudioHandler
       );
       _player = _buildAudioPlayer(enableEqualizer: _equalizerPipelineEnabled);
     }
-    _crossfadeEnabled = runtime.crossfadeEnabled;
-    _crossfadePlayer = runtime.crossfadeEnabled ? _newCrossfadePlayer() : null;
+    _crossfadeEnabled =
+        runtime.crossfadeEnabled && _player.capabilities.crossfade;
+    _crossfadePlayer = _crossfadeEnabled ? _newCrossfadePlayer() : null;
     _radioMetadataService = _newRadioMetadataService();
     _wirePlayerListeners();
     _queueLane.onDrained = _maybeReleaseTail;
@@ -1052,6 +1053,11 @@ class NavisAudioHandler extends BaseAudioHandler
   /// system media controls, without downloading.
   String? cachedSystemArtwork(String coverArtId) =>
       _artCache?.cachedPath(coverArtId);
+
+  /// The active deck plays on another device: every local-only path (second
+  /// deck, EQ, ReplayGain, warm mute, ducking, offset and bridge seeks, local
+  /// recovery and watchdogs) stays off it.
+  bool get _remoteDeck => _player.isRemote;
 
   NavisPlayer _buildAudioPlayer({required bool enableEqualizer}) {
     _equalizerPipelineEnabled = enableEqualizer;
@@ -2690,12 +2696,13 @@ class NavisAudioHandler extends BaseAudioHandler
     cancelSeekPreview();
     final runtime = _readRuntimeSettings();
     final wasCrossfadeEnabled = _crossfadeEnabled;
+    // A remote deck has no second deck to fade with.
+    _crossfadeEnabled =
+        runtime.crossfadeEnabled && _player.capabilities.crossfade;
     _gaplessEnabled = navisEffectiveGaplessEnabled(
       gaplessEnabled: runtime.gaplessEnabled,
-      crossfadeEnabled:
-          runtime.crossfadeEnabled && runtime.crossfadeAllowStreaming,
+      crossfadeEnabled: _crossfadeEnabled && runtime.crossfadeAllowStreaming,
     );
-    _crossfadeEnabled = runtime.crossfadeEnabled;
     _crossfadeDurationSeconds = runtime.crossfadeDurationSeconds;
     _crossfadeType = runtime.crossfadeType;
     if (_isRepeatOneCrossfade && _crossfadeType != 'normal') {
@@ -3295,7 +3302,9 @@ class NavisAudioHandler extends BaseAudioHandler
 
   @override
   EqCapabilities get equalizerCapabilities {
-    if (!_equalizerPipelineEnabled) return EqCapabilities.unavailable;
+    if (!_equalizerPipelineEnabled || !_player.capabilities.eq) {
+      return EqCapabilities.unavailable;
+    }
     return _injectedEqualizerCapabilities ??
         (navisEqualizerSupported(android: _isAndroidRuntime)
             ? EqCapabilities.available
@@ -3499,6 +3508,9 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   Future<void> debugRebuildPlayerWithoutEqualizer() =>
       _rebuildPlayerWithoutEqualizer();
+
+  @visibleForTesting
+  void debugArmWarmMute(MediaItem? item) => _armWarmMute(item);
 
   /// Sends [deck] its ReplayGain levels as the handler does.
   @visibleForTesting

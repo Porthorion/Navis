@@ -397,7 +397,7 @@ extension _NavisCache on NavisAudioHandler {
   /// position tick; the key makes each current-to-next pair start once.
   void _syncSidecarChain() {
     // A position tick during disposal must not restart a cancelled warm.
-    if (_disposeHandlerStarted) return;
+    if (_disposeHandlerStarted || _remoteDeck) return;
     if (_radioStation != null) {
       _cancelLockCacheWarm();
       return;

@@ -1928,6 +1928,9 @@ createHandler(
   // Replaces the handler's native deck with another NavisPlayer; the fake stays
   // as `player` in the result.
   NavisPlayer? deck,
+  // The handler builds its main player (and every rebuilt one) with this
+  // factory instead of the fake, as `_playerFactory` does in production.
+  NavisPlayer Function()? deckFactory,
   bool waitForReady = true,
   NavisDatabase? sharedDatabase,
   LibraryDao Function(NavisDatabase)? createLibraryDao,
@@ -2085,29 +2088,33 @@ createHandler(
       return deck;
     },
     starSyncDao: database.starSyncDao,
-    player: deck ?? player,
+    player: deckFactory != null ? null : deck ?? player,
     queueWindow: queueWindow,
     timeouts: timeouts,
     desktopRuntimeOverride: desktopRuntimeOverride,
     iosRuntimeOverride: iosRuntimeOverride,
     shuffleRandom: Random(7),
-    playerFactory: rebuiltPlayers == null && players == null
-        ? null
-        : () {
-            final rebuilt = ControllableAudioPlayer()..simulateProgress = true;
-            if (positionStreams) {
-              rebuilt.positionPlayer = HandlerPositionPlayer(rebuilt);
-            }
-            rebuilt
-              ..claimedSources = player.claimedSources
-              ..loadGate = player.replacementLoadGate
-              ..gateNonEmptyLoadsOnly = true;
-            if (hungLoadSongs != null) rebuilt.hungLoadSongs = hungLoadSongs;
-            rebuilt.hungLoadBudget = player.hungLoadBudget;
-            rebuiltPlayers?.add(rebuilt);
-            players?.add(rebuilt);
-            return rebuilt;
-          },
+    playerFactory:
+        deckFactory ??
+        (rebuiltPlayers == null && players == null
+            ? null
+            : () {
+                final rebuilt = ControllableAudioPlayer()
+                  ..simulateProgress = true;
+                if (positionStreams) {
+                  rebuilt.positionPlayer = HandlerPositionPlayer(rebuilt);
+                }
+                rebuilt
+                  ..claimedSources = player.claimedSources
+                  ..loadGate = player.replacementLoadGate
+                  ..gateNonEmptyLoadsOnly = true;
+                if (hungLoadSongs != null)
+                  rebuilt.hungLoadSongs = hungLoadSongs;
+                rebuilt.hungLoadBudget = player.hungLoadBudget;
+                rebuiltPlayers?.add(rebuilt);
+                players?.add(rebuilt);
+                return rebuilt;
+              }),
   );
   final handler = clock == null
       ? buildHandler()

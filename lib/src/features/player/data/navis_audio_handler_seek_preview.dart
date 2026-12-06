@@ -46,6 +46,7 @@ extension _NavisSeekPreview on NavisAudioHandler {
     final item = _currentMediaItem;
     if (item == null ||
         item.id != songId ||
+        _remoteDeck ||
         _radioStation != null ||
         isExternalCatalogSource(id: item.id)) {
       return _SeekPlan.native;

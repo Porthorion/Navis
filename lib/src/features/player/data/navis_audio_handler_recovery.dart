@@ -450,7 +450,8 @@ extension _NavisRecovery on NavisAudioHandler {
         index == null ||
         index < 0 ||
         index >= sequence.length ||
-        _disposeHandlerStarted) {
+        _disposeHandlerStarted ||
+        _remoteDeck) {
       return;
     }
     if (_retryPrematureTranscodeEnd(discontinuity.previousEvent)) {
@@ -553,6 +554,7 @@ extension _NavisRecovery on NavisAudioHandler {
     final index = previousEvent.currentIndex;
     final backgroundQueueWork = _backgroundQueueWork;
     if (_disposeHandlerStarted ||
+        _remoteDeck ||
         // A queue apply swaps the sequence under the old item's clock; the
         // departure it shows is not a cut.
         _sourceAppliesInFlight > 0 ||
@@ -834,7 +836,8 @@ extension _NavisRecovery on NavisAudioHandler {
   // just_audio interpolates position while ready. Desktop settlement uses
   // backend position events so that an optimistic clock cannot certify audio
   // that is still waiting on a Range response. ExoPlayer readiness is native.
-  Duration get _seekSettlementPosition => _isDesktopRuntime
+  // A remote deck's event stamp is only its last report: its clock is `position`.
+  Duration get _seekSettlementPosition => _isDesktopRuntime && !_remoteDeck
       ? _player.playbackEvent.updatePosition
       : _player.position;
 
@@ -1788,6 +1791,8 @@ extension _NavisRecovery on NavisAudioHandler {
   }
 
   void _syncRemotePlaybackStallWatchdog() {
+    // The transport watchdog is the one stall owner of a remote deck.
+    if (_remoteDeck) return _cancelRemotePlaybackStallWatchdog();
     if (_radioStation != null) return _syncRadioStallWatchdog();
     // A failed seek suppresses automatic recovery so it cannot later restart
     // or skip the song; once the song has played on normally for a few
@@ -2014,6 +2019,7 @@ extension _NavisRecovery on NavisAudioHandler {
     Object? error,
     StackTrace? stackTrace,
   }) async {
+    if (_remoteDeck) return;
     if (_isLoading && _loadedSourceApplied) _failedAfterApply = true;
     if (_isLoading ||
         _pendingLogicalQueueSongIds != null ||

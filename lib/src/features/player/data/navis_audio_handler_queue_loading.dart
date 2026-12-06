@@ -75,12 +75,17 @@ extension _NavisQueueLoading on NavisAudioHandler {
   /// The one writer of the playing deck's volume outside a cross-fade ramp:
   /// the warm mute turns every other value into silence. [volume] defaults to
   /// the level [_restoreActivePlayerVolume] would pick.
-  Future<void> _writeActiveVolume([double? volume]) =>
-      _player.setVolume(_warmMuted ? 0 : volume ?? _restoreVolumeLevel());
+  ///
+  /// A remote deck's volume is not the renderer's (decision 9): ReplayGain,
+  /// warm mute, ducking and ramps never write it.
+  Future<void> _writeActiveVolume([double? volume]) => _remoteDeck
+      ? Future<void>.value()
+      : _player.setVolume(_warmMuted ? 0 : volume ?? _restoreVolumeLevel());
 
   /// Desktop holds the old song for a cold [item] only when its sidecar can
   /// be waited on ([_sidecarWaitFor]); there is no origin warm (#681).
   void _armWarmMute(MediaItem? item) {
+    if (_remoteDeck) return;
     if (_isDesktopRuntime && _sidecarWaitFor(item) == null) return;
     _warmMuteArmed = true;
     _emitSnapshot();
@@ -473,6 +478,9 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }
 
   void _silenceAbandonedPlayer(NavisPlayer player) {
+    // An abandoned remote deck only detaches (dispose); the cast controller
+    // alone stops the renderer.
+    if (player.isRemote) return;
     // A stuck stop/dispose must never leave an orphan audible. Neither
     // operation depends on the other completing.
     unawaited(
@@ -484,7 +492,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   Future<void> _disposeAbandonedPlayer(NavisPlayer player) async {
     _silenceAbandonedPlayer(player);
     try {
-      await player.stop().timeout(_playerResetTimeout);
+      if (!player.isRemote) await player.stop().timeout(_playerResetTimeout);
     } on Object {
       // Best-effort cleanup only.
     }
@@ -2288,6 +2296,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   }
 
   Future<void> _rebuildPlayerWithoutEqualizer() async {
+    if (_remoteDeck) return; // a remote deck has no local DSP to bypass
     _anomalies.event('reload', {'via': 'equalizer'});
     final previousPlayer = _player;
     final previousLoopMode = previousPlayer.loopMode;
