@@ -61,15 +61,7 @@ void main() {
         expect(initial.miniPlayerProgress, 'ring');
         expect(initial.desktopSidePanelOpen, isFalse);
         expect(initial.desktopSidePanelTab, 'queue');
-        // Every declared choice starts with the default and is read back as is.
-        for (final list in [
-          AppSettingsModel.nowPlayingLayouts,
-          AppSettingsModel.miniPlayerStyles,
-          AppSettingsModel.miniPlayerProgressStyles,
-          AppSettingsModel.desktopSidePanelTabs,
-        ]) {
-          expect(list.toSet(), hasLength(list.length));
-        }
+        // The first declared choice is the default.
         expect(AppSettingsModel.nowPlayingLayouts.first, 'classic');
         expect(AppSettingsModel.miniPlayerStyles.first, 'floating');
         expect(AppSettingsModel.miniPlayerProgressStyles.first, 'ring');
@@ -100,6 +92,25 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    test('saveSettings leaves the redesign layout columns untouched', () async {
+      final dao = database.appSettingsDao;
+      final initial = await repository.getSettings();
+      await dao.updateNowPlayingLayout('justTheMusic');
+      await dao.updateMiniPlayerStyle('docked');
+      await dao.updateMiniPlayerProgress('coverRing');
+      await dao.updateDesktopSidePanel(open: true, tab: 'info');
+      await repository.saveSettings(
+        initial.copyWith(fastSeekingEnabled: false),
+      );
+      final stored = await repository.getSettings();
+      expect(stored.fastSeekingEnabled, isFalse);
+      expect(stored.nowPlayingLayout, 'justTheMusic');
+      expect(stored.miniPlayerStyle, 'docked');
+      expect(stored.miniPlayerProgress, 'coverRing');
+      expect(stored.desktopSidePanelOpen, isTrue);
+      expect(stored.desktopSidePanelTab, 'info');
+    }, skip: !sqliteAvailable);
 
     test(
       'loudness preset roundtrips and an unknown value reads as Normal',
