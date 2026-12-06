@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:rxdart/rxdart.dart';
 
 /// In-memory stand-in for the real cast stack; tests script it through the
@@ -181,15 +183,29 @@ class FakeCastController
       setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
 
   @override
-  Future<CastDeviceSettings> read(String deviceId) async =>
-      _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
+  Future<CastDeviceSettings> read(String deviceId) async {
+    final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
+    return CastDeviceSettings(
+      deviceId: deviceId,
+      gapless: s.gapless,
+      enabledFlagIds: {
+        for (final id in s.enabledFlagIds)
+          if (kUpnpCompatibilityFlags.any((f) => f.id == id)) id,
+      },
+      volumeStep: s.volumeStep.clamp(1, 25),
+      streamMode: s.streamMode,
+      supportsSetNext: s.supportsSetNext,
+      availableFlags: kUpnpCompatibilityFlags,
+    );
+  }
 
   @override
   Future<void> write(CastDeviceSettings settings) async =>
       _settings[settings.deviceId] = settings;
 
   @override
-  Stream<List<CastDevice>> watchKnownDevices() => _known.stream;
+  Stream<List<CastDevice>> watchKnownDevices() =>
+      _known.stream.distinct(listEquals);
 
   @override
   Future<void> forget(String id) async {
@@ -199,19 +215,25 @@ class FakeCastController
 
   @override
   Future<void> remember(CastDevice device, {String? location}) async {
-    final name = device.name.isNotEmpty
-        ? device.name
-        : Uri.tryParse(location ?? '')?.host ?? '';
+    final old = _known.value.where((d) => d.id == device.id).firstOrNull;
     final named = CastDevice(
       id: device.id,
-      name: name.isEmpty ? device.id : name,
+      name: resolveCastDeviceName(
+        device,
+        location: location,
+        stored: old?.name,
+      ),
       kind: device.kind,
-      manual: device.manual,
-      lastSeen: device.lastSeen,
+      manual: device.manual || (old?.manual ?? false),
+      lastSeen: old != null && old.lastSeen.isAfter(device.lastSeen)
+          ? old.lastSeen
+          : device.lastSeen,
     );
     _setKnown(
-      [..._known.value.where((d) => d.id != device.id), named]
-        ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen)),
+      [..._known.value.where((d) => d.id != device.id), named]..sort((a, b) {
+        final byTime = b.lastSeen.compareTo(a.lastSeen);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      }),
     );
   }
 

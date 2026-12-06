@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart'
+    show kUpnpCompatibilityFlags;
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 
@@ -251,4 +253,53 @@ void main() {
       ]);
     },
   );
+  group('settings store parity with the real store', () {
+    test('read normalises like the drift store', () async {
+      final unknown = await fake.read('x');
+      expect(unknown.availableFlags, kUpnpCompatibilityFlags);
+      await fake.write(
+        const CastDeviceSettings(
+          deviceId: 'a',
+          volumeStep: 99,
+          enabledFlagIds: {'gone', 'no_volume'},
+        ),
+      );
+      final s = await fake.read('a');
+      expect(s.volumeStep, 25);
+      expect(s.enabledFlagIds, {'no_volume'});
+      expect(s.availableFlags, kUpnpCompatibilityFlags);
+      await fake.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 0));
+      expect((await fake.read('a')).volumeStep, 1);
+    });
+
+    test('remember merges like the drift store', () async {
+      CastDevice d(String id, String name, int seen, {bool manual = false}) =>
+          CastDevice(
+            id: id,
+            name: name,
+            kind: CastDeviceKind.upnp,
+            manual: manual,
+            lastSeen: DateTime.fromMillisecondsSinceEpoch(seen),
+          );
+      await fake.remember(d('b', 'B', 4, manual: true));
+      await fake.remember(d('a', 'A', 4));
+      await fake.remember(d('b', ' ', 2));
+      final known = await fake.watchKnownDevices().first;
+      expect(known.map((x) => x.id), ['a', 'b']);
+      expect(known.last.name, 'B');
+      expect(known.last.manual, isTrue);
+      expect(known.last.lastSeen, DateTime.fromMillisecondsSinceEpoch(4));
+    });
+
+    test('identical known lists are not re-emitted', () async {
+      final seen = <int>[];
+      final sub = fake.watchKnownDevices().listen((l) => seen.add(l.length));
+      final d = device('a');
+      await fake.remember(d);
+      await fake.remember(d);
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(seen, [0, 1]);
+    });
+  });
 }

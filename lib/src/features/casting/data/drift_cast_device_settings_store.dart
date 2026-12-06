@@ -1,4 +1,7 @@
+import 'dart:math';
+
 import 'package:drift/drift.dart';
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -99,27 +102,55 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
                   lastSeen: DateTime.fromMillisecondsSinceEpoch(r.lastSeen),
                 ),
             ],
-          );
+          )
+          .distinct(listEquals);
 
   @override
   Future<void> forget(String id) =>
       (_db.delete(_table)..where((t) => t.id.equals(id))).go();
 
   @override
-  Future<void> remember(CastDevice device, {String? location}) {
-    var name = device.name;
-    if (name.isEmpty) name = Uri.tryParse(location ?? '')?.host ?? '';
-    return _db
-        .into(_table)
-        .insertOnConflictUpdate(
-          CastDevicesTableCompanion.insert(
-            id: device.id,
-            kind: Value(device.kind.name),
-            name: Value(name.isEmpty ? device.id : name),
-            location: Value.absentIfNull(location),
-            manual: Value(device.manual),
-            lastSeen: Value(device.lastSeen.millisecondsSinceEpoch),
-          ),
+  Future<void> remember(CastDevice device, {String? location}) =>
+      _db.transaction(() async {
+        final row = await _row(device.id);
+        final name = resolveCastDeviceName(
+          device,
+          location: location,
+          stored: row?.name,
         );
+        await _db
+            .into(_table)
+            .insertOnConflictUpdate(
+              CastDevicesTableCompanion.insert(
+                id: device.id,
+                kind: Value(device.kind.name),
+                name: Value(name),
+                location: Value.absentIfNull(location),
+                manual: Value(device.manual || (row?.manual ?? false)),
+                lastSeen: Value(
+                  max(
+                    row?.lastSeen ?? 0,
+                    device.lastSeen.millisecondsSinceEpoch,
+                  ),
+                ),
+              ),
+            );
+      });
+}
+
+/// The name `remember` stores: the incoming one, else the [stored] one, else
+/// the host of [location], else the id. Shared with the in-memory fake.
+String resolveCastDeviceName(
+  CastDevice device, {
+  String? location,
+  String? stored,
+}) {
+  for (final name in [
+    device.name.trim(),
+    stored?.trim() ?? '',
+    Uri.tryParse(location ?? '')?.host ?? '',
+  ]) {
+    if (name.isNotEmpty) return name;
   }
+  return device.id;
 }

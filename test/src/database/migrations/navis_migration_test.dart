@@ -4173,7 +4173,10 @@ CREATE TABLE scrobble_queue (
   }, skip: !sqliteAvailable);
 
   group('122 to 123 cast devices', () {
-    Future<File> fixture122() async {
+    Future<File> fixture122({
+      bool dropTable = true,
+      bool dropColumn = true,
+    }) async {
       final directory = await Directory.systemTemp.createTemp('navis_v123_');
       addTearDown(() => directory.delete(recursive: true));
       final file = File(p.join(directory.path, 'fixture.sqlite'));
@@ -4182,10 +4185,12 @@ CREATE TABLE scrobble_queue (
       await seed.close();
       final raw = sqlite3.open(file.path);
       try {
-        raw.execute('DROP TABLE cast_devices');
-        raw.execute(
-          'ALTER TABLE app_settings DROP COLUMN cast_direct_token_note_shown',
-        );
+        if (dropTable) raw.execute('DROP TABLE cast_devices');
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN cast_direct_token_note_shown',
+          );
+        }
         raw.execute('PRAGMA user_version = 122');
       } finally {
         raw.close();
@@ -4241,6 +4246,24 @@ CREATE TABLE scrobble_queue (
         );
       },
     );
+
+    for (final (name, dropTable, dropColumn) in [
+      ('the table without the column', false, true),
+      ('the column without the table', true, false),
+    ]) {
+      test('a partial state with $name ends with both', () async {
+        final db = createTestDatabase(
+          file: await fixture122(dropTable: dropTable, dropColumn: dropColumn),
+        );
+        addTearDown(db.close);
+        expect(await db.select(db.castDevicesTable).get(), isEmpty);
+        expect(
+          (await db.appSettingsDao.getSettings())!.castDirectTokenNoteShown,
+          isFalse,
+        );
+        expect(await tableInfo(db, 'cast_devices'), isNotEmpty);
+      });
+    }
 
     test('an upgraded schema equals a fresh one', () async {
       final fresh = createTestDatabase();

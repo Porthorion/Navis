@@ -33,8 +33,10 @@ abstract interface class CastDeviceSettingsStore {
   Future<void> forget(String id);
 
   /// Lists [device] as known and refreshes its name, [location] (kept when
-  /// null) and lastSeen; its settings are untouched. An empty name becomes
-  /// the host of [location], else the id.
+  /// null) and lastSeen; its settings are untouched. A blank incoming name
+  /// keeps the stored one, else becomes the host of [location], else the id.
+  /// `manual` is sticky (a hand-added device stays manual when rediscovered)
+  /// and lastSeen never moves backwards.
   Future<void> remember(CastDevice device, {String? location});
 }
 

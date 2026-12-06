@@ -167,6 +167,70 @@ void main() {
       );
     });
 
+    test('a rediscovered manual device stays manual', () async {
+      await store.remember(_device('a', manual: true));
+      await store.remember(_device('a', seen: 5));
+      final known = await store.watchKnownDevices().first;
+      expect(known.single.manual, isTrue);
+      await store.remember(_device('b'));
+      await store.remember(_device('b', manual: true, seen: 2));
+      expect((await store.watchKnownDevices().first).last.manual, isTrue);
+    });
+
+    test('an empty or blank incoming name keeps the stored one', () async {
+      await store.remember(_device('a', name: 'Living room'));
+      await store.remember(_device('a', name: ''), location: 'http://h/d.xml');
+      await store.remember(_device('a', name: '  '));
+      expect(
+        (await store.watchKnownDevices().first).single.name,
+        'Living room',
+      );
+      await store.remember(_device('b', name: '   '));
+      expect((await store.watchKnownDevices().first).last.name, 'b');
+      await store.write(const CastDeviceSettings(deviceId: 'c'));
+      await store.remember(_device('c', name: ' '), location: 'http://h2:1/x');
+      final names = {
+        for (final d in await store.watchKnownDevices().first) d.id: d.name,
+      };
+      expect(names['c'], 'h2');
+    });
+
+    test('remember never moves lastSeen backwards', () async {
+      await store.remember(_device('a', seen: 9));
+      await store.remember(_device('a', seen: 3));
+      expect(
+        (await store.watchKnownDevices().first).single.lastSeen,
+        DateTime.fromMillisecondsSinceEpoch(9),
+      );
+      await store.remember(_device('a', seen: 12));
+      expect(
+        (await store.watchKnownDevices().first).single.lastSeen,
+        DateTime.fromMillisecondsSinceEpoch(12),
+      );
+    });
+
+    test('equal lastSeen sorts by id', () async {
+      await store.remember(_device('b', seen: 4));
+      await store.remember(_device('a', seen: 4));
+      expect((await store.watchKnownDevices().first).map((d) => d.id), [
+        'a',
+        'b',
+      ]);
+    });
+
+    test('a settings write does not re-emit the known devices', () async {
+      var emissions = 0;
+      final sub = store.watchKnownDevices().listen((_) => emissions++);
+      await Future<void>.delayed(Duration.zero);
+      await store.remember(_device('a'));
+      await Future<void>.delayed(Duration.zero);
+      final before = emissions;
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(emissions, before);
+    });
+
     test('lists named rows, newest lastSeen first', () async {
       await store.remember(_device('old', name: 'Old', seen: 1));
       await store.remember(_device('new', name: 'New', seen: 9, manual: true));
