@@ -2,7 +2,7 @@ name: navis
 description: "Navis — a free, open-source music player for Navidrome and Subsonic/OpenSubsonic servers."
 publish_to: 'none'
 
-version: 1.5.3+10503
+version: 1.6.0+10600
 
 environment:
   sdk: ^3.13.0
