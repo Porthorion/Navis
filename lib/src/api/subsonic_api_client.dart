@@ -599,7 +599,9 @@ class SubsonicApiClient {
     return _buildMediaUri('/rest/stream.view', query);
   }
 
-  Map<String, String> _mediaAuthQuery(String? apiKey) => apiKey == null
+  // An empty key would sign nothing; fall back to token auth.
+  Map<String, String> _mediaAuthQuery(String? apiKey) =>
+      apiKey == null || apiKey.isEmpty
       ? buildSubsonicAuthQuery(authConfig, _uuid)
       : buildSubsonicApiKeyQuery(apiKey, authConfig.apiVersion);
 

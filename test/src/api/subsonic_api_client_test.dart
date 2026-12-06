@@ -1165,6 +1165,18 @@ void main() {
       expect(failures, 2);
     });
 
+    test('an empty apiKey falls back to token auth', () {
+      final client = createClient(
+        dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
+      );
+      final stream = client.streamUrl(id: 'song-1', apiKey: '');
+      final cover = client.getCoverArtUrl(id: 'cover-1', apiKey: '');
+      for (final uri in [stream, cover]) {
+        expect(uri.queryParameters, isNot(contains('apiKey')));
+        expect(uri.queryParameters, containsPair('u', isNotEmpty));
+      }
+    });
+
     test('apiKey signs stream and cover urls with apiKey only', () {
       final client = createClient(
         dio: Dio(BaseOptions(baseUrl: 'https://example.com')),
