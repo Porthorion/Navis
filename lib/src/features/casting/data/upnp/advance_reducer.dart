@@ -209,6 +209,12 @@ class AdvanceReducer {
   /// [play] (a bare PLAYING report does not clear it).
   void stop() => _stopRequested = true;
 
+  /// The renderer was told to seek: the peak drops to the target, so a stop
+  /// after a seek back from near the end is not read as the track's end.
+  // A command input like load/stop, not a property.
+  // ignore: use_setters_to_change_properties
+  void seek(Duration position) => _peak = position;
+
   void _forget(Uri uri) {
     _replacedNexts.remove(uri);
     _reissued.remove(uri);

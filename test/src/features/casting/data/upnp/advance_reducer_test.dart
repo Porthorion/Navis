@@ -569,6 +569,21 @@ void main() {
       expect(feed(180, state: TransportState.stopped), ['ended']);
     });
 
+    test('a seek back lowers the peak: a later stop is a takeover', () {
+      playingAt(178);
+      reducer.seek(s(10));
+      feed(
+        179,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 11,
+      );
+      expect(feed(180, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(184, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
     test("an old track's peak is never judged against the new track", () {
       playingAt(178);
       expect(feed(179, track: uri('b.flac'), position: 0, next: ''), [
