@@ -369,6 +369,13 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     if (action == null) return false;
 
+    // A filled field that clears itself on Escape (the settings search) keeps
+    // the key; every other field still lets Escape reach the shell.
+    if (action == DesktopCommandAction.toggleNowPlaying &&
+        desktopFocusedTextInputClearsOnEscape()) {
+      return false;
+    }
+
     // Block transport commands when the user is typing in a text field.
     if (isTextSensitiveDesktopCommand(action) &&
         desktopCommandBlockedByTextInput()) {

@@ -1849,6 +1849,28 @@ target-selection rules.
     `appearance_controls_audit_test.dart`. `/settings/themes` is a retired
     segment that redirects to `/settings/appearance` (query dropped); library-page deep links
     (`focus=libraryPages`) target `/settings/interface`.
+  - Settings search (`settings_search.dart`, field and results in
+    `settings_screen.dart`). `SettingsSearchItem` is one enum value per indexed
+    row (page `location`, `strings(l10n)` title, path and keywords reuse the
+    row's own ARB strings); categories come from the index screen's `groups`, so
+    platform gating is shared and a row is searchable only while its category
+    is listed. State-dependent sub-options are keywords of their always-visible
+    parent. `searchSettings` scores title, keywords and path with
+    `searchFieldScore` (`utils/search_text.dart`, shared with the library
+    search). A result pushes `AppRoutes.settingsFocus(item)`
+    (`?focus=<item name>`); `app_router.dart` hands it to the page by
+    constructor, the page wraps its body in `SettingsFocusScope` and each
+    indexed row in `SettingsSearchTarget`, which on first mount scrolls the row
+    in (Reduce Motion aware) and tints it for 2.5 s, once per scope. Phone
+    portrait pins the field at the bottom, everything else puts it on top.
+    `settings_search_guard_test.dart` pumps each page on each of its items and
+    checks that the item's target mounts and shows its own title, and that
+    every row title or heading outside a target is an entry's title or is on
+    the test's reasoned allowlist (Server and Integrations are covered in
+    their own screen tests); the audit's `search:` field ties each audited
+    control to an entry. The Desktop page's Keyboard shortcuts row carries
+    every configurable shortcut label as keywords. Shape rows have no targets
+    yet; casting device settings are not indexed.
   - Settings and setup share the option widgets and one `AppearanceOptionSet`
     (`appearance_options.dart`), whose `AppearanceOptionKind` order (OLED,
     Fine-Tune Colors, Night Schedule, Flat Surfaces, Corner Style, Density,

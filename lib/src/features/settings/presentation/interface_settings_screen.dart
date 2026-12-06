@@ -1,3 +1,5 @@
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -21,14 +23,14 @@ import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
-import 'package:navis/src/theme/motion_policy.dart';
 
 class InterfaceSettingsScreen extends ConsumerStatefulWidget {
-  const new({this.focusLibraryPages = false, super.key});
+  const new({this.focus, super.key});
 
-  /// Scrolls to the Library pages section and briefly highlights the
-  /// Genres row (the link from a genre chip while the page is hidden).
-  final bool focusLibraryPages;
+  /// The row to scroll to and highlight, from a search result; the Library
+  /// pages group also tints its Genres row (the link from a genre chip while
+  /// the page is hidden).
+  final SettingsSearchItem? focus;
 
   @override
   ConsumerState<InterfaceSettingsScreen> createState() =>
@@ -37,27 +39,16 @@ class InterfaceSettingsScreen extends ConsumerStatefulWidget {
 
 class _InterfaceSettingsScreenState
     extends ConsumerState<InterfaceSettingsScreen> {
-  final GlobalKey _libraryPagesKey = GlobalKey();
   Timer? _highlightTimer;
   bool _highlightGenres = false;
 
   @override
   void initState() {
     super.initState();
-    if (widget.focusLibraryPages) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        final target = _libraryPagesKey.currentContext;
-        if (!mounted || target == null) return;
-        Scrollable.ensureVisible(
-          target,
-          alignment: 0.02,
-          duration: MotionPolicy.of(context).surface,
-          curve: Curves.easeOutCubic,
-        );
-        setState(() => _highlightGenres = true);
-        _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
-          if (mounted) setState(() => _highlightGenres = false);
-        });
+    if (widget.focus == SettingsSearchItem.libraryPages) {
+      _highlightGenres = true;
+      _highlightTimer = Timer(const Duration(milliseconds: 2500), () {
+        if (mounted) setState(() => _highlightGenres = false);
       });
     }
   }
@@ -108,238 +99,253 @@ class _InterfaceSettingsScreenState
             : null,
         title: Text(l10n.settingsInterfaceTitle),
       ),
-      body: AppearanceVisitScope(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: ListView(
-              // A deep link to the Library pages section needs it built to
-              // scroll to. The extent is finite: an infinite one breaks the
-              // semantics tree.
-              scrollCacheExtent: widget.focusLibraryPages
-                  ? const ScrollCacheExtent.pixels(20000)
-                  : null,
-              padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
-              children: <Widget>[
-                AppearanceHeading(
-                  title: l10n.interfaceSongTitlesHeading,
-                  level: AppearanceHeadingLevel.section,
-                ),
-                NavisSwitchListTile(
-                  contentPadding: appearanceSwitchPadding(context),
-                  title: Text(l10n.appearanceKeepTitleVersionLabel),
-                  subtitle: Text(l10n.appearanceKeepTitleVersionSub),
-                  value: ref.watch(keepTitleVersionVisibleProvider),
-                  onChanged: (enabled) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateKeepTitleVersionVisible(
-                      enabled: enabled,
-                    );
-                  },
-                ),
-                AppearanceHeading(
-                  title: l10n.appearanceHomeSectionsLabel,
-                  level: AppearanceHeadingLevel.section,
-                ),
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    if (!resolveAdaptiveContextFor(context).desktopRuntime)
-                      NavisSwitchListTile(
-                        title: Text(l10n.appearanceRecommendationsAutoAdvance),
-                        subtitle: Text(
-                          l10n.appearanceRecommendationsAutoAdvanceSub,
-                        ),
-                        value: ref.watch(
-                          homeRecommendationsAutoAdvanceProvider,
-                        ),
-                        onChanged: (value) async {
-                          await ref
-                              .read(navisDatabaseProvider)
-                              .appSettingsDao
-                              .updateHomeRecommendationsAutoAdvance(
-                                enabled: value,
-                              );
-                        },
-                      ),
-                    if (!resolveAdaptiveContextFor(context).desktopRuntime &&
-                        ref.watch(homeRecommendationsAutoAdvanceProvider))
-                      AppearanceChoiceSection(
-                        title: l10n.appearanceRecommendationsInterval,
-                        selector: SegmentedButton<int>(
-                          key: const ValueKey<String>(
-                            'recommendationsIntervalSelector',
-                          ),
-                          showSelectedIcon: false,
-                          expandedInsets: EdgeInsets.zero,
-                          segments: <ButtonSegment<int>>[
-                            for (final seconds in recommendationIntervalChoices)
-                              ButtonSegment<int>(
-                                value: seconds,
-                                label: Text(
-                                  l10n.appearanceRecommendationsIntervalSeconds(
-                                    seconds,
-                                  ),
-                                  maxLines: 1,
-                                ),
-                              ),
-                          ],
-                          selected: <int>{
-                            ref.watch(homeRecommendationsIntervalProvider),
-                          },
-                          onSelectionChanged: (selection) => ref
-                              .read(navisDatabaseProvider)
-                              .appSettingsDao
-                              .updateHomeRecommendationsIntervalSeconds(
-                                selection.first,
-                              ),
-                        ),
-                      ),
-                    _HomeSectionReorder(
-                      order: displayOrder,
-                      hidden: sanitizedHidden,
-                      onReorder: (newOrder) async {
-                        final db = ref.read(navisDatabaseProvider);
-                        await db.appSettingsDao.updateHomeSectionOrder(
-                          jsonEncode(newOrder),
-                        );
-                      },
-                      onToggleVisibility:
-                          (sectionId, {required visible}) async {
-                            final db = ref.read(navisDatabaseProvider);
-                            final current = List<String>.from(sanitizedHidden);
-                            if (visible) {
-                              current.remove(sectionId);
-                            } else {
-                              if (!current.contains(sectionId)) {
-                                current.add(sectionId);
-                              }
-                            }
-                            // [] is "hide nothing"; null would bring the
-                            // built-in hidden sections back.
-                            await db.appSettingsDao.updateHomeSectionsHidden(
-                              jsonEncode(current),
-                            );
-                            // A hidden-by-default section the user has never
-                            // seen resolves hidden again unless the order
-                            // marks it as seen (see resolveHidden).
-                            if (visible &&
-                                HomeSectionIds.resolveHidden(
-                                  current,
-                                  persistedOrder: persistedOrder,
-                                ).contains(sectionId)) {
-                              await db.appSettingsDao.updateHomeSectionOrder(
-                                jsonEncode(sanitizedOrder),
-                              );
-                            }
-                          },
-                    ),
-                  ],
-                ),
-                AppearanceHeading(
-                  key: _libraryPagesKey,
-                  title: l10n.appearancePagesSectionLabel,
-                  level: AppearanceHeadingLevel.section,
-                  adornment: Consumer(
-                    builder: (context, ref, _) =>
-                        AppearanceVisitScope.isTagged(
-                          context,
-                          ref,
-                          SetupHighlight.genresPage,
-                        )
-                        ? const NewFeatureTag()
-                        : const SizedBox.shrink(),
-                  ),
-                ),
-                _LibraryPageReorder(
-                  highlighted: _highlightGenres ? LibrarySection.genres : null,
-                  order: libraryPageOrder,
-                  visibleSections: visibleLibrarySections(
-                    orderedSections: libraryPageOrder,
-                    showAlbums: ref.watch(showAlbumsPageProvider),
-                    showLiked: ref.watch(showLikedPageProvider),
-                    showArtists: ref.watch(showArtistsPageProvider),
-                    showGenres: ref.watch(showGenresPageProvider),
-                    showPlaylists: ref.watch(showPlaylistsPageProvider),
-                    showRadio: ref.watch(showRadioPageProvider),
-                  ).toSet(),
-                  onReorder: (newOrder) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    await db.appSettingsDao.updateLibraryPageOrder(
-                      jsonEncode(
-                        newOrder.map((section) => section.name).toList(),
-                      ),
-                    );
-                  },
-                  onToggleVisibility: (section, {required visible}) async {
-                    final db = ref.read(navisDatabaseProvider);
-                    switch (section) {
-                      case LibrarySection.albums:
-                        await db.appSettingsDao.updateShowAlbumsPage(
-                          enabled: visible,
-                        );
-                      case LibrarySection.liked:
-                        await db.appSettingsDao.updateShowLikedPage(
-                          enabled: visible,
-                        );
-                      case LibrarySection.artists:
-                        await db.appSettingsDao.updateShowArtistsPage(
-                          enabled: visible,
-                        );
-                      case LibrarySection.genres:
-                        await db.appSettingsDao.updateShowGenresPage(
-                          enabled: visible,
-                        );
-                      case LibrarySection.playlists:
-                        await db.appSettingsDao.updateShowPlaylistsPage(
-                          enabled: visible,
-                        );
-                      case LibrarySection.radio:
-                        await db.appSettingsDao.updateShowRadioPage(
-                          enabled: visible,
-                        );
-                    }
-                  },
-                ),
-                if (showTabletRailStyle) ...[
+      body: SettingsFocusScope(
+        focus: widget.focus,
+        child: AppearanceVisitScope(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1040),
+              child: ListView(
+                // A deep link to the Library pages section needs it built to
+                // scroll to. The extent is finite: an infinite one breaks the
+                // semantics tree.
+                scrollCacheExtent: widget.focus != null
+                    ? const ScrollCacheExtent.pixels(20000)
+                    : null,
+                padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
+                children: <Widget>[
                   AppearanceHeading(
-                    title: l10n.tabletNavbarSectionLabel,
+                    title: l10n.interfaceSongTitlesHeading,
                     level: AppearanceHeadingLevel.section,
                   ),
-                  DesktopNavbarSettings(
-                    currentStyle: ref.watch(desktopNavbarStyleProvider),
-                    onStyleChanged: (style) async {
-                      final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateDesktopNavbarStyle(style);
-                    },
+                  SettingsSearchTarget(
+                    item: SettingsSearchItem.keepVersions,
+                    child: NavisSwitchListTile(
+                      contentPadding: appearanceSwitchPadding(context),
+                      title: Text(l10n.appearanceKeepTitleVersionLabel),
+                      subtitle: Text(l10n.appearanceKeepTitleVersionSub),
+                      value: ref.watch(keepTitleVersionVisibleProvider),
+                      onChanged: (enabled) async {
+                        final db = ref.read(navisDatabaseProvider);
+                        await db.appSettingsDao.updateKeepTitleVersionVisible(
+                          enabled: enabled,
+                        );
+                      },
+                    ),
                   ),
-                  NavisSwitchListTile(
-                    key: const ValueKey<String>('tabletMediumSidebarToggle'),
-                    title: Text(l10n.tabletMediumSidebarLabel),
-                    subtitle: Text(l10n.tabletMediumSidebarSub),
-                    value: ref.watch(tabletMediumSidebarProvider),
-                    onChanged: (enabled) async {
+                  AppearanceHeading(
+                    title: l10n.appearanceHomeSectionsLabel,
+                    level: AppearanceHeadingLevel.section,
+                  ),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      if (!resolveAdaptiveContextFor(context).desktopRuntime)
+                        NavisSwitchListTile(
+                          title: Text(
+                            l10n.appearanceRecommendationsAutoAdvance,
+                          ),
+                          subtitle: Text(
+                            l10n.appearanceRecommendationsAutoAdvanceSub,
+                          ),
+                          value: ref.watch(
+                            homeRecommendationsAutoAdvanceProvider,
+                          ),
+                          onChanged: (value) async {
+                            await ref
+                                .read(navisDatabaseProvider)
+                                .appSettingsDao
+                                .updateHomeRecommendationsAutoAdvance(
+                                  enabled: value,
+                                );
+                          },
+                        ),
+                      if (!resolveAdaptiveContextFor(context).desktopRuntime &&
+                          ref.watch(homeRecommendationsAutoAdvanceProvider))
+                        AppearanceChoiceSection(
+                          title: l10n.appearanceRecommendationsInterval,
+                          selector: SegmentedButton<int>(
+                            key: const ValueKey<String>(
+                              'recommendationsIntervalSelector',
+                            ),
+                            showSelectedIcon: false,
+                            expandedInsets: EdgeInsets.zero,
+                            segments: <ButtonSegment<int>>[
+                              for (final seconds
+                                  in recommendationIntervalChoices)
+                                ButtonSegment<int>(
+                                  value: seconds,
+                                  label: Text(
+                                    l10n.appearanceRecommendationsIntervalSeconds(
+                                      seconds,
+                                    ),
+                                    maxLines: 1,
+                                  ),
+                                ),
+                            ],
+                            selected: <int>{
+                              ref.watch(homeRecommendationsIntervalProvider),
+                            },
+                            onSelectionChanged: (selection) => ref
+                                .read(navisDatabaseProvider)
+                                .appSettingsDao
+                                .updateHomeRecommendationsIntervalSeconds(
+                                  selection.first,
+                                ),
+                          ),
+                        ),
+                      _HomeSectionReorder(
+                        order: displayOrder,
+                        hidden: sanitizedHidden,
+                        onReorder: (newOrder) async {
+                          final db = ref.read(navisDatabaseProvider);
+                          await db.appSettingsDao.updateHomeSectionOrder(
+                            jsonEncode(newOrder),
+                          );
+                        },
+                        onToggleVisibility:
+                            (sectionId, {required visible}) async {
+                              final db = ref.read(navisDatabaseProvider);
+                              final current = List<String>.from(
+                                sanitizedHidden,
+                              );
+                              if (visible) {
+                                current.remove(sectionId);
+                              } else {
+                                if (!current.contains(sectionId)) {
+                                  current.add(sectionId);
+                                }
+                              }
+                              // [] is "hide nothing"; null would bring the
+                              // built-in hidden sections back.
+                              await db.appSettingsDao.updateHomeSectionsHidden(
+                                jsonEncode(current),
+                              );
+                              // A hidden-by-default section the user has never
+                              // seen resolves hidden again unless the order
+                              // marks it as seen (see resolveHidden).
+                              if (visible &&
+                                  HomeSectionIds.resolveHidden(
+                                    current,
+                                    persistedOrder: persistedOrder,
+                                  ).contains(sectionId)) {
+                                await db.appSettingsDao.updateHomeSectionOrder(
+                                  jsonEncode(sanitizedOrder),
+                                );
+                              }
+                            },
+                      ),
+                    ],
+                  ),
+                  SettingsSearchTarget(
+                    item: SettingsSearchItem.libraryPages,
+                    child: AppearanceHeading(
+                      title: l10n.appearancePagesSectionLabel,
+                      level: AppearanceHeadingLevel.section,
+                      adornment: Consumer(
+                        builder: (context, ref, _) =>
+                            AppearanceVisitScope.isTagged(
+                              context,
+                              ref,
+                              SetupHighlight.genresPage,
+                            )
+                            ? const NewFeatureTag()
+                            : const SizedBox.shrink(),
+                      ),
+                    ),
+                  ),
+                  _LibraryPageReorder(
+                    highlighted: _highlightGenres
+                        ? LibrarySection.genres
+                        : null,
+                    order: libraryPageOrder,
+                    visibleSections: visibleLibrarySections(
+                      orderedSections: libraryPageOrder,
+                      showAlbums: ref.watch(showAlbumsPageProvider),
+                      showLiked: ref.watch(showLikedPageProvider),
+                      showArtists: ref.watch(showArtistsPageProvider),
+                      showGenres: ref.watch(showGenresPageProvider),
+                      showPlaylists: ref.watch(showPlaylistsPageProvider),
+                      showRadio: ref.watch(showRadioPageProvider),
+                    ).toSet(),
+                    onReorder: (newOrder) async {
                       final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateTabletMediumSidebar(
-                        enabled,
+                      await db.appSettingsDao.updateLibraryPageOrder(
+                        jsonEncode(
+                          newOrder.map((section) => section.name).toList(),
+                        ),
                       );
                     },
-                  ),
-                ],
-                if (languageControlVisible) ...[
-                  AppearanceHeading(title: l10n.appearanceLanguageLabel),
-                  _LanguageSelector(
-                    appLocale: appLocale,
-                    enabled: languageControlEnabled,
-                    onChanged: (localeCode) async {
+                    onToggleVisibility: (section, {required visible}) async {
                       final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateAppLocale(localeCode);
+                      switch (section) {
+                        case LibrarySection.albums:
+                          await db.appSettingsDao.updateShowAlbumsPage(
+                            enabled: visible,
+                          );
+                        case LibrarySection.liked:
+                          await db.appSettingsDao.updateShowLikedPage(
+                            enabled: visible,
+                          );
+                        case LibrarySection.artists:
+                          await db.appSettingsDao.updateShowArtistsPage(
+                            enabled: visible,
+                          );
+                        case LibrarySection.genres:
+                          await db.appSettingsDao.updateShowGenresPage(
+                            enabled: visible,
+                          );
+                        case LibrarySection.playlists:
+                          await db.appSettingsDao.updateShowPlaylistsPage(
+                            enabled: visible,
+                          );
+                        case LibrarySection.radio:
+                          await db.appSettingsDao.updateShowRadioPage(
+                            enabled: visible,
+                          );
+                      }
                     },
                   ),
-                  const SizedBox(height: 8),
+                  if (showTabletRailStyle) ...[
+                    AppearanceHeading(
+                      title: l10n.tabletNavbarSectionLabel,
+                      level: AppearanceHeadingLevel.section,
+                    ),
+                    DesktopNavbarSettings(
+                      currentStyle: ref.watch(desktopNavbarStyleProvider),
+                      onStyleChanged: (style) async {
+                        final db = ref.read(navisDatabaseProvider);
+                        await db.appSettingsDao.updateDesktopNavbarStyle(style);
+                      },
+                    ),
+                    NavisSwitchListTile(
+                      key: const ValueKey<String>('tabletMediumSidebarToggle'),
+                      title: Text(l10n.tabletMediumSidebarLabel),
+                      subtitle: Text(l10n.tabletMediumSidebarSub),
+                      value: ref.watch(tabletMediumSidebarProvider),
+                      onChanged: (enabled) async {
+                        final db = ref.read(navisDatabaseProvider);
+                        await db.appSettingsDao.updateTabletMediumSidebar(
+                          enabled,
+                        );
+                      },
+                    ),
+                  ],
+                  if (languageControlVisible) ...[
+                    AppearanceHeading(title: l10n.appearanceLanguageLabel),
+                    _LanguageSelector(
+                      appLocale: appLocale,
+                      enabled: languageControlEnabled,
+                      onChanged: (localeCode) async {
+                        final db = ref.read(navisDatabaseProvider);
+                        await db.appSettingsDao.updateAppLocale(localeCode);
+                      },
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),

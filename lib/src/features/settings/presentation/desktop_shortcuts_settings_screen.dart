@@ -1,3 +1,5 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,7 +11,10 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
 class DesktopShortcutsSettingsScreen extends ConsumerStatefulWidget {
-  const new({super.key});
+  const new({this.focus, super.key});
+
+  /// The row to scroll to and highlight, from a search result.
+  final SettingsSearchItem? focus;
 
   @override
   ConsumerState<DesktopShortcutsSettingsScreen> createState() =>
@@ -228,93 +233,115 @@ class _DesktopShortcutsSettingsScreenState
             const SizedBox(width: 8),
           ],
         ),
-        body: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 1040),
-            child: ListView(
-              padding: EdgeInsets.fromLTRB(
-                desktopMode ? 24 : 12,
-                desktopMode ? 24 : 8,
-                desktopMode ? 24 : 12,
-                24,
-              ),
-              children: <Widget>[
-                // --- Configurable Shortcuts ---
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Text(
-                    l10n.desktopShortcutsCustomizable,
-                    style: textTheme.titleSmall?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
+        body: SettingsFocusScope(
+          focus: widget.focus,
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 1040),
+              child: ListView(
+                scrollCacheExtent: widget.focus != null
+                    ? const ScrollCacheExtent.pixels(20000)
+                    : null,
+
+                padding: EdgeInsets.fromLTRB(
+                  desktopMode ? 24 : 12,
+                  desktopMode ? 24 : 8,
+                  desktopMode ? 24 : 12,
+                  24,
+                ),
+                children: <Widget>[
+                  // --- Configurable Shortcuts ---
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Text(
+                      l10n.desktopShortcutsCustomizable,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                for (final action
-                    in configurableDesktopShortcutActions) ...<Widget>[
-                  _ShortcutCaptureTile(
-                    action: action,
-                    title: _shortcutActionTitle(action, l10n),
-                    description: _shortcutActionDescription(action, l10n),
-                    icon: _shortcutActionIcon(action),
-                    isCapturing: _capturingAction == action,
-                    binding: _capturingAction == action
-                        ? _capturedBinding
-                        : shortcuts[action],
-                    capturedBinding: _capturingAction == action
-                        ? _capturedBinding
-                        : null,
-                    liveInput: _capturingAction == action ? _liveInput : null,
-                    platform: platform,
-                    onPressed: () => _startCapture(action, shortcuts[action]),
+                  for (final action
+                      in configurableDesktopShortcutActions) ...<Widget>[
+                    _ShortcutCaptureTile(
+                      action: action,
+                      title: desktopShortcutActionTitle(action, l10n),
+                      description: _shortcutActionDescription(action, l10n),
+                      icon: _shortcutActionIcon(action),
+                      isCapturing: _capturingAction == action,
+                      binding: _capturingAction == action
+                          ? _capturedBinding
+                          : shortcuts[action],
+                      capturedBinding: _capturingAction == action
+                          ? _capturedBinding
+                          : null,
+                      liveInput: _capturingAction == action ? _liveInput : null,
+                      platform: platform,
+                      onPressed: () => _startCapture(action, shortcuts[action]),
+                    ),
+                    const Divider(height: 1),
+                  ],
+                  const SizedBox(height: 18),
+                  // --- Built-in Shortcuts (read-only) ---
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                    child: Text(
+                      l10n.desktopShortcutsBuiltIn,
+                      style: textTheme.titleSmall?.copyWith(
+                        color: colors.primary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  SettingsSearchTarget(
+                    item: SettingsSearchItem.shortcutPlayPause,
+                    child: _BuiltInShortcutTile(
+                      icon: Icons.play_arrow_rounded,
+                      title: l10n.desktopShortcutsPlayPauseTitle,
+                      description:
+                          l10n.desktopShortcutsTogglePlaybackDescription,
+                      shortcutLabel: l10n.desktopShortcutsSpace,
+                    ),
                   ),
                   const Divider(height: 1),
-                ],
-                const SizedBox(height: 18),
-                // --- Built-in Shortcuts (read-only) ---
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
-                  child: Text(
-                    l10n.desktopShortcutsBuiltIn,
-                    style: textTheme.titleSmall?.copyWith(
-                      color: colors.primary,
-                      fontWeight: FontWeight.w600,
+                  SettingsSearchTarget(
+                    item: SettingsSearchItem.shortcutPrevious,
+                    child: _BuiltInShortcutTile(
+                      icon: Icons.skip_previous_rounded,
+                      title: l10n.desktopShortcutsPreviousTrackTitle,
+                      description:
+                          l10n.desktopShortcutsPreviousTrackDescription,
+                      shortcutLabel: platform == TargetPlatform.macOS
+                          ? l10n.desktopShortcutsPreviousBindingMac
+                          : l10n.desktopShortcutsPreviousBinding,
                     ),
                   ),
-                ),
-                _BuiltInShortcutTile(
-                  icon: Icons.play_arrow_rounded,
-                  title: l10n.desktopShortcutsPlayPauseTitle,
-                  description: l10n.desktopShortcutsTogglePlaybackDescription,
-                  shortcutLabel: l10n.desktopShortcutsSpace,
-                ),
-                const Divider(height: 1),
-                _BuiltInShortcutTile(
-                  icon: Icons.skip_previous_rounded,
-                  title: l10n.desktopShortcutsPreviousTrackTitle,
-                  description: l10n.desktopShortcutsPreviousTrackDescription,
-                  shortcutLabel: platform == TargetPlatform.macOS
-                      ? l10n.desktopShortcutsPreviousBindingMac
-                      : l10n.desktopShortcutsPreviousBinding,
-                ),
-                const Divider(height: 1),
-                _BuiltInShortcutTile(
-                  icon: Icons.skip_next_rounded,
-                  title: l10n.desktopShortcutsNextTrackTitle,
-                  description: l10n.desktopShortcutsNextTrackDescription,
-                  shortcutLabel: platform == TargetPlatform.macOS
-                      ? l10n.desktopShortcutsNextBindingMac
-                      : l10n.desktopShortcutsNextBinding,
-                ),
-                const Divider(height: 1),
-                _BuiltInShortcutTile(
-                  icon: Icons.close_rounded,
-                  title: l10n.desktopShortcutsDismissOverlayTitle,
-                  description: l10n.desktopShortcutsDismissOverlayDescription,
-                  shortcutLabel: l10n.desktopShortcutsEscape,
-                ),
-              ],
+                  const Divider(height: 1),
+                  SettingsSearchTarget(
+                    item: SettingsSearchItem.shortcutNext,
+                    child: _BuiltInShortcutTile(
+                      icon: Icons.skip_next_rounded,
+                      title: l10n.desktopShortcutsNextTrackTitle,
+                      description: l10n.desktopShortcutsNextTrackDescription,
+                      shortcutLabel: platform == TargetPlatform.macOS
+                          ? l10n.desktopShortcutsNextBindingMac
+                          : l10n.desktopShortcutsNextBinding,
+                    ),
+                  ),
+                  const Divider(height: 1),
+                  SettingsSearchTarget(
+                    item: SettingsSearchItem.shortcutDismiss,
+                    child: _BuiltInShortcutTile(
+                      icon: Icons.close_rounded,
+                      title: l10n.desktopShortcutsDismissOverlayTitle,
+                      description:
+                          l10n.desktopShortcutsDismissOverlayDescription,
+                      shortcutLabel: l10n.desktopShortcutsEscape,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -342,39 +369,6 @@ class _DesktopShortcutsSettingsScreenState
       DesktopCommandAction.speedReset => Icons.speed_rounded,
       DesktopCommandAction.navigateBack => Icons.arrow_back_rounded,
       DesktopCommandAction.navigateForward => Icons.arrow_forward_rounded,
-    };
-  }
-
-  String _shortcutActionTitle(
-    DesktopCommandAction action,
-    AppLocalizations l10n,
-  ) {
-    return switch (action) {
-      DesktopCommandAction.openQuickSearch =>
-        l10n.desktopShortcutsQuickSearchTitle,
-      DesktopCommandAction.focusSearch => l10n.desktopShortcutsFocusSearchTitle,
-      DesktopCommandAction.toggleQueue => l10n.desktopShortcutsToggleQueueTitle,
-      DesktopCommandAction.goHome => l10n.desktopShortcutsGoHomeTitle,
-      DesktopCommandAction.goLibrary => l10n.desktopShortcutsGoLibraryTitle,
-      DesktopCommandAction.goSearch => l10n.desktopShortcutsGoSearchTitle,
-      DesktopCommandAction.goSettings => l10n.desktopShortcutsGoSettingsTitle,
-      DesktopCommandAction.toggleNowPlaying =>
-        l10n.desktopShortcutsToggleNowPlayingTitle,
-      DesktopCommandAction.playPause => l10n.desktopShortcutsPlayPauseTitle,
-      DesktopCommandAction.nextTrack => l10n.desktopShortcutsNextTrackTitle,
-      DesktopCommandAction.previousTrack =>
-        l10n.desktopShortcutsPreviousTrackTitle,
-      DesktopCommandAction.refreshLibrary =>
-        l10n.desktopShortcutsRefreshLibraryTitle,
-      DesktopCommandAction.forceRescanLibrary =>
-        l10n.desktopShortcutsForceRescanTitle,
-      DesktopCommandAction.speedUp => l10n.desktopShortcutsSpeedUpTitle,
-      DesktopCommandAction.speedDown => l10n.desktopShortcutsSpeedDownTitle,
-      DesktopCommandAction.speedReset => l10n.desktopShortcutsSpeedResetTitle,
-      DesktopCommandAction.navigateBack =>
-        l10n.desktopShortcutsNavigateBackTitle,
-      DesktopCommandAction.navigateForward =>
-        l10n.desktopShortcutsNavigateForwardTitle,
     };
   }
 
@@ -600,4 +594,38 @@ class _BuiltInShortcutTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The label of a configurable shortcut, shown here and used as search
+/// keywords of the Desktop page's link row.
+String desktopShortcutActionTitle(
+  DesktopCommandAction action,
+  AppLocalizations l10n,
+) {
+  return switch (action) {
+    DesktopCommandAction.openQuickSearch =>
+      l10n.desktopShortcutsQuickSearchTitle,
+    DesktopCommandAction.focusSearch => l10n.desktopShortcutsFocusSearchTitle,
+    DesktopCommandAction.toggleQueue => l10n.desktopShortcutsToggleQueueTitle,
+    DesktopCommandAction.goHome => l10n.desktopShortcutsGoHomeTitle,
+    DesktopCommandAction.goLibrary => l10n.desktopShortcutsGoLibraryTitle,
+    DesktopCommandAction.goSearch => l10n.desktopShortcutsGoSearchTitle,
+    DesktopCommandAction.goSettings => l10n.desktopShortcutsGoSettingsTitle,
+    DesktopCommandAction.toggleNowPlaying =>
+      l10n.desktopShortcutsToggleNowPlayingTitle,
+    DesktopCommandAction.playPause => l10n.desktopShortcutsPlayPauseTitle,
+    DesktopCommandAction.nextTrack => l10n.desktopShortcutsNextTrackTitle,
+    DesktopCommandAction.previousTrack =>
+      l10n.desktopShortcutsPreviousTrackTitle,
+    DesktopCommandAction.refreshLibrary =>
+      l10n.desktopShortcutsRefreshLibraryTitle,
+    DesktopCommandAction.forceRescanLibrary =>
+      l10n.desktopShortcutsForceRescanTitle,
+    DesktopCommandAction.speedUp => l10n.desktopShortcutsSpeedUpTitle,
+    DesktopCommandAction.speedDown => l10n.desktopShortcutsSpeedDownTitle,
+    DesktopCommandAction.speedReset => l10n.desktopShortcutsSpeedResetTitle,
+    DesktopCommandAction.navigateBack => l10n.desktopShortcutsNavigateBackTitle,
+    DesktopCommandAction.navigateForward =>
+      l10n.desktopShortcutsNavigateForwardTitle,
+  };
 }

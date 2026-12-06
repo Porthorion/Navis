@@ -494,22 +494,39 @@ final desktopShortcutBindingsProvider =
       Map<DesktopCommandAction, DesktopShortcutBinding?>
     >(DesktopShortcutBindingsNotifier.new);
 
-bool desktopCommandBlockedByTextInput() {
-  final focusNode = FocusManager.instance.primaryFocus;
-  if (focusNode == null) {
-    return false;
-  }
-  final focusContext = focusNode.context;
+/// The text field that has primary focus: the focused widget itself or an
+/// [EditableText] hosted inside a composite one (TextField, TextFormField,
+/// CupertinoTextField and custom wrappers).
+EditableTextState? _focusedEditableText() {
+  final focusContext = FocusManager.instance.primaryFocus?.context;
   if (focusContext == null) {
-    return false;
+    return null;
   }
-  // Check if the focused widget itself is an EditableText (covers TextField,
-  // TextFormField, CupertinoTextField, and any custom wrapper).
-  if (focusContext.widget is EditableText) {
-    return true;
+  if (focusContext is StatefulElement &&
+      focusContext.state is EditableTextState) {
+    return focusContext.state as EditableTextState;
   }
-  // Walk up the tree to catch EditableText hosted inside composite widgets.
-  return focusContext.findAncestorStateOfType<EditableTextState>() != null;
+  return focusContext.findAncestorStateOfType<EditableTextState>();
+}
+
+bool desktopCommandBlockedByTextInput() => _focusedEditableText() != null;
+
+/// Marks a text field that clears itself on Escape. While such a field has
+/// text, the shell leaves Escape to it instead of dismissing a surface.
+class EscapeClearsText extends InheritedWidget {
+  const EscapeClearsText({required super.child, super.key});
+
+  @override
+  bool updateShouldNotify(EscapeClearsText oldWidget) => false;
+}
+
+/// Whether the focused text field has text and sits under [EscapeClearsText].
+bool desktopFocusedTextInputClearsOnEscape() {
+  final editable = _focusedEditableText();
+  return editable != null &&
+      editable.textEditingValue.text.isNotEmpty &&
+      editable.context.getInheritedWidgetOfExactType<EscapeClearsText>() !=
+          null;
 }
 
 bool _isBindingMatchForEvent(

@@ -1,3 +1,4 @@
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -73,7 +74,7 @@ void main() {
     });
 
     final screen = InterfaceSettingsScreen(
-      focusLibraryPages: focusLibraryPages,
+      focus: focusLibraryPages ? SettingsSearchItem.libraryPages : null,
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(

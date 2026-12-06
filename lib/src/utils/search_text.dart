@@ -82,6 +82,62 @@ String songSearchSubsequenceGlob(String token) {
   return buffer.toString();
 }
 
+/// Rank of [field] for a normalized [query] (and its [tokens]), lower is
+/// better; null when it does not match. Exact < prefix < contains < all
+/// tokens < fuzzy subsequence (queries of 3+ characters) < fuzzy per token.
+int? searchFieldScore(String field, String query, List<String> tokens) {
+  if (field.isEmpty) return null;
+  if (field == query) return 0;
+  if (field.startsWith(query)) return 10;
+
+  final containsIndex = field.indexOf(query);
+  if (containsIndex >= 0) return 20 + containsIndex.clamp(0, 20);
+
+  if (tokens.length > 1 && tokens.every(field.contains)) {
+    final firstIndex = field.indexOf(tokens.first).clamp(0, 30);
+    return 45 + firstIndex;
+  }
+
+  final fuzzyScore = _fuzzySubsequenceScore(field, query);
+  if (fuzzyScore != null) return 80 + fuzzyScore;
+
+  if (tokens.length > 1) {
+    var total = 0;
+    for (final token in tokens) {
+      final tokenScore = _fuzzySubsequenceScore(field, token);
+      if (tokenScore == null) return null;
+      total += tokenScore;
+    }
+    return 110 + total;
+  }
+
+  return null;
+}
+
+int? _fuzzySubsequenceScore(String field, String query) {
+  if (query.length < 3 || field.length < query.length) return null;
+  var fieldIndex = 0;
+  var previousMatch = -1;
+  var gapPenalty = 0;
+
+  for (var queryIndex = 0; queryIndex < query.length; queryIndex += 1) {
+    final char = query[queryIndex];
+    final matchIndex = field.indexOf(char, fieldIndex);
+    if (matchIndex < 0) return null;
+    if (previousMatch >= 0) {
+      gapPenalty += matchIndex - previousMatch - 1;
+    } else {
+      gapPenalty += matchIndex.clamp(0, 20);
+    }
+    previousMatch = matchIndex;
+    fieldIndex = matchIndex + 1;
+  }
+
+  final compactnessLimit = query.length * 3;
+  if (gapPenalty > compactnessLimit) return null;
+  return gapPenalty;
+}
+
 final RegExp _removedMarks = RegExp(r'[\p{M}ـ]', unicode: true);
 final RegExp _separators = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
 

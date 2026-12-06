@@ -238,6 +238,11 @@ const List<ChangelogVersion> changelogs = [
         'Home & Library lists Language last.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Settings has a search field: type a setting or a word like loudness '
+        'to jump to it.',
+        type: ChangelogEntryType.newFeature,
+      ),
     ],
   ),
   ChangelogVersion(

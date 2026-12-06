@@ -1,3 +1,5 @@
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
@@ -2239,9 +2241,13 @@ Widget _buildTestApp({
               viewportSize: const Size(1280, 800),
               safePadding: EdgeInsets.zero,
             ),
-            child: PlaybackSettingsScreen(focusReplayGain: focusReplayGain),
+            child: PlaybackSettingsScreen(
+              focus: focusReplayGain ? SettingsSearchItem.replayGain : null,
+            ),
           )
-        : PlaybackSettingsScreen(focusReplayGain: focusReplayGain),
+        : PlaybackSettingsScreen(
+            focus: focusReplayGain ? SettingsSearchItem.replayGain : null,
+          ),
   );
 }
 

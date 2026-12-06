@@ -1,3 +1,6 @@
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -18,7 +21,10 @@ const _headerPadding = EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8);
 /// Desktop-only settings: Mini Player window, sidebar navigation and a link to
 /// the keyboard shortcuts page.
 class DesktopSettingsScreen extends ConsumerWidget {
-  const new({super.key});
+  const new({this.focus, super.key});
+
+  /// The row to scroll to and highlight, from a search result.
+  final SettingsSearchItem? focus;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -53,99 +59,121 @@ class DesktopSettingsScreen extends ConsumerWidget {
         ),
         title: Text(l10n.desktopSettingsTitle),
       ),
-      body: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1040),
-          child: ListView(
-            padding: const EdgeInsets.fromLTRB(8, 24, 8, 32),
-            children: <Widget>[
-              NavisSectionHeader(
-                title: l10n.desktopSettingsWindowSection,
-                compact: true,
-                maxLines: null,
-                padding: _headerPadding,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  l10n.desktopWindowSubtitle,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+      body: SettingsFocusScope(
+        focus: focus,
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1040),
+            child: ListView(
+              scrollCacheExtent: focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
+
+              padding: const EdgeInsets.fromLTRB(8, 24, 8, 32),
+              children: <Widget>[
+                NavisSectionHeader(
+                  title: l10n.desktopSettingsWindowSection,
+                  compact: true,
+                  maxLines: null,
+                  padding: _headerPadding,
                 ),
-              ),
-              const SizedBox(height: 12),
-              ListTile(
-                leading: const Icon(Icons.picture_in_picture_alt_outlined),
-                title: Text(l10n.desktopMiniPlayerTitle),
-                subtitle: Text(l10n.desktopMiniPlayerDescription),
-                trailing: FilledButton.tonal(
-                  style: NavisColorStyleData.tonalStyleOf(context),
-                  onPressed:
-                      windowController.isApplyingMode ||
-                          (windowController.isMiniPlayerMode &&
-                              !windowController.desktopViewAvailable)
-                      ? null
-                      : () => unawaited(
-                          windowController.setMiniPlayerMode(
-                            !windowController.isMiniPlayerMode,
-                          ),
-                        ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   child: Text(
-                    windowController.isMiniPlayerMode
-                        ? l10n.desktopReturnToView
-                        : l10n.desktopMiniPlayerOpen,
+                    l10n.desktopWindowSubtitle,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
-              const Divider(),
-              NavisSwitchListTile(
-                secondary: const Icon(Icons.push_pin_outlined),
-                title: Text(l10n.desktopMiniPlayerKeepOnTop),
-                subtitle: Text(
-                  windowController.supportsMiniAlwaysOnTop
-                      ? l10n.desktopMiniPlayerKeepOnTopDescription
-                      : l10n.desktopMiniPlayerKeepOnTopUnavailable,
+                const SizedBox(height: 12),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.miniPlayer,
+                  child: ListTile(
+                    leading: const Icon(Icons.picture_in_picture_alt_outlined),
+                    title: Text(l10n.desktopMiniPlayerTitle),
+                    subtitle: Text(l10n.desktopMiniPlayerDescription),
+                    trailing: FilledButton.tonal(
+                      style: NavisColorStyleData.tonalStyleOf(context),
+                      onPressed:
+                          windowController.isApplyingMode ||
+                              (windowController.isMiniPlayerMode &&
+                                  !windowController.desktopViewAvailable)
+                          ? null
+                          : () => unawaited(
+                              windowController.setMiniPlayerMode(
+                                !windowController.isMiniPlayerMode,
+                              ),
+                            ),
+                      child: Text(
+                        windowController.isMiniPlayerMode
+                            ? l10n.desktopReturnToView
+                            : l10n.desktopMiniPlayerOpen,
+                      ),
+                    ),
+                  ),
                 ),
-                value: windowController.miniAlwaysOnTop,
-                onChanged: windowController.supportsMiniAlwaysOnTop
-                    ? (value) =>
-                          unawaited(windowController.setMiniAlwaysOnTop(value))
-                    : null,
-              ),
-              const SizedBox(height: 24),
-              NavisSectionHeader(
-                title: l10n.desktopNavbarSectionLabel,
-                compact: true,
-                maxLines: null,
-                padding: _headerPadding,
-              ),
-              DesktopNavbarSettings(
-                currentStyle: ref.watch(desktopNavbarStyleProvider),
-                autohideEnabled: ref.watch(desktopNavbarAutohideProvider),
-                onStyleChanged: (style) async {
-                  final db = ref.read(navisDatabaseProvider);
-                  await db.appSettingsDao.updateDesktopNavbarStyle(style);
-                },
-                onAutohideChanged: (enabled) async {
-                  final db = ref.read(navisDatabaseProvider);
-                  await db.appSettingsDao.updateDesktopNavbarAutohide(enabled);
-                },
-              ),
-              const SizedBox(height: 24),
-              ListTile(
-                leading: const Icon(Icons.keyboard_command_key_rounded),
-                title: Text(l10n.settingsDesktopShortcutsTitle),
-                subtitle: Text(l10n.settingsDesktopShortcutsSubtitle),
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => NavService.openSettingsPage(
-                  context,
-                  ref,
-                  SettingsPage.shortcuts,
+                const Divider(),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.keepOnTop,
+                  child: NavisSwitchListTile(
+                    secondary: const Icon(Icons.push_pin_outlined),
+                    title: Text(l10n.desktopMiniPlayerKeepOnTop),
+                    subtitle: Text(
+                      windowController.supportsMiniAlwaysOnTop
+                          ? l10n.desktopMiniPlayerKeepOnTopDescription
+                          : l10n.desktopMiniPlayerKeepOnTopUnavailable,
+                    ),
+                    value: windowController.miniAlwaysOnTop,
+                    onChanged: windowController.supportsMiniAlwaysOnTop
+                        ? (value) => unawaited(
+                            windowController.setMiniAlwaysOnTop(value),
+                          )
+                        : null,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 24),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.navbar,
+                  child: NavisSectionHeader(
+                    title: l10n.desktopNavbarSectionLabel,
+                    compact: true,
+                    maxLines: null,
+                    padding: _headerPadding,
+                  ),
+                ),
+                DesktopNavbarSettings(
+                  currentStyle: ref.watch(desktopNavbarStyleProvider),
+                  autohideEnabled: ref.watch(desktopNavbarAutohideProvider),
+                  onStyleChanged: (style) async {
+                    final db = ref.read(navisDatabaseProvider);
+                    await db.appSettingsDao.updateDesktopNavbarStyle(style);
+                  },
+                  onAutohideChanged: (enabled) async {
+                    final db = ref.read(navisDatabaseProvider);
+                    await db.appSettingsDao.updateDesktopNavbarAutohide(
+                      enabled,
+                    );
+                  },
+                ),
+                const SizedBox(height: 24),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.keyboardShortcuts,
+                  child: ListTile(
+                    leading: const Icon(Icons.keyboard_command_key_rounded),
+                    title: Text(l10n.settingsDesktopShortcutsTitle),
+                    subtitle: Text(l10n.settingsDesktopShortcutsSubtitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => NavService.openSettingsPage(
+                      context,
+                      ref,
+                      SettingsPage.shortcuts,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

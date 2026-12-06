@@ -4378,7 +4378,7 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
 
     int? best;
     void addScore(String field, int weight) {
-      final score = _searchFieldScore(field, query, tokens);
+      final score = searchFieldScore(field, query, tokens);
       if (score == null) return;
       final weighted = weight + score;
       if (best == null || weighted < best!) best = weighted;
@@ -4389,59 +4389,6 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     addScore(album, 12);
     addScore(combined, 18);
     return best;
-  }
-
-  int? _searchFieldScore(String field, String query, List<String> tokens) {
-    if (field.isEmpty) return null;
-    if (field == query) return 0;
-    if (field.startsWith(query)) return 10;
-
-    final containsIndex = field.indexOf(query);
-    if (containsIndex >= 0) return 20 + containsIndex.clamp(0, 20);
-
-    if (tokens.length > 1 && tokens.every(field.contains)) {
-      final firstIndex = field.indexOf(tokens.first).clamp(0, 30);
-      return 45 + firstIndex;
-    }
-
-    final fuzzyScore = _fuzzySubsequenceScore(field, query);
-    if (fuzzyScore != null) return 80 + fuzzyScore;
-
-    if (tokens.length > 1) {
-      var total = 0;
-      for (final token in tokens) {
-        final tokenScore = _fuzzySubsequenceScore(field, token);
-        if (tokenScore == null) return null;
-        total += tokenScore;
-      }
-      return 110 + total;
-    }
-
-    return null;
-  }
-
-  int? _fuzzySubsequenceScore(String field, String query) {
-    if (query.length < 3 || field.length < query.length) return null;
-    var fieldIndex = 0;
-    var previousMatch = -1;
-    var gapPenalty = 0;
-
-    for (var queryIndex = 0; queryIndex < query.length; queryIndex += 1) {
-      final char = query[queryIndex];
-      final matchIndex = field.indexOf(char, fieldIndex);
-      if (matchIndex < 0) return null;
-      if (previousMatch >= 0) {
-        gapPenalty += matchIndex - previousMatch - 1;
-      } else {
-        gapPenalty += matchIndex.clamp(0, 20);
-      }
-      previousMatch = matchIndex;
-      fieldIndex = matchIndex + 1;
-    }
-
-    final compactnessLimit = query.length * 3;
-    if (gapPenalty > compactnessLimit) return null;
-    return gapPenalty;
   }
 
   /// ASCII-only normalization for SQL `LIKE` against `LOWER(title)`, which

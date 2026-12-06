@@ -27,6 +27,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
 import 'package:navis/src/theme/corner_style_provider.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:visibility_detector/visibility_detector.dart';
@@ -63,6 +64,7 @@ class _Control {
     required this.columns,
     required this.act,
     required this.effect,
+    required this.search,
     this.fields = const <String>{},
     this.seed,
     this.desktop = false,
@@ -79,6 +81,10 @@ class _Control {
   /// A touch tablet viewport (not a phone form factor, not desktop).
   final bool tablet;
   final _Page page;
+
+  /// The Settings search result that opens this control's page; null only on
+  /// Shape, which has no row targets yet.
+  final SettingsSearchItem? search;
 
   /// Settings in place before the Look is saved, so the control has something
   /// to change.
@@ -371,6 +377,7 @@ void main() {
       ('system', l10n.appearanceThemeSystem, 'system'),
     ])
       _Control(
+        search: SettingsSearchItem.themeMode,
         'Theme mode: $name',
         writers: {'updateThemeMode'},
         columns: {'themeMode'},
@@ -379,6 +386,7 @@ void main() {
         effect: (c) => expect(c.read(themeModeProvider), value),
       ),
     _Control(
+      search: SettingsSearchItem.themeMode,
       'Use OLED when dark (Auto)',
       writers: {'updateOledForAuto'},
       columns: {'oledForAuto'},
@@ -391,6 +399,7 @@ void main() {
     // Color
     for (final name in <String>['neutral', 'immersive', 'night'])
       _Control(
+        search: SettingsSearchItem.colorScheme,
         'Color style: $name',
         writers: {'updateColorStyle'},
         columns: {'colorStyle'},
@@ -406,6 +415,7 @@ void main() {
         },
       ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Color intensity',
       writers: {'colorTuning'},
       columns: {'colorVividness'},
@@ -417,6 +427,7 @@ void main() {
       },
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Brightness (Dark)',
       writers: {'colorTuning'},
       columns: {'surfaceDepthDark'},
@@ -425,6 +436,7 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider).darkDepth, -1),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Brightness (Light)',
       writers: {'colorTuning'},
       columns: {'surfaceDepthLight'},
@@ -442,6 +454,7 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider).lightDepth, -1),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Tint (Dark)',
       writers: {'colorTuning'},
       columns: {'surfaceTintDark'},
@@ -450,6 +463,7 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider).darkTint, 1),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Tint (Light)',
       writers: {'colorTuning'},
       columns: {'surfaceTintLight'},
@@ -467,6 +481,7 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider).lightTint, 1),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Controls White',
       writers: {'colorTuning'},
       columns: {'controlColor'},
@@ -485,6 +500,7 @@ void main() {
           expect(c.read(colorTuningProvider).controls, NavisControlColor.white),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Fine-Tune: Reset',
       writers: {'colorTuning'},
       columns: {'colorVividness'},
@@ -495,6 +511,7 @@ void main() {
       effect: (c) => expect(c.read(colorTuningProvider), ColorTuning.none),
     ),
     _Control(
+      search: SettingsSearchItem.themeMode,
       'Auto source: Scheduled',
       writers: {'updateAutoTheme'},
       columns: {'autoThemeSource'},
@@ -503,6 +520,7 @@ void main() {
       effect: (c) => expect(c.read(autoThemeSourceProvider), 'schedule'),
     ),
     _Control(
+      search: SettingsSearchItem.themeMode,
       'Auto dark window: start time',
       writers: {'updateAutoTheme'},
       columns: {'autoDarkStartMinutes'},
@@ -512,6 +530,7 @@ void main() {
           expect(c.read(autoDarkScheduleProvider).startMinutes, 21 * 60 + 15),
     ),
     _Control(
+      search: SettingsSearchItem.themeMode,
       'Auto dark window: end time',
       writers: {'updateAutoTheme'},
       columns: {'autoDarkEndMinutes'},
@@ -521,6 +540,7 @@ void main() {
           expect(c.read(autoDarkScheduleProvider).endMinutes, 6 * 60 + 45),
     ),
     _Control(
+      search: SettingsSearchItem.themeMode,
       'Auto presets: switch',
       writers: {'updateAutoLooks'},
       columns: {'autoLooksEnabled'},
@@ -533,6 +553,7 @@ void main() {
       ('Dark Mode', 'Dark', 'autoDarkLookId'),
     ])
       _Control(
+        search: SettingsSearchItem.themeMode,
         'Auto presets: $name',
         writers: {'updateAutoLooks'},
         columns: {column},
@@ -552,6 +573,7 @@ void main() {
         ),
       ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Night Schedule: switch',
       writers: {'updateNightSchedule'},
       columns: {'nightScheduleEnabled'},
@@ -560,6 +582,7 @@ void main() {
       effect: (c) => expect(c.read(nightScheduleProvider).enabled, isTrue),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Night Schedule: start time',
       writers: {'updateNightSchedule'},
       columns: {'nightScheduleStartMinutes'},
@@ -570,6 +593,7 @@ void main() {
           expect(c.read(nightScheduleProvider).startMinutes, 19 * 60 + 30),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Night Schedule: end time',
       writers: {'updateNightSchedule'},
       columns: {'nightScheduleEndMinutes'},
@@ -580,6 +604,7 @@ void main() {
           expect(c.read(nightScheduleProvider).endMinutes, 6 * 60 + 15),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Accent: a preset',
       writers: {'updateColorSchemeSeed'},
       columns: {'colorSchemeSeed'},
@@ -591,6 +616,7 @@ void main() {
       effect: (c) => expect(c.read(colorSchemeSeedProvider), presetValue(2)),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Accent: Default',
       writers: {'updateColorSchemeSeed'},
       columns: {'colorSchemeSeed'},
@@ -601,6 +627,7 @@ void main() {
       effect: (c) => expect(c.read(colorSchemeSeedProvider), isNull),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Accent: custom colour (Apply)',
       writers: {'updateColorSchemeSeed'},
       columns: {'colorSchemeSeed'},
@@ -609,6 +636,7 @@ void main() {
       effect: (c) => expect(c.read(colorSchemeSeedProvider), 0xFF3366CC),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Accent: custom colour (Save as preset)',
       writers: {'updateColorSchemeSeed', 'updateCustomColorPresets'},
       columns: {'colorSchemeSeed', 'customColorPresets'},
@@ -620,6 +648,7 @@ void main() {
       },
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Accent: delete the selected custom preset',
       writers: {'updateCustomColorPresets', 'updateColorSchemeSeed'},
       columns: {'colorSchemeSeed', 'customColorPresets'},
@@ -641,6 +670,7 @@ void main() {
       },
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Accent: delete another custom preset',
       writers: {'updateCustomColorPresets'},
       columns: {'customColorPresets'},
@@ -657,6 +687,7 @@ void main() {
       effect: (c) => expect(settings().customColorPresets, isEmpty),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Dynamic Album Color',
       writers: {'updateDynamicAlbumColorEnabled'},
       columns: {'dynamicAlbumColorEnabled'},
@@ -665,6 +696,7 @@ void main() {
       effect: (c) => expect(c.read(dynamicAlbumColorEnabledProvider), isTrue),
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Album Art Shade',
       writers: {'updateAlbumArtShade'},
       columns: {'albumArtShade'},
@@ -677,6 +709,7 @@ void main() {
       },
     ),
     _Control(
+      search: SettingsSearchItem.colorScheme,
       'Album Art Shade: Use Cover Color',
       writers: {'updateAlbumArtColoredShade'},
       columns: {'albumArtColoredShade'},
@@ -694,6 +727,7 @@ void main() {
 
     // Shape & Layout
     _Control(
+      search: null,
       'Flat Surfaces',
       page: _Page.shape,
       writers: {'updateFlatSurfaces'},
@@ -721,6 +755,7 @@ void main() {
           ),
         ])
       _Control(
+        search: null,
         'Flat area: $name',
         page: _Page.shape,
         writers: {'updateFlatAreas'},
@@ -735,6 +770,7 @@ void main() {
       ('square', l10n.appearanceCornerStyleSquare),
     ])
       _Control(
+        search: null,
         'Corner style: $name',
         page: _Page.shape,
         writers: {'updateCornerStyle'},
@@ -744,6 +780,7 @@ void main() {
         effect: (c) => expect(c.read(cornerStyleProvider).name, name),
       ),
     _Control(
+      search: null,
       'Corner style: Pill',
       page: _Page.shape,
       writers: {'updateCornerStyle'},
@@ -757,6 +794,7 @@ void main() {
       effect: (c) => expect(c.read(cornerStyleProvider).name, 'rounded'),
     ),
     _Control(
+      search: null,
       'Cover art shape: Rounded',
       page: _Page.shape,
       writers: {'updateCoverArtShape'},
@@ -769,6 +807,7 @@ void main() {
       effect: (c) => expect(c.read(coverArtShapeProvider), 'rounded'),
     ),
     _Control(
+      search: null,
       'Cover art shape: Square',
       page: _Page.shape,
       writers: {'updateCoverArtShape'},
@@ -784,6 +823,7 @@ void main() {
       ('circle', l10n.shapeCircle),
     ])
       _Control(
+        search: null,
         'Now Playing art shape: $name',
         page: _Page.shape,
         writers: {'updateNowPlayingArtShape'},
@@ -797,6 +837,7 @@ void main() {
       ('rounded', l10n.shapeRounded),
     ])
       _Control(
+        search: null,
         'Artist card shape: $name',
         page: _Page.shape,
         writers: {'updateArtistCardShape'},
@@ -811,6 +852,7 @@ void main() {
       ('large', l10n.appearanceArtworkSizeLarge),
     ])
       _Control(
+        search: SettingsSearchItem.artworkSize,
         'Artwork size: $name',
         page: _Page.layout,
         writers: {'updateGridArtworkSize'},
@@ -820,6 +862,7 @@ void main() {
         effect: (c) => expect(c.read(gridArtworkSizeProvider).name, name),
       ),
     _Control(
+      search: SettingsSearchItem.artworkSize,
       'Artwork size: Auto',
       page: _Page.layout,
       writers: {'updateGridArtworkSize'},
@@ -833,6 +876,7 @@ void main() {
       effect: (c) => expect(c.read(gridArtworkSizeProvider).name, 'auto'),
     ),
     _Control(
+      search: SettingsSearchItem.artworkSize,
       'Density: Compact',
       page: _Page.layout,
       writers: {'updateDensity'},
@@ -843,6 +887,7 @@ void main() {
       effect: (c) => expect(c.read(densityProvider).storageKey, 'compact'),
     ),
     _Control(
+      search: SettingsSearchItem.artworkSize,
       'Density: Comfortable',
       page: _Page.layout,
       writers: {'updateDensity'},
@@ -856,6 +901,7 @@ void main() {
       effect: (c) => expect(c.read(densityProvider).storageKey, 'comfortable'),
     ),
     _Control(
+      search: SettingsSearchItem.artistView,
       'Artist view: List',
       page: _Page.layout,
       writers: {'updateArtistViewMode'},
@@ -865,6 +911,7 @@ void main() {
       effect: (c) => expect(c.read(artistViewModeProvider), 'list'),
     ),
     _Control(
+      search: SettingsSearchItem.artistView,
       'Artist view: Grid',
       page: _Page.layout,
       writers: {'updateArtistViewMode'},
@@ -881,6 +928,7 @@ void main() {
       ('plain', l10n.appearanceNowPlayingBackgroundPlain),
     ])
       _Control(
+        search: SettingsSearchItem.artworkSize,
         'Now Playing background: $name',
         page: _Page.layout,
         writers: {'updateNowPlayingBackground'},
@@ -891,6 +939,7 @@ void main() {
             expect(c.read(nowPlayingBackgroundProvider).storageKey, name),
       ),
     _Control(
+      search: SettingsSearchItem.artworkSize,
       'Now Playing background: Art-Tinted',
       page: _Page.layout,
       writers: {'updateNowPlayingBackground'},
@@ -910,6 +959,7 @@ void main() {
 
     // Not part of a Look: the Look must stay selected.
     _Control(
+      search: SettingsSearchItem.keepVersions,
       'Keep Song Versions Visible',
       page: _Page.interface,
       writers: {'updateKeepTitleVersionVisible'},
@@ -918,6 +968,7 @@ void main() {
       effect: (c) => expect(c.read(keepTitleVersionVisibleProvider), isFalse),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Home: automatic recommendations',
       page: _Page.interface,
       writers: {'updateHomeRecommendationsAutoAdvance'},
@@ -929,6 +980,7 @@ void main() {
           expect(c.read(homeRecommendationsAutoAdvanceProvider), isTrue),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Home: recommendation interval',
       page: _Page.interface,
       writers: {'updateHomeRecommendationsIntervalSeconds'},
@@ -947,6 +999,7 @@ void main() {
       effect: (c) => expect(c.read(homeRecommendationsIntervalProvider), 12),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Home: hide a section',
       page: _Page.interface,
       writers: {'updateHomeSectionsHidden'},
@@ -971,6 +1024,7 @@ void main() {
       ),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Home: show a hidden section',
       page: _Page.interface,
       writers: {'updateHomeSectionsHidden'},
@@ -998,6 +1052,7 @@ void main() {
       ),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       // Random Albums is hidden by default and was never in a saved list, so
       // showing it must also save the order or it resolves hidden again.
       'Home: show a never-seen hidden section',
@@ -1027,6 +1082,7 @@ void main() {
       ),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Home: reorder sections',
       page: _Page.interface,
       writers: {'updateHomeSectionOrder'},
@@ -1061,6 +1117,7 @@ void main() {
       ('Radio', 'showRadioPage', 'radio'),
     ])
       _Control(
+        search: SettingsSearchItem.libraryPages,
         'Pages: hide $name',
         page: _Page.interface,
         writers: {
@@ -1087,6 +1144,7 @@ void main() {
         ),
       ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Pages: reorder',
       page: _Page.interface,
       writers: {'updateLibraryPageOrder'},
@@ -1109,6 +1167,7 @@ void main() {
       ('Icons', l10n.desktopNavbarStyleIcons, 'icons'),
     ])
       _Control(
+        search: SettingsSearchItem.navbar,
         'Desktop navigation: $name',
         page: _Page.desktop,
         desktop: true,
@@ -1120,6 +1179,7 @@ void main() {
         effect: (c) => expect(c.read(desktopNavbarStyleProvider), value),
       ),
     _Control(
+      search: SettingsSearchItem.navbar,
       'Desktop navigation: Collapse Sidebar',
       page: _Page.desktop,
       desktop: true,
@@ -1131,6 +1191,7 @@ void main() {
       effect: (c) => expect(c.read(desktopNavbarAutohideProvider), isTrue),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Tablet navigation: Large',
       page: _Page.interface,
       tablet: true,
@@ -1145,6 +1206,7 @@ void main() {
       effect: (c) => expect(c.read(desktopNavbarStyleProvider), 'comfortable'),
     ),
     _Control(
+      search: SettingsSearchItem.libraryPages,
       'Tablet navigation: Sidebar on medium screens',
       page: _Page.interface,
       tablet: true,
@@ -1158,6 +1220,24 @@ void main() {
   ];
 
   // ── the audit ────────────────────────────────────────────────────────────
+
+  test('every audited control is reachable from Settings search', () {
+    for (final c in controls) {
+      final item = c.search;
+      if (item == null) {
+        // Shape has no search targets yet (they wait for the Shape page).
+        expect(c.page, _Page.shape, reason: c.name);
+        continue;
+      }
+      expect(item.location, switch (c.page) {
+        _Page.colors => AppearancePage.colors.location,
+        _Page.layout => AppearancePage.layout.location,
+        _Page.shape => AppearancePage.shape.location,
+        _Page.interface => SettingsPage.interface.location,
+        _Page.desktop => SettingsPage.desktop.location,
+      }, reason: c.name);
+    }
+  });
 
   group('Appearance and Interface controls', () {
     for (final control in controls) {

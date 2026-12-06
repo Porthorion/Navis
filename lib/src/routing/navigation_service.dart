@@ -10,6 +10,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
@@ -262,6 +263,14 @@ abstract final class NavService {
     WidgetRef ref,
     AppearancePage page,
   ) => _drillIn(context, ref, page.location);
+
+  /// Open the Settings page of [item] scrolled to its row, pushed so a
+  /// search on the Settings root is still there on back.
+  static void openSettingsTarget(
+    BuildContext context,
+    WidgetRef ref,
+    SettingsSearchItem item,
+  ) => _drillIn(context, ref, AppRoutes.settingsFocus(item));
 
   /// Open Playback settings scrolled to the ReplayGain section.
   static void openPlaybackReplayGainSettings(
