@@ -122,9 +122,9 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/player/data/remote_navis_player.dart",
-      "name": "RemoteNavisPlayer",
-      "reason": "deliberate: casting remote deck (#2) behind NAVIS_CASTING; consumed by the switchOutput and cast controller PRs (B5b2, B7a)"
+      "path": "lib/src/features/player/data/navis_audio_handler.dart",
+      "name": "NavisAudioHandler.switchOutput",
+      "reason": "deliberate: casting output switch (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
     },
     {
       "kind": "declaration",
