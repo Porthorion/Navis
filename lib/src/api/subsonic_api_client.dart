@@ -578,14 +578,16 @@ class SubsonicApiClient {
   /// [timeOffsetSeconds] starts a transcode at that second (Navidrome
   /// `timeOffset`); the stream then reports time from 0 and has no length, so
   /// it is never combined with [estimateContentLength].
+  /// [apiKey] signs the URL with the OpenSubsonic API key alone (no `u`/`t`/`s`).
   Uri streamUrl({
     required String id,
     int? maxBitRate,
     String? format,
     bool estimateContentLength = false,
     int? timeOffsetSeconds,
+    String? apiKey,
   }) {
-    final query = buildSubsonicAuthQuery(authConfig, _uuid)
+    final query = _mediaAuthQuery(apiKey)
       ..['id'] = id
       ..addAll({
         if (maxBitRate != null) 'maxBitRate': '$maxBitRate',
@@ -597,13 +599,19 @@ class SubsonicApiClient {
     return _buildMediaUri('/rest/stream.view', query);
   }
 
+  // An empty key would sign nothing; fall back to token auth.
+  Map<String, String> _mediaAuthQuery(String? apiKey) =>
+      apiKey == null || apiKey.isEmpty
+      ? buildSubsonicAuthQuery(authConfig, _uuid)
+      : buildSubsonicApiKeyQuery(apiKey, authConfig.apiVersion);
+
   Uri downloadUrl({required String id}) {
     final query = buildSubsonicAuthQuery(authConfig, _uuid)..['id'] = id;
     return _buildMediaUri('/rest/download.view', query);
   }
 
-  Uri getCoverArtUrl({required String id, int? size}) {
-    final query = buildSubsonicAuthQuery(authConfig, _uuid)
+  Uri getCoverArtUrl({required String id, int? size, String? apiKey}) {
+    final query = _mediaAuthQuery(apiKey)
       ..['id'] = id
       ..addAll({if (size != null) 'size': '$size'});
     return _buildMediaUri('/rest/getCoverArt.view', query);

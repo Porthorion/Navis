@@ -463,6 +463,17 @@ void main() {
     },
   );
 
+  test('a second stop waits for the first UNSUBSCRIBE', () async {
+    await sub.start();
+    renderer.answer = (request, headers) async {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      await request.response.close();
+    };
+    unawaited(sub.stop());
+    await sub.stop();
+    expect(renderer.seen.last.method, 'UNSUBSCRIBE');
+  });
+
   group('against a real session', () {
     Future<CastMediaSession> open() async {
       final listener = await ServerSocket.bind('127.0.0.1', 0);

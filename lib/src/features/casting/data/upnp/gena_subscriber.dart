@@ -64,6 +64,7 @@ class GenaSubscriber {
   var _pending = false;
   var _granted = const Duration(seconds: 1800);
   var _stopped = false;
+  Future<void>? _stopping;
   var _gaveUp = false;
   Timer? _renewTimer;
   Timer? _bufferTimer;
@@ -78,9 +79,11 @@ class GenaSubscriber {
     return _busy = _fresh();
   }
 
-  /// Unsubscribes (best effort, one second) and releases everything.
-  Future<void> stop() async {
-    if (_stopped) return;
+  /// Unsubscribes (best effort, one second) and releases everything. Every
+  /// call returns the same future, so a second one waits for the UNSUBSCRIBE.
+  Future<void> stop() => _stopping ??= _stop();
+
+  Future<void> _stop() async {
     _stopped = true;
     _renewTimer?.cancel();
     _bufferTimer?.cancel();

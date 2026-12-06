@@ -38,68 +38,8 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/advance_reducer.dart",
-      "name": "AdvanceReducer",
-      "reason": "deliberate: casting UPnP advance reducer (#2) behind NAVIS_CASTING; consumed by the UPnP transport PR (B6b)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/advance_reducer.dart",
-      "name": "RendererReport.fromChange",
-      "reason": "deliberate: casting UPnP advance reducer (#2) behind NAVIS_CASTING; consumed by the UPnP transport PR (B6b)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/didl.dart",
-      "name": "buildTrackDidl",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/format_match.dart",
-      "name": "matchFormat",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/gena_subscriber.dart",
-      "name": "GenaSubscriber",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient.mediaInfo",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient.positionInfo",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient.setUri",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
       "name": "RendererClient.sinkProtocols",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient.transportInfo",
       "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
     },
     {
@@ -125,6 +65,24 @@
       "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
       "name": "UpnpDiscovery.locationOf",
       "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
+      "name": "UpnpTransport",
+      "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
+      "name": "proxyPresenter",
+      "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
+      "name": "proxyRemoteSourceMapper",
+      "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"
     },
     {
       "kind": "declaration",

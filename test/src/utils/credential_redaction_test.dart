@@ -61,6 +61,15 @@ void main() {
       );
     });
 
+    test('redacts the apiKey of a stream url', () {
+      expect(
+        redactCredentialQueryParameters(
+          'https://h/rest/stream.view?apiKey=nds_k&v=1.16.1&id=song-1',
+        ),
+        'https://h/rest/stream.view?apiKey=REDACTED&v=1.16.1&id=song-1',
+      );
+    });
+
     test('redacts Last.fm api_key in URLs and encoded queries', () {
       for (final separator in ['?', '&amp;', '%3F', '%253F']) {
         final input =
