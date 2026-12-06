@@ -122,9 +122,9 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
-      "name": "RendererClient.setNext",
-      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+      "path": "lib/src/features/player/data/remote_navis_player.dart",
+      "name": "RemoteNavisPlayer",
+      "reason": "deliberate: casting remote deck (#2) behind NAVIS_CASTING; consumed by the switchOutput and cast controller PRs (B5b2, B7a)"
     },
     {
       "kind": "declaration",

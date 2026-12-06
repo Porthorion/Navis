@@ -1,6 +1,7 @@
 // ignore_for_file: avoid_positional_boolean_parameters, signatures mirror AudioPlayer
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 
 /// The player surface `NavisAudioHandler` drives: a native playlist window
 /// (setAudioSources/insert/add/remove/move, `currentIndex`, `sequence`,
@@ -19,6 +20,13 @@ import 'package:just_audio/just_audio.dart';
 /// `MediaItem` tags are keyed by their identity, so an implementation must keep
 /// them as-is in its sequence.
 abstract interface class NavisPlayer {
+  /// What this output can do; the handler hides what is false. Local playback
+  /// supports everything, a cast renderer only what it was probed for.
+  CastCapabilities get capabilities;
+
+  /// Whether the audio plays on another device (a cast renderer).
+  bool get isRemote;
+
   Future<void> play();
   Future<void> pause();
   Future<void> stop();
@@ -110,4 +118,10 @@ class LocalNavisPlayer extends AudioPlayer implements NavisPlayer {
     super.userAgent,
     super.useProxyForRequestHeaders,
   });
+
+  @override
+  CastCapabilities get capabilities => const CastCapabilities.local();
+
+  @override
+  bool get isRemote => false;
 }

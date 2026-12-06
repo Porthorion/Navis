@@ -21,6 +21,7 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/data/listenbrainz_feedback_service.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
@@ -125,6 +126,12 @@ class _NoopScrobbleService extends Fake implements ScrobbleService {
 /// A trimmed copy of the navigation test's `_ControllableAudioPlayer`: just
 /// enough native behaviour for a queue load, and every volume write recorded.
 class _FakePlayer extends Fake implements NavisPlayer {
+  @override
+  CastCapabilities get capabilities => const CastCapabilities.local();
+
+  @override
+  bool get isRemote => false;
+
   final _indices = StreamController<int?>.broadcast();
   final _events = StreamController<PlaybackEvent>.broadcast();
   final _discontinuities = StreamController<PositionDiscontinuity>.broadcast();

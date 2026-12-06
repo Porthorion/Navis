@@ -1,0 +1,523 @@
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+
+import 'fake_remote_transport.dart';
+import 'navis_player_contract_test.dart'
+    show NavisPlayerScript, navisPlayerContract;
+
+UriAudioSource _song(String name) =>
+    AudioSource.uri(Uri.parse('https://music.example.invalid/$name?id=$name'));
+
+const _tick = Duration.zero;
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late FakeRemoteTransport transport;
+  late DateTime clock;
+  late Set<String> nonRanged;
+  late bool failMapping;
+
+  RemoteMedia map(AudioSource source) {
+    if (failMapping) {
+      failMapping = false;
+      throw StateError('unmappable');
+    }
+    final uri = (source as UriAudioSource).uri;
+    return RemoteMedia(
+      url: uri,
+      mime: 'audio/mpeg',
+      duration: const Duration(minutes: 3),
+      ranged: !nonRanged.contains(uri.queryParameters['id']),
+    );
+  }
+
+  RemoteNavisPlayer build({
+    CastCapabilities capabilities = const CastCapabilities(
+      seek: true,
+      gapless: true,
+      volume: true,
+    ),
+    Duration callTimeout = const Duration(seconds: 3),
+  }) {
+    final player = RemoteNavisPlayer(
+      transport,
+      map,
+      capabilities: capabilities,
+      callTimeout: callTimeout,
+      now: () => clock,
+    );
+    addTearDown(player.dispose);
+    return player;
+  }
+
+  setUp(() {
+    transport = FakeRemoteTransport();
+    clock = DateTime(2026, 12, 6);
+    nonRanged = {};
+    failMapping = false;
+  });
+
+  group('contract', () {
+    var lastPosition = Duration.zero;
+    navisPlayerContract(
+      () {
+        lastPosition = Duration.zero;
+        return build();
+      },
+      remote: true,
+      script: () => NavisPlayerScript(
+        emit:
+            ({
+              int? index,
+              ProcessingState state = ProcessingState.ready,
+              Duration position = Duration.zero,
+              Duration? duration,
+            }) {
+              if (state == ProcessingState.completed) {
+                transport.emit(const RemoteEnded());
+                return;
+              }
+              final next = transport.next;
+              // Reaching the entry it was given as next, or the same index
+              // starting over (loop one), is the renderer moving on.
+              final wrapped = position < lastPosition;
+              if (next != null && (wrapped || index == _indexOf(next))) {
+                transport.emit(RemoteAdvanced(next.token));
+              }
+              lastPosition = position;
+              transport.emit(RemotePositionChanged(position));
+            },
+        failNextLoad: () => failMapping = true,
+      ),
+    );
+  });
+
+  group('window and index', () {
+    test(
+      'is remote, returns no duration and keeps the handler sources',
+      () async {
+        final player = build();
+        final a = _song('a');
+        expect(player.isRemote, isTrue);
+        expect(await player.setAudioSources([a, _song('b')]), isNull);
+        expect(identical(player.audioSources.first, a), isTrue);
+        expect(player.currentIndex, 0);
+        expect(player.processingState, ProcessingState.ready);
+        expect(player.effectiveIndices, [0, 1]);
+      },
+    );
+
+    test('a failed mapping throws and leaves the old queue', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      failMapping = true;
+      await expectLater(
+        player.setAudioSources([_song('b'), _song('c')], initialIndex: 1),
+        throwsA(isA<StateError>()),
+      );
+      expect(player.audioSources, hasLength(1));
+      expect(player.currentIndex, 0);
+    });
+
+    test('preload loads the renderer paused at the initial position', () async {
+      final player = build();
+      await player.setAudioSources(
+        [_song('a'), _song('b')],
+        initialIndex: 1,
+        initialPosition: const Duration(seconds: 30),
+      );
+      await Future<void>.delayed(_tick);
+      expect(transport.loads, hasLength(1));
+      final load = transport.loads.single;
+      expect(load.current.source, player.audioSources[1]);
+      expect(load.next, isNull);
+      expect(load.position, const Duration(seconds: 30));
+      expect(load.play, isFalse);
+    });
+
+    test('without preload the first play loads and starts', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b')], preload: false);
+      await player.seek(const Duration(seconds: 7));
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      expect(transport.calls, ['load']);
+      expect(transport.loads.single.play, isTrue);
+      expect(transport.loads.single.position, const Duration(seconds: 7));
+      expect(transport.loads.single.next?.source, player.audioSources[1]);
+    });
+
+    test(
+      'seek to another index loads it; a non-ranged target starts at 0',
+      () async {
+        nonRanged = {'c'};
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+        await player.seek(const Duration(seconds: 9), index: 1);
+        await player.seek(const Duration(seconds: 9), index: 2);
+        await Future<void>.delayed(_tick);
+        expect(transport.loads.map((l) => l.position), [
+          Duration.zero,
+          const Duration(seconds: 9),
+          Duration.zero,
+        ]);
+        expect(player.currentIndex, 2);
+        expect(player.position, Duration.zero);
+      },
+    );
+  });
+
+  group('advance', () {
+    test('only a transport advance moves on; the index is set before the '
+        'discontinuity fires', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      final seen = <String>[];
+      player.positionDiscontinuityStream.listen(
+        (d) => seen.add('${d.reason.name}@${player.currentIndex}'),
+      );
+      player.currentIndexStream.listen((i) => seen.add('index:$i'));
+      clock = clock.add(const Duration(minutes: 10)); // far past the end
+      await Future<void>.delayed(_tick);
+      expect(player.currentIndex, 0, reason: 'time alone never advances');
+      transport.emit(const RemoteAdvanced(9999)); // stale token
+      await Future<void>.delayed(_tick);
+      expect(player.currentIndex, 0);
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      await Future<void>.delayed(_tick);
+      expect(seen, ['autoAdvance@1', 'index:1']);
+      expect(player.position, Duration.zero);
+      expect(transport.setNexts.last?.source, player.audioSources[2]);
+    });
+
+    test(
+      'loop one: every repeat is a new occurrence of the same source',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b')]);
+        await player.setLoopMode(LoopMode.one);
+        await Future<void>.delayed(_tick);
+        final first = transport.loads.single.current;
+        final second = transport.setNexts.last!;
+        expect(second.source, same(first.source));
+        expect(second.token, isNot(first.token));
+        final reasons = <PositionDiscontinuityReason>[];
+        player.positionDiscontinuityStream.listen((d) => reasons.add(d.reason));
+        transport.emit(RemoteAdvanced(second.token));
+        await Future<void>.delayed(_tick);
+        expect(player.currentIndex, 0);
+        expect(reasons, [PositionDiscontinuityReason.autoAdvance]);
+        final third = transport.setNexts.last!;
+        expect(third.source, same(first.source));
+        expect({first.token, second.token, third.token}, hasLength(3));
+      },
+    );
+
+    test('loop all wraps and loop off ends with no next', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b')], initialIndex: 1);
+      await Future<void>.delayed(_tick);
+      expect(transport.next, isNull);
+      await player.setLoopMode(LoopMode.all);
+      await Future<void>.delayed(_tick);
+      expect(transport.next?.source, player.audioSources[0]);
+      await player.setLoopMode(LoopMode.off);
+      await Future<void>.delayed(_tick);
+      expect(transport.setNexts.last, isNull);
+    });
+
+    test('ended completes the queue and keeps playing set', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      transport.emit(const RemoteEnded());
+      await Future<void>.delayed(_tick);
+      expect(player.processingState, ProcessingState.completed);
+      expect(player.playing, isTrue);
+      expect(player.position, const Duration(minutes: 3));
+    });
+  });
+
+  group('setNext only when the next entry changed', () {
+    test('queue edits and loop changes', () async {
+      final player = build();
+      final a = _song('a');
+      final b = _song('b');
+      final c = _song('c');
+      await player.setAudioSources([a, b, c]);
+      await Future<void>.delayed(_tick);
+      final nexts = transport.setNexts;
+      Future<void> settle() => Future<void>.delayed(_tick);
+
+      await player.addAudioSources([_song('d')]); // after next
+      await player.removeAudioSourceAt(3); // after next
+      await player.moveAudioSource(2, 2);
+      await player.insertAudioSources(0, [_song('x')]); // before current
+      await player.removeAudioSourceAt(0);
+      await settle();
+      expect(nexts, isEmpty, reason: 'next is still b');
+      expect(player.currentIndex, 0);
+
+      await player.insertAudioSources(1, [_song('y')]); // new next
+      await settle();
+      expect(nexts, hasLength(1));
+      expect(nexts.last?.source, player.audioSources[1]);
+
+      await player.removeAudioSourceAt(1); // next is b again, a fresh entry
+      await settle();
+      expect(nexts, hasLength(2));
+      expect(nexts.last?.source, same(b));
+
+      await player.setLoopMode(LoopMode.off); // unchanged mode
+      await player.setLoopMode(LoopMode.all); // b is still next
+      await settle();
+      expect(nexts, hasLength(2));
+    });
+  });
+
+  group('position', () {
+    test(
+      'extrapolates while playing and never regresses on a late report',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a')]);
+        unawaited(player.play());
+        clock = clock.add(const Duration(seconds: 5));
+        expect(player.position, const Duration(seconds: 5));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 3)));
+        await Future<void>.delayed(_tick);
+        expect(player.position, const Duration(seconds: 5));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 8)));
+        await Future<void>.delayed(_tick);
+        expect(player.position, const Duration(seconds: 8));
+        clock = clock.add(const Duration(seconds: 2));
+        expect(player.position, const Duration(seconds: 10));
+      },
+    );
+
+    test('freezes on pause and while the renderer buffers', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      clock = clock.add(const Duration(seconds: 4));
+      await player.pause();
+      clock = clock.add(const Duration(seconds: 4));
+      expect(player.position, const Duration(seconds: 4));
+      transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+      await Future<void>.delayed(_tick);
+      expect(player.playing, isTrue);
+      transport.emit(const RemoteStateChanged(RemotePlayState.transitioning));
+      await Future<void>.delayed(_tick);
+      expect(player.processingState, ProcessingState.buffering);
+      clock = clock.add(const Duration(seconds: 4));
+      expect(player.position, const Duration(seconds: 4));
+      transport.emit(const RemoteStateChanged(RemotePlayState.paused));
+      await Future<void>.delayed(_tick);
+      expect(player.playing, isFalse);
+      expect(player.processingState, ProcessingState.ready);
+    });
+
+    test('a seek moves back and is sent to a loaded renderer', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      clock = clock.add(const Duration(seconds: 50));
+      final reasons = <PositionDiscontinuityReason>[];
+      player.positionDiscontinuityStream.listen((d) => reasons.add(d.reason));
+      await player.seek(const Duration(seconds: 10));
+      await Future<void>.delayed(_tick);
+      expect(player.position, const Duration(seconds: 10));
+      expect(transport.seeks, [const Duration(seconds: 10)]);
+      expect(reasons, [PositionDiscontinuityReason.seek]);
+    });
+  });
+
+  group('capabilities', () {
+    test('seek follows the current track being ranged', () async {
+      nonRanged = {'b'};
+      final player = build();
+      expect(player.capabilities.seek, isTrue);
+      await player.setAudioSources([_song('a'), _song('b')]);
+      expect(player.capabilities.seek, isTrue);
+      await player.seek(null, index: 1);
+      expect(player.capabilities.seek, isFalse);
+      await Future<void>.delayed(_tick);
+      transport.calls.clear();
+      await player.seek(const Duration(seconds: 5)); // refused
+      await Future<void>.delayed(_tick);
+      expect(player.position, Duration.zero);
+      expect(transport.calls, isEmpty);
+    });
+
+    test(
+      'the device decides the rest; crossfade, RG, EQ and speed are off',
+      () {
+        final player = build(
+          capabilities: const CastCapabilities(gapless: true),
+        );
+        final caps = player.capabilities;
+        expect(
+          (
+            caps.seek,
+            caps.gapless,
+            caps.volume,
+            caps.crossfade,
+            caps.replayGain,
+            caps.eq,
+            caps.speed,
+          ),
+          (false, true, false, false, false, false, false),
+        );
+      },
+    );
+
+    test('local players are local and not remote', () {
+      final player = LocalNavisPlayer(activateAudioSession: (_) async => true);
+      addTearDown(player.dispose);
+      expect(player.isRemote, isFalse);
+      expect(player.capabilities.eq, isTrue);
+    });
+
+    test('EQ, ReplayGain, speed and pitch are refused without I/O', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await Future<void>.delayed(_tick);
+      transport.calls.clear();
+      await player.setSpeed(1.5);
+      await player.setPitch(1.2);
+      await player.setReplayGainLevels(bySource: {});
+      await player.setReplayGainBoost(currentDb: 3);
+      final state = await player.getEqualizerState();
+      expect(player.speed, 1.0);
+      expect(player.pitch, 1.0);
+      expect(state.enabled, isFalse);
+      expect(transport.calls, isEmpty);
+    });
+  });
+
+  group('control never waits on the renderer', () {
+    test(
+      'playlist ops away from current/next and setVolume do no I/O',
+      () async {
+        final player = build();
+        await player.setAudioSources([
+          for (final n in 'abcd'.split('')) _song(n),
+        ]);
+        await Future<void>.delayed(_tick);
+        transport.calls.clear();
+        await player.addAudioSources([_song('e')]);
+        await player.insertAudioSources(4, [_song('f')]);
+        await player.moveAudioSource(4, 5);
+        await player.removeAudioSourceRange(4, 6);
+        await player.setVolume(0.3);
+        await player.setShuffleModeEnabled(true);
+        await Future<void>.delayed(_tick);
+        expect(player.volume, 0.3);
+        expect(transport.calls, isEmpty);
+      },
+    );
+
+    test(
+      'every control call returns in under 50 ms with a hung transport',
+      () async {
+        final player = build();
+        transport.hung = true;
+        final watch = Stopwatch()..start();
+        await player.setAudioSources([
+          for (final n in 'abc'.split('')) _song(n),
+        ]);
+        unawaited(player.play());
+        await player.seek(const Duration(seconds: 3));
+        await player.seek(null, index: 2);
+        await player.insertAudioSources(3, [_song('d')]);
+        await player.moveAudioSource(0, 1);
+        await player.setLoopMode(LoopMode.all);
+        await player.setVolume(0.5);
+        await player.pause();
+        await player.stop();
+        watch.stop();
+        expect(watch.elapsedMilliseconds, lessThan(50));
+        expect(player.playing, isFalse);
+      },
+    );
+
+    test(
+      'a call that hangs is cut off after the cap and the lane moves on',
+      () async {
+        final player = build(callTimeout: const Duration(milliseconds: 40));
+        await player.setAudioSources([_song('a')]);
+        await Future<void>.delayed(_tick);
+        transport.hung = true;
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        transport.hung = false;
+        await player.pause();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(transport.calls, [
+          'load',
+          'play',
+        ], reason: 'pause waits its turn');
+        await Future<void>.delayed(const Duration(milliseconds: 60));
+        expect(transport.calls, ['load', 'play', 'pause']);
+      },
+    );
+
+    test('a failing call does not break the lane', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await Future<void>.delayed(_tick);
+      transport.failNext = StateError('soap fault');
+      unawaited(player.play());
+      await player.pause();
+      await Future<void>.delayed(_tick);
+      expect(transport.calls, ['load', 'play', 'pause']);
+    });
+  });
+
+  group('decision 9: the abandoned deck only detaches', () {
+    test('dispose never stops or disposes the renderer', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      transport.calls.clear();
+      await player.dispose();
+      await player.dispose();
+      transport.emit(const RemoteEnded()); // detached: ignored, no throw
+      await Future<void>.delayed(_tick);
+      expect(transport.calls, isEmpty);
+    });
+
+    test('after abandon, control calls update Dart state only', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      transport.calls.clear();
+      player.abandon();
+      await player.pause();
+      await player.setVolume(0);
+      await player.seek(const Duration(seconds: 2));
+      await player.stop();
+      await Future<void>.delayed(_tick);
+      expect(player.playing, isFalse);
+      expect(transport.calls, isEmpty);
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      await Future<void>.delayed(_tick);
+      expect(player.currentIndex, 0, reason: 'a detached deck ignores events');
+    });
+  });
+}
+
+int _indexOf(RemoteEntry entry) =>
+    // Fake sources are named by their id query; a..z map to 0..25.
+    (entry.source as UriAudioSource).uri.queryParameters['id']!.codeUnitAt(0) -
+    'a'.codeUnitAt(0);
