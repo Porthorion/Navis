@@ -1,7 +1,11 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/domain/castable_station.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
 /// Playback features a receiver may lack; mirrors [CastCapabilities].
@@ -22,6 +26,22 @@ final castActiveProvider = Provider<bool>((ref) {
   return ref.watch(
     castSessionProvider.select((s) => s.status != CastStatus.idle),
   );
+});
+
+/// True when the playing radio station cannot be cast: not relayable, or iOS
+/// (always direct mode, which never relays stations). False for songs and
+/// while a session is active, so the cast controls stay reachable.
+final castRadioBlockedProvider = Provider<bool>((ref) {
+  final station = ref.watch(playerStateProvider.select((p) => p.radioStation));
+  if (station == null || ref.watch(castActiveProvider)) return false;
+  return defaultTargetPlatform == TargetPlatform.iOS ||
+      !isCastableStation(
+        InternetRadioStation(
+          id: station.stationId,
+          name: station.stationName,
+          streamUrl: station.streamUrl,
+        ),
+      );
 });
 
 /// Whether `feature` is unavailable on the active receiver. False when the

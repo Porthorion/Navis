@@ -8,7 +8,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
-    show debugPrint, defaultTargetPlatform, describeIdentity;
+    show
+        TargetPlatform,
+        debugDefaultTargetPlatformOverride,
+        debugPrint,
+        defaultTargetPlatform,
+        describeIdentity;
 import 'package:flutter/rendering.dart' show debugPrintLayouts;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -8181,35 +8186,46 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('desktop mini window overflow: radio disables Cast to Device '
-        'and says why', (tester) async {
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      await openMiniOverflow(
+    for (final (name, url, ios, enabled) in [
+      ('castable station enables', 'https://example.com/radio', false, true),
+      ('HLS station disables', 'https://example.com/a.m3u8', false, false),
+      ('iOS disables', 'https://example.com/radio', true, false),
+    ]) {
+      testWidgets('desktop mini window overflow: radio $name Cast to Device', (
         tester,
-        fake,
-        playback: _activePlayback.copyWith(
-          radioStation: const RadioStationMetadata(
-            stationId: 'radio-1',
-            stationName: 'Test Radio',
-            streamUrl: 'https://example.com/radio',
+      ) async {
+        if (ios) debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        await openMiniOverflow(
+          tester,
+          fake,
+          playback: _activePlayback.copyWith(
+            radioStation: RadioStationMetadata(
+              stationId: 'radio-1',
+              stationName: 'Test Radio',
+              streamUrl: url,
+            ),
           ),
-        ),
-      );
-      final entry = find.byKey(
-        const ValueKey<String>('desktopMiniPlayerMenu-cast'),
-      );
-      expect(entry, findsOneWidget);
-      expect(tester.widget<PopupMenuItem<Object?>>(entry).enabled, isFalse);
-      expect(
-        find.descendant(
-          of: entry,
-          matching: find.text("Radio can't be cast yet"),
-        ),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
+        );
+        final entry = find.byKey(
+          const ValueKey<String>('desktopMiniPlayerMenu-cast'),
+        );
+        expect(entry, findsOneWidget);
+        expect(tester.widget<PopupMenuItem<Object?>>(entry).enabled, enabled);
+        expect(
+          find.descendant(
+            of: entry,
+            matching: find.text(
+              enabled ? 'Cast to Device' : "This station can't be cast",
+            ),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        debugDefaultTargetPlatformOverride = null;
+      });
+    }
 
     testWidgets('desktop mini window overflow: Speed & Pitch says why it is '
         'off while casting', (tester) async {

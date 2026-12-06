@@ -89,12 +89,6 @@
       "path": "pubspec.yaml",
       "name": "navis_android_storage",
       "reason": "deliberate: engine-registered Android SAF playback plugin is called via a method channel"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/domain/castable_station.dart",
-      "name": "isCastableStation",
-      "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane (radio cast affordance) in a later PR"
     }
   ],
   "dependencyUses": [

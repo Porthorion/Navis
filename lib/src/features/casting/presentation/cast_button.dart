@@ -7,8 +7,6 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
-import 'package:navis/src/providers/app_providers.dart'
-    show playerStateProvider;
 
 /// Wraps the cast icon in a surface's own button chrome.
 typedef CastButtonBuilder = Widget Function(
@@ -66,8 +64,7 @@ class _CastButtonState extends ConsumerState<CastButton> {
     if (widget.onlyWhileActive && session.status == CastStatus.idle) {
       return const SizedBox.shrink();
     }
-    final radio = ref.watch(playerStateProvider.select((p) => p.isRadioMode));
-    final blocked = radio && session.status == CastStatus.idle;
+    final blocked = ref.watch(castRadioBlockedProvider);
     final device = session.device?.name ?? '';
     final connecting = session.device == null
         ? l10n.loginConnecting
