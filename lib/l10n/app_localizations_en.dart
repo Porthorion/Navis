@@ -7261,6 +7261,41 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castCompatibilityHeader => 'Compatibility';
 
   @override
+  String get castFlagPollOnlyTitle => 'Poll for Status';
+
+  @override
+  String get castFlagPollOnlySubtitle =>
+      'For devices that don\'t report playback progress.';
+
+  @override
+  String get castFlagStopBeforeLoadTitle => 'Stop Before Next Track';
+
+  @override
+  String get castFlagStopBeforeLoadSubtitle =>
+      'Try this if the device doesn\'t change tracks.';
+
+  @override
+  String get castFlagPlainProtocolInfoTitle => 'Simple Format Info';
+
+  @override
+  String get castFlagPlainProtocolInfoSubtitle =>
+      'Try this if tracks won\'t start on the device.';
+
+  @override
+  String get castFlagAlwaysTranscodeMp3Title => 'Always Send MP3';
+
+  @override
+  String get castFlagAlwaysTranscodeMp3Subtitle =>
+      'Converts every track to MP3. Try this if some formats won\'t play.';
+
+  @override
+  String get castFlagNoVolumeTitle => 'Disable Volume Control';
+
+  @override
+  String get castFlagNoVolumeSubtitle =>
+      'Use the device\'s own volume controls instead.';
+
+  @override
   String get castVolumeStepTitle => 'Volume Step';
 
   @override

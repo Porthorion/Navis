@@ -20,6 +20,34 @@ import 'package:navis/src/theme/navis_tokens.dart';
 
 const _volumeSteps = <int>[2, 5, 10];
 
+/// Compatibility flag ids are frozen, so each maps to a real title and
+/// subtitle. An unknown id (a newer receiver) falls back to its raw text.
+(String, String?) _flagLabels(AppLocalizations l10n, String id) {
+  switch (id) {
+    case 'poll_only':
+      return (l10n.castFlagPollOnlyTitle, l10n.castFlagPollOnlySubtitle);
+    case 'stop_before_load':
+      return (
+        l10n.castFlagStopBeforeLoadTitle,
+        l10n.castFlagStopBeforeLoadSubtitle,
+      );
+    case 'plain_protocol_info':
+      return (
+        l10n.castFlagPlainProtocolInfoTitle,
+        l10n.castFlagPlainProtocolInfoSubtitle,
+      );
+    case 'always_transcode_mp3':
+      return (
+        l10n.castFlagAlwaysTranscodeMp3Title,
+        l10n.castFlagAlwaysTranscodeMp3Subtitle,
+      );
+    case 'no_volume':
+      return (l10n.castFlagNoVolumeTitle, l10n.castFlagNoVolumeSubtitle);
+    default:
+      return (id, null);
+  }
+}
+
 final _deviceSettingsProvider = FutureProvider.autoDispose
     .family<CastDeviceSettings, String>(
       (ref, deviceId) =>
@@ -286,10 +314,11 @@ class _CastDeviceSettingsScreenState
                       ),
                     ),
                   ),
-                  // The contract carries a label key with no catalog behind
-                  // it yet (Dart cannot look up a getter by name), so the
-                  // key is shown as-is until flags define real strings.
-                  title: Text(flag.labelKey),
+                  title: Text(_flagLabels(l10n, flag.id).$1),
+                  subtitle: switch (_flagLabels(l10n, flag.id).$2) {
+                    final text? => Text(text),
+                    _ => null,
+                  },
                 ),
             ],
             header(l10n.castVolumeStepTitle),
