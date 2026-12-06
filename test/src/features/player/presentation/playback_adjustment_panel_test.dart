@@ -421,7 +421,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    for (final pick in <String>['1.5', '0.75', '1', '1.25', '0.5']) {
+    for (final pick in <String>['1.4', '0.8', '1', '1.2', '0.6']) {
       haptics.clear();
       await tester.tap(find.byKey(ValueKey('adjustment-speed-chip-$pick')));
       await tester.pump();
@@ -446,27 +446,27 @@ void main() {
     // Five picks, symmetric around 1×, which sits in the middle of the row.
     expect(find.byKey(const ValueKey('adjustment-speed-chip-2')), findsNothing);
     final slow = tester.getCenter(
-      find.byKey(const ValueKey('adjustment-speed-chip-0.5')),
+      find.byKey(const ValueKey('adjustment-speed-chip-0.6')),
     );
     final normal = tester.getCenter(
       find.byKey(const ValueKey('adjustment-speed-chip-1')),
     );
     final fast = tester.getCenter(
-      find.byKey(const ValueKey('adjustment-speed-chip-1.5')),
+      find.byKey(const ValueKey('adjustment-speed-chip-1.4')),
     );
     expect(normal.dx, closeTo((slow.dx + fast.dx) / 2, 0.5));
     expect(normal.dy, slow.dy);
-    await tester.tap(find.byKey(const ValueKey('adjustment-speed-chip-1.5')));
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-chip-1.4')));
     await tester.pumpAndSettle();
     expect(
       container.read(playbackAdjustmentsProvider).requireValue.values.speed,
-      1.5,
+      1.4,
     );
-    expect(chip('1.5').selected, isTrue);
+    expect(chip('1.4').selected, isTrue);
     expect(chip('1').selected, isFalse);
     verify(
       () => repository.savePlaybackAdjustments(
-        values: const PlaybackAdjustments(speed: 1.5),
+        values: const PlaybackAdjustments(speed: 1.4),
         selectedPresetId: null,
       ),
     ).called(1);
