@@ -144,6 +144,9 @@ abstract final class CastMediaServer {
     if (!isPrivateLanAddress(renderer)) {
       throw const CastServerException(CastServerFailure.publicRenderer);
     }
+    if (rendererPort < 1 || rendererPort > 65535) {
+      throw const CastServerException(CastServerFailure.rendererUnreachable);
+    }
     final InternetAddress local;
     try {
       local = await (localAddressOf ?? castRoutedAddress)(
@@ -172,62 +175,95 @@ abstract final class CastMediaServer {
 /// The local address the OS routes to the renderer (multi-NIC, VPN, cellular).
 ///
 /// Dart exposes no local address for a connected client socket (its `address`
-/// is the remote one), so this lists the private IPv4 interface addresses,
-/// ranks them by closeness to [renderer] and probes each with a connect from
-/// that source address. Throws [CastServerException] (`publicBindAddress`)
-/// when no private address exists, else rethrows the last probe error.
+/// is the remote one), so this lists the private IPv4 interface addresses
+/// (loopback only for a loopback renderer, link-local only for a link-local
+/// one), ranks them (physical first, then closeness to [renderer]) and probes
+/// each with a connect from that source address. Throws [CastServerException]
+/// (`publicBindAddress`) when no candidate exists. A probe error that says the
+/// source cannot route tries the next candidate; a timeout or refusal means
+/// the route is right and the renderer is not answering, so it is rethrown.
 Future<InternetAddress> castRoutedAddress(
   InternetAddress renderer,
   int port, {
+  @visibleForTesting Future<List<NetworkInterface>> Function()? listInterfaces,
   @visibleForTesting
-  Future<List<InternetAddress>> Function()? listLocalAddresses,
+  Future<Socket> Function(
+    InternetAddress host,
+    int port,
+    InternetAddress source,
+    Duration timeout,
+  )?
+  connect,
 }) async {
-  final all = listLocalAddresses != null
-      ? await listLocalAddresses()
-      : [
-          for (final i in await NetworkInterface.list(
-            type: InternetAddressType.IPv4,
-            includeLoopback: true,
-          ))
-            ...i.addresses,
-        ];
+  final interfaces = await (listInterfaces ?? _listIPv4Interfaces)();
   final candidates = rankCastBindCandidates(renderer, [
-    for (final a in all)
-      if (a.type == InternetAddressType.IPv4 && isPrivateLanAddress(a)) a,
+    for (final i in interfaces)
+      for (final a in i.addresses)
+        if (a.type == InternetAddressType.IPv4 &&
+            isPrivateLanAddress(a) &&
+            (!a.isLoopback || renderer.isLoopback) &&
+            (!a.isLinkLocal || renderer.isLinkLocal))
+          (name: i.name, address: a),
   ]);
   if (candidates.isEmpty) {
     throw const CastServerException(CastServerFailure.publicBindAddress);
   }
-  Exception? lastError;
   // ponytail: only the first 3 candidates, so the worst case is 3 x 5 s.
+  SocketException? lastError;
   for (final candidate in candidates.take(3)) {
     try {
-      final probe = await Socket.connect(
+      final probe = await (connect ?? _connectFrom)(
         renderer,
         port,
-        sourceAddress: candidate,
-        timeout: const Duration(seconds: 5),
+        candidate,
+        const Duration(seconds: 5),
       );
       probe.destroy();
       return candidate;
-    } on Exception catch (error) {
+    } on SocketException catch (error) {
       // Strong-host Windows and Android per-UID VPN routing can refuse a
-      // wrong source: try the next one.
+      // wrong source: try the next one. A timeout or refusal ends the search.
+      if (_isTimeoutOrRefused(error)) rethrow;
       lastError = error;
     }
   }
   throw lastError!;
 }
 
-/// [candidates] ordered by the longest leading-bit prefix shared with
-/// [renderer] (the likeliest same subnet first); ties keep the given order.
+Future<List<NetworkInterface>> _listIPv4Interfaces() => NetworkInterface.list(
+  type: InternetAddressType.IPv4,
+  includeLoopback: true,
+);
+
+Future<Socket> _connectFrom(
+  InternetAddress host,
+  int port,
+  InternetAddress source,
+  Duration timeout,
+) => Socket.connect(host, port, sourceAddress: source, timeout: timeout);
+
+/// Refused: errno 111 Linux/Android, 61 macOS/iOS, 10061 Windows. Timed out:
+/// Dart's own connect timeout (no OS error) or errno 110, 60, 10060.
+bool _isTimeoutOrRefused(SocketException e) {
+  final code = e.osError?.errorCode;
+  return switch (code) {
+    111 || 61 || 10061 || 110 || 60 || 10060 => true,
+    null => e.message.toLowerCase().contains('timed out'),
+    _ => false,
+  };
+}
+
+/// [candidates] ordered physical interfaces first, then by the longest
+/// leading-bit prefix shared with [renderer] (the likeliest same subnet
+/// first); ties keep the given order.
 ///
 /// ponytail: Dart gives no netmask, so the prefix match approximates the
-/// subnet; upgrade path is a platform route query.
+/// subnet, and virtual-last breaks casting over a VPN tunnel; upgrade path is
+/// a platform route query.
 @visibleForTesting
 List<InternetAddress> rankCastBindCandidates(
   InternetAddress renderer,
-  List<InternetAddress> candidates,
+  List<({String name, InternetAddress address})> candidates,
 ) {
   int shared(InternetAddress a) {
     final x = a.rawAddress;
@@ -246,10 +282,27 @@ List<InternetAddress> rankCastBindCandidates(
 
   final ranked = [
     for (var i = 0; i < candidates.length; i++)
-      (index: i, bits: shared(candidates[i]), address: candidates[i]),
-  ]..sort((a, b) => b.bits != a.bits ? b.bits - a.bits : a.index - b.index);
+      (
+        index: i,
+        virtual: _virtualInterface.hasMatch(candidates[i].name),
+        bits: shared(candidates[i].address),
+        address: candidates[i].address,
+      ),
+  ];
+  ranked.sort(
+    (a, b) => a.virtual != b.virtual
+        ? (a.virtual ? 1 : -1)
+        : b.bits != a.bits
+        ? b.bits - a.bits
+        : a.index - b.index,
+  );
   return [for (final r in ranked) r.address];
 }
+
+final _virtualInterface = RegExp(
+  r'^(docker|br-|virbr|veth|vmnet|vboxnet|utun|tun|wg|zt|tailscale)',
+  caseSensitive: false,
+);
 
 /// The accept loop of one session: admits or drops each raw connection
 /// before any HTTP parsing.

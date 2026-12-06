@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
@@ -1166,8 +1167,27 @@ void main() {
   group('castRoutedAddress', () {
     List<String> ranked(String renderer, List<String> local) =>
         rankCastBindCandidates(InternetAddress(renderer), [
-          for (final a in local) InternetAddress(a),
+          for (final a in local) (name: 'eth0', address: InternetAddress(a)),
         ]).map((a) => a.address).toList();
+
+    Future<InternetAddress> resolve(
+      String renderer,
+      Map<String, String> nics, {
+      Future<Socket> Function(InternetAddress source)? connect,
+    }) => castRoutedAddress(
+      InternetAddress(renderer),
+      80,
+      listInterfaces: () async => [
+        for (final e in nics.entries)
+          _FakeNic(e.key, [InternetAddress(e.value)]),
+      ],
+      connect: (host, port, source, timeout) =>
+          (connect ?? (_) async => _FakeSocket())(source),
+    );
+
+    Matcher failure(CastServerFailure f) => throwsA(
+      isA<CastServerException>().having((e) => e.failure, 'failure', f),
+    );
 
     test('ranks the candidate closest to the renderer first', () {
       expect(
@@ -1192,6 +1212,160 @@ void main() {
         ranked('192.168.1.50', ['192.168.1.89', '192.168.1.50', '10.0.0.1']),
         ['192.168.1.50', '192.168.1.89', '10.0.0.1'],
       );
+    });
+
+    test('physical interfaces rank before virtual ones', () {
+      final order = rankCastBindCandidates(InternetAddress('10.20.0.5'), [
+        (name: 'docker0', address: InternetAddress('172.17.0.1')),
+        (name: 'Tailscale', address: InternetAddress('10.20.0.9')),
+        (name: 'eth0', address: InternetAddress('192.168.1.89')),
+      ]).map((a) => a.address);
+      expect(order, ['192.168.1.89', '10.20.0.9', '172.17.0.1']);
+    });
+
+    test('a routed renderer binds eth0, not docker0', () async {
+      expect(
+        (await resolve('10.20.0.5', {
+          'docker0': '172.17.0.1',
+          'eth0': '192.168.1.89',
+        })).address,
+        '192.168.1.89',
+      );
+    });
+
+    test('the emulator renderer binds the emulator NIC', () async {
+      expect(
+        (await resolve('10.0.2.2', {
+          'virbr0': '192.168.122.1',
+          'eth0': '10.0.2.15',
+        })).address,
+        '10.0.2.15',
+      );
+    });
+
+    test('loopback and link-local never bind for a LAN renderer', () async {
+      await expectLater(
+        resolve('192.168.1.50', {'lo': '127.0.0.1', 'eth0': '169.254.3.4'}),
+        failure(CastServerFailure.publicBindAddress),
+      );
+      expect(
+        (await resolve('192.168.1.50', {
+          'lo': '127.0.0.1',
+          'eth0': '169.254.3.4',
+          'wlan0': '192.168.1.89',
+        })).address,
+        '192.168.1.89',
+      );
+    });
+
+    test(
+      'loopback binds for a loopback renderer, link-local for one',
+      () async {
+        expect(
+          (await resolve('127.0.0.2', {
+            'eth0': '192.168.1.89',
+            'lo': '127.0.0.1',
+          })).address,
+          '127.0.0.1',
+        );
+        expect(
+          (await resolve('169.254.9.9', {
+            'lo': '127.0.0.1',
+            'eth0': '169.254.3.4',
+          })).address,
+          '169.254.3.4',
+        );
+      },
+    );
+
+    test('a source that cannot route falls through to the next', () async {
+      final tried = <String>[];
+      final local = await resolve(
+        '192.168.1.50',
+        {'eth0': '192.168.1.89', 'wlan0': '192.168.1.90'},
+        connect: (source) async {
+          tried.add(source.address);
+          if (tried.length == 1) {
+            throw const SocketException(
+              'unreachable',
+              osError: OSError('Network is unreachable', 101),
+            );
+          }
+          return _FakeSocket();
+        },
+      );
+      expect(tried, ['192.168.1.89', '192.168.1.90']);
+      expect(local.address, '192.168.1.90');
+    });
+
+    for (final stop in [
+      const SocketException('timed out'),
+      const SocketException('refused', osError: OSError('refused', 111)),
+      const SocketException('refused', osError: OSError('refused', 61)),
+      const SocketException('refused', osError: OSError('refused', 10061)),
+      const SocketException('timed out', osError: OSError('timeout', 110)),
+    ]) {
+      test(
+        '${stop.osError?.errorCode ?? 'timeout'}: stops, no retry',
+        () async {
+          final tried = <String>[];
+          await expectLater(
+            resolve(
+              '192.168.1.50',
+              {'eth0': '192.168.1.89', 'wlan0': '192.168.1.90'},
+              connect: (source) async {
+                tried.add(source.address);
+                throw stop;
+              },
+            ),
+            throwsA(same(stop)),
+          );
+          expect(tried, ['192.168.1.89']);
+        },
+      );
+    }
+
+    test('probes at most three candidates, then rethrows the last', () async {
+      final tried = <String>[];
+      await expectLater(
+        resolve(
+          '192.168.1.50',
+          {
+            'eth0': '192.168.1.89',
+            'eth1': '192.168.1.90',
+            'eth2': '192.168.1.91',
+            'eth3': '192.168.1.92',
+          },
+          connect: (source) async {
+            tried.add(source.address);
+            throw SocketException(
+              source.address,
+              osError: const OSError('unreachable', 101),
+            );
+          },
+        ),
+        throwsA(
+          isA<SocketException>().having(
+            (e) => e.message,
+            'message',
+            '192.168.1.91',
+          ),
+        ),
+      );
+      expect(tried, ['192.168.1.89', '192.168.1.90', '192.168.1.91']);
+    });
+
+    test('a renderer port outside 1..65535 is rendererUnreachable', () async {
+      for (final port in [0, -1, 65536]) {
+        await expectLater(
+          CastMediaServer.openSession(
+            renderer: InternetAddress('192.168.1.50'),
+            rendererPort: port,
+            localAddressOf: (_, _) async => fail('never probed'),
+          ),
+          failure(CastServerFailure.rendererUnreachable),
+        );
+      }
     });
 
     test('returns the local source, not the renderer address', () async {
@@ -1228,9 +1402,11 @@ void main() {
         castRoutedAddress(
           InternetAddress('192.168.1.50'),
           1,
-          listLocalAddresses: () async => [
-            InternetAddress('8.8.8.8'),
-            InternetAddress('100.64.0.5'),
+          listInterfaces: () async => [
+            _FakeNic('eth0', [
+              InternetAddress('8.8.8.8'),
+              InternetAddress('100.64.0.5'),
+            ]),
           ],
         ),
         throwsA(
@@ -1251,7 +1427,9 @@ void main() {
           localAddressOf: (r, p) => castRoutedAddress(
             r,
             p,
-            listLocalAddresses: () async => [InternetAddress('8.8.8.8')],
+            listInterfaces: () async => [
+              _FakeNic('eth0', [InternetAddress('8.8.8.8')]),
+            ],
           ),
         ),
         throwsA(
@@ -1274,6 +1452,41 @@ void main() {
       );
     });
   });
+}
+
+class _FakeNic implements NetworkInterface {
+  new(this.name, List<InternetAddress> addresses)
+    : addresses = [for (final a in addresses) _FakeInterfaceAddress(a)];
+  @override
+  final String name;
+  @override
+  final List<InterfaceAddress> addresses;
+  @override
+  int get index => 0;
+}
+
+class _FakeInterfaceAddress implements InterfaceAddress {
+  const new(this._a);
+  final InternetAddress _a;
+  @override
+  String get address => _a.address;
+  @override
+  InternetAddressType get type => _a.type;
+  @override
+  Uint8List get rawAddress => _a.rawAddress;
+  @override
+  bool get isLoopback => _a.isLoopback;
+  @override
+  bool get isLinkLocal => _a.isLinkLocal;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _FakeSocket implements Socket {
+  @override
+  void destroy() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 StreamAudioResponse _whole(List<int> bytes) => StreamAudioResponse(
