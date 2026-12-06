@@ -1819,9 +1819,20 @@ target-selection rules.
     the accent grid, whose note names the switch, Fine-Tune Colors, Night
     Schedule, then Album Art Shade with its Use Cover Color sub-switch).
     **Layout**: Now Playing Background, Density, Artwork Size, Artist View Mode.
-    **Shape**: Corner Style, Artwork Shape with its three selectors and the
-    Corner Style note, Flat Surfaces with its three area switches revealed while
-    Flat is on. Night Schedule
+    **Shape**: five sections, each with a preview stage: Corner Style, Now
+    Playing Art, Library & Carousel Art, Artist Card Art and Flat Surfaces with
+    its three area switches revealed while Flat is on. The page is a
+    `SectionPreviewScrollView` (`section_preview.dart`): one 188 px frame pinned
+    under the top bar, no band in the list. Scrolling one 56 px row pushes the
+    next section's stage up into the frame (`sectionPreviewAt` is the pure
+    position function; consecutive sections with the same stage class only
+    crossfade the label; Reduce Motion swaps at the edge). Headings are read
+    from layout, so text scale and the Flat reveal are covered. Below a 564 px
+    body (three frames) the same slivers render as a plain list. The stages
+    (`appearance_preview_stages.dart`) are scroll-agnostic, so later pages and
+    the wide layout reuse them. The Flat Now Playing tile gets its tint from
+    `NowPlayingBackdrop.previewTint`. `app.dart` sets
+    `themeAnimationDuration` to zero under Reduce Motion. Night Schedule
     shows its explanation while off and the time pills while on; with Night as
     the chosen style the switch is locked off and says so. `app.dart` re-checks
     the scheduled style when the app resumes.

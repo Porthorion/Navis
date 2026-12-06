@@ -99,6 +99,9 @@ class _NavisAppState extends ConsumerState<NavisApp>
   }
 
   @override
+  void didChangeAccessibilityFeatures() => setState(() {});
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Android may delay the schedule timer while suspended.
     if (state == AppLifecycleState.resumed) {
@@ -136,11 +139,24 @@ class _NavisAppState extends ConsumerState<NavisApp>
     // accents on every track change, so they ease over a slightly longer
     // transition. The seed is held while the next one loads, so one fade
     // covers the whole change.
-    final themeAnimationDuration =
+    // Corner Style, Flat and colour changes ease through the theme; Reduce
+    // Motion makes them instant. No MediaQuery exists above MaterialApp, so
+    // the platform flag is the fallback (and the real source in the app).
+    final reduceMotion =
+        MediaQuery.maybeDisableAnimationsOf(context) ??
+        WidgetsBinding
+            .instance
+            .platformDispatcher
+            .accessibilityFeatures
+            .disableAnimations;
+    final styledDuration =
         colorStyle != NavisColorStyle.neutral &&
             ref.watch(dynamicAlbumColorEnabledProvider)
         ? const Duration(milliseconds: 250)
         : kThemeAnimationDuration;
+    final themeAnimationDuration = reduceMotion
+        ? Duration.zero
+        : styledDuration;
     final localeCode = ref.watch(appLocaleProvider);
     final seedColor = resolveColorSchemeSeedColor(colorSeed);
     // Scheduled Auto picks light or dark itself; following the device keeps the

@@ -7344,7 +7344,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceCornerStyleArtworkNote.
   ///
   /// In en, this message translates to:
-  /// **'Artwork follows Artwork Shape.'**
+  /// **'Artwork follows the art shapes below.'**
   String get appearanceCornerStyleArtworkNote;
 
   /// No description provided for @appearanceDynamicAlbumColorLabel.
@@ -8109,17 +8109,47 @@ abstract class AppLocalizations {
   /// **'Auto'**
   String get appearanceGridDensityAuto;
 
-  /// No description provided for @appearanceCoverArtShapeLabel.
+  /// No description provided for @appearancePreviewLabel.
   ///
   /// In en, this message translates to:
-  /// **'Artwork Shape'**
-  String get appearanceCoverArtShapeLabel;
+  /// **'Preview · {section}'**
+  String appearancePreviewLabel(String section);
 
-  /// No description provided for @appearanceCoverArtShapeNote.
+  /// No description provided for @appearancePreviewButton.
   ///
   /// In en, this message translates to:
-  /// **'Cards and buttons follow Corner Style.'**
-  String get appearanceCoverArtShapeNote;
+  /// **'Button'**
+  String get appearancePreviewButton;
+
+  /// No description provided for @appearancePreviewSheet.
+  ///
+  /// In en, this message translates to:
+  /// **'Sheet Corner'**
+  String get appearancePreviewSheet;
+
+  /// No description provided for @appearancePreviewCard.
+  ///
+  /// In en, this message translates to:
+  /// **'Card'**
+  String get appearancePreviewCard;
+
+  /// No description provided for @appearanceNpArtShapeSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The shape of the cover on Now Playing.'**
+  String get appearanceNpArtShapeSub;
+
+  /// No description provided for @appearanceCoverArtShapeSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The cover shape in album grids and carousels.'**
+  String get appearanceCoverArtShapeSub;
+
+  /// No description provided for @appearanceArtistCardShapeSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The shape of artist pictures in grids and carousels.'**
+  String get appearanceArtistCardShapeSub;
 
   /// No description provided for @appearanceCoverArtShapeSubLabel.
   ///

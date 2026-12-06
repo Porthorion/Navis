@@ -2,7 +2,8 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart'
+    show FontLoader, LogicalKeyboardKey, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -17,6 +18,7 @@ import 'package:navis/src/features/settings/domain/navis_density.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
@@ -89,6 +91,7 @@ void main() {
     bool albumArtShade = false,
     bool albumArtColoredShade = false,
     AppearancePage? page = AppearancePage.colors,
+    ThemeData? theme,
   }) async {
     if (adaptiveContext == null &&
         tester.view.physicalSize / tester.view.devicePixelRatio ==
@@ -166,7 +169,9 @@ void main() {
         child: MaterialApp(
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
-          theme: testTheme(buildLightTheme(defaultColorSchemeSeedColor)),
+          theme: testTheme(
+            theme ?? buildLightTheme(defaultColorSchemeSeedColor),
+          ),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: textScaler),
             child: child!,
@@ -623,11 +628,9 @@ void main() {
     ];
     final shapeOrder = <String>[
       l10n.appearanceCornerStyleLabel,
-      l10n.appearanceCoverArtShapeLabel,
       l10n.appearanceNpArtShapeLabel,
       l10n.appearanceCoverArtShapeSubLabel,
       l10n.appearanceArtistCardShapeLabel,
-      l10n.appearanceCoverArtShapeNote,
       l10n.appearanceFlatSurfacesLabel,
     ];
 
@@ -729,20 +732,24 @@ void main() {
       expect(find.text('Colors'), findsOneWidget); // the AppBar title
     });
 
-    testWidgets('Artwork Shape selectors are visible without expanding', (
+    testWidgets('art shape selectors are visible without expanding', (
       tester,
     ) async {
       tallView(tester);
       await pumpAppearance(tester, page: AppearancePage.shape, settle: false);
-      expect(l10n.appearanceCoverArtShapeLabel, 'Artwork Shape');
-      expect(find.text('Cover Art Shape'), findsNothing);
-      expect(find.text(l10n.appearanceCoverArtShapeSubLabel), findsOneWidget);
-      expect(find.text(l10n.appearanceNpArtShapeLabel), findsOneWidget);
-      expect(find.text(l10n.appearanceArtistCardShapeLabel), findsOneWidget);
-      expect(find.text(l10n.appearanceCoverArtShapeNote), findsOneWidget);
+      for (final text in [
+        l10n.appearanceCoverArtShapeSubLabel,
+        l10n.appearanceNpArtShapeLabel,
+        l10n.appearanceArtistCardShapeLabel,
+        l10n.appearanceCoverArtShapeSub,
+        l10n.appearanceArtistCardShapeSub,
+      ]) {
+        expect(find.text(text), findsOneWidget, reason: text);
+      }
+      expect(find.text('Artwork Shape'), findsNothing);
       expect(
-        l10n.appearanceCoverArtShapeNote,
-        'Cards and buttons follow Corner Style.',
+        l10n.appearanceCornerStyleArtworkNote,
+        'Artwork follows the art shapes below.',
       );
     });
 
@@ -784,6 +791,283 @@ void main() {
         isSemantics(label: l10n.appearanceColorCustom, isButton: true),
       );
       handle.dispose();
+    });
+  });
+
+  group('shape preview band', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    const bandTop = 56.0;
+    const bandHeight = 188.0;
+
+    void phone(WidgetTester tester, {double height = 844}) {
+      tester.view.physicalSize = Size(390, height);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    Finder sectionColumn(int i) => find
+        .descendant(
+          of: find.byType(SliverToBoxAdapter).at(i),
+          matching: find.byType(Column),
+        )
+        .first;
+
+    Finder bandBox() => find
+        .descendant(
+          of: find.byType(SliverPersistentHeader),
+          matching: find.byType(DecoratedBox),
+        )
+        .first;
+
+    ScrollPosition position(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+    /// Heading-row top of section [i], measured at scroll 0 from under the band.
+    double heading(WidgetTester tester, int i) =>
+        tester.getTopLeft(sectionColumn(i)).dy -
+        (bandTop + bandHeight) +
+        position(tester).pixels;
+
+    Future<void> scrollTo(WidgetTester tester, double offset) async {
+      // Clamped like a real scroll: jumpTo alone would pass the extent.
+      position(tester)
+          .jumpTo(offset.clamp(0.0, position(tester).maxScrollExtent));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    double stageTop(WidgetTester tester, Type stage) =>
+        tester.getTopLeft(find.byType(stage)).dy;
+
+    for (final height in <double>[844, 700]) {
+      testWidgets('every stage is reachable by scrolling at 390x$height', (
+        tester,
+      ) async {
+        phone(tester, height: height);
+        await pumpAppearance(tester, page: AppearancePage.shape);
+        final stages = <Type>[
+          ShapesPreviewStage,
+          NowPlayingArtPreviewStage,
+          ArtGridPreviewStage,
+          ArtGridPreviewStage,
+          FlatPreviewStage,
+        ];
+        final seen = <Type>[];
+        // Real user scrolling: drags never pass the extent.
+        for (var n = 0; n < 40; n++) {
+          await tester.drag(
+            find.byType(Scrollable).first,
+            const Offset(0, -80),
+          );
+          await tester.pump();
+          for (final t in stages) {
+            if (find.byType(t).evaluate().isNotEmpty && !seen.contains(t)) {
+              seen.add(t);
+            }
+          }
+        }
+        expect(seen, stages.toSet().toList(), reason: 'stages in order');
+        expect(find.byType(FlatPreviewStage), findsOneWidget);
+        expect(find.byType(ArtGridPreviewStage), findsNothing);
+      });
+    }
+
+    testWidgets('Tab never focuses anything inside the band', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      for (final shift in <bool>[false, true]) {
+        for (var i = 0; i < 12; i++) {
+          if (shift) {
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.pump();
+          final focus = FocusManager.instance.primaryFocus?.context;
+          if (focus == null) continue;
+          expect(
+            focus.findAncestorWidgetOfExactType<SliverPersistentHeader>(),
+            isNull,
+          );
+        }
+      }
+    });
+
+    testWidgets('pins a frame under the top bar and keeps it out of the list', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final band = tester.getRect(bandBox());
+      expect((band.top, band.height), (bandTop, bandHeight));
+      final label = 'Preview · ${l10n.appearanceCornerStyleLabel}';
+      expect(find.text(label), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(SliverToBoxAdapter),
+          matching: find.text(label),
+        ),
+        findsNothing,
+      );
+      expect(tester.getTopLeft(sectionColumn(0)).dy, bandTop + bandHeight);
+      expect(find.byType(ShapesPreviewStage), findsOneWidget);
+    });
+
+    testWidgets('semantics: only the label, never the decorative stage', (
+      tester,
+    ) async {
+      phone(tester);
+      final handle = tester.ensureSemantics();
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      expect(
+        find.bySemanticsLabel('Preview · ${l10n.appearanceCornerStyleLabel}'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Play'), findsNothing);
+      expect(find.bySemanticsLabel('Low Tide'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('a push moves both stages half a frame at p 0.5', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final rest = stageTop(tester, ShapesPreviewStage);
+      await scrollTo(tester, heading(tester, 1) - 28);
+      expect(stageTop(tester, ShapesPreviewStage), closeTo(rest - 94, 0.5));
+      expect(
+        stageTop(tester, NowPlayingArtPreviewStage),
+        closeTo(rest + 94, 0.5),
+      );
+      await scrollTo(tester, heading(tester, 1));
+      expect(find.byType(ShapesPreviewStage), findsNothing);
+      expect(stageTop(tester, NowPlayingArtPreviewStage), closeTo(rest, 0.5));
+    });
+
+    testWidgets('Library to Artist swaps only the label', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await scrollTo(tester, heading(tester, 2));
+      final rest = stageTop(tester, ArtGridPreviewStage);
+      await scrollTo(tester, heading(tester, 3) - 28);
+      expect(find.byType(ArtGridPreviewStage), findsOneWidget);
+      expect(stageTop(tester, ArtGridPreviewStage), rest);
+      expect(
+        find.text('Preview · ${l10n.appearanceCoverArtShapeSubLabel}'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Preview · ${l10n.appearanceArtistCardShapeLabel}'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Reduce Motion swaps instantly at the edge', (tester) async {
+      phone(tester);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final rest = stageTop(tester, ShapesPreviewStage);
+      await scrollTo(tester, heading(tester, 1) - 28);
+      expect(stageTop(tester, ShapesPreviewStage), rest);
+      expect(find.byType(NowPlayingArtPreviewStage), findsNothing);
+      await scrollTo(tester, heading(tester, 1));
+      expect(find.byType(ShapesPreviewStage), findsNothing);
+      expect(stageTop(tester, NowPlayingArtPreviewStage), rest);
+    });
+
+    testWidgets('the band absorbs taps on rows scrolled under it', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await scrollTo(tester, heading(tester, 1) - 30);
+      // The Corner Style selector has scrolled under the frame.
+      final selector = find.byKey(
+        const ValueKey<String>('cornerStyleSelector'),
+      );
+      final rect = tester.getRect(selector);
+      expect(rect.bottom, greaterThan(bandTop));
+      expect(rect.top, lessThan(bandTop + bandHeight - 20));
+      final tap = Offset(
+        rect.right - 40,
+        (rect.top.clamp(bandTop, double.infinity) + rect.bottom) / 2,
+      );
+      expect(tap.dy, lessThan(bandTop + bandHeight));
+      final before = tester
+          .widget<SegmentedButton<NavisCornerStyle>>(selector)
+          .selected;
+      await tester.tapAt(tap);
+      await tester.pump();
+      expect(
+        tester.widget<SegmentedButton<NavisCornerStyle>>(selector).selected,
+        before,
+      );
+    });
+
+    testWidgets('golden: Light at rest', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_shape_light_rest.png'),
+      );
+    });
+
+    testWidgets('golden: Dark mid-push', (tester) async {
+      phone(tester);
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.shape,
+        theme: buildDarkTheme(defaultColorSchemeSeedColor),
+      );
+      await scrollTo(tester, heading(tester, 1) - 28);
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_shape_dark_push.png'),
+      );
+    });
+
+    testWidgets('golden: desktop 1280x800', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.shape,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 800),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_shape_desktop.png'),
+      );
+    });
+
+    testWidgets('a short body is a plain list without the frame', (
+      tester,
+    ) async {
+      phone(tester, height: 500 + bandTop);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      expect(find.byType(SliverPersistentHeader), findsNothing);
+      expect(find.byType(ShapesPreviewStage), findsNothing);
+      expect(find.text(l10n.appearanceCornerStyleLabel), findsOneWidget);
+    });
+
+    testWidgets('ensureVisible on a row under the frame', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await scrollTo(tester, heading(tester, 1) + 60);
+      await tester.ensureVisible(find.text(l10n.appearanceNpArtShapeLabel));
+      await tester.pump();
+      final top = tester.getTopLeft(find.text(l10n.appearanceNpArtShapeLabel));
+      // Recorded risk: Flutter's reveal ignores pinned headers when this fails.
+      expect(top.dy, greaterThanOrEqualTo(bandTop + bandHeight));
     });
   });
 
@@ -1134,7 +1418,11 @@ void main() {
               of: find.byKey(const ValueKey<String>('flatAreaNowPlaying')),
               matching: find.text(label),
             )
-          : find.text(label);
+          // The frame's Flat stage repeats these captions: rows only.
+          : find.descendant(
+              of: find.byType(SliverToBoxAdapter),
+              matching: find.text(label),
+            );
 
       testWidgets('stay hidden until Flat Surfaces is on', (tester) async {
         await pumpAppearance(tester, page: AppearancePage.shape);

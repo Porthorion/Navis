@@ -31,6 +31,8 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
@@ -149,20 +151,27 @@ class _AppearancePageBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final values = _appearanceValues(context, ref);
-    final children = switch (page) {
-      AppearancePage.colors => _colors(context, ref, values),
-      AppearancePage.layout => _layout(context, ref, values),
-      AppearancePage.shape => _shape(context, ref, values),
-    };
+    final Widget content;
+    if (page == AppearancePage.shape) {
+      content = SectionPreviewScrollView(
+        sections: _shape(context, ref, values),
+      );
+    } else {
+      final children = switch (page) {
+        AppearancePage.colors => _colors(context, ref, values),
+        _ => _layout(context, ref, values),
+      };
+      content = ListView(
+        padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
+        children: <Widget>[...children, const SizedBox(height: 8)],
+      );
+    }
     return AppearanceVisitScope(
       child: Align(
         alignment: Alignment.topCenter,
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 1040),
-          child: ListView(
-            padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
-            children: <Widget>[...children, const SizedBox(height: 8)],
-          ),
+          child: content,
         ),
       ),
     );
@@ -432,59 +441,80 @@ class _AppearancePageBody extends ConsumerWidget {
     ];
   }
 
-  List<Widget> _shape(
+  List<PreviewSection> _shape(
     BuildContext context,
     WidgetRef ref,
     _AppearanceValues values,
   ) {
     final _AppearanceValues(:l10n, :theme, :options) = values;
+    final dao = ref.read(navisDatabaseProvider).appSettingsDao;
 
-    return <Widget>[
-      ...options.buildAll(const <AppearanceOptionKind>[
-        AppearanceOptionKind.cornerStyle,
-      ]),
-      AppearanceHeading(
-        title: l10n.appearanceCoverArtShapeLabel,
-        topPadding: NavisSpace.md,
+    PreviewSection artSection({
+      required String label,
+      required String sub,
+      required Widget stage,
+      required String value,
+      required Future<void> Function(String) onChanged,
+      bool includeCircle = true,
+    }) => PreviewSection(
+      label: label,
+      stage: stage,
+      children: <Widget>[
+        AppearanceHeading(title: label, topPadding: NavisSpace.md),
+        Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: AppearanceLayout.gutterOf(context),
+          ),
+          child: Text(sub, style: theme.textTheme.bodySmall),
+        ),
+        _ShapeSelector(
+          value: value,
+          includeCircle: includeCircle,
+          onChanged: onChanged,
+        ),
+      ],
+    );
+
+    return <PreviewSection>[
+      PreviewSection(
+        label: l10n.appearanceCornerStyleLabel,
+        stage: const ShapesPreviewStage(),
+        children: options.buildAll(const <AppearanceOptionKind>[
+          AppearanceOptionKind.cornerStyle,
+        ]),
       ),
-      _ShapeSelector(
+      artSection(
         label: l10n.appearanceNpArtShapeLabel,
+        sub: l10n.appearanceNpArtShapeSub,
+        stage: const NowPlayingArtPreviewStage(),
         value: ref.watch(nowPlayingArtShapeProvider),
-        onChanged: (shape) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateNowPlayingArtShape(shape);
-        },
+        onChanged: dao.updateNowPlayingArtShape,
       ),
-      _ShapeSelector(
+      artSection(
         label: l10n.appearanceCoverArtShapeSubLabel,
+        sub: l10n.appearanceCoverArtShapeSub,
+        stage: const ArtGridPreviewStage(),
         value: ref.watch(coverArtShapeProvider),
         includeCircle: false,
-        onChanged: (shape) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateCoverArtShape(shape);
-        },
+        onChanged: dao.updateCoverArtShape,
       ),
-      _ShapeSelector(
+      artSection(
         label: l10n.appearanceArtistCardShapeLabel,
+        sub: l10n.appearanceArtistCardShapeSub,
+        stage: const ArtGridPreviewStage(),
         value: ref.watch(artistCardShapeProvider),
-        onChanged: (shape) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateArtistCardShape(shape);
-        },
+        onChanged: dao.updateArtistCardShape,
       ),
-      Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: AppearanceLayout.gutterOf(context),
-          vertical: NavisSpace.xxs,
-        ),
-        child: Text(
-          l10n.appearanceCoverArtShapeNote,
-          style: theme.textTheme.bodySmall,
-        ),
+      PreviewSection(
+        label: l10n.appearanceFlatSurfacesLabel,
+        stage: const FlatPreviewStage(),
+        children: <Widget>[
+          ...options.buildAll(const <AppearanceOptionKind>[
+            AppearanceOptionKind.flatSurfaces,
+          ]),
+          const SizedBox(height: NavisSpace.xs),
+        ],
       ),
-      ...options.buildAll(const <AppearanceOptionKind>[
-        AppearanceOptionKind.flatSurfaces,
-      ]),
     ];
   }
 }
@@ -1515,13 +1545,11 @@ class _ArtworkSizeSelector extends StatelessWidget {
 
 class _ShapeSelector extends ConsumerWidget {
   const new({
-    required this.label,
     required this.value,
     required this.onChanged,
     this.includeCircle = true,
   });
 
-  final String label;
   final String value;
   final ValueChanged<String> onChanged;
   final bool includeCircle;
@@ -1529,7 +1557,6 @@ class _ShapeSelector extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final theme = Theme.of(context);
     final selectedValue = includeCircle
         ? value
         : (value == 'square' ? 'square' : 'rounded');
@@ -1541,8 +1568,6 @@ class _ShapeSelector extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Text(label, style: theme.textTheme.bodyMedium),
-          const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
             child: SegmentedButton<String>(
