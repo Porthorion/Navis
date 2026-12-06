@@ -155,14 +155,9 @@ void main() {
       expect(feed(179, track: uri('b.flac'), position: 178), ['readMedia']);
       expect(feed(180, track: uri('b.flac'), position: 179), isEmpty);
       // The readback finds it consumed: now it is a candidate.
+      // The answer is a plain report, not a readback of a command.
       expect(
-        feed(
-          181,
-          track: uri('b.flac'),
-          avTransport: uri('b.flac'),
-          next: '',
-          readback: true,
-        ),
+        feed(181, track: uri('b.flac'), avTransport: uri('b.flac'), next: ''),
         isEmpty,
       );
       expect(feed(186, track: uri('b.flac'), position: 180), ['advanced:2']);
@@ -571,7 +566,7 @@ void main() {
 
     test('a seek back lowers the peak: a later stop is a takeover', () {
       playingAt(178);
-      reducer.seek(s(10));
+      reducer.seek(s(10), now: s(178));
       feed(
         179,
         state: TransportState.playing,
@@ -804,6 +799,213 @@ void main() {
       expect(feed(182, track: uri('b.flac'), position: 1), [
         'advanced:2',
         'pos:1',
+      ]);
+    });
+  });
+
+  group('fix round 2', () {
+    final c = entry(3, 'c.flac', duration: trackLength);
+    final d = entry(4, 'd.flac', duration: trackLength);
+
+    List<String> playC(int at, int position) => feed(
+      at,
+      state: TransportState.playing,
+      track: uri('c.flac'),
+      position: position,
+      next: uri('d.flac'),
+    );
+
+    test('P1a: a late poll of the replaced next after a load is silent and '
+        'the new current flows', () {
+      playingAt(178);
+      reducer.load(c, d, position: s(30));
+      expect(feed(179, track: uri('b.flac'), position: 1), isEmpty);
+      expect(playC(180, 31), ['state:playing', 'pos:31']);
+      expect(feed(181, track: uri('c.flac'), position: 32), ['pos:32']);
+    });
+
+    test('P1b: a late seq-7 GENA flip naming the old next after a load is '
+        'silent: no advance, no freeze, no takeover', () {
+      playingAt(178);
+      reducer.load(c, d);
+      expect(
+        gena(179, fixtureChange('gmrender_notify_seq7_track_flip.xml')),
+        isEmpty,
+      );
+      expect(playC(180, 1), ['state:playing', 'pos:1']);
+      expect(feed(190, track: uri('c.flac'), position: 11), ['pos:11']);
+    });
+
+    test('P1c: a late poll then a readback naming the old next: c reports '
+        'flow inside the window, no stray refused', () {
+      playingAt(178);
+      reducer.load(c, d, position: s(30));
+      expect(feed(179, track: uri('b.flac'), position: 0), isEmpty);
+      expect(
+        feed(180, track: uri('b.flac'), next: '', readback: true),
+        isEmpty,
+      );
+      expect(playC(181, 31), ['state:playing', 'pos:31']);
+      // The real answer to the load's SetNext is still awaited.
+      expect(feed(182, track: uri('c.flac'), next: '', readback: true), [
+        'refused',
+      ]);
+    });
+
+    test('P1d: a flip that was pending when a load came never advances', () {
+      playingAt(178);
+      gena(179, fixtureChange('gmrender_notify_seq7_track_flip.xml'));
+      reducer.load(c, d);
+      expect(feed(180, track: uri('b.flac'), position: 1), isEmpty);
+      expect(feed(190, track: uri('b.flac'), position: 11), isEmpty);
+      expect(playC(191, 5), ['state:playing', 'pos:5']);
+    });
+
+    test('P1e: a next replaced by an earlier setNext is silent after a '
+        'load too', () {
+      playingAt(100);
+      reducer.setNext(entry(5, 'e.flac'));
+      reducer.load(c, d, position: s(30));
+      expect(feed(101, track: uri('b.flac'), position: 1, next: ''), isEmpty);
+      expect(playC(102, 31), ['state:playing', 'pos:31']);
+    });
+
+    test('a pending flip is dropped when only old-URI reports arrive past '
+        'the window', () {
+      playingAt(178);
+      gena(179, fixtureChange('gmrender_notify_seq7_track_flip.xml'));
+      expect(feed(180, track: uri('a.flac'), position: 178), isEmpty);
+      // Past the window since the flip: the old track keeps playing.
+      expect(feed(185, track: uri('a.flac'), position: 120), ['pos:120']);
+      expect(feed(186, track: uri('a.flac'), position: 121), ['pos:121']);
+    });
+
+    test('R2: a stale position above the seek target does not raise the '
+        'peak: the later STOPPED is a takeover', () {
+      playingAt(170);
+      reducer.seek(s(10), now: s(171));
+      feed(
+        172,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 178,
+      );
+      expect(feed(173, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(177, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('R2: a position within the seek range re-enables the peak', () {
+      playingAt(170);
+      reducer.seek(s(10), now: s(171));
+      feed(
+        172,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 11,
+      );
+      feed(173, track: uri('a.flac'), position: 178);
+      expect(feed(174, state: TransportState.stopped, position: 0), [
+        'ignoredNext',
+      ]);
+    });
+
+    test('R2: a renderer that ignored the seek: the peak counts after the '
+        'stale window', () {
+      playingAt(170);
+      reducer.seek(s(10), now: s(171));
+      feed(
+        172,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 175,
+      );
+      feed(177, track: uri('a.flac'), position: 178);
+      expect(feed(178, state: TransportState.stopped, position: 0), [
+        'ignoredNext',
+      ]);
+    });
+
+    test('P4: only PLAYING or PAUSED naming the current track ends the start '
+        'phase', () {
+      reducer.load(a, b);
+      // PLAYING from the unproven next, or with no URI at all, is not it.
+      feed(1, state: TransportState.playing, track: uri('b.flac'), position: 5);
+      feed(2, state: TransportState.playing);
+      expect(feed(3, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(20, state: TransportState.stopped, position: 0), isEmpty);
+      feed(
+        21,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 1,
+      );
+      feed(22, state: TransportState.stopped, position: 0);
+      expect(feed(26, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('R4: after more setNext edits than the player remembers, a flip to '
+        'the oldest replaced next advances nothing', () {
+      playingAt(178);
+      for (var i = 0; i <= replacedNextCap; i++) {
+        reducer.setNext(entry(10 + i, 'n$i.flac'));
+      }
+      // b is the oldest replaced next: the player no longer holds it.
+      expect(feed(179, track: uri('b.flac'), position: 1, next: ''), isEmpty);
+      expect(feed(190, track: uri('b.flac'), position: 12), isEmpty);
+      // The newest replaced next is still honoured.
+      expect(
+        feed(
+          191,
+          track: uri('n${replacedNextCap - 1}.flac'),
+          position: 1,
+          next: '',
+        ),
+        ['advanced:${10 + replacedNextCap - 1}', 'pos:1'],
+      );
+    });
+
+    test('R5: a late report of a replaced current is silent even with '
+        'NextURI of a replaced next (no reissue)', () {
+      playingAt(100);
+      reducer.load(c, d);
+      reducer.setNext(entry(5, 'e.flac'));
+      expect(
+        feed(101, track: uri('a.flac'), position: 101, next: uri('d.flac')),
+        isEmpty,
+      );
+    });
+
+    test('R5: play() re-arms the start phase: STOPPED before the renderer '
+        'starts is expected', () {
+      playingAt(60);
+      reducer.stop();
+      feed(61, state: TransportState.stopped, position: 0);
+      reducer.play();
+      expect(feed(62, state: TransportState.stopped, position: 0), isEmpty);
+      expect(feed(70, state: TransportState.stopped, position: 0), isEmpty);
+      feed(
+        71,
+        state: TransportState.playing,
+        track: uri('a.flac'),
+        position: 1,
+      );
+      feed(72, state: TransportState.stopped, position: 0);
+      expect(feed(76, state: TransportState.stopped, position: 0), [
+        'takeover',
+      ]);
+    });
+
+    test('R5: a ReadMediaInfo answer (a plain report) never yields '
+        'NextRefused', () {
+      playingAt(100);
+      expect(feed(101, track: uri('b.flac'), position: 100), ['readMedia']);
+      // The setNext readback is still awaited; this is not it.
+      expect(feed(102, track: uri('a.flac'), position: 102, next: ''), [
+        'pos:102',
       ]);
     });
   });

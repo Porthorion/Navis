@@ -10,6 +10,10 @@ const advanceStaleWindow = Duration(seconds: 5);
 /// before it counts as another controller taking over (tunable).
 const stoppedGrace = Duration(seconds: 3);
 
+/// A position this far above a seek target counts as the old track's position
+/// (a stale poll), not as the seek landing (tunable).
+const seekTolerance = Duration(seconds: 2);
+
 /// A STOPPED this close to the track's end counts as the track finishing
 /// (tunable).
 const endTolerance = Duration(seconds: 2);
@@ -60,6 +64,7 @@ class RendererReport {
   /// Set on a `GetMediaInfo` issued after a command: the [AdvanceReducer.epoch]
   /// of the `load`/`setNext` it answers. An empty `NextURI` there can mean the
   /// renderer refused the next; a readback for an older epoch is ignored.
+  /// A `ReadMediaInfo` answer is not a readback: feed it as a plain report.
   final int? readbackEpoch;
   bool get readback => readbackEpoch != null;
 }
@@ -95,7 +100,9 @@ class ReissueNext extends AdvanceOutput {
 }
 
 /// The renderer shows the queued next as current but nothing proves it
-/// advanced: read `GetMediaInfo` (NextURI) and feed it back as a report.
+/// advanced: read `GetMediaInfo` (NextURI) and feed it back as a plain report
+/// (no [RendererReport.readbackEpoch]: it never answers a command, so it can
+/// never produce [NextRefused]).
 class ReadMediaInfo extends AdvanceOutput {
   const new();
 }
@@ -115,20 +122,25 @@ class ReadMediaInfo extends AdvanceOutput {
 /// never inferred from `CurrentTrackURI` alone: the queued next (or a next a
 /// newer command replaced) must be current and either `NextURI` read empty or
 /// the position must have gone back below the old track's last value. A
-/// replaced CURRENT (from a [load]) never advances and stays silent; a
-/// replaced next still queued on the renderer is re-issued once per URI.
+/// replaced CURRENT (from a [load], which also discards the renderer's queued
+/// next and so retires every earlier next) never advances and stays silent; a
+/// next replaced by [setNext] still advances (up to [replacedNextCap], like
+/// the player) and, while still queued on the renderer, is re-issued once per
+/// URI.
 class AdvanceReducer {
   var _epoch = 0;
   RemoteEntry? _current;
   RemoteEntry? _next;
 
-  /// Nexts a newer command replaced: a flip to one still advances with its own
+  /// Nexts a [setNext] replaced: a flip to one still advances with its own
   /// token (the player honours replaced tokens), and one still queued on the
-  /// renderer is re-issued once. ponytail: capped at 32, the oldest drop out.
+  /// renderer is re-issued once. Capped at [replacedNextCap] like the player;
+  /// the oldest turn silent.
   final _replacedNexts = <Uri, RemoteEntry>{};
   final _reissued = <Uri>{};
 
-  /// Currents a [load] replaced (stale reports are silent) and URIs the
+  /// Currents a [load] replaced, with the nexts it retired and the nexts that
+  /// fell out of the cap (stale reports are silent) and URIs the
   /// session advanced past, with the time of the advance (silent inside
   /// [advanceStaleWindow], foreign after it). Capped at 32 each.
   final _replacedCurrents = <Uri>{};
@@ -149,6 +161,10 @@ class AdvanceReducer {
   var _askedMediaEpoch = -1;
   var _stopRequested = false;
   var _awaitingStart = true;
+
+  /// After [seek]: positions above target + [seekTolerance] are the old
+  /// track's until one within range arrives or [advanceStaleWindow] passed.
+  ({Duration target, Duration at})? _seek;
   var _done = false;
   RemotePlayState? _state;
   Duration? _stoppedSince;
@@ -170,15 +186,20 @@ class AdvanceReducer {
     bool play = true,
   }) {
     _epoch++;
+    // SetAVTransportURI discards the renderer's NextURI and the player forgets
+    // its replaced nexts: everything before this load is silent.
     _replaceCurrent(_current);
-    _replaceNext(_next);
-    _replaceNext(_pending?.entry);
+    _replaceCurrent(_next);
+    _replaceCurrent(_pending?.entry);
+    _replacedNexts.values.forEach(_replaceCurrent);
+    _replacedNexts.clear();
     _forget(current.media.url);
     _current = current;
     _setNext(next);
     _pending = null;
     _lastPosition = position;
     _peak = Duration.zero;
+    _seek = null;
     _rendererDuration = null;
     _stopRequested = !play;
     _awaitingStart = true;
@@ -202,18 +223,25 @@ class AdvanceReducer {
     _awaitingReadback = next != null;
   }
 
-  /// The renderer was told to play: STOPPED counts as a takeover again.
-  void play() => _stopRequested = false;
+  /// The renderer was told to play: STOPPED counts as a takeover again, but
+  /// only once it started (the start phase restarts).
+  void play() {
+    _stopRequested = false;
+    _awaitingStart = true;
+  }
 
   /// The renderer was told to stop: STOPPED is expected, not a takeover, until
   /// [play] (a bare PLAYING report does not clear it).
   void stop() => _stopRequested = true;
 
-  /// The renderer was told to seek: the peak drops to the target, so a stop
-  /// after a seek back from near the end is not read as the track's end.
-  // A command input like load/stop, not a property.
-  // ignore: use_setters_to_change_properties
-  void seek(Duration position) => _peak = position;
+  /// The renderer was told to seek at [now]: the peak drops to the target, so
+  /// a stop after a seek back from near the end is not read as the track's
+  /// end, and stale positions above the target do not raise it again until
+  /// one within [seekTolerance] arrives or [advanceStaleWindow] has passed.
+  void seek(Duration position, {required Duration now}) {
+    _peak = position;
+    _seek = (target: position, at: now);
+  }
 
   void _forget(Uri uri) {
     _replacedNexts.remove(uri);
@@ -233,10 +261,19 @@ class AdvanceReducer {
   void _replaceNext(RemoteEntry? entry) {
     if (entry == null) return;
     _replacedNexts[entry.media.url] = entry;
-    if (_replacedNexts.length > 32) {
-      _replacedNexts.remove(_replacedNexts.keys.first);
+    if (_replacedNexts.length > replacedNextCap) {
+      _replaceCurrent(_replacedNexts.remove(_replacedNexts.keys.first));
     }
   }
+
+  /// A URI only a replaced current (or a retired next) explains, not the
+  /// current, the flip under way, a queued next or an advance already made.
+  bool _isReplacedCurrent(Uri uri) =>
+      _replacedCurrents.contains(uri) &&
+      uri != _current!.media.url &&
+      uri != _pending?.entry.media.url &&
+      _queuedEntry(uri) == null &&
+      !_passed.containsKey(uri);
 
   RemoteEntry? _queuedEntry(Uri uri) =>
       _next?.media.url == uri ? _next : _replacedNexts[uri];
@@ -248,8 +285,18 @@ class AdvanceReducer {
     if (_current == null || _done) return const [];
     // An answer to an older command says nothing about the present.
     if (report.readback && report.readbackEpoch != _epoch) return const [];
-    final out = <AdvanceOutput>[];
     final now = report.now;
+    final named = _trackUri(report.trackUri);
+    if (named != null && _isReplacedCurrent(named)) return const [];
+    // A flip under way that only old-URI reports have followed for longer
+    // than the window did not happen (checked before any early return).
+    if (_pending case final p?
+        when named != null &&
+            named != p.entry.media.url &&
+            now - p.since >= advanceStaleWindow) {
+      _pending = null;
+    }
+    final out = <AdvanceOutput>[];
     final nextUri = report.nextUri;
     if (nextUri != null) {
       _rendererNext = nextUri;
@@ -294,8 +341,6 @@ class AdvanceReducer {
         if (now - since < stoppedGrace) return out;
         _done = true;
         return [const AdvanceEvent(RemoteExternalTakeover())];
-      } else if (_replacedCurrents.contains(uri)) {
-        return out;
       } else {
         _done = true;
         return [const AdvanceEvent(RemoteExternalTakeover())];
@@ -337,7 +382,13 @@ class AdvanceReducer {
         state == TransportState.stopped ||
         state == TransportState.noMediaPresent;
     if (positionTrusted && !stopped && position != null) {
-      if (position > _peak) _peak = position;
+      if (_seek case final seek?) {
+        if (position <= seek.target + seekTolerance ||
+            now - seek.at >= advanceStaleWindow) {
+          _seek = null;
+        }
+      }
+      if (_seek == null && position > _peak) _peak = position;
       if (position != _lastPosition) {
         _lastPosition = position;
         out.add(AdvanceEvent(RemotePositionChanged(position)));
@@ -373,6 +424,7 @@ class AdvanceReducer {
     _pending = null;
     _lastPosition = Duration.zero;
     _peak = Duration.zero;
+    _seek = null;
     _rendererDuration = null;
     _stoppedSince = null;
     _strayAt = null;
@@ -396,7 +448,10 @@ class AdvanceReducer {
     final stopped = state == RemotePlayState.stopped;
     if (!stopped) {
       _stoppedSince = null;
-      if (state != RemotePlayState.transitioning) _awaitingStart = false;
+      if (state != RemotePlayState.transitioning &&
+          _trackUri(report.trackUri) == _current!.media.url) {
+        _awaitingStart = false;
+      }
     } else if (!_stopRequested) {
       // After a load STOPPED is expected; mid-flip the URI is still being
       // settled and the window resolves it.

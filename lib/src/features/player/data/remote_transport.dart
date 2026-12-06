@@ -30,6 +30,11 @@ class RemoteMedia {
 /// direct mode must add an occurrence parameter.
 typedef RemoteSourceMapper = RemoteMedia Function(AudioSource source);
 
+/// How many replaced next entries are remembered (the renderer may still flip
+/// to one before it has seen the newer `setNext`): shared by RemoteNavisPlayer
+/// and the advance reducer, so both agree on which flips still count.
+const replacedNextCap = 2;
+
 /// One queue occurrence handed to the renderer. [token] is unique per
 /// occurrence (loop-one gives each repeat its own), so a report from the
 /// renderer names exactly which entry it advanced to.
