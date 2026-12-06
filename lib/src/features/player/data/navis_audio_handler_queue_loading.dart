@@ -472,7 +472,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     );
   }
 
-  void _silenceAbandonedPlayer(AudioPlayer player) {
+  void _silenceAbandonedPlayer(NavisPlayer player) {
     // A stuck stop/dispose must never leave an orphan audible. Neither
     // operation depends on the other completing.
     unawaited(
@@ -481,7 +481,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     unawaited(Future<void>.sync(player.pause).catchError((Object _) {}));
   }
 
-  Future<void> _disposeAbandonedPlayer(AudioPlayer player) async {
+  Future<void> _disposeAbandonedPlayer(NavisPlayer player) async {
     _silenceAbandonedPlayer(player);
     try {
       await player.stop().timeout(_playerResetTimeout);
@@ -729,7 +729,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
   Future<T> _waitForProgressingLoad<T>(
     Future<T> operation,
     _PlaybackProgressDeadline progress, {
-    required AudioPlayer player,
+    required NavisPlayer player,
     required String songId,
     required int generation,
     bool Function()? isCurrent,
@@ -1474,7 +1474,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     // pause waits for the load: it would time out and the recovery would cancel
     // the writer the load is reading. stop() still clears playing. Buffering
     // may still hold an audible position: pause it.
-    bool audible(AudioPlayer deck) => switch (deck.processingState) {
+    bool audible(NavisPlayer deck) => switch (deck.processingState) {
       ProcessingState.loading || ProcessingState.idle => false,
       _ => true,
     };

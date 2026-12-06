@@ -5555,6 +5555,31 @@ startup timeline and does not publish a playback-failure notice.
 
 ### Playback Flow
 
+The handler drives its decks (the active player and the cross-fade deck)
+through `NavisPlayer` (`player/data/navis_player.dart`), not a just_audio
+`AudioPlayer`. It is the native-playlist-window surface the handler uses:
+transport, `setAudioSources`/insert/add/remove/move, `currentIndex`,
+`sequence`, loop mode, volume, speed, EQ and ReplayGain, with signatures copied
+from just_audio. `LocalNavisPlayer extends AudioPlayer implements NavisPlayer`
+is the on-device implementation (ExoPlayer, AVPlayer, media_kit) and adds no
+forwarders, so a deck's identity, defaults and position timer are those of the
+just_audio player and every `identical()` deck guard compares the same objects
+as before. The just_audio value types (`AudioSource`, `ProcessingState`,
+`LoopMode`, `PlaybackEvent`, the EQ messages, `IcyMetadata`) are deliberately
+kept: ReplayGain maps and `MediaItem` tags are keyed by source identity, and
+re-typing them would touch the resolver, media session and most tests. Only the
+player object is abstracted, so a second implementation (casting) plugs in
+behind the same interface. The handler still owns the `AudioSession` wiring
+(audio focus, becoming-noisy), which casting's phase 3 must gate for remote
+decks. The loopback-proxy debug members stay on `LocalNavisPlayer`; the handler
+reaches them with a `case LocalNavisPlayer` match and treats any other player as
+having no proxy. An architecture test scans the handler library (the main file
+and every `part of 'navis_audio_handler.dart'`): it forbids naming
+`AudioPlayer` there and in `radio_metadata_service.dart`, and requires exactly
+one `LocalNavisPlayer(` construction (the static `buildBaseAudioPlayer`, with
+`handleInterruptions: false`), ignoring only the `case LocalNavisPlayer(` and
+`LocalNavisPlayer() =>` type patterns.
+
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)
 and album alive (the admin flag loads when the dialog opens), one request per song, cancelled on skip, deferred

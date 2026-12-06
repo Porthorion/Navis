@@ -24,6 +24,7 @@ import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/data/listenbrainz_feedback_service.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/data/playback_transport_trace.dart';
 import 'package:navis/src/features/player/data/scrobble_service.dart';
@@ -123,11 +124,7 @@ class _NoopScrobbleService extends Fake implements ScrobbleService {
 
 /// A trimmed copy of the navigation test's `_ControllableAudioPlayer`: just
 /// enough native behaviour for a queue load, and every volume write recorded.
-class _FakePlayer extends Fake implements AudioPlayer {
-  @override
-  ({bool running, int? port}) get debugProxyState =>
-      (running: false, port: null);
-
+class _FakePlayer extends Fake implements NavisPlayer {
   final _indices = StreamController<int?>.broadcast();
   final _events = StreamController<PlaybackEvent>.broadcast();
   final _discontinuities = StreamController<PositionDiscontinuity>.broadcast();
@@ -287,9 +284,6 @@ class _FakePlayer extends Fake implements AudioPlayer {
   @override
   Future<void> setShuffleModeEnabled(bool value) async {}
   @override
-  Future<void> shuffle() async {}
-
-  @override
   Future<void> play() async {
     isPlaying = true;
     _events.add(playbackEvent);
@@ -357,13 +351,8 @@ class _FakePlayer extends Fake implements AudioPlayer {
   }
 
   @override
-  Future<void> addAudioSource(AudioSource source) async => _sources.add(source);
-  @override
   Future<void> addAudioSources(List<AudioSource> sources) async =>
       _sources.addAll(sources);
-  @override
-  Future<void> insertAudioSource(int at, AudioSource source) =>
-      insertAudioSources(at, [source]);
   @override
   Future<void> insertAudioSources(int at, List<AudioSource> sources) async {
     _sources.insertAll(at, sources);

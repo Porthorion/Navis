@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/utils/app_logger.dart';
 
 enum RadioMetadataSource { azuracast, icy, none }
@@ -29,7 +30,7 @@ class RadioMetadataService {
        _isAllowed = isAllowed ?? (() => true);
 
   final NavisPlaybackHandler _handler;
-  final AudioPlayer _player;
+  final NavisPlayer _player;
   final Dio _dio;
   final bool Function() _isAllowed;
 
