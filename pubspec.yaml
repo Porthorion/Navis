@@ -73,6 +73,8 @@ dependencies:
   media_kit_libs_macos_audio:
     path: third_party/media_kit_libs_macos_audio
   cryptography: ^2.9.0
+  upnp_client: 1.5.0
+  xml: ^7.0.1
 
 dev_dependencies:
   build_runner: ^2.17.1

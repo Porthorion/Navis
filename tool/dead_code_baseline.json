@@ -89,6 +89,66 @@
       "path": "lib/src/features/casting/data/fake_cast_controller.dart",
       "name": "FakeCastController.removeDevice",
       "reason": "deliberate: casting contract (#2) behind NAVIS_CASTING; consumed by the UX lane and real controllers in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/didl.dart",
+      "name": "buildTrackDidl",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/format_match.dart",
+      "name": "matchFormat",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/last_change.dart",
+      "name": "parseAvTransportNotify",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient.mediaInfo",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient.positionInfo",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient.setNext",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient.setUri",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient.sinkProtocols",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/renderer_client.dart",
+      "name": "RendererClient.transportInfo",
+      "reason": "deliberate: casting UPnP protocol kit (#2) behind NAVIS_CASTING; consumed by the GENA, transport and controller PRs"
     }
   ],
   "dependencyUses": [

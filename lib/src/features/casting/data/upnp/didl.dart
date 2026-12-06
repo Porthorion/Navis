@@ -1,0 +1,66 @@
+import 'package:navis/src/features/casting/data/upnp/format_match.dart';
+import 'package:upnp_client/didl.dart' show MusicTrack;
+
+/// `DLNA.ORG_FLAGS` for streamed audio: streaming transfer mode, background
+/// transfer, connection stalling and DLNA v1.5 (the value minidlna and most
+/// servers send). Pinned, gmrender-measured only (tunable T).
+const dlnaAudioFlags = '01700000000000000000000000000000';
+
+// Control characters XML 1.0 cannot carry.
+final _invalidXml = RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]');
+
+String _clean(String? s) => s?.replaceAll(_invalidXml, '') ?? '';
+
+/// DIDL-Lite for one track, ready to pass as `CurrentURIMetaData` /
+/// `NextURIMetaData` (the SOAP layer escapes it again). `protocolInfo` comes
+/// from the matched sink entry: `DLNA.ORG_PN` when it has one, `OP=01` only
+/// for a [ranged] source (`00` otherwise) and the pinned flags; with
+/// [plainProtocolInfo] (the `plain_protocol_info` flag) it is
+/// `http-get:*:<mime>:*`. Non-ASCII is written as numeric character
+/// references so renderers with a Latin-1 default cannot mangle it.
+String buildTrackDidl({
+  required String id,
+  required String uri,
+  required String title,
+  required String? artist,
+  required String album,
+  required Duration duration,
+  required String? artUri,
+  required FormatMatch format,
+  bool ranged = true,
+  bool plainProtocolInfo = false,
+}) {
+  final info = plainProtocolInfo
+      ? '*'
+      : [
+          if (format.dlnaProfile != null) 'DLNA.ORG_PN=${format.dlnaProfile}',
+          'DLNA.ORG_OP=${ranged ? '01' : '00'}',
+          'DLNA.ORG_FLAGS=$dlnaAudioFlags',
+        ].join(';');
+  final xml = MusicTrack(
+    id: id,
+    uri: uri,
+    title: _clean(title),
+    artist: artist == null || artist.isEmpty ? null : _clean(artist),
+    album: _clean(album),
+    duration: duration,
+    artUri: artUri,
+    protocolInfo: 'http-get:*:${format.mime}:$info',
+  ).toXml();
+  final out = StringBuffer();
+  for (final r
+      in xml
+          // MusicTrack writes empty elements for absent optional fields.
+          .replaceAll('<upnp:artist/>', '')
+          .replaceAll('<upnp:albumArtURI/>', '')
+          // Illegal raw in XML text; the package only escapes & and <.
+          .replaceAll(']]>', ']]&gt;')
+          .runes) {
+    if (r < 0x80) {
+      out.writeCharCode(r);
+    } else {
+      out.write('&#x${r.toRadixString(16).toUpperCase()};');
+    }
+  }
+  return out.toString();
+}
