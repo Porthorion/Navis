@@ -27,6 +27,10 @@ abstract interface class CastDeviceSettingsStore {
 
 abstract interface class CastApiKeyController {
   CastApiKeyState stateFor(String serverId);
+
+  /// Whether Navis can create the key itself (Navidrome with
+  /// `apiKeyAuthentication`); false means paste only. Sync, no I/O.
+  bool canCreateNavisKey(String serverId);
   Stream<CastApiKeyState> changesFor(String serverId);
   Future<void> createNavisCastKey(String serverId);
   Future<void> pasteKey(String serverId, String key);

@@ -1,12 +1,14 @@
 import 'dart:io';
 import 'dart:async';
 
+import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
 import 'package:path/path.dart' as p;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/downloads/presentation/auto_download_starred_dispatch_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
@@ -67,6 +69,7 @@ final serverDataResetServiceProvider = Provider<ServerDataResetService>((ref) {
 });
 
 final signOutServiceProvider = Provider<SignOutService>((ref) {
+  String? castKeyServerId; // set by the revoke step for the delete step
   return SessionLifecycleService(
     credentials: ref.watch(externalScrobbleCredentialStoreProvider),
     serverConfigRepository: ref.watch(serverConfigRepositoryProvider),
@@ -101,6 +104,28 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
       resetPlaybackActionErrors(ref);
     },
     clearCoverArt: () => ref.read(clearCoverArtCachesProvider)(),
+    revokeCastApiKey: () async {
+      castKeyServerId = null;
+      final server = await ref
+          .read(serverConfigRepositoryProvider)
+          .getActiveServer();
+      if (server != null) {
+        castKeyServerId = integrationAccountScopeFor(
+          server.url,
+          server.username,
+        );
+        await ref
+            .read(castApiKeyControllerProvider)
+            .revokeKey(castKeyServerId!);
+      }
+    },
+    deleteCastApiKeys: () {
+      // A create still in flight must not write after the delete below.
+      ref.invalidate(castApiKeyControllerProvider);
+      return ref
+          .read(castApiKeyStoreProvider)
+          .deleteAll(activeServerId: castKeyServerId);
+    },
     wipeServerData: () async {
       await ref.read(serverDataResetServiceProvider).reset(fenceSync: true);
       await ref.read(clearIntegrationLibraryCacheProvider)();
@@ -115,6 +140,7 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
       ref.invalidate(listenBrainzFeedbackServiceProvider);
       // Cover ids are per server; a new one must not read the old colours.
       ref.invalidate(dynamicAccentColorCacheProvider);
+      ref.invalidate(castApiKeyControllerProvider);
     },
   );
 });
@@ -132,6 +158,8 @@ class SessionLifecycleService implements SignOutService {
     this._resetPlayback,
     this._resetTransientUi,
     this._clearCoverArt,
+    this._revokeCastApiKey,
+    this._deleteCastApiKeys,
     Future<void> Function()? wipeServerData,
     this._onTransition,
     this._invalidateSessionProviders,
@@ -154,6 +182,8 @@ class SessionLifecycleService implements SignOutService {
   final Future<void> Function()? _resetPlayback;
   final Future<void> Function()? _resetTransientUi;
   final Future<void> Function()? _clearCoverArt;
+  final Future<void> Function()? _revokeCastApiKey;
+  final Future<void> Function()? _deleteCastApiKeys;
   final Future<void> Function() _wipeServerData;
   final void Function(SessionTransition transition)? _onTransition;
   final void Function()? _invalidateSessionProviders;
@@ -357,6 +387,10 @@ class SessionLifecycleService implements SignOutService {
           timeout: const Duration(seconds: 180),
         );
       }
+      // While the account password still exists: the revoke logs in with it.
+      await attempt('revoke cast API key', () async {
+        await _revokeCastApiKey?.call();
+      }, timeout: const Duration(seconds: 10));
     } finally {
       publish(SessionTransition.finishing);
       // Credentials are never skipped, whatever the steps above did.
@@ -365,6 +399,10 @@ class SessionLifecycleService implements SignOutService {
             ? _serverConfigRepository.clear()
             : _serverConfigRepository.signOutKeepData();
       }, timeout: const Duration(seconds: 60));
+      // Whatever the revoke did, no cast key outlives the account.
+      await attempt('delete cast API key', () async {
+        await _deleteCastApiKeys?.call();
+      }, timeout: const Duration(seconds: 10));
       // Again: by now the sync controller has left the old session, so a
       // run that reposted after the earlier dismiss cannot do it again.
       await attempt('dismiss sync notification after sign-out', () async {

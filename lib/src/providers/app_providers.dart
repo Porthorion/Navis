@@ -1,11 +1,9 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show Brightness, PlatformDispatcher;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:connectivity_plus/connectivity_plus.dart';
-import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart' show BaseOptions;
 import 'package:drift/drift.dart' show Variable;
 import 'package:flutter/services.dart' show PlatformException;
@@ -85,6 +83,8 @@ import 'package:navis/src/features/player/presentation/playback_adjustment_contr
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
 import 'package:navis/src/features/settings/data/battery_optimization_service.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/casting/data/cast_api_key_store.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/settings/data/install_source_service.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
@@ -1010,9 +1010,7 @@ final integrationAccountScopeProvider = Provider<String?>((ref) {
   );
   return identity == null
       ? null
-      : sha256
-            .convert(utf8.encode(jsonEncode([identity.$1, identity.$2])))
-            .toString();
+      : integrationAccountScopeFor(identity.$1, identity.$2);
 });
 
 /// Re-runs the integration results that are relative to the library, after a
@@ -1126,6 +1124,11 @@ final externalScrobbleCredentialStoreProvider =
       }
       return const FlutterExternalScrobbleCredentialStore();
     });
+
+final castApiKeyStoreProvider = Provider<CastApiKeyStore>((_) {
+  if (_syncDiagnosticsEnabled) return CloneDiagnosticsCastApiKeyStore();
+  return const FlutterCastApiKeyStore();
+});
 
 /// The user's external-integration choices combined with the credentials that
 /// gate them.

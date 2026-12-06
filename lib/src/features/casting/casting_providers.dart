@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/constants.dart';
 
 /// All cast UI is hidden unless the build sets `--dart-define=NAVIS_CASTING=true`.
@@ -11,8 +14,8 @@ final castingEnabledProvider = Provider<bool>(
   (ref) => AppConstants.castingEnabled,
 );
 
-/// One fake backs the controller, settings store and API-key providers until
-/// the real implementations override them.
+/// One fake backs the controller and settings store until the real
+/// implementations override them.
 final _fakeCastProvider = Provider<FakeCastController>((ref) {
   final fake = FakeCastController();
   ref.onDispose(fake.dispose);
@@ -27,9 +30,17 @@ final castDeviceSettingsStoreProvider = Provider<CastDeviceSettingsStore>(
   (ref) => ref.watch(_fakeCastProvider),
 );
 
-final castApiKeyControllerProvider = Provider<CastApiKeyController>(
-  (ref) => ref.watch(_fakeCastProvider),
-);
+/// Standalone: keys follow the signed-in account, need no cast session and
+/// are reviewed apart from the controller. Lazy, no I/O until a state is read.
+final castApiKeyControllerProvider = Provider<CastApiKeyController>((ref) {
+  final controller = NavisCastApiKeyController(
+    readServer: () =>
+        ref.read(serverConfigRepositoryProvider).getActiveServer(),
+    store: ref.watch(castApiKeyStoreProvider),
+  );
+  ref.onDispose(controller.dispose);
+  return controller;
+});
 
 /// Synchronous mirror of the controller's session.
 class CastSessionNotifier extends Notifier<CastSessionState> {

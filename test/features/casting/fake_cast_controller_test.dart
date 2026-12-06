@@ -209,4 +209,10 @@ void main() {
     expect(fake.discovery.devices, isEmpty);
     fake.dispose();
   });
+
+  test('the fake can always create a key', () {
+    final fake = FakeCastController();
+    addTearDown(fake.dispose);
+    expect(fake.canCreateNavisKey('s'), isTrue);
+  });
 }

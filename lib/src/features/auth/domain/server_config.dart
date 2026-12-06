@@ -1,7 +1,15 @@
+import 'dart:convert';
+
+import 'package:crypto/crypto.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'server_config.freezed.dart';
 part 'server_config.g.dart';
+
+/// Stable id of one server account (hash of its URL and username). Keys data
+/// that belongs to the account, such as per-account caches and cast API keys.
+String integrationAccountScopeFor(String url, String username) =>
+    sha256.convert(utf8.encode(jsonEncode([url, username]))).toString();
 
 @freezed
 abstract class ServerConfigModel with _$ServerConfigModel {

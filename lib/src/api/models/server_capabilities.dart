@@ -32,18 +32,29 @@ abstract class ServerCapabilities with _$ServerCapabilities {
   bool get supportsTranscodeOffset =>
       extensions.any((extension) => extension.name == 'transcodeOffset');
 
+  /// OpenSubsonic `apiKeyAuthentication`: `apiKey` replaces `u`/`t`/`s`/`p`.
+  bool get supportsApiKeyAuthentication =>
+      extensions.any((extension) => extension.name == 'apiKeyAuthentication');
+
   /// Reads the capability JSON stored in `server_config.capabilities`, which
   /// may be absent, empty or invalid legacy text.
-  static bool supportsTranscodeOffsetIn(String? capabilitiesJson) {
+  static bool supportsTranscodeOffsetIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson)?.supportsTranscodeOffset ?? false;
+
+  static bool supportsApiKeyAuthenticationIn(String? capabilitiesJson) =>
+      _read(capabilitiesJson)?.supportsApiKeyAuthentication ?? false;
+
+  static ServerCapabilities? _read(String? capabilitiesJson) {
     if (capabilitiesJson == null || capabilitiesJson.trim().isEmpty) {
-      return false;
+      return null;
     }
     try {
       final decoded = jsonDecode(capabilitiesJson);
-      return decoded is Map<String, dynamic> &&
-          ServerCapabilities.fromJson(decoded).supportsTranscodeOffset;
+      return decoded is Map<String, dynamic>
+          ? ServerCapabilities.fromJson(decoded)
+          : null;
     } on FormatException {
-      return false;
+      return null;
     }
   }
 }
