@@ -222,6 +222,13 @@ const List<ChangelogVersion> changelogs = [
         'and 1.4×',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Opening an album no longer flies the cover across the screen. The '
+        'album header now eases in, and Reduce Motion now also stops the '
+        'loading shimmer, the artist playlist cover rotation, sheet '
+        'animations and the iOS page slide.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

@@ -8,7 +8,6 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/common_widgets/caption_tint_resolver.dart';
@@ -124,29 +123,23 @@ void main() {
     ) async {
       await pumpCard(
         tester,
-        const AlbumCardContent(name: 'A', coverArtId: 'c', heroTag: 'h'),
-      );
-      expect(find.byType(HeroCoverArt), findsOneWidget);
-      await pumpCard(
-        tester,
         const AlbumCardContent(name: 'A', coverArtId: 'c'),
       );
-      expect(find.byType(HeroCoverArt), findsNothing);
+      expect(find.byType(Hero), findsNothing);
       expect(find.byType(CoverArtImage), findsOneWidget);
     });
 
-    testWidgets('artwork replaces the cover and its hero', (tester) async {
+    testWidgets('artwork replaces the cover', (tester) async {
       await pumpCard(
         tester,
         const AlbumCardContent(
           name: 'A',
           coverArtId: 'c',
-          heroTag: 'h',
           artwork: ColoredBox(key: ValueKey('slot'), color: Colors.red),
         ),
       );
       expect(find.byKey(const ValueKey('slot')), findsOneWidget);
-      expect(find.byType(HeroCoverArt), findsNothing);
+      expect(find.byType(Hero), findsNothing);
       expect(find.byType(CoverArtImage), findsNothing);
     });
   });

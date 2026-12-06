@@ -7,7 +7,6 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/routing/home_activity_scope.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/player/data/recommendation_service.dart';
@@ -3010,8 +3009,12 @@ void main() {
       final carousel = find.byKey(
         const ValueKey<String>('home-random-hero-carousel'),
       );
+      expect(
+        find.descendant(of: carousel, matching: find.byType(Hero)),
+        findsNothing,
+      );
       final cover = find
-          .descendant(of: carousel, matching: find.byType(HeroCoverArt))
+          .descendant(of: carousel, matching: find.byType(CoverArtImage))
           .first;
       final coverSize = tester.getSize(cover);
       expect(coverSize.width, coverSize.height);
@@ -3599,11 +3602,15 @@ void main() {
         ),
       ],
     );
+    final carousel = find.byKey(
+      const ValueKey<String>('home-random-hero-carousel'),
+    );
+    expect(
+      find.descendant(of: carousel, matching: find.byType(Hero)),
+      findsNothing,
+    );
     final cover = find
-        .descendant(
-          of: find.byKey(const ValueKey<String>('home-random-hero-carousel')),
-          matching: find.byType(HeroCoverArt),
-        )
+        .descendant(of: carousel, matching: find.byType(CoverArtImage))
         .first;
     // The whole cover fits within the short landscape viewport.
     expect(tester.getSize(cover).height, lessThanOrEqualTo(390 * 0.42 + 0.5));

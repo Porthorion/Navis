@@ -201,66 +201,58 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
-  for (final hero in [false, true]) {
-    testWidgets(
-      'a decoded cached ${hero ? 'hero' : 'regular'} cover skips settling',
-      (tester) async {
-        final directory = Directory.systemTemp.createTempSync(
-          'navis-tint-ready-',
-        );
-        addTearDown(() => directory.deleteSync(recursive: true));
-        final file = File(p.join(directory.path, 'cover.png'))
-          ..writeAsBytesSync(
-            base64Decode(
-              'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
-            ),
-          );
-        final counter = _Counter();
-        final artwork = _StoredArtwork(file);
-        final card = AlbumCard(
-          extent: 120,
-          heroTag: hero ? 'cached-hero' : null,
-          album: AlbumsTableData(
-            id: 'cached-album',
-            name: 'Cached',
-            coverArt: 'cached-cover',
-            artists: const [],
-            songsHydrated: true,
-            isProvisional: false,
-            isExternal: false,
-          ),
-        );
-        // Decode once, then remount a fresh card with the image still cached.
-        Widget app() => _app(counter, card, artwork: artwork);
-        await tester.pumpWidget(app());
-        for (
-          var i = 0;
-          i < 50 &&
-              !tester
-                  .widgetList<RawImage>(find.byType(RawImage))
-                  .any((image) => image.image != null);
-          i++
-        ) {
-          await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 20)),
-          );
-          await tester.pump();
-        }
-        await tester.pump();
-        final raw = tester.widget<RawImage>(find.byType(RawImage).first);
-        expect(raw.image, isNotNull);
-        expect(counter.requested, isEmpty);
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpWidget(app());
-        await tester.pump(const Duration(milliseconds: 1));
-        await tester.pump();
-        expect(counter.requested, <String>['cached-cover']);
-        await tester.pumpWidget(const SizedBox());
-        PaintingBinding.instance.imageCache.clear();
-        PaintingBinding.instance.imageCache.clearLiveImages();
-      },
+  testWidgets('a decoded cached cover skips settling', (tester) async {
+    final directory = Directory.systemTemp.createTempSync('navis-tint-ready-');
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File(p.join(directory.path, 'cover.png'))
+      ..writeAsBytesSync(
+        base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+        ),
+      );
+    final counter = _Counter();
+    final artwork = _StoredArtwork(file);
+    final card = AlbumCard(
+      extent: 120,
+      album: AlbumsTableData(
+        id: 'cached-album',
+        name: 'Cached',
+        coverArt: 'cached-cover',
+        artists: const [],
+        songsHydrated: true,
+        isProvisional: false,
+        isExternal: false,
+      ),
     );
-  }
+    // Decode once, then remount a fresh card with the image still cached.
+    Widget app() => _app(counter, card, artwork: artwork);
+    await tester.pumpWidget(app());
+    for (
+      var i = 0;
+      i < 50 &&
+          !tester
+              .widgetList<RawImage>(find.byType(RawImage))
+              .any((image) => image.image != null);
+      i++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    await tester.pump();
+    final raw = tester.widget<RawImage>(find.byType(RawImage).first);
+    expect(raw.image, isNotNull);
+    expect(counter.requested, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(app());
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump();
+    expect(counter.requested, <String>['cached-cover']);
+    await tester.pumpWidget(const SizedBox());
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+  });
 
   testWidgets('a card waits for its cover before sampling', (tester) async {
     final counter = _Counter();

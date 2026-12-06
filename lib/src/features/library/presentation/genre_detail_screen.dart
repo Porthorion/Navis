@@ -14,7 +14,6 @@ import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/responsive_content_grid.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
@@ -360,28 +359,17 @@ class _GenreAlbumsTabState extends ConsumerState<_GenreAlbumsTab>
             itemCount: albums.length,
             itemBuilder: (context, index) {
               final album = albums[index];
-              final heroTag = buildCoverArtHeroTag(
-                coverArtId: album.coverArt,
-                context: 'genre_album',
-                entityId: album.id,
-              );
               return RepaintBoundary(
                 child: AlbumCard(
                   key: ValueKey('genre-album-${album.id}'),
                   album: album,
                   size: AlbumCardSize.library,
-                  heroTag: heroTag,
                   badge: AlbumDownloadBadge(albumId: album.id),
                   onTap: () {
                     ref
                         .read(librarySyncControllerProvider.notifier)
                         .registerAlbumInteraction(album.id);
-                    NavService.openAlbumDetail(
-                      context,
-                      ref,
-                      album.id,
-                      heroTag: heroTag,
-                    );
+                    NavService.openAlbumDetail(context, ref, album.id);
                   },
                   onLongPress: () =>
                       showAlbumContextMenu(context, ref, album.id),

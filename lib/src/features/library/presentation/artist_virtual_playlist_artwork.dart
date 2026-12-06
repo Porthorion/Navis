@@ -6,6 +6,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/external_artwork_image.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 
 /// Rotating cover art for an artist's virtual playlist, shaped by the Cover
 /// Art Shape setting.
@@ -41,8 +42,8 @@ class _ArtistVirtualPlaylistArtworkState
   }
 
   @override
-  void initState() {
-    super.initState();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
     _syncTimer();
   }
 
@@ -62,10 +63,13 @@ class _ArtistVirtualPlaylistArtworkState
   }
 
   void _syncTimer() {
-    final canAnimate = _distinctCoverArtIds.length >= 2;
+    // Reduced motion keeps the first cover still.
+    final reduceMotion = MotionPolicy.of(context).reduceMotion;
+    final canAnimate = _distinctCoverArtIds.length >= 2 && !reduceMotion;
     if (!canAnimate) {
       _timer?.cancel();
       _timer = null;
+      if (reduceMotion) _index = 0;
       return;
     }
     _timer ??= Timer.periodic(const Duration(seconds: 7), (_) {

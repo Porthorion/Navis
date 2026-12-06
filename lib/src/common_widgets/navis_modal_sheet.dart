@@ -1,4 +1,5 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 
 /// [showModalBottomSheet] with Navis' sheet fill.
 ///
@@ -48,7 +49,11 @@ Future<T?> showNavisModalSheet<T>({
     routeSettings: routeSettings,
     transitionAnimationController: transitionAnimationController,
     anchorPoint: anchorPoint,
-    sheetAnimationStyle: sheetAnimationStyle,
+    sheetAnimationStyle:
+        sheetAnimationStyle ??
+        (MotionPolicy.of(context).reduceMotion
+            ? AnimationStyle.noAnimation
+            : null),
     requestFocus: requestFocus,
   );
 }

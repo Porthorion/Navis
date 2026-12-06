@@ -1090,17 +1090,11 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
                             itemCount: filteredAlbums.length,
                             itemBuilder: (context, index) {
                               final album = filteredAlbums[index];
-                              final heroTag = buildCoverArtHeroTag(
-                                coverArtId: album.coverArt,
-                                context: 'liked_all_album',
-                                entityId: album.id,
-                              );
                               return RepaintBoundary(
                                 child: AlbumCard(
                                   key: ValueKey('liked-all-album-${album.id}'),
                                   album: album,
                                   size: AlbumCardSize.library,
-                                  heroTag: heroTag,
                                   badge: AlbumDownloadBadge(albumId: album.id),
                                   onTap: () {
                                     ref
@@ -1113,7 +1107,6 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
                                       context,
                                       ref,
                                       album.id,
-                                      heroTag: heroTag,
                                     );
                                   },
                                   onLongPress: () => showAlbumContextMenu(

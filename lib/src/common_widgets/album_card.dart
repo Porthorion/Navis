@@ -13,7 +13,6 @@ import 'package:navis/src/common_widgets/frame_budget_dispatcher.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_worker.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -48,7 +47,6 @@ class AlbumCard extends ConsumerWidget {
     required this.album,
     super.key,
     this.size = AlbumCardSize.library,
-    this.heroTag,
     this.extent,
     this.badge,
     this.onTap,
@@ -60,8 +58,6 @@ class AlbumCard extends ConsumerWidget {
   final AlbumCardSize size;
   final double? extent;
 
-  /// Optional hero tag for cover-art transition animations.
-  final String? heroTag;
   final Widget? badge;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -77,7 +73,6 @@ class AlbumCard extends ConsumerWidget {
       isExternalSource: album.isExternal,
       albumId: album.id,
       size: size,
-      heroTag: heroTag,
       extent: extent,
       badge: badge,
       onTap: onTap,
@@ -100,7 +95,6 @@ class AlbumCardContent extends ConsumerWidget {
     this.isExternalSource = false,
     this.albumId,
     this.size = AlbumCardSize.library,
-    this.heroTag,
     this.extent,
     this.artwork,
     this.badge,
@@ -118,13 +112,10 @@ class AlbumCardContent extends ConsumerWidget {
   final AlbumCardSize size;
   final double? extent;
 
-  /// Replaces the album cover (and its [heroTag]) with another widget that
+  /// Replaces the album cover with another widget that
   /// fills the card, such as a playlist's cover mosaic. Null keeps the album
   /// cover. Pass no [albumId] with it to leave the hover Play button off.
   final Widget? artwork;
-
-  /// Optional hero tag for cover-art transition animations.
-  final String? heroTag;
   final Widget? badge;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -160,18 +151,6 @@ class AlbumCardContent extends ConsumerWidget {
               children: <Widget>[
                 if (artwork != null)
                   artwork!
-                else if (heroTag != null)
-                  HeroCoverArt(
-                    coverArtId: coverArtId,
-                    revision: coverArtRevision ?? 0,
-                    heroTag: heroTag!,
-                    size: kCoverArtStandardSize,
-                    fit: BoxFit.cover,
-                    placeholderIcon: Icons.album_outlined,
-                    borderRadius: cardBorderRadius,
-                    isExternalSource: isExternalSource,
-                    onImageReady: () => coverReady.value = true,
-                  )
                 else
                   CoverArtImage(
                     coverArtId: coverArtId,
@@ -182,28 +161,25 @@ class AlbumCardContent extends ConsumerWidget {
                     isExternalSource: isExternalSource,
                     onImageReady: () => coverReady.value = true,
                   ),
-                HeroRouteChrome(
-                  heroTag: heroTag,
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: <Widget>[
-                      if (badge != null)
-                        Positioned(top: 8, right: 8, child: badge!),
-                      AlbumCardLabel(
-                        title: name,
-                        subtitle: artist ?? '',
-                        coverArtId: coverArtId,
-                        coverArtRevision: coverArtRevision ?? 0,
-                        coverReady: coverReady,
+                Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    if (badge != null)
+                      Positioned(top: 8, right: 8, child: badge!),
+                    AlbumCardLabel(
+                      title: name,
+                      subtitle: artist ?? '',
+                      coverArtId: coverArtId,
+                      coverArtRevision: coverArtRevision ?? 0,
+                      coverReady: coverReady,
+                    ),
+                    if (onTap != null &&
+                        albumId != null &&
+                        desktopPointerAffordancesEnabled(context))
+                      Positioned.fill(
+                        child: _AlbumCardHoverPlay(albumId: albumId!),
                       ),
-                      if (onTap != null &&
-                          albumId != null &&
-                          desktopPointerAffordancesEnabled(context))
-                        Positioned.fill(
-                          child: _AlbumCardHoverPlay(albumId: albumId!),
-                        ),
-                    ],
-                  ),
+                  ],
                 ),
               ],
             ),

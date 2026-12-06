@@ -2215,7 +2215,8 @@ Reusable UI components used across features:
 
 - **Media Display**
   - `cover_art_image.dart` - Album/artist cover art with caching
-  - `hero_cover_art.dart` - Cover art with hero animation
+  - `hero_cover_art.dart` - The album page's cover (source of the artwork
+    viewer's zoom Hero) and `buildCoverArtHeroTag`
   - `track_list_tile.dart` - Playback-aware track list item
   - `song_playback_indicator.dart` - Shared current/loading row state, marker,
     tint, and semantics
@@ -2338,42 +2339,32 @@ the indicator finishes after a refresh.
 
 ### Hero Animation Pattern
 
-Use `HeroCoverArt` widget for cover art that animates between screens:
+Album tiles (Library, Home, Search, artist and genre pages) are plain
+`CoverArtImage`s: opening an album does not fly the cover. Every layout opens
+`AlbumDetailScreen` through the album route, which is always a composed-page
+fade (`buildSlideFadePage(fadeOnly: true)`): 180 ms `MotionPolicy.surface` on
+Android and desktop. On iOS every route built by `buildSlideFadePage` is a
+Cupertino route (`_IosPage`, edge-swipe back included) whose durations follow the
+page's `reduceMotion` flag; one page type serves both settings, so toggling
+Reduce Motion with a page open keeps its state. Reduced motion is immediate on
+Android, desktop and iOS. `NavService.openAlbumDetail` carries no
+route request.
 
-```dart
-HeroCoverArt(
-  coverArtId: album.coverArt,
-  heroTag: buildCoverArtHeroTag(
-    coverArtId: album.coverArt,
-    context: 'album_grid',
-  ),
-  width: 180,
-  height: 180,
-)
-```
+The header arrives with a short rise instead: `_HeaderRise` in
+`album_detail_screen.dart` fades and lifts the title/artist block (order 0) and
+the action row (order 1) by 12 px as the route animation runs forward. It is
+latched once the route completes (or when the header is first built on an
+already completed route, as with late data), so pop and the iOS back swipe never
+move it. Its widget structure never changes, so the header keeps its state, and
+reduced motion needs no case: those routes have no duration.
 
-Hero tags follow the pattern: `cover_art_{context}_{entityId-or-coverArtId}`.
-Use an immutable entity ID for album art whenever one is available so shared
-or missing cover art cannot create duplicate tags.
-
-Contexts:
-- `album_grid` - Album grid in library
-- `album_detail` - Album detail screen
-- `now_playing` - Now playing screen
-- `mini_player` - Mini player
-
-Desktop and ordinary mobile album-detail navigation use the composed-page
-180 ms `MotionPolicy.surface` fade in both directions; reduced motion is
-immediate. Desktop requests omit the opening artwork tag, and the album route
-enforces that policy for direct, replacement and legacy payloads too. Desktop
-detail artwork uses the `album_detail` context so its fallback cannot match
-the Library card's `album` tag, while the detail-to-artwork-viewer Hero remains
-available. Compact mobile landscape retains its existing shared-artwork flight:
-the entry passes its rendered tag to `NavService.openAlbumDetail(...,
-heroTag: tag)` and the destination uses it verbatim. `HeroCoverArt` preserves
-the source image's cache
-size and clipping shape for both push and pop; destination-specific shuttles
-and additional album-route travel must not replace that shared flight.
+`HeroCoverArt` stays for the album page's own cover. The cover-art viewer
+(`showCoverArtViewer`) zooms from it with a Hero tagged
+`buildCoverArtHeroTag(context: 'album_detail', entityId: albumId)`; the shuttle
+preserves the source image's cache size and clipping shape for both push and
+pop. Tags follow `cover_art_{context}_{entityId-or-coverArtId}`; use an
+immutable entity ID whenever one is available so shared or missing cover art
+cannot create duplicate tags. No tile uses the `album_detail` context.
 
 `CoverArtImage` applies the same aspect-preserving decode bounds to cached-file
 and admitted network artwork. Ordinary thumbnails retain the existing 2× layout
@@ -3039,7 +3030,7 @@ calls one handler, and desktop Escape starts from the same first steps:
 7. at Home root, press back twice within two seconds to exit.
 
 Escape stops after step 4 (then closes a root dialog); it never pops pages.
-iOS detail pages without a Hero use `CupertinoPage`, so edge-swipe back works.
+iOS detail pages use `CupertinoPage`, so edge-swipe back works.
 
 ### Desktop history
 

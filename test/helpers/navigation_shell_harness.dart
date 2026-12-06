@@ -12,12 +12,10 @@ import 'package:navis/src/routing/navigation_service.dart';
 /// (cross-branch pushes, tab switches, back fallbacks) without the full shell.
 GoRouter createNavigationShellHarnessRouter({
   String initialLocation = AppRoutes.home,
-  String? heroTag,
 }) {
   GoRoute page(String path, String Function(GoRouterState) title) => GoRoute(
     path: path,
-    builder: (context, state) =>
-        HarnessPage(title: title(state), heroTag: heroTag),
+    builder: (context, state) => HarnessPage(title: title(state)),
   );
 
   return GoRouter(
@@ -35,7 +33,7 @@ GoRouter createNavigationShellHarnessRouter({
               GoRoute(
                 path: AppRoutes.library,
                 builder: (context, state) =>
-                    HarnessPage(title: 'LibraryScreen', heroTag: heroTag),
+                    HarnessPage(title: 'LibraryScreen'),
                 routes: <RouteBase>[
                   GoRoute(
                     path: AppRoutes.artistSegment,
@@ -123,10 +121,9 @@ class HarnessShell extends ConsumerWidget {
 
 /// A placeholder page with buttons for common [NavService] actions.
 class HarnessPage extends ConsumerWidget {
-  const new({required this.title, this.heroTag, super.key});
+  const new({required this.title, super.key});
 
   final String title;
-  final String? heroTag;
 
   /// Album id used by the "Open album" button.
   static const albumId = 'album-1';
@@ -141,12 +138,7 @@ class HarnessPage extends ConsumerWidget {
         children: <Widget>[
           Text(title),
           TextButton(
-            onPressed: () => NavService.openAlbumDetail(
-              context,
-              ref,
-              albumId,
-              heroTag: heroTag,
-            ),
+            onPressed: () => NavService.openAlbumDetail(context, ref, albumId),
             child: const Text('Open Album'),
           ),
           TextButton(
