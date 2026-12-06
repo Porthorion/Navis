@@ -80,7 +80,9 @@ class RemoteExternalTakeover extends RemoteTransportEvent {
 
 /// The wire to one renderer. UPnP implements it in B6b; Cast in phase 4.
 /// `RemoteNavisPlayer` calls it on one serial lane with a time cap per call;
-/// failures also surface as [RemoteFailed] events.
+/// failures also surface as [RemoteFailed] events. A call that hit the cap is
+/// abandoned, not cancelled, so the next call can start while it is still in
+/// flight: implementations must tolerate overlapping calls.
 abstract interface class RemoteTransport {
   /// A broadcast stream of what the renderer reports.
   Stream<RemoteTransportEvent> get events;

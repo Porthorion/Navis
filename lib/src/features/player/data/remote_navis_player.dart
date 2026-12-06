@@ -44,6 +44,10 @@ class RemoteNavisPlayer implements NavisPlayer {
   RemoteEntry? _next;
   int _tokens = 0;
 
+  /// The last two next entries a queue edit replaced: the renderer may still
+  /// advance to one of them before it has seen the new setNext.
+  final _replaced = <RemoteEntry>[];
+
   /// The renderer holds [_current] (and [_next]); queue changes must reach it.
   bool _loaded = false;
   bool _playing = false;
@@ -59,6 +63,17 @@ class RemoteNavisPlayer implements NavisPlayer {
   bool _closed = false;
   Future<void> _lane = Future<void>.value();
 
+  /// The command window: while a transport call is queued or running, and for
+  /// [_window] after the last command (or advance) settled, renderer position
+  /// and playing/paused reports are stale news about the old state: ignored.
+  static const _window = Duration(milliseconds: 1500);
+  int _busy = 0;
+  DateTime? _commandAt;
+
+  /// Buffering is shown from a start (load, play, advance) until the window
+  /// ends, so a slow renderer startup is not counted as played time.
+  bool _starting = false;
+
   final _events = StreamController<PlaybackEvent>.broadcast();
   final _indices = StreamController<int?>.broadcast();
   final _discontinuities = StreamController<PositionDiscontinuity>.broadcast();
@@ -72,7 +87,7 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   @override
   CastCapabilities get capabilities => CastCapabilities(
-    seek: _device.seek && (_current?.media.ranged ?? true),
+    seek: _canSeek,
     gapless: _device.gapless,
     volume: _device.volume,
   );
@@ -103,13 +118,19 @@ class RemoteNavisPlayer implements NavisPlayer {
   bool get playing => _playing;
 
   @override
-  ProcessingState get processingState => _state;
+  ProcessingState get processingState {
+    _settle();
+    return _state;
+  }
 
   @override
   PlaybackEvent get playbackEvent => _event;
 
+  bool get _canSeek => _device.seek && (_current?.media.ranged ?? false);
+
   @override
   Duration get position {
+    _settle();
     var value = _anchorPosition;
     if (_playing && _state == ProcessingState.ready) {
       value += _now().difference(_anchorAt);
@@ -119,7 +140,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   }
 
   @override
-  Duration get bufferedPosition => _anchorPosition;
+  Duration get bufferedPosition => position;
 
   @override
   Duration? get duration => _current?.media.duration;
@@ -231,13 +252,15 @@ class RemoteNavisPlayer implements NavisPlayer {
     int index,
     List<AudioSource> audioSources,
   ) async {
-    _sources.insertAll(index, audioSources);
-    final current = _index;
-    if (current == null) {
-      _setCurrent(0, Duration.zero, preload: false);
-    } else if (index <= current) {
-      _index = current + audioSources.length;
-    }
+    _edit(() {
+      _sources.insertAll(index, audioSources);
+      final current = _index;
+      if (current == null) {
+        _setCurrent(0, Duration.zero, preload: false);
+      } else if (index <= current) {
+        _index = current + audioSources.length;
+      }
+    });
     _queueChanged();
   }
 
@@ -248,26 +271,30 @@ class RemoteNavisPlayer implements NavisPlayer {
   @override
   Future<void> removeAudioSourceRange(int start, int end) async {
     final current = _index;
-    _sources.removeRange(start, end);
-    if (current != null && current >= start && current < end) {
-      // The next item takes the removed one's place; removing the last item
-      // ends playback (index on the one before) like a native player. Nothing
-      // left leaves no current item.
-      final ended = _sources.isNotEmpty && start >= _sources.length;
-      final index = _sources.isEmpty
-          ? null
-          : ended
-          ? _sources.length - 1
-          : start;
-      _setCurrent(index, Duration.zero, preload: false, ended: ended);
-    } else if (current != null && current >= end) {
-      _index = current - (end - start);
-    }
+    _edit(() {
+      _sources.removeRange(start, end);
+      if (current != null && current >= start && current < end) {
+        // The next item takes the removed one's place; removing the last item
+        // ends playback (index on the one before) like a native player.
+        // Nothing left leaves no current item.
+        final ended = _sources.isNotEmpty && start >= _sources.length;
+        final index = _sources.isEmpty
+            ? null
+            : ended
+            ? _sources.length - 1
+            : start;
+        _setCurrent(index, Duration.zero, preload: false, ended: ended);
+      } else if (current != null && current >= end) {
+        _index = current - (end - start);
+      }
+    });
     _queueChanged();
   }
 
   @override
   Future<void> moveAudioSource(int currentIndex, int newIndex) async {
+    RangeError.checkValidIndex(currentIndex, _sources, 'currentIndex');
+    RangeError.checkValidIndex(newIndex, _sources, 'newIndex');
     _sources.insert(newIndex, _sources.removeAt(currentIndex));
     final current = _index;
     if (current == currentIndex) {
@@ -298,15 +325,18 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   @override
   Future<void> play() async {
-    if (_playing) return;
-    _anchor(position);
+    // After the queue ended, play starts the current entry over.
+    final finished = _state == ProcessingState.completed;
+    if (_playing && !finished) return;
+    _anchor(finished ? Duration.zero : position);
     _playing = true;
-    if (_current != null && _state == ProcessingState.idle) {
+    if (_current != null && (finished || _state == ProcessingState.idle)) {
       _state = ProcessingState.ready;
     }
+    _startBuffering();
     _emit();
     if (_current == null) return;
-    if (_loaded) {
+    if (_loaded && !finished) {
       _run(_transport.play);
     } else {
       _load(_anchorPosition);
@@ -343,12 +373,19 @@ class RemoteNavisPlayer implements NavisPlayer {
       _emit(reason: PositionDiscontinuityReason.seek);
       return;
     }
-    // A transcoded (non-ranged) stream cannot be sought: refused.
-    if (!(_current?.media.ranged ?? false)) return;
+    // A transcoded (non-ranged) stream or a renderer that cannot seek only
+    // restarts: seek(0) reloads, any other position is refused.
+    final canSeek = _canSeek;
+    if (!canSeek && to != Duration.zero) return;
+    final finished = _state == ProcessingState.completed;
     _anchor(to);
-    if (_state == ProcessingState.completed) _state = ProcessingState.ready;
+    if (finished) _state = ProcessingState.ready;
     _emit(reason: PositionDiscontinuityReason.seek);
-    if (_loaded) _run(() => _transport.seek(to));
+    if (_loaded && (finished || !canSeek)) {
+      _load(to);
+    } else if (_loaded) {
+      _run(() => _transport.seek(to));
+    }
   }
 
   // Stores only: the TV volume moves through CastController, never through
@@ -440,7 +477,25 @@ class RemoteNavisPlayer implements NavisPlayer {
         _next = null;
       }
     }
-    return !identical(before, _next);
+    final changed = !identical(before, _next);
+    if (before != null && changed) {
+      _replaced.add(before);
+      if (_replaced.length > 2) _replaced.removeAt(0);
+    }
+    return changed;
+  }
+
+  /// Applies a queue edit; a refusing mapper rolls the list back in place.
+  void _edit(void Function() apply) {
+    final before = List.of(_sources);
+    try {
+      apply();
+    } on Object {
+      _sources
+        ..clear()
+        ..addAll(before);
+      rethrow;
+    }
   }
 
   /// Makes [index] current at [to] (zero when it cannot be sought). Maps first,
@@ -457,11 +512,12 @@ class RemoteNavisPlayer implements NavisPlayer {
     _index = index;
     _current = entry;
     _next = null;
+    _replaced.clear();
     _refreshNext();
     _anchor(
       ended
           ? entry?.media.duration ?? Duration.zero
-          : entry != null && entry.media.ranged
+          : entry != null && entry.media.ranged && _device.seek
           ? to
           : Duration.zero,
     );
@@ -486,6 +542,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _loaded = true;
     final next = _next;
     final play = _playing;
+    _startBuffering();
     _run(() => _transport.load(current, next, position: position, play: play));
   }
 
@@ -498,6 +555,27 @@ class RemoteNavisPlayer implements NavisPlayer {
     _emit();
   }
 
+  bool get _inWindow {
+    final at = _commandAt;
+    return _busy > 0 || (at != null && _now().difference(at) < _window);
+  }
+
+  void _startBuffering() {
+    if (!_playing || _current == null) return;
+    _state = ProcessingState.buffering;
+    _starting = true;
+  }
+
+  /// Ends the startup buffering once the window is over, counting the played
+  /// time from there.
+  void _settle() {
+    if (!_starting || _inWindow) return;
+    _starting = false;
+    if (_state != ProcessingState.buffering) return;
+    _state = ProcessingState.ready;
+    _anchor(_anchorPosition);
+  }
+
   void _anchor(Duration position) {
     _anchorPosition = position;
     _anchorAt = _now();
@@ -507,6 +585,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// discontinuity stream reads the new [currentIndex]; the playback event
   /// and the index stream follow, as just_audio orders them.
   void _emit({PositionDiscontinuityReason? reason}) {
+    _settle();
     final previous = _event;
     _event = PlaybackEvent(
       processingState: _state,
@@ -529,35 +608,43 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// a [RemoteFailed] event.
   void _run(Future<void> Function() call) {
     if (_detached) return;
-    _lane = _lane.then((_) => call().timeout(_callTimeout)).catchError((
-      Object error,
-    ) {
-      AppLogger.warning('Remote transport call failed: $error');
-    });
+    _settle();
+    _busy++;
+    _commandAt = _now();
+    _lane = _lane
+        .then((_) async {
+          // A call queued behind a hung one must not run after the deck was
+          // abandoned.
+          if (!_detached) await call().timeout(_callTimeout);
+        })
+        .catchError((Object error) {
+          AppLogger.warning('Remote transport call failed: $error');
+        })
+        .whenComplete(() {
+          _busy--;
+          _commandAt = _now();
+        });
   }
 
   void _onTransportEvent(RemoteTransportEvent event) {
+    if (!_loaded) return; // after stop() the renderer is not ours to follow
+    _settle();
     switch (event) {
       case RemoteAdvanced(:final token):
         _advance(token);
       case RemotePositionChanged(:final position):
-        // ponytail: forward-only, so a stale higher report after a backward
-        // seek or an advance is accepted; B6a's stale window owns that.
-        // A late report never moves the position back; a seek does.
-        if (position > this.position) {
-          _anchor(position);
-          _emit();
-        }
-      case RemoteStateChanged(:final state):
+        if (_inWindow) return;
         _anchor(position);
+        _emit();
+      case RemoteStateChanged(:final state):
         switch (state) {
-          case RemotePlayState.playing:
-            _playing = true;
-            _state = ProcessingState.ready;
-          case RemotePlayState.paused:
-            _playing = false;
+          case RemotePlayState.playing || RemotePlayState.paused:
+            if (_inWindow) return;
+            _anchor(position);
+            _playing = state == RemotePlayState.playing;
             _state = ProcessingState.ready;
           case RemotePlayState.transitioning:
+            _anchor(position);
             _state = ProcessingState.buffering;
           case RemotePlayState.stopped:
             return; // the controller decides what an unrequested stop means
@@ -573,17 +660,40 @@ class RemoteNavisPlayer implements NavisPlayer {
   }
 
   void _advance(int token) {
-    final next = _next;
-    final index = _nextIndex();
-    if (next == null || index == null || next.token != token) return;
+    var entry = _next;
+    int? index;
+    var replaced = false;
+    if (entry?.token == token) {
+      index = _nextIndex();
+    } else {
+      // The renderer advanced to a next that a queue edit just replaced:
+      // honour it while its source is still queued, once per token.
+      entry = _replaced.where((e) => e.token == token).firstOrNull;
+      final found = entry == null
+          ? -1
+          : _sources.indexWhere((s) => identical(s, entry!.source));
+      if (found < 0) {
+        AppLogger.warning('Remote advance to unknown entry $token dropped');
+        return;
+      }
+      _replaced.remove(entry);
+      index = found;
+      replaced = true;
+    }
+    if (entry == null || index == null) return;
     _index = index;
-    _current = next;
+    _current = entry;
     _next = null;
     _refreshNext();
     _anchor(Duration.zero);
     _state = ProcessingState.ready;
+    _startBuffering();
+    _commandAt = _now();
     _emit(reason: PositionDiscontinuityReason.autoAdvance);
     final following = _next;
-    if (following != null) _run(() => _transport.setNext(following));
+    // The renderer still holds the replaced next: always overwrite it.
+    if (following != null || replaced) {
+      _run(() => _transport.setNext(following));
+    }
   }
 }

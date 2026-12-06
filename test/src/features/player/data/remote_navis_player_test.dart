@@ -315,30 +315,90 @@ void main() {
 
   group('position', () {
     test(
-      'extrapolates while playing and never regresses on a late report',
+      'reports are ignored inside the command window, truth after it',
       () async {
         final player = build();
         await player.setAudioSources([_song('a')]);
         unawaited(player.play());
-        clock = clock.add(const Duration(seconds: 5));
-        expect(player.position, const Duration(seconds: 5));
-        transport.emit(const RemotePositionChanged(Duration(seconds: 3)));
         await Future<void>.delayed(_tick);
-        expect(player.position, const Duration(seconds: 5));
-        transport.emit(const RemotePositionChanged(Duration(seconds: 8)));
+        expect(player.processingState, ProcessingState.buffering);
+        transport.emit(const RemotePositionChanged(Duration(seconds: 9)));
         await Future<void>.delayed(_tick);
-        expect(player.position, const Duration(seconds: 8));
+        expect(player.position, Duration.zero, reason: 'inside the window');
+        clock = clock.add(const Duration(seconds: 3)); // startup took 3 s
+        transport.emit(const RemotePositionChanged(Duration(seconds: 1)));
+        await Future<void>.delayed(_tick);
+        expect(
+          player.position,
+          const Duration(seconds: 1),
+          reason: 'lead gone',
+        );
+        expect(player.processingState, ProcessingState.ready);
         clock = clock.add(const Duration(seconds: 2));
-        expect(player.position, const Duration(seconds: 10));
+        expect(player.position, const Duration(seconds: 3));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 8)));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 2)));
+        await Future<void>.delayed(_tick);
+        expect(player.position, const Duration(seconds: 2), reason: 'back too');
       },
     );
+
+    test('the window ends buffering without a report', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 4));
+      expect(player.processingState, ProcessingState.ready);
+      expect(player.position, Duration.zero, reason: 'counted from window end');
+      clock = clock.add(const Duration(seconds: 2));
+      expect(player.position, const Duration(seconds: 2));
+      expect(player.bufferedPosition, player.position);
+    });
+
+    test('a late playing report right after pause is ignored (S5)', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 3));
+      await player.pause();
+      transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+      await Future<void>.delayed(_tick);
+      expect(player.playing, isFalse);
+      clock = clock.add(const Duration(seconds: 2));
+      transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+      await Future<void>.delayed(_tick);
+      expect(player.playing, isTrue, reason: 'outside the window: the truth');
+    });
+
+    test('a stale high position right after an advance is ignored', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 3));
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 178)));
+      await Future<void>.delayed(_tick);
+      expect(player.position, Duration.zero);
+      clock = clock.add(const Duration(seconds: 2));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 2)));
+      await Future<void>.delayed(_tick);
+      expect(player.position, const Duration(seconds: 2));
+    });
 
     test('freezes on pause and while the renderer buffers', () async {
       final player = build();
       await player.setAudioSources([_song('a')]);
       unawaited(player.play());
-      clock = clock.add(const Duration(seconds: 4));
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 2));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 1)));
+      await Future<void>.delayed(_tick);
+      clock = clock.add(const Duration(seconds: 3));
       await player.pause();
+      await Future<void>.delayed(_tick);
       clock = clock.add(const Duration(seconds: 4));
       expect(player.position, const Duration(seconds: 4));
       transport.emit(const RemoteStateChanged(RemotePlayState.playing));
@@ -374,7 +434,7 @@ void main() {
     test('seek follows the current track being ranged', () async {
       nonRanged = {'b'};
       final player = build();
-      expect(player.capabilities.seek, isTrue);
+      expect(player.capabilities.seek, isFalse, reason: 'nothing to seek');
       await player.setAudioSources([_song('a'), _song('b')]);
       expect(player.capabilities.seek, isTrue);
       await player.seek(null, index: 1);
@@ -510,6 +570,205 @@ void main() {
       await Future<void>.delayed(_tick);
       expect(transport.calls, ['load', 'play', 'pause']);
     });
+  });
+
+  group('capabilities.seek is the one rule seek() follows', () {
+    test('a device that cannot seek refuses it; seek(0) reloads', () async {
+      final player = build(capabilities: const CastCapabilities());
+      await player.setAudioSources([_song('a')]);
+      await Future<void>.delayed(_tick);
+      expect(player.capabilities.seek, isFalse);
+      await player.seek(const Duration(seconds: 5));
+      await Future<void>.delayed(_tick);
+      expect(player.position, Duration.zero);
+      expect(transport.seeks, isEmpty);
+      await player.seek(Duration.zero);
+      await Future<void>.delayed(_tick);
+      expect(transport.loads, hasLength(2));
+      expect(transport.seeks, isEmpty);
+    });
+
+    test('seek(0) on a non-ranged track reloads it at 0', () async {
+      nonRanged = {'a'};
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      await player.seek(Duration.zero);
+      await Future<void>.delayed(_tick);
+      expect(transport.loads, hasLength(2));
+      expect(transport.loads.last.position, Duration.zero);
+      expect(transport.loads.last.play, isTrue);
+      expect(transport.seeks, isEmpty);
+    });
+  });
+
+  group('after the renderer ended the queue', () {
+    Future<RemoteNavisPlayer> ended() async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      transport.emit(const RemoteEnded());
+      await Future<void>.delayed(_tick);
+      expect(player.processingState, ProcessingState.completed);
+      return player;
+    }
+
+    test('seek on the same index reloads the current entry (S3)', () async {
+      final player = await ended();
+      await player.seek(const Duration(seconds: 10));
+      await Future<void>.delayed(_tick);
+      expect(transport.loads, hasLength(2));
+      expect(transport.loads.last.position, const Duration(seconds: 10));
+      expect(transport.loads.last.play, isTrue);
+      expect(player.processingState, isNot(ProcessingState.completed));
+      expect(player.position, const Duration(seconds: 10));
+    });
+
+    test('play restarts the current entry from 0 (S3)', () async {
+      final player = await ended();
+      await player.play();
+      await Future<void>.delayed(_tick);
+      expect(transport.loads, hasLength(2));
+      expect(transport.loads.last.position, Duration.zero);
+      expect(transport.loads.last.play, isTrue);
+      expect(player.processingState, isNot(ProcessingState.completed));
+      expect(player.position, Duration.zero);
+    });
+  });
+
+  group('review fixes', () {
+    test(
+      'an abandoned deck never runs a call that was only queued (S2)',
+      () async {
+        final player = build(callTimeout: const Duration(milliseconds: 40));
+        transport.hung = true;
+        await player.setAudioSources([
+          _song('a'),
+        ]); // load hangs, then times out
+        unawaited(player.play());
+        player.abandon();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(transport.calls, ['load']);
+      },
+    );
+
+    test(
+      'Advanced for a just-replaced next adopts it while queued (S4)',
+      () async {
+        final player = build();
+        final a = _song('a');
+        final b = _song('b');
+        await player.setAudioSources([a, b]);
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        final oldB = transport.next!;
+        await player.insertAudioSources(1, [_song('x')]); // next is x now
+        await Future<void>.delayed(_tick);
+        expect(transport.next?.source, player.audioSources[1]);
+        final reasons = <PositionDiscontinuityReason>[];
+        player.positionDiscontinuityStream.listen((d) => reasons.add(d.reason));
+        transport.emit(RemoteAdvanced(oldB.token));
+        await Future<void>.delayed(_tick);
+        expect(player.currentIndex, 2, reason: 'b, wherever it is queued');
+        expect(identical(player.audioSources[2], b), isTrue);
+        expect(reasons, [PositionDiscontinuityReason.autoAdvance]);
+        expect(transport.setNexts.last, isNull, reason: 'x is no longer next');
+        transport.emit(RemoteAdvanced(oldB.token)); // once per token
+        await Future<void>.delayed(_tick);
+        expect(player.currentIndex, 2);
+        expect(reasons, hasLength(1));
+      },
+    );
+
+    test(
+      'Advanced for a replaced next that left the queue is dropped (S4)',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        final oldB = transport.next!;
+        await player.removeAudioSourceAt(1);
+        await Future<void>.delayed(_tick);
+        transport.emit(RemoteAdvanced(oldB.token));
+        await Future<void>.delayed(_tick);
+        expect(player.currentIndex, 0);
+      },
+    );
+
+    test(
+      'a refused remove of the current item leaves the queue alone (S6)',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+        await Future<void>.delayed(_tick);
+        final before = List.of(player.audioSources);
+        transport.calls.clear();
+        failMapping = true;
+        await expectLater(
+          player.removeAudioSourceAt(0),
+          throwsA(isA<StateError>()),
+        );
+        await Future<void>.delayed(_tick);
+        expect(player.audioSources, before);
+        expect(player.currentIndex, 0);
+        expect(player.processingState, ProcessingState.ready);
+        expect(transport.calls, isEmpty);
+      },
+    );
+
+    test('a refused insert into an empty queue leaves it empty (S6)', () async {
+      final player = build();
+      failMapping = true;
+      await expectLater(
+        player.insertAudioSources(0, [_song('a'), _song('b')]),
+        throwsA(isA<StateError>()),
+      );
+      expect(player.audioSources, isEmpty);
+      expect(player.sequence, isEmpty);
+      expect(player.currentIndex, isNull);
+      expect(player.processingState, ProcessingState.idle);
+    });
+
+    test('a move out of range throws and drops nothing (S6)', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+      final before = List.of(player.audioSources);
+      await expectLater(
+        player.moveAudioSource(0, 5),
+        throwsA(isA<RangeError>()),
+      );
+      await expectLater(
+        player.moveAudioSource(7, 0),
+        throwsA(isA<RangeError>()),
+      );
+      expect(player.audioSources, before);
+      expect(player.currentIndex, 0);
+    });
+
+    test(
+      'events after stop() are ignored until the renderer is loaded again',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b')]);
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        final next = transport.next!;
+        await player.stop();
+        await Future<void>.delayed(_tick);
+        clock = clock.add(const Duration(seconds: 5));
+        transport.emit(RemoteAdvanced(next.token));
+        transport.emit(const RemotePositionChanged(Duration(seconds: 50)));
+        transport.emit(const RemoteStateChanged(RemotePlayState.playing));
+        await Future<void>.delayed(_tick);
+        expect(player.currentIndex, 0);
+        expect(player.position, Duration.zero);
+        expect(player.playing, isFalse);
+        expect(player.processingState, ProcessingState.idle);
+      },
+    );
   });
 
   group('decision 9: the abandoned deck only detaches', () {
