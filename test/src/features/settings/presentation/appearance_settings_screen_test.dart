@@ -2,7 +2,8 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
-import 'package:flutter/services.dart' show FontLoader, rootBundle;
+import 'package:flutter/services.dart'
+    show FontLoader, LogicalKeyboardKey, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
@@ -828,13 +829,69 @@ void main() {
         position(tester).pixels;
 
     Future<void> scrollTo(WidgetTester tester, double offset) async {
-      position(tester).jumpTo(offset);
+      // Clamped like a real scroll: jumpTo alone would pass the extent.
+      position(tester)
+          .jumpTo(offset.clamp(0.0, position(tester).maxScrollExtent));
       await tester.pump();
       await tester.pump();
     }
 
     double stageTop(WidgetTester tester, Type stage) =>
         tester.getTopLeft(find.byType(stage)).dy;
+
+    for (final height in <double>[844, 700]) {
+      testWidgets('every stage is reachable by scrolling at 390x$height', (
+        tester,
+      ) async {
+        phone(tester, height: height);
+        await pumpAppearance(tester, page: AppearancePage.shape);
+        final stages = <Type>[
+          ShapesPreviewStage,
+          NowPlayingArtPreviewStage,
+          ArtGridPreviewStage,
+          ArtGridPreviewStage,
+          FlatPreviewStage,
+        ];
+        final seen = <Type>[];
+        // Real user scrolling: drags never pass the extent.
+        for (var n = 0; n < 40; n++) {
+          await tester.drag(
+            find.byType(Scrollable).first,
+            const Offset(0, -80),
+          );
+          await tester.pump();
+          for (final t in stages) {
+            if (find.byType(t).evaluate().isNotEmpty && !seen.contains(t)) {
+              seen.add(t);
+            }
+          }
+        }
+        expect(seen, stages.toSet().toList(), reason: 'stages in order');
+        expect(find.byType(FlatPreviewStage), findsOneWidget);
+        expect(find.byType(ArtGridPreviewStage), findsNothing);
+      });
+    }
+
+    testWidgets('Tab never focuses anything inside the band', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      for (final shift in <bool>[false, true]) {
+        for (var i = 0; i < 12; i++) {
+          if (shift) {
+            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+          }
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+          await tester.pump();
+          final focus = FocusManager.instance.primaryFocus?.context;
+          if (focus == null) continue;
+          expect(
+            focus.findAncestorWidgetOfExactType<SliverPersistentHeader>(),
+            isNull,
+          );
+        }
+      }
+    });
 
     testWidgets('pins a frame under the top bar and keeps it out of the list', (
       tester,
@@ -928,7 +985,7 @@ void main() {
     ) async {
       phone(tester);
       await pumpAppearance(tester, page: AppearancePage.shape);
-      await scrollTo(tester, position(tester).maxScrollExtent);
+      await scrollTo(tester, heading(tester, 1) - 30);
       // The Corner Style selector has scrolled under the frame.
       final selector = find.byKey(
         const ValueKey<String>('cornerStyleSelector'),
@@ -1005,7 +1062,7 @@ void main() {
     testWidgets('ensureVisible on a row under the frame', (tester) async {
       phone(tester);
       await pumpAppearance(tester, page: AppearancePage.shape);
-      await scrollTo(tester, position(tester).maxScrollExtent);
+      await scrollTo(tester, heading(tester, 1) + 60);
       await tester.ensureVisible(find.text(l10n.appearanceNpArtShapeLabel));
       await tester.pump();
       final top = tester.getTopLeft(find.text(l10n.appearanceNpArtShapeLabel));
@@ -1361,7 +1418,11 @@ void main() {
               of: find.byKey(const ValueKey<String>('flatAreaNowPlaying')),
               matching: find.text(label),
             )
-          : find.text(label);
+          // The frame's Flat stage repeats these captions: rows only.
+          : find.descendant(
+              of: find.byType(SliverToBoxAdapter),
+              matching: find.text(label),
+            );
 
       testWidgets('stay hidden until Flat Surfaces is on', (tester) async {
         await pumpAppearance(tester, page: AppearancePage.shape);

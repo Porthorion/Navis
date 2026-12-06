@@ -99,6 +99,9 @@ class _NavisAppState extends ConsumerState<NavisApp>
   }
 
   @override
+  void didChangeAccessibilityFeatures() => setState(() {});
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Android may delay the schedule timer while suspended.
     if (state == AppLifecycleState.resumed) {

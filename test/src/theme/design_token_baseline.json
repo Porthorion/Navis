@@ -33,6 +33,9 @@
   "lib/src/features/player/presentation/queue_sheet.dart": {
     "radius": 1
   },
+  "lib/src/features/settings/presentation/appearance_preview_stages.dart": {
+    "colorLiteral": 1
+  },
   "lib/src/features/settings/presentation/appearance_settings_screen.dart": {
     "colorLiteral": 1,
     "paletteColor": 8

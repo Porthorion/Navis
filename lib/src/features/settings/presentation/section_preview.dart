@@ -118,6 +118,24 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
                   children: sections[i].children,
                 ),
               ),
+            // Room for the last heading to reach the frame's bottom edge, so
+            // the last stage can be shown on a tall-enough-to-band phone.
+            if (banded)
+              SliverLayoutBuilder(
+                builder: (context, c) {
+                  final box = _keys.last.currentContext?.findRenderObject();
+                  final last = box is RenderBox && box.hasSize
+                      ? box.size.height
+                      : 0.0;
+                  final room =
+                      c.viewportMainAxisExtent -
+                      kSectionPreviewBandHeight -
+                      last;
+                  return SliverToBoxAdapter(
+                    child: SizedBox(height: room < 0 ? 0 : room),
+                  );
+                },
+              ),
           ],
         );
       },
@@ -164,33 +182,32 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     final p = at.progress;
     const h = kSectionPreviewBandHeight;
     Widget cell(PreviewSection s) => _BandCell(label: s.label, stage: s.stage);
-    if (next == null || p == 0) {
-      return cell(current);
-    }
-    if (at.labelOnly) {
-      return _BandCell(
-        label: current.label,
-        nextLabel: next.label,
-        labelMix: p,
-        stage: current.stage,
-      );
-    }
+    // One Stack at every position keeps the current stage mounted.
+    final slide = next != null && p > 0 && !at.labelOnly;
     return Stack(
       children: <Widget>[
         Positioned(
           left: 0,
           right: 0,
-          top: -p * h,
+          top: slide ? -p * h : 0,
           height: h,
-          child: cell(current),
+          child: next != null && p > 0 && at.labelOnly
+              ? _BandCell(
+                  label: current.label,
+                  nextLabel: next.label,
+                  labelMix: p,
+                  stage: current.stage,
+                )
+              : cell(current),
         ),
-        Positioned(
-          left: 0,
-          right: 0,
-          top: (1 - p) * h,
-          height: h,
-          child: cell(next),
-        ),
+        if (slide)
+          Positioned(
+            left: 0,
+            right: 0,
+            top: (1 - p) * h,
+            height: h,
+            child: cell(next),
+          ),
       ],
     );
   }
@@ -238,7 +255,6 @@ class _BandCell extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final style = theme.textTheme.labelMedium?.copyWith(
-      fontSize: 12,
       fontWeight: FontWeight.w600,
       color: theme.colorScheme.onSurfaceVariant,
     );
@@ -273,7 +289,9 @@ class _BandCell extends StatelessWidget {
               ),
             const SizedBox(height: NavisSpace.xs),
             Expanded(
-              child: AbsorbPointer(child: ExcludeSemantics(child: stage)),
+              child: ExcludeFocus(
+                child: AbsorbPointer(child: ExcludeSemantics(child: stage)),
+              ),
             ),
           ],
         ),
