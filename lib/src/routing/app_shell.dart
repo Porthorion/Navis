@@ -369,10 +369,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     );
     if (action == null) return false;
 
-    // Escape clears a filled text field (the settings search) first; on an
-    // empty one it still reaches the shell.
+    // A filled field that clears itself on Escape (the settings search) keeps
+    // the key; every other field still lets Escape reach the shell.
     if (action == DesktopCommandAction.toggleNowPlaying &&
-        desktopFocusedTextInputHasText()) {
+        desktopFocusedTextInputClearsOnEscape()) {
       return false;
     }
 

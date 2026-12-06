@@ -6714,6 +6714,84 @@ void main() {
     expect(container.read(queueOverlayVisibleProvider), isFalse);
   });
 
+  testWidgets(
+    'escape closes the queue even with text in the search tab field',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1280, 1000);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: _authenticatedShellOverrides(desktopRuntime: true),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      container.read(appRouterProvider).go(AppRoutes.search);
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).showQueueOnly();
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+      final field = find.descendant(
+        of: find.byType(SearchScreen),
+        matching: find.byType(TextField),
+      );
+      await tester.enterText(field, 'loud');
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      // Dispose the tree so the search results' timers end with the test.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 1));
+    },
+  );
+
+  testWidgets('escape in a filled settings search clears it on a tablet', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1000, 1300);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    container.read(appRouterProvider).go(AppRoutes.settings);
+    await tester.pumpAndSettle();
+    container.read(playerOverlayStackProvider.notifier).showQueueOnly();
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+    final field = find.descendant(
+      of: find.byType(SettingsScreen),
+      matching: find.byType(TextField),
+    );
+    String query() => tester.widget<TextField>(field).controller!.text;
+    await tester.enterText(field, 'loud');
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(query(), isEmpty);
+    expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+  });
+
   testWidgets('Ctrl+Shift+R asks before forcing a full library resync', (
     tester,
   ) async {

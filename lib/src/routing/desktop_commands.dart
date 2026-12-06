@@ -511,10 +511,23 @@ EditableTextState? _focusedEditableText() {
 
 bool desktopCommandBlockedByTextInput() => _focusedEditableText() != null;
 
-/// Whether the focused text field has text, so Escape clears it before the
-/// shell uses the key to dismiss surfaces.
-bool desktopFocusedTextInputHasText() =>
-    _focusedEditableText()?.textEditingValue.text.isNotEmpty ?? false;
+/// Marks a text field that clears itself on Escape. While such a field has
+/// text, the shell leaves Escape to it instead of dismissing a surface.
+class EscapeClearsText extends InheritedWidget {
+  const EscapeClearsText({required super.child, super.key});
+
+  @override
+  bool updateShouldNotify(EscapeClearsText oldWidget) => false;
+}
+
+/// Whether the focused text field has text and sits under [EscapeClearsText].
+bool desktopFocusedTextInputClearsOnEscape() {
+  final editable = _focusedEditableText();
+  return editable != null &&
+      editable.textEditingValue.text.isNotEmpty &&
+      editable.context.getInheritedWidgetOfExactType<EscapeClearsText>() !=
+          null;
+}
 
 bool _isBindingMatchForEvent(
   KeyDownEvent event,

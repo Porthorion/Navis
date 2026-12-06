@@ -25,31 +25,36 @@ void main() {
     expect(desktopCommandBlockedByTextInput(), isTrue);
   });
 
-  testWidgets('filled text input is detected only while it has text', (
-    tester,
-  ) async {
-    final focusNode = FocusNode();
-    final controller = TextEditingController();
-    addTearDown(focusNode.dispose);
-    addTearDown(controller.dispose);
+  for (final marked in <bool>[false, true]) {
+    testWidgets(
+      'filled text input ${marked ? 'claims' : 'does not claim'} Escape '
+      '${marked ? 'under' : 'without'} EscapeClearsText',
+      (tester) async {
+        final focusNode = FocusNode();
+        final controller = TextEditingController();
+        addTearDown(focusNode.dispose);
+        addTearDown(controller.dispose);
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: TextField(focusNode: focusNode, controller: controller),
-        ),
-      ),
+        final field = TextField(focusNode: focusNode, controller: controller);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: marked ? EscapeClearsText(child: field) : field,
+            ),
+          ),
+        );
+        expect(desktopFocusedTextInputClearsOnEscape(), isFalse);
+
+        focusNode.requestFocus();
+        await tester.pump();
+        expect(desktopFocusedTextInputClearsOnEscape(), isFalse);
+
+        controller.text = 'query';
+        await tester.pump();
+        expect(desktopFocusedTextInputClearsOnEscape(), marked);
+      },
     );
-    expect(desktopFocusedTextInputHasText(), isFalse);
-
-    focusNode.requestFocus();
-    await tester.pump();
-    expect(desktopFocusedTextInputHasText(), isFalse);
-
-    controller.text = 'query';
-    await tester.pump();
-    expect(desktopFocusedTextInputHasText(), isTrue);
-  });
+  }
 
   testWidgets('desktop command guard allows non-text focused widgets', (
     tester,

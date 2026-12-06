@@ -15,6 +15,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_commands.dart' show EscapeClearsText;
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/motion_policy.dart';
@@ -234,26 +235,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     // The search field and the results that replace the group list.
     final field = Focus(
       onKeyEvent: (node, event) {
-        if (!desktopShell || !searching || event is! KeyDownEvent) {
+        if (!searching || event is! KeyDownEvent) {
           return KeyEventResult.ignored;
         }
+        // Escape clears on every layout; the shell's Escape policy also covers
+        // tablets. Enter opening the first result stays desktop-only.
         if (event.logicalKey == LogicalKeyboardKey.escape) {
           _clearSearch();
           return KeyEventResult.handled;
         }
-        if (event.logicalKey == LogicalKeyboardKey.enter && hits.isNotEmpty) {
+        if (desktopShell &&
+            event.logicalKey == LogicalKeyboardKey.enter &&
+            hits.isNotEmpty) {
           open(hits.first);
           return KeyEventResult.handled;
         }
         return KeyEventResult.ignored;
       },
-      child: ListFilterField(
-        fieldKey: _fieldKey,
-        controller: _searchController,
-        hint: l10n.settingsSearchHint,
-        onChanged: (_) => setState(() {}),
-        onClear: _clearSearch,
-        alignWithContent: false,
+      child: EscapeClearsText(
+        child: ListFilterField(
+          fieldKey: _fieldKey,
+          controller: _searchController,
+          hint: l10n.settingsSearchHint,
+          onChanged: (_) => setState(() {}),
+          onClear: _clearSearch,
+          alignWithContent: false,
+        ),
       ),
     );
     final results = _SettingsSearchResults(
