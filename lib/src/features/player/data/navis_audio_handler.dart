@@ -3965,26 +3965,6 @@ class NavisAudioHandler extends BaseAudioHandler
           throw ArgumentError('Radio streams require a hosted HTTP(S) URL.');
         }
 
-        // A remote deck cannot play a station: the output comes back to this
-        // device first (the cast controller then stops the renderer). The
-        // queue is replaced by the station below.
-        if (_remoteDeck) {
-          try {
-            await _switchOutput(null, token, play: false);
-          } on OperationCancelledException {
-            rethrow;
-          } on Object catch (error) {
-            // Loading the station onto the remote deck would fail there:
-            // the start is abandoned and the cast goes on.
-            AppLogger.warning(
-              'Radio start could not leave the remote deck: $error',
-            );
-            rethrow;
-          }
-          _checkQueueWorkCurrent(token, generation);
-          _supersedeTransportIntent(shouldPlay: true);
-        }
-
         // If a stream is already active, stop the current player cleanly
         // before loading the new source.
         if (_radioStation != null) {
@@ -4026,13 +4006,7 @@ class NavisAudioHandler extends BaseAudioHandler
             generation: generation,
             operation: 'radio source apply',
             action: () => _player.setAudioSource(
-              AudioSource.uri(
-                streamUri,
-                tag: radioMediaItem,
-                options: const ProgressiveAudioSourceOptions(
-                  androidUseDefaultLoadErrorHandling: true,
-                ),
-              ),
+              _radioAudioSource(streamUri, radioMediaItem),
             ),
             timeout: _playerLoadTimeout,
           );
@@ -4142,6 +4116,17 @@ class NavisAudioHandler extends BaseAudioHandler
 
     return stopPhase;
   }
+
+  /// The source a deck plays for a station: the same on the local and the
+  /// remote deck (the cast presenter reads its URI and tag).
+  AudioSource _radioAudioSource(Uri streamUri, MediaItem item) =>
+      AudioSource.uri(
+        streamUri,
+        tag: item,
+        options: const ProgressiveAudioSourceOptions(
+          androidUseDefaultLoadErrorHandling: true,
+        ),
+      );
 
   MediaItem _mediaItemForRadioStation(RadioStationMetadata station) =>
       MediaItem(

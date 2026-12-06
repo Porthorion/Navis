@@ -25,10 +25,16 @@ class RemoteNavisPlayer implements NavisPlayer {
     this._transport,
     this._map, {
     CastCapabilities capabilities = const CastCapabilities(seek: true),
+    Stream<String>? icyTitles,
     this._callTimeout = const Duration(seconds: 3),
     @visibleForTesting this._now = DateTime.now,
   }) : _device = capabilities {
     _subscription = _transport.events.listen(_onTransportEvent);
+    _icySub = icyTitles?.listen((title) {
+      if (_detached || _closed) return;
+      _icy = IcyMetadata(info: IcyInfo(title: title, url: null), headers: null);
+      _icyOut.add(_icy);
+    });
   }
 
   final RemoteTransport _transport;
@@ -37,6 +43,12 @@ class RemoteNavisPlayer implements NavisPlayer {
   final Duration _callTimeout;
   final DateTime Function() _now;
   StreamSubscription<RemoteTransportEvent>? _subscription;
+
+  /// Station titles the relay stripped from the stream (a live entry only);
+  /// the last one is kept until another station is loaded.
+  StreamSubscription<String>? _icySub;
+  final _icyOut = StreamController<IcyMetadata?>.broadcast();
+  IcyMetadata? _icy;
 
   List<AudioSource> _sources = [];
   int? _index;
@@ -159,7 +171,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   double get pitch => 1;
 
   @override
-  IcyMetadata? get icyMetadata => null;
+  IcyMetadata? get icyMetadata => _icy;
 
   // -- Streams -------------------------------------------------------------
 
@@ -184,7 +196,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   Stream<bool> get shuffleModeEnabledStream => _shuffles.stream;
 
   @override
-  Stream<IcyMetadata?> get icyMetadataStream => const Stream.empty();
+  Stream<IcyMetadata?> get icyMetadataStream => _icyOut.stream;
 
   @override
   Stream<Duration> createPositionStream({
@@ -404,7 +416,9 @@ class RemoteNavisPlayer implements NavisPlayer {
     _detached = true;
     _settleTimer?.cancel();
     unawaited(_subscription?.cancel());
+    unawaited(_icySub?.cancel());
     _subscription = null;
+    _icySub = null;
   }
 
   @override
@@ -418,6 +432,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       _discontinuities.close(),
       _loops.close(),
       _shuffles.close(),
+      _icyOut.close(),
     ]);
   }
 
@@ -515,6 +530,13 @@ class RemoteNavisPlayer implements NavisPlayer {
     bool ended = false,
   }) {
     final entry = index == null ? null : _entry(_sources[index]);
+    // A station's title would otherwise outlive it until the next ICY block
+    // (a new station's present() bumps the relay token, so a late title from
+    // the old registration is dropped upstream); clear it on the stream too.
+    if (_icy != null) {
+      _icy = null;
+      if (!_icyOut.isClosed) _icyOut.add(null);
+    }
     _index = index;
     _current = entry;
     _next = null;

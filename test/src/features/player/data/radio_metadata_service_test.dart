@@ -13,6 +13,10 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/radio_metadata_service.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+
+import 'fake_remote_transport.dart';
 
 class _MockHandler extends Mock implements NavisPlaybackHandler;
 
@@ -180,6 +184,68 @@ void main() {
         ),
       ).called(2);
       service.dispose();
+    });
+  });
+
+  group('relay ICY from a RemoteNavisPlayer', () {
+    RemoteNavisPlayer remote(StreamController<String> titles) {
+      final deck = RemoteNavisPlayer(
+        FakeRemoteTransport(),
+        (_) => RemoteMedia(
+          url: Uri.parse('http://x/y'),
+          mime: 'audio/mpeg',
+          duration: null,
+          ranged: false,
+          live: true,
+        ),
+        icyTitles: titles.stream,
+      );
+      when(() => player.icyMetadataStream)
+          .thenAnswer((_) => deck.icyMetadataStream);
+      when(() => player.icyMetadata).thenAnswer((_) => deck.icyMetadata);
+      return deck;
+    }
+
+    test('ICY from a RemoteNavisPlayer title stream reaches now-playing', () {
+      fakeAsync((async) {
+        final titles = StreamController<String>.broadcast();
+        remote(titles);
+        final service = build();
+        service.startListening(stationId: 'icy-station');
+        settle(async);
+        titles.add('Stream Artist - Stream Song');
+        settle(async);
+        verify(
+          () => handler.updateRadioMetadata(
+            title: 'Stream Song',
+            artist: 'Stream Artist',
+            replaceMetadata: true,
+          ),
+        ).called(1);
+        service.dispose();
+        unawaited(titles.close());
+      });
+    });
+
+    test('AzuraCast polling wins over relay ICY while active', () {
+      fakeAsync((async) {
+        final titles = StreamController<String>.broadcast();
+        remote(titles);
+        final service = build();
+        listen(service);
+        settle(async);
+        titles.add('Stream Artist - Stream Song');
+        settle(async);
+        verifyNever(
+          () => handler.updateRadioMetadata(
+            title: 'Stream Song',
+            artist: 'Stream Artist',
+            replaceMetadata: true,
+          ),
+        );
+        service.dispose();
+        unawaited(titles.close());
+      });
     });
   });
 

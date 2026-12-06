@@ -1,5 +1,6 @@
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:upnp_client/didl.dart' show MusicTrack;
+import 'package:xml/xml.dart';
 
 /// `DLNA.ORG_FLAGS` for streamed audio: streaming transfer mode, background
 /// transfer, connection stalling and DLNA v1.5 (the value minidlna and most
@@ -21,14 +22,17 @@ String _clean(String? s) => s?.replaceAll(_invalidXml, '') ?? '';
 /// for a [ranged] source (`00` otherwise) and the pinned flags; with
 /// [plainProtocolInfo] (the `plain_protocol_info` flag) it is
 /// `http-get:*:<mime>:*`. Non-ASCII is written as numeric character
-/// references so renderers with a Latin-1 default cannot mangle it.
+/// references so renderers with a Latin-1 default cannot mangle it. A null
+/// [duration] is a live station: `audioBroadcast`, no `duration`, and the
+/// caller passes `ranged: false` (`OP=00`; the pinned flags carry no byte or
+/// time seek).
 String buildTrackDidl({
   required String id,
   required String uri,
   required String title,
   required String? artist,
   required String album,
-  required Duration duration,
+  required Duration? duration,
   required String? artUri,
   required FormatMatch format,
   required bool ranged,
@@ -38,20 +42,28 @@ String buildTrackDidl({
       ? '*'
       : [
           if (format.dlnaProfile != null) 'DLNA.ORG_PN=${format.dlnaProfile}',
-          'DLNA.ORG_OP=${ranged ? '01' : '00'}',
+          'DLNA.ORG_OP=${ranged && duration != null ? '01' : '00'}',
           'DLNA.ORG_FLAGS=$dlnaAudioFlags',
         ].join(';');
   String? optional(String? s) => _clean(s).isEmpty ? null : _clean(s);
-  final xml = MusicTrack(
+  var xml = MusicTrack(
     id: _clean(id),
     uri: _clean(uri),
     title: _clean(title),
     artist: optional(artist),
     album: _clean(album),
-    duration: duration,
+    duration: duration ?? Duration.zero,
     artUri: optional(artUri),
     protocolInfo: 'http-get:*:${format.mime}:$info',
   ).toXml();
+  if (duration == null) {
+    // MusicTrack always writes both: edit the parsed tree, not the text.
+    final doc = XmlDocument.parse(xml);
+    doc.findAllElements('res').single.removeAttribute('duration');
+    doc.findAllElements('upnp:class').single.innerText =
+        'object.item.audioItem.audioBroadcast';
+    xml = doc.toXmlString();
+  }
   final out = StringBuffer();
   for (final r
       in xml

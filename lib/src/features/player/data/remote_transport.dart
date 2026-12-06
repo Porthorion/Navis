@@ -9,6 +9,7 @@ class RemoteMedia {
     required this.mime,
     this.duration,
     this.ranged = true,
+    this.live = false,
   });
 
   final Uri url;
@@ -18,6 +19,11 @@ class RemoteMedia {
   /// Whether the renderer can seek in [url] (HTTP range or a known length).
   /// A transcoded stream is not ranged, so seeking it is refused.
   final bool ranged;
+
+  /// A radio station: no end, no duration, no position. The transport never
+  /// treats a STOPPED as the end of the track or a constant position as a
+  /// stall.
+  final bool live;
 }
 
 /// Maps a queue source to what the renderer is given: a proxy URL (B6b) or a

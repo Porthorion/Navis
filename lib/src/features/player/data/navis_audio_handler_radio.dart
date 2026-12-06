@@ -158,13 +158,7 @@ extension _NavisRadio on NavisAudioHandler {
           generation: generation,
           operation: 'radio recovery source',
           action: () => _player.setAudioSource(
-            AudioSource.uri(
-              Uri.parse(station.streamUrl),
-              tag: item,
-              options: const ProgressiveAudioSourceOptions(
-                androidUseDefaultLoadErrorHandling: true,
-              ),
-            ),
+            _radioAudioSource(Uri.parse(station.streamUrl), item),
           ),
           timeout: _playerLoadTimeout,
         );

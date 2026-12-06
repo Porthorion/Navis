@@ -45,10 +45,12 @@ void main() {
       volume: true,
     ),
     Duration callTimeout = const Duration(seconds: 3),
+    Stream<String>? icyTitles,
   }) {
     final player = RemoteNavisPlayer(
       transport,
       map,
+      icyTitles: icyTitles,
       capabilities: capabilities,
       callTimeout: callTimeout,
       now: () => clock,
@@ -907,6 +909,42 @@ void main() {
       await Future<void>.delayed(_tick);
       expect(player.currentIndex, 0, reason: 'a detached deck ignores events');
     });
+  });
+
+  group('icy titles', () {
+    test('a relay title reaches icyMetadata and icyMetadataStream', () async {
+      final titles = StreamController<String>.broadcast();
+      addTearDown(titles.close);
+      final player = build(icyTitles: titles.stream);
+      final seen = <String?>[];
+      player.icyMetadataStream.listen((m) => seen.add(m?.info?.title));
+      titles.add('Song A');
+      await Future<void>.delayed(_tick);
+      expect(seen, ['Song A']);
+      expect(player.icyMetadata?.info?.title, 'Song A');
+    });
+
+    test(
+      'second station on the same remote deck starts with no title',
+      () async {
+        final titles = StreamController<String>.broadcast();
+        addTearDown(titles.close);
+        final player = build(icyTitles: titles.stream);
+        await player.setAudioSources([
+          AudioSource.uri(Uri.parse('https://x/a?id=a')),
+          AudioSource.uri(Uri.parse('https://x/b?id=b')),
+        ]);
+        final seen = <String?>[];
+        player.icyMetadataStream.listen((m) => seen.add(m?.info?.title));
+        titles.add('Song A');
+        await Future<void>.delayed(_tick);
+        expect(player.icyMetadata, isNotNull);
+        await player.seek(Duration.zero, index: 1);
+        await Future<void>.delayed(_tick);
+        expect(player.icyMetadata, isNull);
+        expect(seen, ['Song A', null], reason: 'stream clears too');
+      },
+    );
   });
 }
 

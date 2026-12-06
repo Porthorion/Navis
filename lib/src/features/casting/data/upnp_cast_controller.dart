@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
@@ -92,13 +93,8 @@ class UpnpSourceBridge {
     required this.mp3Url,
     this.directUrl,
     this.directArt,
-  }) : _present = session == null
-           ? null
-           : proxyPresenter(
-               session,
-               sink: sink,
-               plainProtocolInfo: plainProtocolInfo,
-             );
+    this.onIcyTitle,
+  }) : _lan = session;
 
   final List<ProtocolInfo> sink;
   final bool alwaysTranscodeMp3;
@@ -112,12 +108,30 @@ class UpnpSourceBridge {
 
   /// Direct mode: the signed cover URL for the DIDL, null without art.
   final Uri? Function(MediaItem item)? directArt;
-  final UpnpPresenter? _present;
+
+  /// Station titles from the relay (latest live registration only).
+  final void Function(String title)? onIcyTitle;
+  final CastMediaSession? _lan;
+  late final UpnpPresenter? _present = _lan == null
+      ? null
+      : proxyPresenter(
+          _lan,
+          sink: sink,
+          plainProtocolInfo: plainProtocolInfo,
+          onIcyTitle: (entry, title) {
+            // Only the latest live registration speaks: a replaced station's
+            // late title must not reach the next one.
+            if (entry.token == _latestLive) onIcyTitle?.call(title);
+          },
+        );
+  int? _latestLive;
   final _transcoded = Set<AudioSource>.identity();
 
   /// The [RemoteSourceMapper]. Throws for what the proxy cannot serve.
   RemoteMedia map(AudioSource source) {
     final base = proxyRemoteSourceMapper(source);
+    // A station is never MP3-swapped.
+    if (base.live) return base;
     final transcode =
         (alwaysTranscodeMp3 && base.mime != _mp3) ||
         matchFormat(sink, base.mime).transcode;
@@ -128,6 +142,7 @@ class UpnpSourceBridge {
       mime: _mp3,
       duration: base.duration,
       ranged: false,
+      live: base.live,
     );
   }
 
@@ -135,6 +150,13 @@ class UpnpSourceBridge {
   Future<UpnpPresentation> present(RemoteEntry entry) {
     final source = entry.source;
     final direct = directUrl;
+    if (entry.media.live) {
+      if (direct != null) {
+        return Future.error(const StationNotCastable('direct mode'));
+      }
+      _latestLive = entry.token;
+      return _present!(entry);
+    }
     if (direct != null) {
       return Future.sync(() => _presentDirect(entry, direct));
     }
@@ -158,6 +180,7 @@ class UpnpSourceBridge {
           mime: _mp3,
           duration: entry.media.duration,
           ranged: false,
+          live: entry.media.live,
         ),
       ),
     );
@@ -223,6 +246,7 @@ class UpnpCastController implements CastController {
     required this._mp3Url,
     required this._reacquireLocks,
     this._radioMode,
+    this._radioNow,
     this._direct,
     this._onActive,
     this._isIOS = false,
@@ -240,6 +264,10 @@ class UpnpCastController implements CastController {
   final Uri? Function(MediaItem item) _mp3Url;
   final void Function() _reacquireLocks;
   final Stream<bool> Function()? _radioMode;
+
+  /// Whether a station is the current source right now (the stream above
+  /// does not replay).
+  final bool Function()? _radioNow;
   final CastDirectAccess? _direct;
   final void Function()? _onActive;
   final bool _isIOS;
@@ -261,6 +289,11 @@ class UpnpCastController implements CastController {
   RemoteTransport? _transport;
   StreamSubscription<RemoteTransportEvent>? _eventSub;
   StreamSubscription<bool>? _radioSub;
+  // Station titles of this session's relay; closed with it so a late title
+  // never reaches the next one.
+  StreamController<String>? _icy;
+  var _deviceSeek = true;
+  var _station = false;
   Timer? _relockTimer;
   CastMediaSession? _hostSession;
   var _switchAttempted = false;
@@ -459,6 +492,12 @@ class UpnpCastController implements CastController {
         }
       }
       final isDirect = mode != CastStreamMode.proxy;
+      // Direct mode has no relay: a playing station stays local and the
+      // cast is not started (nothing was switched yet).
+      if (isDirect && (_radioNow?.call() ?? false)) {
+        throw const StationNotCastable('direct mode');
+      }
+      final icy = _icy = StreamController<String>.broadcast();
       CastMediaSession? hostSession;
       if (!isDirect) {
         final address = InternetAddress.tryParse(location.host);
@@ -498,6 +537,9 @@ class UpnpCastController implements CastController {
         directArt: isDirect
             ? (item) => direct!.coverArtUrl(item, apiKey: apiKey)
             : null,
+        onIcyTitle: (title) {
+          if (!icy.isClosed) icy.add(title);
+        },
       );
       final transport = _transportFactory(
         client: client,
@@ -534,6 +576,7 @@ class UpnpCastController implements CastController {
           transport,
           bridge.map,
           capabilities: capabilities,
+          icyTitles: icy.stream,
         ),
       );
       if (overtaken()) return;
@@ -563,11 +606,30 @@ class UpnpCastController implements CastController {
       if (_lostWhileConnecting) {
         throw StateError('The renderer was lost while connecting');
       }
+      _deviceSeek = seek;
+      // The subscription's first value is async: the first casting emit
+      // must already know a station is playing (no one-tick seek:true).
+      _station = _radioNow?.call() ?? false;
       _radioSub = _radioMode?.call().listen((isRadio) {
-        if (isRadio && _session.status == CastStatus.casting) {
-          // The station plays locally; nothing to pause.
-          unawaited(_handBack(notify: false));
-        }
+        _station = isRadio;
+        final s = _session;
+        if (s.status != CastStatus.casting) return;
+        // A station has no position: seek is off while it plays.
+        _emit(
+          CastSessionState(
+            status: s.status,
+            device: s.device,
+            capabilities: CastCapabilities(
+              seek: _deviceSeek && !isRadio,
+              gapless: s.capabilities.gapless,
+              volume: s.capabilities.volume,
+            ),
+            volume: s.volume,
+            volumeStep: s.volumeStep,
+            streamMode: s.streamMode,
+            queueOnReceiver: s.queueOnReceiver,
+          ),
+        );
       });
       // Direct mode has no host session and never touches the Wi-Fi lock.
       if (hostSession != null) {
@@ -578,7 +640,7 @@ class UpnpCastController implements CastController {
           status: CastStatus.casting,
           device: device,
           capabilities: CastCapabilities(
-            seek: seek,
+            seek: seek && !_station,
             gapless: capabilities.gapless,
             volume: hasVolume,
           ),
@@ -787,6 +849,10 @@ class UpnpCastController implements CastController {
     unawaited(_eventSub?.cancel());
     unawaited(_radioSub?.cancel());
     _relockTimer?.cancel();
+    unawaited(_icy?.close());
+    _icy = null;
+    _station = false;
+    _deviceSeek = true;
     _eventSub = _radioSub = null;
     _relockTimer = null;
     _transport = null;

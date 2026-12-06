@@ -234,17 +234,28 @@ class Rig {
 
   String u(int token) => presented[token]!.last;
 
-  RemoteEntry entry(int token, {int seconds = 180, bool ranged = true}) =>
-      RemoteEntry(
-        token: token,
-        source: AudioSource.uri(Uri.parse('http://origin/$token.mp3')),
-        media: RemoteMedia(
-          url: Uri.parse('placeholder:$token'),
-          mime: 'audio/mpeg',
-          duration: Duration(seconds: seconds),
-          ranged: ranged,
-        ),
-      );
+  RemoteEntry entry(
+    int token, {
+    int seconds = 180,
+    bool ranged = true,
+    bool live = false,
+  }) => RemoteEntry(
+    token: token,
+    source: AudioSource.uri(Uri.parse('http://origin/$token.mp3')),
+    media: RemoteMedia(
+      url: Uri.parse('placeholder:$token'),
+      mime: 'audio/mpeg',
+      duration: live ? null : Duration(seconds: seconds),
+      ranged: ranged && !live,
+      live: live,
+    ),
+  );
+
+  /// Loads a station (live entry, nothing queued).
+  void loadLive(int token, {bool play = true}) {
+    unawaited(t.load(entry(token, live: true), null, play: play));
+    pump();
+  }
 
   void pump([Duration d = const Duration(milliseconds: 1)]) => async.elapse(d);
 
@@ -1094,7 +1105,7 @@ void main() {
       );
     });
 
-    test('mapper: mime and ranged from the source, radio refused', () {
+    test('mapper: mime and ranged from the source, radio maps live', () {
       final flac = proxyRemoteSourceMapper(
         AudioSource.uri(
           Uri.file('/m/a.flac'),
@@ -1113,15 +1124,200 @@ void main() {
       );
       expect(transcoded.mime, 'audio/mpeg');
       expect(transcoded.ranged, isFalse);
-      expect(
-        () => proxyRemoteSourceMapper(
-          AudioSource.uri(
-            Uri.parse('https://radio/live'),
-            tag: const MediaItem(id: 'radio:7', title: 'r'),
-          ),
+      final station = proxyRemoteSourceMapper(
+        AudioSource.uri(
+          Uri.parse('https://radio/live'),
+          tag: const MediaItem(id: 'radio:7', title: 'r'),
         ),
-        throwsA(isA<UnsupportedError>()),
       );
+      expect(
+        (station.live, station.ranged, station.duration),
+        (true, false, null),
+      );
+    });
+  });
+
+  group('live entries', () {
+    /// The renderer drops the stream: STOPPED, our URI still current.
+    void drop(Rig rig) {
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+    }
+
+    rigTest('live STOPPED: reloads (Stop, SetURI same URL, Play); STOPPED '
+        'again soon after is a takeover, never RemoteEnded', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      final url = rig.u(1);
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.count('stop'), 1);
+      expect(rig.count('setUri'), 2);
+      expect(rig.r.calls.where((c) => c == 'setUri:$url'), hasLength(2));
+      expect(rig.count('play'), 2);
+      expect(rig.presented[1], hasLength(1), reason: 'never re-registered');
+      expect(rig.ev<RemoteEnded>(), isEmpty);
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      expect(rig.count('setUri'), 2);
+      expect(rig.ev<RemoteEnded>(), isEmpty);
+    });
+
+    rigTest('live: a reload that never reaches PLAYING -> RemoteFailed, at '
+        'most the recovery budget', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
+      drop(rig);
+      rig.seconds(60);
+      expect(rig.count('stop'), lessThanOrEqualTo(2));
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteEnded>(), isEmpty);
+    });
+
+    rigTest('live: PLAYING with RelTime 0:00:00 for 60 s -> no recovery', (
+      rig,
+    ) {
+      rig.r.stalled = true; // position stays 0:00:00
+      rig.loadLive(1);
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: PLAYING with NOT_IMPLEMENTED RelTime -> no recovery', (rig) {
+      rig.r.nullPosition = true;
+      rig.loadLive(1);
+      rig.seconds(60);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: not PLAYING 15 s after play still recovers', (rig) {
+      rig.r.playResults.add(TransportState.stopped);
+      rig.loadLive(1);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(3);
+      expect(rig.count('stop'), 1);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: TRANSITIONING 15 s after play recovers', (rig) {
+      rig.r.playResults.add(TransportState.transitioning);
+      rig.loadLive(1);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(3);
+      expect(rig.count('stop'), 1);
+    });
+
+    rigTest('live reload budget forgiven after 30 s PLAYING without RelTime', (
+      rig,
+    ) {
+      rig.r.nullPosition = true;
+      rig.loadLive(1);
+      rig.seconds(5);
+      drop(rig);
+      rig.seconds(6); // reload 1, back to PLAYING
+      expect(rig.count('stop'), 1);
+      rig.seconds(40); // PLAYING 30 s+: recoveries forgiven
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.count('stop'), 2, reason: 'second drop reloads again');
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('load() unregisters a replaced live entry at once', (rig) {
+      rig.loadLive(1);
+      rig.loadLive(2);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
+    });
+
+    rigTest('live: a load queued before ReloadLive is not reloaded', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      drop(rig);
+      rig.r.gates['transportInfo'] = Completer<void>();
+      rig.seconds(2);
+      rig.loadLive(2);
+      rig.r.gates.remove('transportInfo')!.complete();
+      rig.seconds(8);
+      expect(rig.r.calls.where((c) => c == 'setUri:${rig.u(1)}'), hasLength(1));
+      expect(rig.count('setUri'), 2);
+    });
+
+    rigTest('live: pause sends Stop, later STOPPED gives no ReloadLive and no '
+        'Play', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      final plays = rig.count('play');
+      unawaited(rig.t.pause());
+      rig.pump();
+      expect(rig.count('stop'), 1);
+      expect(rig.count('pause'), 0);
+      rig.seconds(30);
+      expect(rig.count('play'), plays);
+      expect(rig.count('setUri'), 1);
+      expect(rig.events.whereType<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: play after pause reaches PLAYING with at most one SetURI', (
+      rig,
+    ) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      unawaited(rig.t.pause());
+      rig.pump();
+      unawaited(rig.t.play());
+      rig.seconds(5);
+      expect(rig.r.state, TransportState.playing);
+      expect(rig.count('setUri'), lessThanOrEqualTo(2));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('live: a slow first play (recovery) then a drop 10 s later '
+        'reloads, not a takeover', (rig) {
+      rig.r.playResults.add(TransportState.stopped);
+      rig.loadLive(1);
+      rig.seconds(17); // recovery #1 by the not-PLAYING rule, now PLAYING
+      expect(rig.count('stop'), 1);
+      rig.seconds(10);
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.count('setUri'), 3);
+    });
+
+    rigTest('live: pause/resume x3 re-sends SetURI directly, no recovery '
+        'budget spent', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      for (var i = 0; i < 3; i++) {
+        unawaited(rig.t.pause());
+        rig.pump();
+        unawaited(rig.t.play());
+        rig.seconds(3);
+        expect(rig.count('setUri'), 2 + i, reason: 'resume $i');
+      }
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.count('setUri'), 5, reason: 'a drop still reloads');
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    rigTest('_hold keeps media.live (the held copy still reloads, no '
+        'takeover)', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.count('setUri'), 2);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     });
   });
 

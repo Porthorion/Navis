@@ -6,6 +6,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/upnp/advance_reducer.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
@@ -147,6 +148,12 @@ class UpnpTransport implements RemoteTransport {
   var _failures = 0;
   var _recoveries = 0;
   var _lastRecoveryAt = Duration.zero;
+
+  /// When a ReloadLive recovery last succeeded (null: none since the load).
+  Duration? _liveReloadAt;
+
+  /// A station was stopped by pause(): play() restarts it from SetURI.
+  var _livePaused = false;
   Duration? _lastLiveAt;
   var _lastPos = Duration.zero;
   Duration? _lastDuration;
@@ -280,6 +287,7 @@ class UpnpTransport implements RemoteTransport {
           mime: entry.media.mime,
           duration: entry.media.duration,
           ranged: entry.media.ranged,
+          live: entry.media.live,
         ),
       ),
       presented.didl,
@@ -314,6 +322,15 @@ class UpnpTransport implements RemoteTransport {
       _cur = cur;
       _nxt = nxt;
       _prune();
+      // A live relay never ends on its own: a replaced one is cut now, not
+      // left to the replaced-next cap.
+      for (final h
+          in _held
+              .where((h) => h.entry.media.live && h != cur && h != nxt)
+              .toList()) {
+        _held.remove(h);
+        _unregister(h.url);
+      }
       final start = current.media.ranged ? position : Duration.zero;
       _reducer.load(cur.entry, nxt?.entry, position: start, play: play);
       _loads++;
@@ -323,6 +340,8 @@ class UpnpTransport implements RemoteTransport {
       _playingSeen = false;
       _nextDirty = nxt != null;
       _recoveries = 0;
+      _liveReloadAt = null;
+      _livePaused = false;
       _lastPos = start;
       _lastDuration = null;
       _confirmedRemaining = Duration.zero;
@@ -389,12 +408,29 @@ class UpnpTransport implements RemoteTransport {
       _active = true;
       _schedulePoll();
     }
+    if (_livePaused && _active) {
+      // pause() stopped the station: start it afresh, no recovery spent. A
+      // failed attempt leaves _playingDueSince for the not-PLAYING rule.
+      _livePaused = false;
+      // A user resume is a fresh start: a later drop reloads, never a takeover.
+      _liveReloadAt = null;
+      await _attempt();
+      return;
+    }
     await _quiet(_client.play());
   });
 
   @override
   Future<void> pause() => _serial(() {
     _playingDueSince = null;
+    // A paused station would resume at a stale point or drop: stop it, and
+    // play() starts it again.
+    if (_cur?.entry.media.live ?? false) {
+      _livePaused = true;
+      _reducer.stop();
+      _stopActivity();
+      return _quiet(_client.stop());
+    }
     return _quiet(_client.pause());
   });
 
@@ -501,8 +537,21 @@ class UpnpTransport implements RemoteTransport {
           _maybePushNext();
         case ReadMediaInfo():
           _bg(_readMediaInfo);
+        case ReloadLive():
+          _reloadLive();
       }
     }
+  }
+
+  /// A station's renderer went STOPPED on our URI: reload it through the
+  /// shared recovery budget. STOPPED again soon after a reload is the user's
+  /// Stop on the renderer, not another drop.
+  void _reloadLive() {
+    final at = _liveReloadAt;
+    if (at != null && _now() - at < _recoveryForgiven) {
+      return _onEvent(const RemoteExternalTakeover());
+    }
+    _startRecovery(reload: true);
   }
 
   void _onEvent(RemoteTransportEvent event) {
@@ -719,7 +768,15 @@ class UpnpTransport implements RemoteTransport {
       );
       if (!_active) return;
       if (state == TransportState.playing) _playingDueSince = null;
-      _watch(now, state, position.position);
+      final station = _cur?.entry.media.live ?? false;
+      // A station has no RelTime worth judging: many renderers report 0:00:00.
+      _watch(now, state, station ? null : position.position, station: station);
+      if (station &&
+          state == TransportState.playing &&
+          _recoveries > 0 &&
+          now - _lastRecoveryAt >= _recoveryForgiven) {
+        _recoveries = 0; // the null-position watch never forgives
+      }
       if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
         _playingSeen = true;
         _maybePushNext();
@@ -746,12 +803,23 @@ class UpnpTransport implements RemoteTransport {
   /// PLAYING/TRANSITIONING with no position change for 10 s (15 s until the
   /// position has moved once after a load or advance) is a stall, and so is a
   /// renderer that sits in any other state 15 s after we told it to play.
-  void _watch(Duration now, TransportState? state, Duration? reported) {
+  void _watch(
+    Duration now,
+    TransportState? state,
+    Duration? reported, {
+    bool station = false,
+  }) {
     final live =
         state == TransportState.playing ||
         state == TransportState.transitioning;
     final due = _playingDueSince;
-    if (state != null && !live && due != null && now - due >= _noPlayingAfter) {
+    // A station is never judged by position, so TRANSITIONING forever (a 502
+    // relay) is caught by the not-PLAYING rule too.
+    final waiting = !live || (station && state == TransportState.transitioning);
+    if (state != null &&
+        waiting &&
+        due != null &&
+        now - due >= _noPlayingAfter) {
       return _startRecovery();
     }
     // No RelTime while TRANSITIONING counts as not moving; while PLAYING it
@@ -779,13 +847,13 @@ class UpnpTransport implements RemoteTransport {
     _startRecovery();
   }
 
-  void _startRecovery() {
+  void _startRecovery({bool reload = false}) {
     if (_recovering) return;
     _recovering = true;
     final loads = _loads;
     _bg(() async {
       try {
-        await _recover(loads);
+        await _recover(loads, reload: reload);
       } finally {
         _recovering = false;
       }
@@ -794,7 +862,7 @@ class UpnpTransport implements RemoteTransport {
 
   /// Stop, SetURI, Play, wait for PLAYING, Seek back; the third stall in a
   /// row is [RemoteFailed].
-  Future<void> _recover(int queuedAt) async {
+  Future<void> _recover(int queuedAt, {bool reload = false}) async {
     // A load queued before this ran owns the renderer now.
     var loads = queuedAt;
     while (_active && loads == _loads) {
@@ -802,7 +870,10 @@ class UpnpTransport implements RemoteTransport {
       _recoveries++;
       watchdogRecoveries++;
       _lastRecoveryAt = _now();
-      if (await _attempt()) return;
+      if (await _attempt()) {
+        if (reload) _liveReloadAt = _now();
+        return;
+      }
       loads = _loads;
     }
   }
@@ -877,8 +948,8 @@ class UpnpTransport implements RemoteTransport {
 /// The proxy [RemoteSourceMapper]: what the renderer will be offered, without
 /// registering anything (the [proxyPresenter] does that when the transport
 /// loads the entry). The URL is a placeholder, never sent to a renderer.
-/// Throws [UnsupportedError] for what the proxy cannot serve (radio, an
-/// offset transcode, adaptive streams).
+/// A station maps to a live entry. Throws [UnsupportedError] for what the
+/// proxy cannot serve (an offset transcode, adaptive streams).
 // ponytail: a Subsonic `format` query on a remote URL means a transcode, so
 // not ranged; B7a's direct mapper may know better.
 RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
@@ -889,7 +960,19 @@ RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
   final item = tag is MediaItem ? tag : null;
   if (item?.extras?['isRadio'] == true ||
       (item?.id.startsWith('radio:') ?? false)) {
-    throw UnsupportedError('Radio cannot be cast');
+    // The presenter resolves and relays the real URL; HLS is refused there
+    // (a throw here would strand a start-while-casting on a silent deck).
+    return RemoteMedia(
+      url: Uri(
+        scheme: 'navis-source',
+        host: 'queue',
+        path: '/${identityHashCode(source)}',
+      ),
+      mime: 'audio/mpeg',
+      duration: null,
+      ranged: false,
+      live: true,
+    );
   }
   if (source.positionOffset > Duration.zero) {
     throw UnsupportedError('An offset stream cannot be cast');
@@ -929,6 +1012,7 @@ UpnpPresenter proxyPresenter(
   CastMediaSession session, {
   required List<ProtocolInfo> sink,
   bool plainProtocolInfo = false,
+  void Function(RemoteEntry entry, String title)? onIcyTitle,
 }) {
   final art = <String, Uri>{};
   return (entry) async {
@@ -938,6 +1022,36 @@ UpnpPresenter proxyPresenter(
     }
     final tag = source.tag;
     final item = tag is MediaItem ? tag : null;
+    if (entry.media.live) {
+      if (source is! UriAudioSource) {
+        throw const StationNotCastable('not a uri source');
+      }
+      final match = matchFormat(sink, entry.media.mime);
+      if (match.transcode) {
+        throw const StationNotCastable('renderer rejects the format');
+      }
+      final url = session.registerLiveUpstream(
+        await session.resolveStation(source.uri),
+        onIcyTitle: onIcyTitle == null
+            ? null
+            : (title) => onIcyTitle(entry, title),
+      );
+      return (
+        url: url,
+        didl: buildTrackDidl(
+          id: item?.id ?? '${entry.token}',
+          uri: url.toString(),
+          title: item?.title ?? '',
+          artist: item?.artist,
+          album: item?.album ?? '',
+          duration: null,
+          artUri: null,
+          format: match,
+          ranged: false,
+          plainProtocolInfo: plainProtocolInfo,
+        ),
+      );
+    }
     final url = switch (await session.registerQueueSource(source, tag: item)) {
       CastSourceRegistered(:final url) => url,
       CastSourceUnsupported(:final reason) => throw UnsupportedError(
