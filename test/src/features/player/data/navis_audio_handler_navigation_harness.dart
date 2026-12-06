@@ -2108,8 +2108,9 @@ createHandler(
                   ..claimedSources = player.claimedSources
                   ..loadGate = player.replacementLoadGate
                   ..gateNonEmptyLoadsOnly = true;
-                if (hungLoadSongs != null)
+                if (hungLoadSongs != null) {
                   rebuilt.hungLoadSongs = hungLoadSongs;
+                }
                 rebuilt.hungLoadBudget = player.hungLoadBudget;
                 rebuiltPlayers?.add(rebuilt);
                 players?.add(rebuilt);

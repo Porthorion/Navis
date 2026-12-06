@@ -257,6 +257,8 @@ extension _NavisCache on NavisAudioHandler {
   }
 
   void _syncSidecarRollingCache(MediaItem? item) {
+    // A remote deck plays the server stream: no file swap, no sidecar.
+    if (_remoteDeck) return _syncSidecarChain();
     if (item?.extras?['bridgeFormat'] == null) _sidecarDownloader.resume();
     if (!_isDesktopRuntime || _radioStation != null) {
       unawaited(_sidecarDownloader.cancel());
@@ -397,7 +399,17 @@ extension _NavisCache on NavisAudioHandler {
   /// position tick; the key makes each current-to-next pair start once.
   void _syncSidecarChain() {
     // A position tick during disposal must not restart a cancelled warm.
-    if (_disposeHandlerStarted || _remoteDeck) return;
+    if (_disposeHandlerStarted) return;
+    if (_remoteDeck) {
+      // A warm started before the output switch must not finish into a swap.
+      if (_isDesktopRuntime) {
+        _sidecarChainKey = null;
+        unawaited(_sidecarDownloader.cancel());
+      } else {
+        _cancelLockCacheWarm();
+      }
+      return;
+    }
     if (_radioStation != null) {
       _cancelLockCacheWarm();
       return;

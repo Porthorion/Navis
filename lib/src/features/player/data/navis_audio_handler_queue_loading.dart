@@ -2123,6 +2123,7 @@ extension _NavisQueueLoading on NavisAudioHandler {
     final song = item == null ? null : _sidecarSongsById[item.id];
     final uri = item == null ? null : _sidecarStreamUris[item.id];
     return !_isDesktopRuntime ||
+            _remoteDeck ||
             item == null ||
             _queueItems.indexWhere((entry) => identical(entry, item)) ==
                 _player.currentIndex ||
