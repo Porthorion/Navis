@@ -43,6 +43,9 @@ class CastWifiLockKeepAlive extends CastSessionKeepAlive {
         AppLogger.debug('Cast Wi-Fi lock $method failed: $error');
       } on MissingPluginException catch (error) {
         AppLogger.debug('Cast Wi-Fi lock $method unavailable: $error');
+      } on Object catch (error) {
+        // Never let one unexpected error break the _tail chain.
+        AppLogger.debug('Cast Wi-Fi lock $method failed unexpectedly: $error');
       }
     });
   }

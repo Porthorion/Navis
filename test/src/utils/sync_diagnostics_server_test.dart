@@ -4695,6 +4695,16 @@ void main() {
 
 final _signedIn = <Override>[
   integrationAccountScopeProvider.overrideWith((ref) => 'account'),
+  serverConfigStateProvider.overrideWithValue(
+    AsyncData(
+      ServerConfigModel(
+        url: 'https://example.test',
+        username: 'u',
+        password: 'p',
+        apiVersion: '1.16.1',
+      ),
+    ),
+  ),
 ];
 
 Future<_DiagnosticsFixture> _startFixture(

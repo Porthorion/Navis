@@ -64,6 +64,19 @@ void main() {
     }
   });
 
+  test('a non-Exception error does not break the call chain', () async {
+    reply = (_) => throw StateError('boom');
+    final keepAlive = CastWifiLockKeepAlive(isAndroid: true);
+    keepAlive.onSessionOpened();
+    await keepAlive.settled;
+    expect(keepAlive.wifiLockHeld, isFalse);
+    reply = (_) => true;
+    keepAlive.onSessionOpened();
+    await keepAlive.settled;
+    expect(calls, ['acquireCastWifiLock', 'acquireCastWifiLock']);
+    expect(keepAlive.wifiLockHeld, isTrue);
+  });
+
   test('a refused acquire is not reported as held', () async {
     reply = (_) => false;
     final keepAlive = CastWifiLockKeepAlive(isAndroid: true);

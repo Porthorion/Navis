@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
@@ -14,6 +16,22 @@ class _Account extends Notifier<String?> {
   String? build() => 'a';
   void set(String? value) => state = value;
 }
+
+final _config = ServerConfigModel(
+  url: 'https://example.test',
+  username: 'u',
+  password: 'p',
+  apiVersion: '1.16.1',
+);
+
+class _Config extends Notifier<AsyncValue<ServerConfigModel?>> {
+  @override
+  AsyncValue<ServerConfigModel?> build() => AsyncData(_config);
+  void set(AsyncValue<ServerConfigModel?> value) => state = value;
+}
+
+final _configProvider =
+    NotifierProvider<_Config, AsyncValue<ServerConfigModel?>>(_Config.new);
 
 /// A session whose close never completes.
 class _HungSession extends Fake implements CastMediaSession {
@@ -55,6 +73,9 @@ void main() {
         castSessionKeepAliveProvider.overrideWithValue(keepAlive),
         castRouteResolverProvider.overrideWithValue((_, _) async => routed),
         integrationAccountScopeProvider.overrideWith((ref) => 'account'),
+        serverConfigStateProvider.overrideWith(
+          (ref) => ref.watch(_configProvider),
+        ),
       ],
     );
     addTearDown(c.dispose);
@@ -101,6 +122,9 @@ void main() {
         connectivityProvider.overrideWith((ref) => network.stream),
         integrationAccountScopeProvider.overrideWith(
           (ref) => ref.watch(account),
+        ),
+        serverConfigStateProvider.overrideWith(
+          (ref) => ref.watch(_configProvider),
         ),
       ],
     );
@@ -251,12 +275,30 @@ void main() {
     expect(await open(host), isNotNull);
   });
 
-  test('the provider refuses open once the account scope is null', () async {
+  test('the provider refuses open once the server config is null', () async {
     final (:c, :account) = accountContainer();
     final host = c.read(castMediaServerProvider);
+    c.read(_configProvider.notifier).set(const AsyncData(null));
     c.read(account.notifier).set(null);
     c.read(integrationAccountScopeProvider);
     await expectLater(open(host), throwsA(isA<CastSignedOut>()));
+  });
+
+  test('the provider allows open while the signed-in config reloads', () async {
+    final (:c, :account) = accountContainer();
+    final host = c.read(castMediaServerProvider);
+    // A config reload: the scope is null, the config keeps its previous value.
+    c
+        .read(_configProvider.notifier)
+        .set(
+          // ignore: invalid_use_of_internal_member, the only way to build a reload state.
+          const AsyncLoading<ServerConfigModel?>().copyWithPrevious(
+            AsyncData(_config),
+          ),
+        );
+    c.read(account.notifier).set(null);
+    c.read(integrationAccountScopeProvider);
+    expect(await open(host), isNotNull);
   });
 
   test(

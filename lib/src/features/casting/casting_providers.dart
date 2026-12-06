@@ -101,7 +101,8 @@ final castMediaServerProvider = Provider<CastMediaServerHost>((ref) {
   final host = CastMediaServerHost(
     keepAlive: ref.watch(castSessionKeepAliveProvider),
     routeTo: ref.watch(castRouteResolverProvider),
-    isSignedIn: () => ref.read(integrationAccountScopeProvider) != null,
+    // `.value` keeps the previous config while it reloads, unlike the scope.
+    isSignedIn: () => ref.read(serverConfigStateProvider).value != null,
   );
   // Null is also a config reload (AsyncLoading/AsyncError while signed in), so
   // it is ignored: sign-out closes explicitly, a switch is a new non-null scope.
