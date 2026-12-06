@@ -3440,6 +3440,7 @@
   "castAddressInvalid": "Enter an address like 192.168.1.20.",
   "castAddressUnreachable": "No device answered at that address.",
   "castAddressNotRenderer": "That device can't play music from Navis.",
+  "castAddressNotLocal": "This device isn't on your local network.",
   "castDeviceAddedManually": "Added manually",
   "castKnownDevicesSectionTitle": "Cast Devices",
   "castForgetDeviceTooltip": "Forget {name}",

@@ -69,7 +69,6 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
   const new({
     required this.albumId,
     this.likedOnly = false,
-    this.openingHeroTag,
     this.nameHint,
     this.artistNameHint,
     super.key,
@@ -77,7 +76,6 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 
   final String albumId;
   final bool likedOnly;
-  final String? openingHeroTag;
 
   /// The caller's title and artist for the album, shown and searched for
   /// until the library holds the album.
@@ -472,16 +470,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         .asData
                         ?.value ??
                     details.userRating;
-                final coverArtHeroTag =
-                    widget.openingHeroTag?.trim().isNotEmpty == true
-                    ? widget.openingHeroTag!.trim()
-                    : buildCoverArtHeroTag(
-                        coverArtId: details.coverArt,
-                        // Keep desktop detail/viewer artwork distinct from the
-                        // Library card even when no opening Hero was supplied.
-                        context: desktopMode ? 'album_detail' : 'album',
-                        entityId: widget.albumId,
-                      );
+                // Only the viewer zoom flies from this cover; no tile shares
+                // the tag.
+                final coverArtHeroTag = buildCoverArtHeroTag(
+                  coverArtId: details.coverArt,
+                  context: 'album_detail',
+                  entityId: widget.albumId,
+                );
                 // ── Build render items with disc headers for multi-disc ──
                 final renderItems = _buildRenderItems(filteredSongs, songs);
                 final tracksSliver = renderItems.isEmpty
@@ -775,6 +770,15 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                   // Short and regular windows put the actions beside the title
                   // when the pane fits a one-row action bar and a readable text
                   // column; narrower panes stack them.
+                  Widget titleBlock() => _HeaderRise(
+                    order: 0,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: headerText,
+                    ),
+                  );
+                  final riseActionBar = _HeaderRise(order: 1, child: actionBar);
                   final headerDetails = LayoutBuilder(
                     builder: (context, constraints) {
                       if (desktopMode &&
@@ -783,17 +787,11 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         return Row(
                           crossAxisAlignment: CrossAxisAlignment.end,
                           children: <Widget>[
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisSize: MainAxisSize.min,
-                                children: headerText,
-                              ),
-                            ),
+                            Expanded(child: titleBlock()),
                             const SizedBox(width: 16),
                             ConstrainedBox(
                               constraints: const BoxConstraints(maxWidth: 640),
-                              child: actionBar,
+                              child: riseActionBar,
                             ),
                           ],
                         );
@@ -802,13 +800,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         mainAxisSize: MainAxisSize.min,
                         children: <Widget>[
-                          ...headerText,
+                          titleBlock(),
                           SizedBox(
                             height: shortHeader
                                 ? 8
                                 : (compactDesktop ? 16 : 20),
                           ),
-                          actionBar,
+                          riseActionBar,
                         ],
                       );
                     },
@@ -975,63 +973,66 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         'albumDetailCompactWideToolbar',
                       ),
                       color: colors.surface,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(4, 6, 8, 2),
-                        child: Wrap(
-                          spacing: 6,
-                          runSpacing: 6,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            EntityActionBar(
-                              compact: true,
-                              onPlay: filteredSongs.isEmpty
-                                  ? null
-                                  : () => _queueAlbum(
-                                      filteredSongs,
-                                      shuffle: false,
-                                    ),
-                              onShuffle: filteredSongs.isEmpty
-                                  ? null
-                                  : () => _queueAlbum(
-                                      filteredSongs,
-                                      shuffle: true,
-                                    ),
-                            ),
-                            _RatingButton(
-                              rating: albumRating,
-                              loading: _isUpdatingRating,
-                              onChanged: (next) =>
-                                  unawaited(_updateAlbumRating(next)),
-                            ),
-                            IconButton(
-                              tooltip: isStarred
-                                  ? l10n.actionLiked
-                                  : l10n.actionLike,
-                              icon: Icon(
-                                isStarred
-                                    ? Icons.favorite
-                                    : Icons.favorite_border,
+                      child: _HeaderRise(
+                        order: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 6, 8, 2),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: <Widget>[
+                              EntityActionBar(
+                                compact: true,
+                                onPlay: filteredSongs.isEmpty
+                                    ? null
+                                    : () => _queueAlbum(
+                                        filteredSongs,
+                                        shuffle: false,
+                                      ),
+                                onShuffle: filteredSongs.isEmpty
+                                    ? null
+                                    : () => _queueAlbum(
+                                        filteredSongs,
+                                        shuffle: true,
+                                      ),
                               ),
-                              color: isStarred ? colors.primary : null,
-                              onPressed: _isStarring
-                                  ? null
-                                  : () => _toggleStar(isStarred: isStarred),
-                            ),
-                            _albumFilterButton(outlined: false),
-                            IconButton(
-                              tooltip: MaterialLocalizations.of(context)
-                                  .showMenuTooltip,
-                              icon: const Icon(Icons.more_vert),
-                              onPressed: () => unawaited(
-                                _showMobileAlbumContextMenu(
-                                  details,
-                                  songs,
-                                  albumRating,
-                                  coverArtHeroTag,
+                              _RatingButton(
+                                rating: albumRating,
+                                loading: _isUpdatingRating,
+                                onChanged: (next) =>
+                                    unawaited(_updateAlbumRating(next)),
+                              ),
+                              IconButton(
+                                tooltip: isStarred
+                                    ? l10n.actionLiked
+                                    : l10n.actionLike,
+                                icon: Icon(
+                                  isStarred
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                ),
+                                color: isStarred ? colors.primary : null,
+                                onPressed: _isStarring
+                                    ? null
+                                    : () => _toggleStar(isStarred: isStarred),
+                              ),
+                              _albumFilterButton(outlined: false),
+                              IconButton(
+                                tooltip: MaterialLocalizations.of(context)
+                                    .showMenuTooltip,
+                                icon: const Icon(Icons.more_vert),
+                                onPressed: () => unawaited(
+                                  _showMobileAlbumContextMenu(
+                                    details,
+                                    songs,
+                                    albumRating,
+                                    coverArtHeroTag,
+                                  ),
                                 ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -1158,60 +1159,78 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                         ),
                                       ),
                                       const SizedBox(height: 12),
-                                      Text(
-                                        details.name,
-                                        style: textTheme.titleMedium?.copyWith(
-                                          fontWeight: FontWeight.w800,
-                                          height: 1.15,
-                                        ),
-                                        maxLines: 3,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                      const SizedBox(height: 6),
-                                      Wrap(
-                                        crossAxisAlignment:
-                                            WrapCrossAlignment.center,
-                                        runSpacing: 2,
-                                        children: <Widget>[
-                                          ..._buildArtistChips(
-                                            context: context,
-                                            artists: _resolveArtists(details),
-                                            textStyle: textTheme.bodyMedium
-                                                ?.copyWith(
-                                                  color: colors.primary,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                            dimStyle: textTheme.bodyMedium
-                                                ?.copyWith(
-                                                  color:
-                                                      colors.onSurfaceVariant,
-                                                ),
-                                          ),
-                                          if (details.isExternal) ...<Widget>[
-                                            const SizedBox(width: 8),
-                                            const RemoteSourceIndicator(
-                                              variant:
-                                                  RemoteSourceIndicatorVariant
-                                                      .chip,
+                                      _HeaderRise(
+                                        order: 0,
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: <Widget>[
+                                            Text(
+                                              details.name,
+                                              style: textTheme.titleMedium
+                                                  ?.copyWith(
+                                                    fontWeight: FontWeight.w800,
+                                                    height: 1.15,
+                                                  ),
+                                              maxLines: 3,
+                                              overflow: TextOverflow.ellipsis,
                                             ),
+                                            const SizedBox(height: 6),
+                                            Wrap(
+                                              crossAxisAlignment:
+                                                  WrapCrossAlignment.center,
+                                              runSpacing: 2,
+                                              children: <Widget>[
+                                                ..._buildArtistChips(
+                                                  context: context,
+                                                  artists: _resolveArtists(
+                                                    details,
+                                                  ),
+                                                  textStyle: textTheme
+                                                      .bodyMedium
+                                                      ?.copyWith(
+                                                        color: colors.primary,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                      ),
+                                                  dimStyle: textTheme.bodyMedium
+                                                      ?.copyWith(
+                                                        color: colors
+                                                            .onSurfaceVariant,
+                                                      ),
+                                                ),
+                                                if (details
+                                                    .isExternal) ...<Widget>[
+                                                  const SizedBox(width: 8),
+                                                  const RemoteSourceIndicator(
+                                                    variant:
+                                                        RemoteSourceIndicatorVariant
+                                                            .chip,
+                                                  ),
+                                                ],
+                                              ],
+                                            ),
+                                            const SizedBox(height: 4),
+                                            Text(
+                                              entityCollectionSummary(
+                                                l10n,
+                                                year: details.year,
+                                                songCount: songs.length,
+                                                totalSeconds:
+                                                    _totalDurationSeconds(
+                                                      songs,
+                                                    ),
+                                              ),
+                                              style: textTheme.bodySmall
+                                                  ?.copyWith(
+                                                    color:
+                                                        colors.onSurfaceVariant,
+                                                  ),
+                                            ),
+                                            _genreChips(songs, top: 6),
                                           ],
-                                        ],
-                                      ),
-                                      const SizedBox(height: 4),
-                                      Text(
-                                        entityCollectionSummary(
-                                          l10n,
-                                          year: details.year,
-                                          songCount: songs.length,
-                                          totalSeconds: _totalDurationSeconds(
-                                            songs,
-                                          ),
-                                        ),
-                                        style: textTheme.bodySmall?.copyWith(
-                                          color: colors.onSurfaceVariant,
                                         ),
                                       ),
-                                      _genreChips(songs, top: 6),
                                     ],
                                   ),
                                 ),
@@ -1508,39 +1527,43 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                   ),
                                 ),
                               // Artist names (each individually clickable)
-                              Padding(
-                                padding: EdgeInsets.fromLTRB(
-                                  16,
-                                  flatArtworkText ? 8 : 16,
-                                  16,
-                                  2,
-                                ),
-                                child: Wrap(
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  runSpacing: 2,
-                                  children: <Widget>[
-                                    ..._buildArtistChips(
-                                      context: context,
-                                      artists: _resolveArtists(details),
-                                      textStyle: mobileTextTheme.bodyLarge
-                                          ?.copyWith(
-                                            color: mobileColors.primary,
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                      dimStyle: mobileTextTheme.bodyLarge
-                                          ?.copyWith(
-                                            color:
-                                                mobileColors.onSurfaceVariant,
-                                          ),
-                                    ),
-                                    if (details.isExternal) ...<Widget>[
-                                      const SizedBox(width: 8),
-                                      const RemoteSourceIndicator(
-                                        variant:
-                                            RemoteSourceIndicatorVariant.chip,
+                              _HeaderRise(
+                                order: 0,
+                                child: Padding(
+                                  padding: EdgeInsets.fromLTRB(
+                                    16,
+                                    flatArtworkText ? 8 : 16,
+                                    16,
+                                    2,
+                                  ),
+                                  child: Wrap(
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
+                                    runSpacing: 2,
+                                    children: <Widget>[
+                                      ..._buildArtistChips(
+                                        context: context,
+                                        artists: _resolveArtists(details),
+                                        textStyle: mobileTextTheme.bodyLarge
+                                            ?.copyWith(
+                                              color: mobileColors.primary,
+                                              fontWeight: FontWeight.w500,
+                                            ),
+                                        dimStyle: mobileTextTheme.bodyLarge
+                                            ?.copyWith(
+                                              color:
+                                                  mobileColors.onSurfaceVariant,
+                                            ),
                                       ),
+                                      if (details.isExternal) ...<Widget>[
+                                        const SizedBox(width: 8),
+                                        const RemoteSourceIndicator(
+                                          variant:
+                                              RemoteSourceIndicatorVariant.chip,
+                                        ),
+                                      ],
                                     ],
-                                  ],
+                                  ),
                                 ),
                               ),
                               Padding(
@@ -1571,74 +1594,79 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                               // Action buttons:
                               //   Left  — play (icon), shuffle (icon), Rate (text)
                               //   Right — like (icon), 3-dot context menu
-                              Padding(
-                                // 16 lines Play up with the text; narrower phones
-                                // keep 4 so the row fits.
-                                padding: EdgeInsetsDirectional.fromSTEB(
-                                  constraints.maxWidth >= 375 ? 16 : 4,
-                                  0,
-                                  4,
-                                  8,
-                                ),
-                                child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.center,
-                                  children: <Widget>[
-                                    EntityActionBar(
-                                      compact: true,
-                                      onPlay: filteredSongs.isEmpty
-                                          ? null
-                                          : () => _queueAlbum(
-                                              filteredSongs,
-                                              shuffle: false,
-                                            ),
-                                      onShuffle: filteredSongs.isEmpty
-                                          ? null
-                                          : () => _queueAlbum(
-                                              filteredSongs,
-                                              shuffle: true,
-                                            ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    _RatingButton(
-                                      rating: albumRating,
-                                      loading: _isUpdatingRating,
-                                      onChanged: (next) =>
-                                          unawaited(_updateAlbumRating(next)),
-                                    ),
-                                    const Spacer(),
-                                    IconButton(
-                                      tooltip: isStarred
-                                          ? l10n.actionLiked
-                                          : l10n.albumDetailStarAction,
-                                      icon: Icon(
-                                        isStarred
-                                            ? Icons.favorite
-                                            : Icons.favorite_border,
+                              _HeaderRise(
+                                order: 1,
+                                child: Padding(
+                                  // 16 lines Play up with the text; narrower phones
+                                  // keep 4 so the row fits.
+                                  padding: EdgeInsetsDirectional.fromSTEB(
+                                    constraints.maxWidth >= 375 ? 16 : 4,
+                                    0,
+                                    4,
+                                    8,
+                                  ),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: <Widget>[
+                                      EntityActionBar(
+                                        compact: true,
+                                        onPlay: filteredSongs.isEmpty
+                                            ? null
+                                            : () => _queueAlbum(
+                                                filteredSongs,
+                                                shuffle: false,
+                                              ),
+                                        onShuffle: filteredSongs.isEmpty
+                                            ? null
+                                            : () => _queueAlbum(
+                                                filteredSongs,
+                                                shuffle: true,
+                                              ),
                                       ),
-                                      color: isStarred
-                                          ? mobileColors.primary
-                                          : null,
-                                      onPressed: _isStarring
-                                          ? null
-                                          : () => _toggleStar(
-                                              isStarred: isStarred,
-                                            ),
-                                    ),
-                                    _albumFilterButton(outlined: false),
-                                    IconButton(
-                                      tooltip: MaterialLocalizations.of(context)
-                                          .showMenuTooltip,
-                                      icon: const Icon(Icons.more_vert),
-                                      onPressed: () => unawaited(
-                                        _showMobileAlbumContextMenu(
-                                          details,
-                                          songs,
-                                          albumRating,
-                                          coverArtHeroTag,
+                                      const SizedBox(width: 4),
+                                      _RatingButton(
+                                        rating: albumRating,
+                                        loading: _isUpdatingRating,
+                                        onChanged: (next) =>
+                                            unawaited(_updateAlbumRating(next)),
+                                      ),
+                                      const Spacer(),
+                                      IconButton(
+                                        tooltip: isStarred
+                                            ? l10n.actionLiked
+                                            : l10n.albumDetailStarAction,
+                                        icon: Icon(
+                                          isStarred
+                                              ? Icons.favorite
+                                              : Icons.favorite_border,
+                                        ),
+                                        color: isStarred
+                                            ? mobileColors.primary
+                                            : null,
+                                        onPressed: _isStarring
+                                            ? null
+                                            : () => _toggleStar(
+                                                isStarred: isStarred,
+                                              ),
+                                      ),
+                                      _albumFilterButton(outlined: false),
+                                      IconButton(
+                                        tooltip: MaterialLocalizations.of(
+                                          context,
+                                        ).showMenuTooltip,
+                                        icon: const Icon(Icons.more_vert),
+                                        onPressed: () => unawaited(
+                                          _showMobileAlbumContextMenu(
+                                            details,
+                                            songs,
+                                            albumRating,
+                                            coverArtHeroTag,
+                                          ),
                                         ),
                                       ),
-                                    ),
-                                  ],
+                                    ],
+                                  ),
                                 ),
                               ),
                               albumInfoAsync.when(
@@ -2445,58 +2473,62 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     required TextStyle? style,
   }) {
     final baseStyle = style ?? const TextStyle(fontSize: 32);
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final baseFontSize = baseStyle.fontSize ?? 32;
-        final minimumFontSize = max<double>(22, baseFontSize * 0.48);
-        final textScaler = MediaQuery.textScalerOf(context);
-        final direction = Directionality.of(context);
-        final maxWidth = constraints.hasBoundedWidth && constraints.maxWidth > 0
-            ? constraints.maxWidth
-            : max<double>(0, MediaQuery.sizeOf(context).width - 32);
+    return _HeaderRise(
+      order: 0,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final baseFontSize = baseStyle.fontSize ?? 32;
+          final minimumFontSize = max<double>(22, baseFontSize * 0.48);
+          final textScaler = MediaQuery.textScalerOf(context);
+          final direction = Directionality.of(context);
+          final maxWidth =
+              constraints.hasBoundedWidth && constraints.maxWidth > 0
+              ? constraints.maxWidth
+              : max<double>(0, MediaQuery.sizeOf(context).width - 32);
 
-        bool fitsAt(double fontSize) {
-          final painter = TextPainter(
-            text: TextSpan(
-              text: title,
-              style: baseStyle.copyWith(fontSize: fontSize),
-            ),
-            textDirection: direction,
-            textScaler: textScaler,
-          )..layout(maxWidth: maxWidth);
-          final fits = painter.computeLineMetrics().length <= 2;
-          painter.dispose();
-          return fits;
-        }
+          bool fitsAt(double fontSize) {
+            final painter = TextPainter(
+              text: TextSpan(
+                text: title,
+                style: baseStyle.copyWith(fontSize: fontSize),
+              ),
+              textDirection: direction,
+              textScaler: textScaler,
+            )..layout(maxWidth: maxWidth);
+            final fits = painter.computeLineMetrics().length <= 2;
+            painter.dispose();
+            return fits;
+          }
 
-        var resolvedFontSize = baseFontSize;
-        final fitsBase = fitsAt(baseFontSize);
-        final fitsMinimum = fitsAt(minimumFontSize);
-        if (!fitsBase && fitsMinimum) {
-          for (
-            var candidate = baseFontSize - 1;
-            candidate >= minimumFontSize;
-            candidate -= 1
-          ) {
-            if (fitsAt(candidate)) {
-              resolvedFontSize = candidate;
-              break;
+          var resolvedFontSize = baseFontSize;
+          final fitsBase = fitsAt(baseFontSize);
+          final fitsMinimum = fitsAt(minimumFontSize);
+          if (!fitsBase && fitsMinimum) {
+            for (
+              var candidate = baseFontSize - 1;
+              candidate >= minimumFontSize;
+              candidate -= 1
+            ) {
+              if (fitsAt(candidate)) {
+                resolvedFontSize = candidate;
+                break;
+              }
             }
           }
-        }
 
-        return GestureDetector(
-          onLongPress: () => unawaited(_copyTitle(context, copyText)),
-          child: Text(
-            title,
-            key: const ValueKey<String>('albumDetailMobileHeaderTitle'),
-            style: baseStyle.copyWith(fontSize: resolvedFontSize),
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-          ),
-        );
-      },
+          return GestureDetector(
+            onLongPress: () => unawaited(_copyTitle(context, copyText)),
+            child: Text(
+              title,
+              key: const ValueKey<String>('albumDetailMobileHeaderTitle'),
+              style: baseStyle.copyWith(fontSize: resolvedFontSize),
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -3269,4 +3301,61 @@ class _PaneWidthScope extends InheritedWidget {
 
   @override
   bool updateShouldNotify(_PaneWidthScope old) => floor != old.floor;
+}
+
+/// Fades and lifts an album header block into place while the page's route
+/// arrives (order 0 = title and artist, 1 = actions, 0.17 route-progress apart),
+/// replacing the cover Hero. Forward only, and latched once the route has
+/// completed, so pop and the iOS back swipe never move it. The widget structure
+/// never changes, so the child keeps its state when the rise ends.
+class _HeaderRise extends StatefulWidget {
+  const _HeaderRise({required this.order, required this.child});
+
+  final int order;
+  final Widget child;
+
+  @override
+  State<_HeaderRise> createState() => _HeaderRiseState();
+}
+
+class _HeaderRiseState extends State<_HeaderRise> {
+  bool _sawForward = false;
+  bool _arrived = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final route = ModalRoute.of(context);
+    final animation = route?.animation ?? kAlwaysCompleteAnimation;
+    final interval = Interval(
+      widget.order * 0.17,
+      1,
+      curve: Curves.easeOutCubic,
+    );
+    return AnimatedBuilder(
+      animation: animation,
+      child: widget.child,
+      builder: (context, child) {
+        final status = animation.status;
+        if (status == AnimationStatus.forward) {
+          _sawForward = true;
+        } else if (status == AnimationStatus.completed &&
+            (_sawForward || !(route?.offstage ?? false))) {
+          // Done rising, or built after the route finished (late data): a
+          // back-swipe drag reads as forward and must not move it. Only the
+          // route's first offstage build reports completed before its push.
+          _arrived = true;
+        }
+        final t = _arrived || status != AnimationStatus.forward
+            ? 1.0
+            : interval.transform(animation.value);
+        return Opacity(
+          opacity: t,
+          child: Transform.translate(
+            offset: Offset(0, 12 * (1 - t)),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
 }

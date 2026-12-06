@@ -11953,6 +11953,12 @@ abstract class AppLocalizations {
   /// **'That device can\'t play music from Navis.'**
   String get castAddressNotRenderer;
 
+  /// No description provided for @castAddressNotLocal.
+  ///
+  /// In en, this message translates to:
+  /// **'This device isn\'t on your local network.'**
+  String get castAddressNotLocal;
+
   /// No description provided for @castDeviceAddedManually.
   ///
   /// In en, this message translates to:

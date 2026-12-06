@@ -320,8 +320,7 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
         ManualDeviceResult.invalidAddress => l10n.castAddressInvalid,
         ManualDeviceResult.unreachable => l10n.castAddressUnreachable,
         ManualDeviceResult.notARenderer => l10n.castAddressNotRenderer,
-        // TODO(ux): dedicated copy; the UX lane adds it.
-        ManualDeviceResult.notLocal => l10n.castAddressUnreachable,
+        ManualDeviceResult.notLocal => l10n.castAddressNotLocal,
       };
       if (result == ManualDeviceResult.ok) {
         _address.clear();

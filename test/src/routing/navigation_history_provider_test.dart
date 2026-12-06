@@ -6,7 +6,6 @@ import 'package:navis/src/features/auth/presentation/session_route_provider.dart
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
-import 'package:navis/src/routing/navigation_service.dart';
 
 import '../../helpers/navigation_shell_harness.dart';
 import '../../helpers/test_theme.dart';
@@ -26,39 +25,36 @@ void main() {
     expect(harness.history.canGoBack, isTrue);
   });
 
-  testWidgets(
-    'back and forward across tabs keep each tab stack and route extras',
-    (tester) async {
-      final harness = await _pumpHistoryHarness(tester);
-      await harness.tap('Open Album');
-      await harness.tap('go:search');
-      expect(find.text('SearchScreen'), findsOneWidget);
+  testWidgets('back and forward across tabs keep each tab stack', (
+    tester,
+  ) async {
+    final harness = await _pumpHistoryHarness(tester);
+    await harness.tap('Open Album');
+    await harness.tap('go:search');
+    expect(find.text('SearchScreen'), findsOneWidget);
 
-      await harness.back();
-      expect(find.text('tab:home'), findsOneWidget);
-      expect(find.text('Album album-1'), findsOneWidget);
-      expect(harness.router.state.extra, isA<AlbumDetailRouteRequest>());
+    await harness.back();
+    expect(find.text('tab:home'), findsOneWidget);
+    expect(find.text('Album album-1'), findsOneWidget);
 
-      await harness.back();
-      expect(find.text('HomeScreen'), findsOneWidget);
-      expect(harness.history.canGoBack, isFalse);
+    await harness.back();
+    expect(find.text('HomeScreen'), findsOneWidget);
+    expect(harness.history.canGoBack, isFalse);
 
-      await harness.forward();
-      expect(find.text('Album album-1'), findsOneWidget);
-      expect(harness.router.state.extra, isA<AlbumDetailRouteRequest>());
+    await harness.forward();
+    expect(find.text('Album album-1'), findsOneWidget);
 
-      await harness.forward();
-      expect(find.text('SearchScreen'), findsOneWidget);
-      expect(find.text('tab:search'), findsOneWidget);
+    await harness.forward();
+    expect(find.text('SearchScreen'), findsOneWidget);
+    expect(find.text('tab:search'), findsOneWidget);
 
-      // The restored album page can still be popped normally.
-      await harness.back();
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      expect(find.text('HomeScreen'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    // The restored album page can still be popped normally.
+    await harness.back();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('HomeScreen'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a page pop moves back through history instead of adding', (
     tester,

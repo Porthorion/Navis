@@ -11,7 +11,6 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/database/daos/library_dao.dart' show GenreSummary;
 import 'package:navis/src/database/navis_database.dart' show PlaylistsTableData;
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
@@ -1127,14 +1126,8 @@ class _AlbumResultsSection extends ConsumerWidget {
             id: album.id,
             apiIsExternal: album.isExternal,
           );
-          final heroTag = buildCoverArtHeroTag(
+          final leading = CoverArtImage(
             coverArtId: album.coverArt,
-            context: 'search_album',
-            entityId: album.id,
-          );
-          final leading = HeroCoverArt(
-            coverArtId: album.coverArt,
-            heroTag: heroTag,
             size: 80,
             width: 48,
             height: 48,
@@ -1155,7 +1148,6 @@ class _AlbumResultsSection extends ConsumerWidget {
                 context,
                 ref,
                 album.id,
-                heroTag: heroTag,
                 name: album.name,
                 artistName: album.artist,
               ),
@@ -1172,7 +1164,6 @@ class _AlbumResultsSection extends ConsumerWidget {
               context,
               ref,
               album.id,
-              heroTag: heroTag,
               name: album.name,
               artistName: album.artist,
             ),

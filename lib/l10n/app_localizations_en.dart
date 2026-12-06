@@ -7439,6 +7439,9 @@ class AppLocalizationsEn extends AppLocalizations {
       'That device can\'t play music from Navis.';
 
   @override
+  String get castAddressNotLocal => 'This device isn\'t on your local network.';
+
+  @override
   String get castDeviceAddedManually => 'Added manually';
 
   @override

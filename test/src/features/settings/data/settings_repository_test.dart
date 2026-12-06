@@ -53,6 +53,66 @@ void main() {
     );
 
     test(
+      'redesign layout settings default, round-trip and normalise',
+      () async {
+        final initial = await repository.getSettings();
+        expect(initial.nowPlayingLayout, 'classic');
+        expect(initial.miniPlayerStyle, 'floating');
+        expect(initial.miniPlayerProgress, 'ring');
+        expect(initial.desktopSidePanelOpen, isFalse);
+        expect(initial.desktopSidePanelTab, 'queue');
+        // The first declared choice is the default.
+        expect(AppSettingsModel.nowPlayingLayouts.first, 'classic');
+        expect(AppSettingsModel.miniPlayerStyles.first, 'floating');
+        expect(AppSettingsModel.miniPlayerProgressStyles.first, 'ring');
+        expect(AppSettingsModel.desktopSidePanelTabs.first, 'queue');
+        final dao = database.appSettingsDao;
+        await dao.updateNowPlayingLayout('justTheMusic');
+        await dao.updateMiniPlayerStyle('docked');
+        await dao.updateMiniPlayerProgress('coverRing');
+        await dao.updateDesktopSidePanel(open: true, tab: 'info');
+        final stored = await repository.getSettings();
+        expect(stored.nowPlayingLayout, 'justTheMusic');
+        expect(stored.miniPlayerStyle, 'docked');
+        expect(stored.miniPlayerProgress, 'coverRing');
+        expect(stored.desktopSidePanelOpen, isTrue);
+        expect(stored.desktopSidePanelTab, 'info');
+        // Values only a newer build writes read as the defaults.
+        await database.customStatement(
+          "UPDATE app_settings SET now_playing_layout = 'sideways', "
+          "mini_player_style = '', mini_player_progress = 'Ring', "
+          "desktop_side_panel_tab = 'lyrics'",
+        );
+        final unknown = await repository.getSettings();
+        expect(unknown.nowPlayingLayout, 'classic');
+        expect(unknown.miniPlayerStyle, 'floating');
+        expect(unknown.miniPlayerProgress, 'ring');
+        expect(unknown.desktopSidePanelTab, 'queue');
+        expect(unknown.desktopSidePanelOpen, isTrue);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('saveSettings leaves the redesign layout columns untouched', () async {
+      final dao = database.appSettingsDao;
+      final initial = await repository.getSettings();
+      await dao.updateNowPlayingLayout('justTheMusic');
+      await dao.updateMiniPlayerStyle('docked');
+      await dao.updateMiniPlayerProgress('coverRing');
+      await dao.updateDesktopSidePanel(open: true, tab: 'info');
+      await repository.saveSettings(
+        initial.copyWith(fastSeekingEnabled: false),
+      );
+      final stored = await repository.getSettings();
+      expect(stored.fastSeekingEnabled, isFalse);
+      expect(stored.nowPlayingLayout, 'justTheMusic');
+      expect(stored.miniPlayerStyle, 'docked');
+      expect(stored.miniPlayerProgress, 'coverRing');
+      expect(stored.desktopSidePanelOpen, isTrue);
+      expect(stored.desktopSidePanelTab, 'info');
+    }, skip: !sqliteAvailable);
+
+    test(
       'loudness preset roundtrips and an unknown value reads as Normal',
       () async {
         final initial = await repository.getSettings();

@@ -12,22 +12,9 @@ import 'package:navis/src/features/player/presentation/player_sheet_provider.dar
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
-import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
-
-/// Route configuration for an album opened from an interactive surface.
-///
-/// Desktop and ordinary mobile album pages use a fast, composed-page fade.
-/// Compact mobile landscape preserves its shared-artwork Hero.
-@immutable
-class AlbumDetailRouteRequest {
-  const new({this.openingHeroTag, this.fadeOnly = false});
-
-  final String? openingHeroTag;
-  final bool fadeOnly;
-}
 
 /// Tracks the last back-press timestamp for double-back-to-exit.
 DateTime? _lastBackPress;
@@ -51,32 +38,16 @@ abstract final class NavService {
     BuildContext context,
     WidgetRef ref,
     String albumId, {
-    String? heroTag,
     String? name,
     String? artistName,
   }) {
     _prepareForNavigation(context, ref);
-    final normalizedHeroTag = heroTag?.trim();
-    final adaptiveContext = resolveAdaptiveContextFor(context);
-    final fadeOnly =
-        adaptiveContext.desktopRuntime ||
-        !adaptiveContext.useCompactWideLandscape;
-    final request = AlbumDetailRouteRequest(
-      // The page fades in as one already-composed surface, so it must not
-      // pair with the tapped card's Hero during the route change.
-      openingHeroTag:
-          fadeOnly || normalizedHeroTag == null || normalizedHeroTag.isEmpty
-          ? null
-          : normalizedHeroTag,
-      fadeOnly: fadeOnly,
-    );
     _navigateVisibly(
       context,
       ref,
       (router) => unawaited(
         router.push<void>(
           AppRoutes.album(albumId, name: name, artistName: artistName),
-          extra: request,
         ),
       ),
     );

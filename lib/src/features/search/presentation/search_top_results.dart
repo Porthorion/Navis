@@ -9,7 +9,6 @@ import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/artist_playback_action.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
@@ -192,11 +191,6 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         isRemote: isRemote,
         stored: () => ref.watch(albumProvider(album.id)).value?.album.coverArt,
       );
-      final heroTag = buildCoverArtHeroTag(
-        coverArtId: coverArt,
-        context: 'search_top_album',
-        entityId: album.id,
-      );
       final year = album.year;
       return _TopView(
         title: album.name,
@@ -205,9 +199,8 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
             : l10n.searchTopAlbum,
         coverArtId: coverArt,
         isRemote: isRemote,
-        cover: (extent) => HeroCoverArt(
+        cover: (extent) => CoverArtImage(
           coverArtId: coverArt,
-          heroTag: heroTag,
           size: (extent * 2).round(),
           width: extent,
           height: extent,
@@ -222,7 +215,6 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
           context,
           ref,
           album.id,
-          heroTag: heroTag,
           name: album.name,
           artistName: album.artist,
         ),

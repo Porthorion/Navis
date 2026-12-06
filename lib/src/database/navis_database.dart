@@ -241,7 +241,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 123;
+  static const currentSchemaVersion = 124;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -425,6 +425,7 @@ class NavisDatabase extends _$NavisDatabase {
       from120To121,
       from121To122,
       from122To123,
+      from123To124,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -647,6 +648,24 @@ class NavisDatabase extends _$NavisDatabase {
         appSettingsTable,
         appSettingsTable.castDirectTokenNoteShown,
       );
+    }
+  }
+
+  /// Redesign layout settings: five `app_settings` columns (Now Playing
+  /// layout, mini player style and progress, desktop side panel open flag
+  /// and tab). No backfill: each column default is the upgrade value, so
+  /// upgraders get the floating mini player along with fresh profiles.
+  Future<void> from123To124(Migrator migrator) async {
+    for (final (name, column) in [
+      ('now_playing_layout', appSettingsTable.nowPlayingLayout),
+      ('mini_player_style', appSettingsTable.miniPlayerStyle),
+      ('mini_player_progress', appSettingsTable.miniPlayerProgress),
+      ('desktop_side_panel_open', appSettingsTable.desktopSidePanelOpen),
+      ('desktop_side_panel_tab', appSettingsTable.desktopSidePanelTab),
+    ]) {
+      if (!await _columnExists('app_settings', name)) {
+        await migrator.addColumn(appSettingsTable, column);
+      }
     }
   }
 

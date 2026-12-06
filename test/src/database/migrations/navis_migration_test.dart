@@ -4295,6 +4295,103 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('123 to 124 redesign layout settings', () {
+    const columns = [
+      'now_playing_layout',
+      'mini_player_style',
+      'mini_player_progress',
+      'desktop_side_panel_open',
+      'desktop_side_panel_tab',
+    ];
+
+    Future<File> fixture123({bool noRow = false}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v124_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        for (final column in columns) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN $column');
+        }
+        if (noRow) raw.execute('DELETE FROM app_settings');
+        raw.execute('PRAGMA user_version = 123');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    void expectDefaults(AppSettingsTableData settings) {
+      expect(settings.nowPlayingLayout, 'classic');
+      expect(settings.miniPlayerStyle, 'floating');
+      expect(settings.miniPlayerProgress, 'ring');
+      expect(settings.desktopSidePanelOpen, isFalse);
+      expect(settings.desktopSidePanelTab, 'queue');
+    }
+
+    test('the schema version is at least 124', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(124));
+    });
+
+    test('fresh profiles get the layout defaults', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expectDefaults((await db.appSettingsDao.getSettings())!);
+    });
+
+    test(
+      'upgraders get the defaults, keep other values, re-run safely',
+      () async {
+        final db = createTestDatabase(file: await fixture123());
+        addTearDown(db.close);
+        final settings = (await db.appSettingsDao.getSettings())!;
+        expectDefaults(settings);
+        expect(settings.hapticsEnabled, isFalse);
+        expect(
+          (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+            'user_version',
+          ),
+          NavisDatabase.currentSchemaVersion,
+        );
+        // Idempotent: running the step again keeps chosen values.
+        await db.appSettingsDao.updateMiniPlayerStyle('docked');
+        await db.from123To124(Migrator(db));
+        expect(
+          (await db.appSettingsDao.getSettings())!.miniPlayerStyle,
+          'docked',
+        );
+      },
+    );
+
+    test('a file an older build lowered to 123 keeps its choices', () async {
+      final file = await fixture123();
+      final seed = createTestDatabase(file: file);
+      await seed.appSettingsDao.updateMiniPlayerStyle('compact');
+      await seed.appSettingsDao.updateDesktopSidePanel(open: true, tab: 'info');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute('PRAGMA user_version = 123');
+      } finally {
+        raw.close();
+      }
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.miniPlayerStyle, 'compact');
+      expect(settings.desktopSidePanelOpen, isTrue);
+      expect(settings.desktopSidePanelTab, 'info');
+    });
+
+    test('a settings row created after the upgrade has the defaults', () async {
+      final db = createTestDatabase(file: await fixture123(noRow: true));
+      addTearDown(db.close);
+      expectDefaults((await db.appSettingsDao.getSettings())!);
+    });
+  }, skip: !sqliteAvailable);
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',

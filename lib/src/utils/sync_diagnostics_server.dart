@@ -867,6 +867,11 @@ class SyncDiagnosticsServer {
           final corners = body['cornerStyle'];
           final background = body['nowPlayingBackground'];
           final density = body['density'];
+          final nowPlayingLayout = body['nowPlayingLayout'];
+          final miniPlayerStyle = body['miniPlayerStyle'];
+          final miniPlayerProgress = body['miniPlayerProgress'];
+          final sidePanelOpen = body['desktopSidePanelOpen'];
+          final sidePanelTab = body['desktopSidePanelTab'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
             'colorStyle': NavisColorStyle.values.map(
@@ -878,6 +883,10 @@ class SyncDiagnosticsServer {
             ),
             'density': NavisDensity.values.map((value) => value.storageKey),
             'controlColor': const ['accent', 'white'],
+            'nowPlayingLayout': AppSettingsModel.nowPlayingLayouts,
+            'miniPlayerStyle': AppSettingsModel.miniPlayerStyles,
+            'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
+            'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
           };
           for (final entry in choices.entries) {
             if (body.containsKey(entry.key) &&
@@ -892,6 +901,7 @@ class SyncDiagnosticsServer {
             'albumArtShade',
             'albumArtColoredShade',
             'keepTitleVersionVisible',
+            'desktopSidePanelOpen',
           ]) {
             if (body.containsKey(key) && body[key] is! bool) {
               throw const FormatException();
@@ -1001,6 +1011,11 @@ class SyncDiagnosticsServer {
                   'cornerStyle',
                   'nowPlayingBackground',
                   'density',
+                  'nowPlayingLayout',
+                  'miniPlayerStyle',
+                  'miniPlayerProgress',
+                  'desktopSidePanelOpen',
+                  'desktopSidePanelTab',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
                   'homeRecommendationsIntervalSeconds',
@@ -1107,6 +1122,21 @@ class SyncDiagnosticsServer {
           if (density is String) {
             await dao.updateDensity(NavisDensity.parse(density));
           }
+          if (nowPlayingLayout is String) {
+            await dao.updateNowPlayingLayout(nowPlayingLayout);
+          }
+          if (miniPlayerStyle is String) {
+            await dao.updateMiniPlayerStyle(miniPlayerStyle);
+          }
+          if (miniPlayerProgress is String) {
+            await dao.updateMiniPlayerProgress(miniPlayerProgress);
+          }
+          if (sidePanelOpen is bool || sidePanelTab is String) {
+            await dao.updateDesktopSidePanel(
+              open: sidePanelOpen as bool?,
+              tab: sidePanelTab as String?,
+            );
+          }
           if (coverShape is String) await dao.updateCoverArtShape(coverShape);
           if (nowPlayingShape is String) {
             await dao.updateNowPlayingArtShape(nowPlayingShape);
@@ -1193,6 +1223,11 @@ class SyncDiagnosticsServer {
           'cornerStyle': NavisCornerStyle.parse(settings?.cornerStyle).name,
           'density': NavisDensity.parse(settings?.homeDensity).storageKey,
           'artistCardShape': settings?.artistCardShape ?? 'circle',
+          'nowPlayingLayout': model.nowPlayingLayout,
+          'miniPlayerStyle': model.miniPlayerStyle,
+          'miniPlayerProgress': model.miniPlayerProgress,
+          'desktopSidePanelOpen': model.desktopSidePanelOpen,
+          'desktopSidePanelTab': model.desktopSidePanelTab,
         });
         return;
       }
