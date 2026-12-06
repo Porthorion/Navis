@@ -150,6 +150,12 @@ class FakeTransport implements RemoteTransport {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _FailingStore extends FakeCastController {
+  @override
+  Future<void> remember(CastDevice device, {String? location}) =>
+      Future.error(StateError('disk full'));
+}
+
 typedef Switch = ({bool remote, Duration? position, bool? play});
 
 class Rig {
@@ -160,7 +166,10 @@ class Rig {
     this.signedIn = true,
     this.keyCheck = ApiKeyCheck.ok,
     Set<bool>? shown,
-  }) : noteClaimed = shown ?? {} {
+    this.noteError,
+    this.rememberError = false,
+  }) : noteClaimed = shown ?? {},
+       store = rememberError ? _FailingStore() : FakeCastController() {
     host = CastMediaServerHost(
       keepAlive: const CastSessionKeepAlive(),
       routeTo: (_, _) async => InternetAddress.loopbackIPv4,
@@ -185,13 +194,10 @@ class Rig {
         opened.add(location);
         return renderer;
       },
-      switchOutput: (remote, {position, play}) async {
-        switches.add((remote: remote != null, position: position, play: play));
-        if (remote == null) await backGate?.future;
-        if (remote != null) {
-          if (directSwitchError != null) throw directSwitchError!;
-          decks.add(remote());
-        }
+      switchOutput: (remote, {position, play}) {
+        // Synchronous, like the provider's closure when the player is not ready.
+        if (remote == null && backSyncError != null) throw backSyncError!;
+        return _switch(remote, position, play);
       },
       mp3Url: (item) =>
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
@@ -207,7 +213,10 @@ class Rig {
         streamUrl: (item, {required mp3, apiKey}) => Uri.parse(
           'https://srv/stream?id=${item.id}&mp3=$mp3&apiKey=$apiKey',
         ),
-        claimTokenNote: () async => noteClaimed.add(true),
+        claimTokenNote: () async {
+          if (noteError != null) throw noteError!;
+          return noteClaimed.add(true);
+        },
         coverArtUrl: (item, {apiKey}) =>
             Uri.parse('https://srv/art?id=art-${item.id}&apiKey=$apiKey'),
       ),
@@ -237,6 +246,21 @@ class Rig {
     controller.sessionChanges.listen((s) => statuses.add(s.status));
   }
 
+  Future<void> _switch(
+    NavisPlayer Function()? remote,
+    Duration? position,
+    bool? play,
+  ) async {
+    switches.add((remote: remote != null, position: position, play: play));
+    if (remote == null) await backGate?.future;
+    if (remote != null) {
+      if (directSwitchError != null) throw directSwitchError!;
+      decks.add(remote());
+    }
+  }
+
+  /// Thrown synchronously (not as a failed future) by the hand-back.
+  Object? backSyncError;
   final Object? openError;
   final Object? directSwitchError;
   final bool isIOS;
@@ -252,7 +276,9 @@ class Rig {
   var session = FakeSession();
   final renderer = FakeRenderer();
   final transport = FakeTransport();
-  final store = FakeCastController();
+  final FakeCastController store;
+  final Object? noteError;
+  final bool rememberError;
   final radio = StreamController<bool>.broadcast();
   final switches = <Switch>[];
   final decks = <NavisPlayer>[];
@@ -293,8 +319,12 @@ void main() {
     bool signedIn = true,
     ApiKeyCheck keyCheck = ApiKeyCheck.ok,
     Set<bool>? noteClaimed,
+    Object? noteError,
+    bool rememberError = false,
   }) async {
     rig = Rig(
+      noteError: noteError,
+      rememberError: rememberError,
       openError: openError,
       directSwitchError: switchError,
       isIOS: isIOS,
@@ -627,6 +657,14 @@ void main() {
       expect(second.notices, isEmpty);
     });
 
+    test('N1 a failed token-note claim does not end a working cast', () async {
+      final r = await make(noteError: StateError('db closed'));
+      await setMode(r, CastStreamMode.directToken);
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.notices, isEmpty);
+    });
+
     test('a song queued twice is two direct URLs, key in each', () async {
       final song = AudioSource.uri(
         Uri.parse('https://srv/rest/stream.view?id=s1'),
@@ -885,6 +923,25 @@ void main() {
       r.controller.dispose();
       await r.settle();
       expect(r.switches.last, (remote: false, position: null, play: false));
+    });
+
+    test(
+      'S1 a synchronously throwing hand-back cannot abort dispose',
+      () async {
+        final r = await make();
+        await r.connect();
+        r.backSyncError = StateError('player not ready');
+        expect(r.controller.dispose, returnsNormally);
+        await r.settle();
+        expect(r.transport.disposed, isTrue);
+        expect(r.controller.notices, emitsDone);
+      },
+    );
+
+    test('N1 a failed remember does not end a working cast', () async {
+      final r = await make(rememberError: true);
+      await r.connect();
+      expect(r.controller.session.status, CastStatus.casting);
     });
 
     test('F8 a failed connect does not remember the device', () async {
