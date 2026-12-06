@@ -44,6 +44,30 @@
     },
     {
       "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/ssdp_io.dart",
+      "name": "DartSsdpIo",
+      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
+      "name": "UpnpDiscovery",
+      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
+      "name": "UpnpDiscovery.addManual",
+      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/upnp/upnp_discovery.dart",
+      "name": "UpnpDiscovery.locationOf",
+      "reason": "deliberate: casting UPnP discovery (#2) behind NAVIS_CASTING; consumed by the real cast controller PR (B7a)"
+    },
+    {
+      "kind": "declaration",
       "path": "lib/src/features/casting/data/upnp/upnp_transport.dart",
       "name": "UpnpTransport",
       "reason": "deliberate: casting UPnP transport (#2) behind NAVIS_CASTING; consumed by the cast controller PR (B7a)"

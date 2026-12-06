@@ -133,7 +133,15 @@ class CastDiscoveryState {
   final CastDiscoveryBlock block;
 }
 
-enum ManualDeviceResult { ok, invalidAddress, unreachable, notARenderer }
+enum ManualDeviceResult {
+  ok,
+  invalidAddress,
+  unreachable,
+  notARenderer,
+
+  /// A public address: receivers are only added on the local network.
+  notLocal,
+}
 
 /// The only user-visible cast events; every other failure stays silent.
 sealed class CastNotice {

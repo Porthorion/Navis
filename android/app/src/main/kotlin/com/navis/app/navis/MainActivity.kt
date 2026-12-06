@@ -43,6 +43,13 @@ class MainActivity : AudioServiceActivity() {
         // Process-wide, so a recreated activity can still release it.
         @Volatile
         var castWifiLock: WifiManager.WifiLock? = null
+        @Volatile
+        var castWakeLock: PowerManager.WakeLock? = null
+        @Volatile
+        var ssdpMulticastLock: WifiManager.MulticastLock? = null
+
+        // The controller re-acquires while casting, which re-arms this.
+        const val CAST_WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -139,6 +146,21 @@ class MainActivity : AudioServiceActivity() {
                 "releaseCastWifiLock" -> {
                     try {
                         releaseCastWifiLock()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("WIFI_LOCK_ERROR", e.message, null)
+                    }
+                }
+                "acquireMulticastLock" -> {
+                    try {
+                        result.success(acquireMulticastLock())
+                    } catch (e: Exception) {
+                        result.error("WIFI_LOCK_ERROR", e.message, null)
+                    }
+                }
+                "releaseMulticastLock" -> {
+                    try {
+                        releaseMulticastLock()
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("WIFI_LOCK_ERROR", e.message, null)
@@ -860,11 +882,47 @@ class MainActivity : AudioServiceActivity() {
                 castWifiLock = it
             }
         if (!lock.isHeld) lock.acquire()
+        // A CPU wake lock too: polls, renewals and SetNext must run screen-off.
+        val wake = castWakeLock ?: (applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "navis:cast")
+            .also {
+                it.setReferenceCounted(false)
+                castWakeLock = it
+            }
+        // Not reference counted: acquiring while held re-arms the timeout.
+        wake.acquire(CAST_WAKE_LOCK_TIMEOUT_MS)
         return lock.isHeld
     }
 
     private fun releaseCastWifiLock() {
-        castWifiLock?.takeIf { it.isHeld }?.release()
+        runCatching { castWifiLock?.takeIf { it.isHeld }?.release() }
+        runCatching { castWakeLock?.takeIf { it.isHeld }?.release() }
+    }
+
+    // Held only while discovering: Android drops multicast packets without it.
+    private fun acquireMulticastLock(): Boolean {
+        val lock = ssdpMulticastLock ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createMulticastLock("navis:ssdp")
+            .also {
+                it.setReferenceCounted(false)
+                ssdpMulticastLock = it
+            }
+        if (!lock.isHeld) lock.acquire()
+        return lock.isHeld
+    }
+
+    private fun releaseMulticastLock() {
+        runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
+    }
+
+
+    // The audio_service engine is cached and outlives this activity, so a cast
+    // keeps running after cleanup: keep the cast Wi-Fi/wake locks (the session
+    // close releases them; the wake lock also times out). Discovery is
+    // foreground-only, so its multicast lock goes with the activity.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        releaseMulticastLock()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onStop() {

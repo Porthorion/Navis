@@ -190,9 +190,10 @@ and swallowed, never thrown into the host. `MainActivity.kt` holds one process
 wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, which Android 14+ maps
 to low-latency; tag `navis:cast`, not reference counted, as media3's
 `WifiLockManager` does), so acquire and release are idempotent. Only the session
-close releases it: the activity can be destroyed (swiped from recents) while the
-cached audio_service engine keeps casting, so no activity callback releases it,
-and process death frees it. The manifest adds only `ACCESS_WIFI_STATE`
+close releases it: the audio_service engine is cached, so a cast outlives the
+activity and `cleanUpFlutterEngine` drops only the discovery multicast lock. The CPU wake lock times out after 10
+minutes and every `acquireCastWifiLock` call re-arms it, so the controller must
+re-acquire periodically while casting (B7a). Process death frees all of them. The manifest adds only `ACCESS_WIFI_STATE`
 (`WAKE_LOCK` was already declared) and the foreground service type stays
 `mediaPlayback`. Whether a session survives screen-off on a real phone is a
 pre-production check on hardware, not something the emulator proves (it only

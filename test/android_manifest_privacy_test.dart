@@ -55,7 +55,7 @@ void main() {
       isTrue,
     );
   });
-  test('the cast Wi-Fi lock needs only its two permissions', () {
+  test('casting needs the Wi-Fi, wake and multicast permissions only', () {
     final permissions = manifest
         .findAllElements('uses-permission')
         .map((e) => e.getAttribute('android:name'))
@@ -65,19 +65,39 @@ void main() {
       containsAll([
         'android.permission.ACCESS_WIFI_STATE',
         'android.permission.WAKE_LOCK',
+        'android.permission.CHANGE_WIFI_MULTICAST_STATE',
       ]),
     );
-    // Discovery and the local-network runtime permission belong to phase 3.
+    // The local-network runtime permission is not needed yet (phase 5).
     expect(
       permissions,
       isNot(
         anyOf(
           contains('android.permission.NEARBY_WIFI_DEVICES'),
           contains('android.permission.ACCESS_LOCAL_NETWORK'),
-          contains('android.permission.CHANGE_WIFI_MULTICAST_STATE'),
         ),
       ),
     );
+    final kotlin = File(
+      'android/app/src/main/kotlin/com/navis/app/navis/MainActivity.kt',
+    ).readAsStringSync();
+    // The cast Wi-Fi lock comes with a CPU wake lock; discovery has its own
+    // multicast lock, both on the one power channel.
+    expect(kotlin, contains('PARTIAL_WAKE_LOCK, "navis:cast"'));
+    expect(kotlin, contains('createMulticastLock("navis:ssdp")'));
+    // The wake lock times out (re-armed on every acquire). Engine cleanup
+    // drops only the discovery lock: the cached audio_service engine keeps a
+    // cast running after the activity goes.
+    expect(kotlin, contains('wake.acquire(CAST_WAKE_LOCK_TIMEOUT_MS)'));
+    final cleanup = RegExp(
+      r'override fun cleanUpFlutterEngine\(flutterEngine: FlutterEngine\) \{([\s\S]*?)\n    \}',
+    ).firstMatch(kotlin)!.group(1)!;
+    expect(cleanup, contains('releaseMulticastLock()'));
+    expect(cleanup, isNot(contains('releaseCastWifiLock')));
+    final release = RegExp(
+      r'private fun releaseCastWifiLock\(\)\s*\{([\s\S]*?)\n    \}',
+    ).firstMatch(kotlin)!.group(1)!;
+    expect('runCatching'.allMatches(release), hasLength(2));
     final service = manifest
         .findAllElements('service')
         .where((e) => e.getAttribute('android:foregroundServiceType') != null)

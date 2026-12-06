@@ -30,7 +30,9 @@ void main() {
     };
     expect(keys['NSAllowsLocalNetworking'], 'true');
     expect(keys['NSAllowsArbitraryLoads'], 'false');
-    // Discovery is phase 3.
+    // Phase 3 discovers by SSDP (UDP 1900, no Bonjour), so it needs no
+    // NSBonjourServices; the multicast entitlement waits for O62 and
+    // NSBonjourServices for Cast discovery in phase 4.
     expect(plist.containsKey('NSBonjourServices'), isFalse);
   });
 

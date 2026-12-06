@@ -8,7 +8,8 @@ import 'package:navis/src/features/settings/data/battery_optimization_service.da
 import 'package:navis/src/utils/app_logger.dart';
 
 /// Holds the Android Wi-Fi lock (`WIFI_MODE_FULL_HIGH_PERF`, tag `navis:cast`)
-/// while a cast session is open, so the radio keeps serving the renderer with
+/// and a CPU wake lock (`navis:cast`, taken and released with it) while a cast
+/// session is open, so the radio and the polls keep serving the renderer with
 /// the screen off. Does nothing off Android and never throws into the host.
 class CastWifiLockKeepAlive extends CastSessionKeepAlive {
   CastWifiLockKeepAlive({bool? isAndroid})
