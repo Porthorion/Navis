@@ -47,6 +47,9 @@ class MainActivity : AudioServiceActivity() {
         var castWakeLock: PowerManager.WakeLock? = null
         @Volatile
         var ssdpMulticastLock: WifiManager.MulticastLock? = null
+
+        // The controller re-acquires while casting, which re-arms this.
+        const val CAST_WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -886,13 +889,14 @@ class MainActivity : AudioServiceActivity() {
                 it.setReferenceCounted(false)
                 castWakeLock = it
             }
-        if (!wake.isHeld) wake.acquire()
+        // Not reference counted: acquiring while held re-arms the timeout.
+        wake.acquire(CAST_WAKE_LOCK_TIMEOUT_MS)
         return lock.isHeld
     }
 
     private fun releaseCastWifiLock() {
-        castWifiLock?.takeIf { it.isHeld }?.release()
-        castWakeLock?.takeIf { it.isHeld }?.release()
+        runCatching { castWifiLock?.takeIf { it.isHeld }?.release() }
+        runCatching { castWakeLock?.takeIf { it.isHeld }?.release() }
     }
 
     // Held only while discovering: Android drops multicast packets without it.
@@ -908,7 +912,19 @@ class MainActivity : AudioServiceActivity() {
     }
 
     private fun releaseMulticastLock() {
-        ssdpMulticastLock?.takeIf { it.isHeld }?.release()
+        runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
+    }
+
+    // Each release on its own, so one throwing never skips the others.
+    private fun releaseAllCastLocks() {
+        runCatching { castWifiLock?.takeIf { it.isHeld }?.release() }
+        runCatching { castWakeLock?.takeIf { it.isHeld }?.release() }
+        runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        releaseAllCastLocks()
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     override fun onStop() {

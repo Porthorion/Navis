@@ -75,6 +75,13 @@ class UpnpDiscovery {
   final _missed = <String, int>{};
   Timer? _timer;
   StreamSubscription<SsdpNotify>? _notifySub;
+  // Description fetches triggered by NOTIFY: no parallel fetch per UDN or
+  // location, at most [_maxFetches] at once, failures remembered one period.
+  static const _maxFetches = 4;
+  final _inFlight = <String>{};
+  int _fetching = 0;
+  final _failedFetches = <String, DateTime>{};
+  bool _starting = false;
   bool _running = false;
   bool _scanning = false;
   bool _disposed = false;
@@ -102,20 +109,30 @@ class UpnpDiscovery {
       await _scan(_run);
       return;
     }
-    _running = true;
+    if (_starting) return; // the first call finishes the start
+    _starting = true;
     final run = ++_run;
-    final nets = await _connectivity();
-    if (!_running || run != _run) return;
+    final List<ConnectivityResult> nets;
+    try {
+      nets = await _connectivity();
+    } on Object catch (e) {
+      AppLogger.debug('SSDP connectivity check failed: $e');
+      if (run == _run) _starting = false;
+      return;
+    }
+    if (run != _run) return; // stopped meanwhile; stop() reset _starting
+    _starting = false;
     if (!nets.contains(ConnectivityResult.wifi) &&
         !nets.contains(ConnectivityResult.ethernet)) {
-      _running = false;
       _block = CastDiscoveryBlock.noWifi;
       _emit();
       return;
     }
+    _running = true;
     _lock.acquire();
+    StreamSubscription<SsdpNotify>? sub;
     try {
-      _notifySub = (await _io.listenNotify()).listen(
+      sub = (await _io.listenNotify()).listen(
         _onNotify,
         onError: (Object _) {},
       );
@@ -123,15 +140,21 @@ class UpnpDiscovery {
       // Search still works; alive/byebye are a bonus.
       AppLogger.debug('SSDP notify listener unavailable: $e');
     }
-    if (!_running || run != _run) {
-      unawaited(_notifySub?.cancel());
+    if (run != _run) {
+      unawaited(sub?.cancel());
       return;
     }
+    _notifySub = sub;
     _timer = Timer.periodic(scanInterval, (_) => _scan(run));
     await _scan(run);
   }
 
   Future<void> stop() async {
+    if (_starting) {
+      _starting = false;
+      _run++;
+      return;
+    }
     if (!_running) return;
     _running = false;
     _run++;
@@ -140,6 +163,7 @@ class UpnpDiscovery {
     unawaited(_notifySub?.cancel());
     _notifySub = null;
     _scanning = false;
+    _failedFetches.clear();
     _lock.release();
     _emit();
   }
@@ -157,7 +181,10 @@ class UpnpDiscovery {
     List<FoundRenderer>? found;
     CastDiscoveryBlock? failure;
     try {
-      found = await _io.search(scanTimeout);
+      // A hung search must not block every later scan.
+      found = await _io
+          .search(scanTimeout)
+          .timeout(scanTimeout + const Duration(seconds: 3));
     } on Object catch (e) {
       failure = classifyDiscoveryError(e, unicast: false);
       AppLogger.debug('SSDP search failed: $e');
@@ -167,7 +194,7 @@ class UpnpDiscovery {
     if (found != null) {
       _block = CastDiscoveryBlock.none;
       final seen = <String>{};
-      for (final r in found) {
+      for (final r in found.where(_localLocation)) {
         seen.add(r.udn);
         _upsert(r);
       }
@@ -183,7 +210,16 @@ class UpnpDiscovery {
     } else if (failure != null) {
       _block = failure;
     }
+    _failedFetches.removeWhere(
+      (_, at) => _now().difference(at) >= scanInterval,
+    );
     _emit();
+  }
+
+  /// A search answer must name a local IP literal.
+  bool _localLocation(FoundRenderer r) {
+    final host = InternetAddress.tryParse(r.location.host);
+    return host != null && isLocalAddress(host);
   }
 
   void _upsert(FoundRenderer r, {bool manual = false}) {
@@ -207,47 +243,95 @@ class UpnpDiscovery {
 
   Future<void> _onNotify(SsdpNotify n) async {
     final location = n.location;
+    final stored = _locations[n.udn];
     switch (n.nts) {
       case 'ssdp:byebye':
-        // A byebye never ends a session; it only leaves the list.
-        if (_devices.containsKey(n.udn)) {
+        // A byebye never ends a session; it only leaves the list, and only
+        // when the device's own host says so (any LAN host can send one).
+        final known = _devices[n.udn];
+        if (known != null &&
+            !known.manual &&
+            stored?.host == n.source.address) {
           _remove(n.udn);
           _emit();
         }
       case 'ssdp:alive' || 'ssdp:update':
-        // The announced host must be the sender and on the local network.
-        if (location == null ||
+        // Renderers only; the announced host must be the sender and local.
+        if (!n.nt.contains(':device:MediaRenderer:') ||
+            location == null ||
             (location.scheme != 'http' && location.scheme != 'https') ||
             location.host != n.source.address ||
             !isLocalAddress(n.source)) {
           return;
         }
         final known = _devices[n.udn];
-        if (known != null) {
-          _locations[n.udn] = location;
-          _devices[n.udn] = CastDevice(
-            id: known.id,
-            name: known.name,
-            kind: known.kind,
-            lastSeen: _now(),
-            manual: known.manual,
-          );
-          _missed.remove(n.udn);
+        // Same sender as the stored host: a refresh. Anyone else needs the
+        // new description to confirm the same UDN.
+        if (known != null && stored?.host == n.source.address) {
+          _touch(known, location);
           _emit();
           return;
         }
-        final run = _run;
-        try {
-          final r = await _io
-              .fetchRenderer(location)
-              .timeout(unicastTimeout * 2);
-          if (r != null && run == _run && _running) {
-            _upsert(r);
-            _emit();
-          }
-        } on Object catch (e) {
-          AppLogger.debug('SSDP alive description failed: $e');
+        final r = await _fetchNotified(location, n.udn, n.source);
+        if (r == null || !_running) return;
+        if (known == null) {
+          _upsert(r);
+        } else {
+          final current = _devices[n.udn];
+          if (current == null || r.udn != n.udn) return;
+          _touch(current, r.location);
         }
+        _emit();
+    }
+  }
+
+  void _touch(CastDevice known, Uri location) {
+    _locations[known.id] = location;
+    _devices[known.id] = CastDevice(
+      id: known.id,
+      name: known.name,
+      kind: known.kind,
+      lastSeen: _now(),
+      manual: known.manual,
+    );
+    _missed.remove(known.id);
+  }
+
+  /// Fetches a NOTIFY's description under the in-flight, concurrency and
+  /// failure limits; null when skipped, failed or not a renderer.
+  Future<FoundRenderer?> _fetchNotified(
+    Uri location,
+    String udn,
+    InternetAddress from,
+  ) async {
+    final key = location.toString();
+    final failedAt = _failedFetches[key];
+    if (failedAt != null && _now().difference(failedAt) < scanInterval) {
+      return null;
+    }
+    if (_inFlight.contains(key) ||
+        _inFlight.contains(udn) ||
+        _fetching >= _maxFetches) {
+      return null;
+    }
+    final run = _run;
+    _fetching++;
+    _inFlight.addAll([key, udn]);
+    try {
+      final r = await _io
+          .fetchRenderer(location, pinTo: from, timeout: unicastTimeout * 2)
+          .timeout(unicastTimeout * 2);
+      if (r == null) _failedFetches[key] = _now();
+      return run == _run ? r : null;
+    } on Object catch (e) {
+      _failedFetches[key] = _now();
+      AppLogger.debug('SSDP alive description failed: $e');
+      return null;
+    } finally {
+      _fetching--;
+      _inFlight
+        ..remove(key)
+        ..remove(udn);
     }
   }
 
@@ -256,7 +340,6 @@ class UpnpDiscovery {
   Future<ManualDeviceResult> addManual(String text) async {
     final input = text.trim();
     final Uri? descriptionUrl;
-    InternetAddress? target;
     var port = 1900;
     final String host;
     if (input.contains('://')) {
@@ -275,19 +358,11 @@ class UpnpDiscovery {
       host = parsed.host;
       port = parsed.port;
     }
+    final InternetAddress target;
     try {
-      final addresses = InternetAddress.tryParse(host) != null
-          ? [InternetAddress(host)]
-          : await _io.resolve(host).timeout(unicastTimeout);
-      if (addresses.any((a) => a.isMulticast)) {
-        return ManualDeviceResult.invalidAddress;
-      }
-      target = addresses.where(isLocalAddress).firstOrNull;
-      if (target == null) {
-        return addresses.isEmpty
-            ? ManualDeviceResult.unreachable
-            : ManualDeviceResult.notLocal;
-      }
+      final vetted = await _vet(host);
+      if (vetted.error != null) return vetted.error!;
+      target = vetted.address!;
     } on Object catch (_) {
       return ManualDeviceResult.unreachable;
     }
@@ -310,14 +385,20 @@ class UpnpDiscovery {
         return ManualDeviceResult.unreachable;
       }
     }
-    // The answer may name another host: it must be local too.
+    // The answer may name another host: vet it too, then fetch from exactly
+    // the address that passed so a re-resolve cannot reach another one.
     try {
-      final locHost = InternetAddress.tryParse(location.host);
-      final addrs = locHost != null
-          ? [locHost]
-          : await _io.resolve(location.host).timeout(unicastTimeout);
-      if (!addrs.any(isLocalAddress)) return ManualDeviceResult.notLocal;
-      final r = await _io.fetchRenderer(location).timeout(unicastTimeout * 2);
+      final vetted = location.host == descriptionUrl?.host
+          ? (address: target, error: null)
+          : await _vet(location.host);
+      if (vetted.error != null) return vetted.error!;
+      final r = await _io
+          .fetchRenderer(
+            location,
+            pinTo: vetted.address,
+            timeout: unicastTimeout * 2,
+          )
+          .timeout(unicastTimeout * 2);
       if (r == null) return ManualDeviceResult.notARenderer;
       _upsert(r, manual: true);
       _emit();
@@ -325,6 +406,32 @@ class UpnpDiscovery {
     } on Object catch (_) {
       return ManualDeviceResult.unreachable;
     }
+  }
+
+  /// Resolves [host]; the first address when every one is local, else the
+  /// [ManualDeviceResult] to report. Throws when resolution fails.
+  Future<({InternetAddress? address, ManualDeviceResult? error})> _vet(
+    String host,
+  ) async {
+    final addresses = InternetAddress.tryParse(host) != null
+        ? [InternetAddress(host)]
+        : await _io.resolve(host).timeout(unicastTimeout);
+    if (addresses.isEmpty) {
+      return (address: null, error: ManualDeviceResult.unreachable);
+    }
+    if (addresses.any((a) => a.isMulticast)) {
+      return (address: null, error: ManualDeviceResult.invalidAddress);
+    }
+    if (!addresses.every(isLocalAddress)) {
+      return (address: null, error: ManualDeviceResult.notLocal);
+    }
+    // x.x.x.255 looks like a subnet broadcast, not a renderer.
+    if (addresses.any(
+      (a) => a.type == InternetAddressType.IPv4 && a.rawAddress[3] == 255,
+    )) {
+      return (address: null, error: ManualDeviceResult.invalidAddress);
+    }
+    return (address: addresses.first, error: null);
   }
 }
 

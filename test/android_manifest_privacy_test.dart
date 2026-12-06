@@ -85,6 +85,15 @@ void main() {
     // multicast lock, both on the one power channel.
     expect(kotlin, contains('PARTIAL_WAKE_LOCK, "navis:cast"'));
     expect(kotlin, contains('createMulticastLock("navis:ssdp")'));
+    // Review round 1: the wake lock times out (re-armed on every acquire) and
+    // the engine cleanup releases every cast/discovery lock, each separately.
+    expect(kotlin, contains('wake.acquire(CAST_WAKE_LOCK_TIMEOUT_MS)'));
+    expect(kotlin, contains('override fun cleanUpFlutterEngine'));
+    expect(kotlin, contains('releaseAllCastLocks()'));
+    final cleanup = RegExp(
+      r'private fun releaseAllCastLocks\(\)\s*\{([\s\S]*?)\n    \}',
+    ).firstMatch(kotlin)!.group(1)!;
+    expect('runCatching'.allMatches(cleanup), hasLength(3));
     final service = manifest
         .findAllElements('service')
         .where((e) => e.getAttribute('android:foregroundServiceType') != null)

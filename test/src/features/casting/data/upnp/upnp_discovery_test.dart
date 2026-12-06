@@ -23,10 +23,17 @@ class FakeSsdpIo implements SsdpIo {
   Map<String, FoundRenderer?> descriptions = {};
   Object? fetchError;
   Map<String, List<InternetAddress>> dns = {};
+  Future<List<FoundRenderer>> Function()? searchHook;
+  Completer<void>? listenGate; // holds the first listenNotify call
+  final staleNotify = StreamController<SsdpNotify>.broadcast();
+  int listens = 0;
+  Completer<void>? fetchGate;
+  final fetchPins = <InternetAddress?>[];
 
   @override
   Future<List<FoundRenderer>> search(Duration timeout) async {
     final i = searches++;
+    if (searchHook != null) return searchHook!();
     if (searchError != null) {
       Error.throwWithStackTrace(searchError!, StackTrace.current);
     }
@@ -35,6 +42,11 @@ class FakeSsdpIo implements SsdpIo {
 
   @override
   Future<Stream<SsdpNotify>> listenNotify() async {
+    listens++;
+    if (listenGate != null && listens == 1) {
+      await listenGate!.future;
+      return staleNotify.stream;
+    }
     if (bindError != null) {
       Error.throwWithStackTrace(bindError!, StackTrace.current);
     }
@@ -46,7 +58,7 @@ class FakeSsdpIo implements SsdpIo {
     InternetAddress target,
     int port,
     Duration timeout,
-  ) {
+  ) async {
     unicastCalls.add((target, port));
     if (unicastError != null) return Future.error(unicastError!);
     return unicastBehavior?.call() ?? Completer<Uri?>().future;
@@ -57,8 +69,14 @@ class FakeSsdpIo implements SsdpIo {
       dns[host] ?? (throw const SocketException('no host'));
 
   @override
-  Future<FoundRenderer?> fetchRenderer(Uri location) async {
+  Future<FoundRenderer?> fetchRenderer(
+    Uri location, {
+    InternetAddress? pinTo,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
     fetched.add(location);
+    fetchPins.add(pinTo);
+    await fetchGate?.future;
     if (fetchError != null) {
       Error.throwWithStackTrace(fetchError!, StackTrace.current);
     }
@@ -78,7 +96,9 @@ SsdpNotify notifyOf(
   String ip = '192.168.1.20',
   String path = 'desc.xml',
   String? sourceIp,
+  String nt = 'urn:schemas-upnp-org:device:MediaRenderer:1',
 }) => SsdpNotify(
+  nt: nt,
   nts: nts,
   udn: udn,
   location: Uri.parse('http://$ip:49152/$path'),
@@ -301,6 +321,246 @@ void main() {
       expect(d.state.devices, isEmpty);
       expect(io.searches, lessThanOrEqualTo(1));
       expect(d.state.scanning, isFalse);
+    });
+  });
+
+  group('review round 1', () {
+    test('start survives a throwing connectivity check and can retry', () {
+      var calls = 0;
+      fakeAsync((async) {
+        final d = build(
+          connectivity: () async {
+            if (calls++ == 0) throw StateError('plugin');
+            return [ConnectivityResult.wifi];
+          },
+        );
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        expect(io.searches, 0);
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        expect(io.searches, 1);
+        async.elapse(const Duration(seconds: 15)); // the timer is armed
+        expect(io.searches, 2);
+        expect(locks, ['acquireMulticastLock']);
+        d.dispose();
+      });
+    });
+
+    test('a hung search times out and later scans still run', () {
+      io.searchHook = () => Completer<List<FoundRenderer>>().future;
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        expect(d.state.scanning, isTrue);
+        async.elapse(const Duration(seconds: 8));
+        expect(d.state.scanning, isFalse);
+        io
+          ..searchHook = null
+          ..scans = [
+            [tv('uuid:a')],
+          ];
+        async.elapse(const Duration(seconds: 15));
+        expect(d.state.devices.map((e) => e.id), ['uuid:a']);
+      });
+    });
+
+    test('a hung scan is a failed scan, not a miss', () {
+      io.scans = [
+        [tv('uuid:a')],
+      ];
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.searchHook = () => Completer<List<FoundRenderer>>().future;
+        async.elapse(const Duration(seconds: 120));
+        expect(d.state.devices, hasLength(1));
+      });
+    });
+
+    test('start, stop, start leaves one notify subscription', () {
+      io.listenGate = Completer<void>();
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        unawaited(d.stop());
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        expect(io.notify.hasListener, isTrue);
+        io.listenGate!.complete();
+        async.elapse(const Duration(seconds: 1));
+        expect(io.staleNotify.hasListener, isFalse);
+        expect(io.notify.hasListener, isTrue);
+      });
+    });
+
+    test(
+      'a second start while connectivity is pending does not scan early',
+      () {
+        fakeAsync((async) {
+          final gate = Completer<List<ConnectivityResult>>();
+          final d = build(connectivity: () => gate.future);
+          unawaited(d.start());
+          unawaited(d.start());
+          async.elapse(const Duration(seconds: 1));
+          expect(io.searches, 0);
+          gate.complete([ConnectivityResult.mobile]);
+          async.elapse(const Duration(seconds: 1));
+          expect(io.searches, 0);
+          expect(d.state.block, CastDiscoveryBlock.noWifi);
+          d.dispose();
+        });
+      },
+    );
+
+    test('search results with a non-local LOCATION are dropped', () {
+      io.scans = [
+        [tv('uuid:ok'), tv('uuid:evil', ip: '8.8.8.8')],
+      ];
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        expect(d.state.devices.map((e) => e.id), ['uuid:ok']);
+      });
+    });
+
+    test('byebye from another host than the stored one is ignored', () {
+      io.scans = [
+        [tv('uuid:a')],
+      ];
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(
+          notifyOf('ssdp:byebye', 'uuid:a', sourceIp: '192.168.1.99'),
+        );
+        async.flushMicrotasks();
+        expect(d.state.devices, hasLength(1));
+      });
+    });
+
+    test('byebye never removes a manual device', () {
+      const url = 'http://192.168.1.5:49152/desc.xml';
+      io.descriptions[url] = tv('uuid:m', ip: '192.168.1.5');
+      run((async, d) {
+        unawaited(d.addManual(url));
+        async.flushMicrotasks();
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(notifyOf('ssdp:byebye', 'uuid:m', ip: '192.168.1.5'));
+        async.flushMicrotasks();
+        expect(d.state.devices.map((e) => e.id), ['uuid:m']);
+      });
+    });
+
+    test('alive from a new host re-fetches and moves only the same UDN', () {
+      io.scans = [
+        [tv('uuid:a')],
+      ];
+      io.descriptions['http://192.168.1.30:49152/desc.xml'] = tv(
+        'uuid:a',
+        ip: '192.168.1.30',
+      );
+      io.descriptions['http://192.168.1.31:49152/desc.xml'] = tv(
+        'uuid:other',
+        ip: '192.168.1.31',
+      );
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(notifyOf('ssdp:alive', 'uuid:a', ip: '192.168.1.31'));
+        async.flushMicrotasks();
+        expect(d.locationOf('uuid:a')?.host, '192.168.1.20');
+        io.notify.add(notifyOf('ssdp:alive', 'uuid:a', ip: '192.168.1.30'));
+        async.flushMicrotasks();
+        expect(d.locationOf('uuid:a')?.host, '192.168.1.30');
+        expect(d.state.devices, hasLength(1));
+      });
+    });
+
+    test('alive that is not a MediaRenderer announcement is ignored', () {
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(notifyOf('ssdp:alive', 'uuid:x', nt: 'upnp:rootdevice'));
+        async.flushMicrotasks();
+        expect(io.fetched, isEmpty);
+      });
+    });
+
+    test('parallel alives for one UDN fetch once; failures are remembered', () {
+      io.fetchGate = Completer<void>();
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        for (var i = 0; i < 3; i++) {
+          io.notify.add(notifyOf('ssdp:alive', 'uuid:n'));
+        }
+        async.flushMicrotasks();
+        expect(io.fetched, hasLength(1));
+        io.fetchGate!.complete(); // description is not a renderer (null)
+        async.flushMicrotasks();
+        io.notify.add(notifyOf('ssdp:alive', 'uuid:n'));
+        async.flushMicrotasks();
+        expect(io.fetched, hasLength(1));
+      });
+    });
+
+    test('description fetches from unknown UDNs are capped at 4', () {
+      io.fetchGate = Completer<void>();
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        for (var i = 0; i < 8; i++) {
+          io.notify.add(
+            notifyOf('ssdp:alive', 'uuid:n$i', ip: '192.168.1.${40 + i}'),
+          );
+        }
+        async.flushMicrotasks();
+        expect(io.fetched, hasLength(4));
+        io.fetchGate!.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('a manual hostname with any public address is notLocal', () {
+      io.dns['mixed.lan'] = [
+        InternetAddress('192.168.1.7'),
+        InternetAddress('93.184.216.34'),
+      ];
+      run((async, d) {
+        var out = ManualDeviceResult.ok;
+        unawaited(d.addManual('mixed.lan').then((r) => out = r));
+        async.flushMicrotasks();
+        expect(out, ManualDeviceResult.notLocal);
+        expect(io.unicastCalls, isEmpty);
+      });
+    });
+
+    test('the description is fetched from the vetted address', () {
+      io.dns['tv.lan'] = [InternetAddress('192.168.1.7')];
+      io.unicastBehavior = () async => Uri.parse('http://tv.lan:49152/d.xml');
+      io.descriptions['http://tv.lan:49152/d.xml'] = tv(
+        'uuid:h',
+        ip: '192.168.1.7',
+      );
+      run((async, d) {
+        var out = ManualDeviceResult.invalidAddress;
+        unawaited(d.addManual('tv.lan').then((r) => out = r));
+        async.flushMicrotasks();
+        expect(out, ManualDeviceResult.ok);
+        expect(io.fetchPins.single?.address, '192.168.1.7');
+      });
+    });
+
+    test('a subnet-broadcast-looking address is invalid for manual add', () {
+      run((async, d) {
+        var out = ManualDeviceResult.ok;
+        unawaited(d.addManual('192.168.1.255').then((r) => out = r));
+        async.flushMicrotasks();
+        expect(out, ManualDeviceResult.invalidAddress);
+        expect(io.unicastCalls, isEmpty);
+      });
     });
   });
 
@@ -625,6 +885,87 @@ void main() {
       expect(location.toString(), 'http://127.0.0.1:1/desc.xml');
       expect(request, startsWith('M-SEARCH * HTTP/1.1'));
       expect(request, contains('MAN: "ssdp:discover"'));
+    });
+
+    test('two LOCATION headers complete the unicast search once', () async {
+      final responder = await RawDatagramSocket.bind(
+        InternetAddress.loopbackIPv4,
+        0,
+      );
+      addTearDown(responder.close);
+      responder.listen((_) {
+        final p = responder.receive();
+        if (p == null) return;
+        responder.send(
+          'HTTP/1.1 200 OK\r\nLOCATION: http://127.0.0.1:1/a.xml\r\n'
+                  'LOCATION: http://127.0.0.1:1/b.xml\r\n\r\n'
+              .codeUnits,
+          p.address,
+          p.port,
+        );
+      });
+      final location = await DartSsdpIo().unicastSearch(
+        InternetAddress.loopbackIPv4,
+        responder.port,
+        const Duration(seconds: 3),
+      );
+      expect(location.toString(), 'http://127.0.0.1:1/a.xml');
+    });
+
+    test('fetchRenderer does not follow a redirect', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      var hits = 0;
+      server.listen((r) {
+        hits++;
+        r.response
+          ..statusCode = 302
+          ..headers.set('location', '/elsewhere');
+        unawaited(r.response.close());
+      });
+      await expectLater(
+        DartSsdpIo().fetchRenderer(
+          Uri.parse('http://127.0.0.1:${server.port}/r'),
+        ),
+        throwsA(isA<HttpException>()),
+      );
+      expect(hits, 1);
+    });
+
+    test('fetchRenderer connects to the pinned address, Host intact', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      String? host;
+      server.listen((r) {
+        host = r.headers.host;
+        r.response.write('<root><device/></root>');
+        unawaited(r.response.close());
+      });
+      final found = await DartSsdpIo().fetchRenderer(
+        Uri.parse('http://renderer.invalid:${server.port}/r'),
+        pinTo: InternetAddress.loopbackIPv4,
+      );
+      expect(found, isNull);
+      expect(host, 'renderer.invalid');
+    });
+
+    test('fetchRenderer deadline covers a body that never ends', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((r) {
+        r.response.bufferOutput = false;
+        r.response.write('<root>');
+        // never closed
+      });
+      final watch = Stopwatch()..start();
+      await expectLater(
+        DartSsdpIo().fetchRenderer(
+          Uri.parse('http://127.0.0.1:${server.port}/r'),
+          timeout: const Duration(milliseconds: 400),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(watch.elapsed, lessThan(const Duration(seconds: 3)));
     });
 
     test('fetchRenderer reads a MediaRenderer and rejects other devices', () async {

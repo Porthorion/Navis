@@ -15,11 +15,15 @@ typedef FoundRenderer = ({String udn, String name, Uri location});
 /// A parsed SSDP `NOTIFY`; [source] is the datagram's sender.
 class SsdpNotify {
   const new({
+    required this.nt,
     required this.nts,
     required this.udn,
     required this.location,
     required this.source,
   });
+
+  /// The notification type, e.g. the MediaRenderer device URN.
+  final String nt;
 
   /// `ssdp:alive`, `ssdp:byebye` or `ssdp:update`.
   final String nts;
@@ -47,6 +51,7 @@ SsdpNotify? parseSsdpNotify(String text, InternetAddress source) {
   if (nts == null || usn == null || usn.isEmpty) return null;
   final location = header('LOCATION');
   return SsdpNotify(
+    nt: header('NT') ?? '',
     nts: nts,
     udn: usn.split('::').first,
     location: location == null ? null : Uri.tryParse(location),
@@ -74,8 +79,14 @@ abstract interface class SsdpIo {
   Future<List<InternetAddress>> resolve(String host);
 
   /// Fetches a device description; null when it is not a MediaRenderer with a
-  /// UDN. Throws on transport errors.
-  Future<FoundRenderer?> fetchRenderer(Uri location);
+  /// UDN. Throws on transport errors, redirects and when [timeout] (covering
+  /// connect and body) expires, which also aborts the request. [pinTo] is the
+  /// vetted address to connect to, whatever the host name would resolve to.
+  Future<FoundRenderer?> fetchRenderer(
+    Uri location, {
+    InternetAddress? pinTo,
+    Duration timeout = const Duration(seconds: 6),
+  });
 }
 
 const _renderer = 'urn:schemas-upnp-org:device:MediaRenderer:1';
@@ -127,12 +138,16 @@ class DartSsdpIo implements SsdpIo {
     out = StreamController<SsdpNotify>(onCancel: socket.close);
     socket.listen(
       (_) {
-        final packet = socket.receive();
-        if (packet == null) return;
-        if (packet.data.length > 4096) return;
-        final text = utf8.decode(packet.data, allowMalformed: true);
-        final n = parseSsdpNotify(text, packet.address);
-        if (n != null && !out.isClosed) out.add(n);
+        for (
+          var packet = socket.receive();
+          packet != null;
+          packet = socket.receive()
+        ) {
+          if (packet.data.length > 4096) continue;
+          final text = utf8.decode(packet.data, allowMalformed: true);
+          final n = parseSsdpNotify(text, packet.address);
+          if (n != null && !out.isClosed) out.add(n);
+        }
       },
       onError: (Object _) {},
       onDone: () {
@@ -157,18 +172,23 @@ class DartSsdpIo implements SsdpIo {
     final done = Completer<Uri?>();
     try {
       socket.listen((_) {
-        final packet = socket.receive();
-        if (packet == null || done.isCompleted) return;
-        final lines = utf8
-            .decode(packet.data, allowMalformed: true)
-            .split('\r\n');
-        if (!lines.first.contains('200')) return;
-        for (final line in lines.skip(1)) {
-          final i = line.indexOf(':');
-          if (i > 0 &&
-              line.substring(0, i).trim().toUpperCase() == 'LOCATION') {
-            final uri = Uri.tryParse(line.substring(i + 1).trim());
-            if (uri != null) done.complete(uri);
+        for (
+          var packet = socket.receive();
+          packet != null;
+          packet = socket.receive()
+        ) {
+          if (done.isCompleted) continue;
+          final lines = utf8
+              .decode(packet.data, allowMalformed: true)
+              .split('\r\n');
+          if (!lines.first.contains('200')) continue;
+          for (final line in lines.skip(1)) {
+            final i = line.indexOf(':');
+            if (i > 0 &&
+                line.substring(0, i).trim().toUpperCase() == 'LOCATION') {
+              final uri = Uri.tryParse(line.substring(i + 1).trim());
+              if (uri != null && !done.isCompleted) done.complete(uri);
+            }
           }
         }
       });
@@ -194,10 +214,31 @@ class DartSsdpIo implements SsdpIo {
       InternetAddress.lookup(host);
 
   @override
-  Future<FoundRenderer?> fetchRenderer(Uri location) async {
+  Future<FoundRenderer?> fetchRenderer(
+    Uri location, {
+    InternetAddress? pinTo,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    if (pinTo != null) {
+      client.findProxy = (_) => 'DIRECT';
+      // Connect to the vetted address; the URL host still drives Host and TLS.
+      client.connectionFactory = (url, _, _) =>
+          Socket.startConnect(pinTo, url.port);
+    }
     try {
-      final response = await (await client.getUrl(location)).close();
+      // One deadline for connect, headers and body; the finally aborts it.
+      return await _fetch(client, location).timeout(timeout);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<FoundRenderer?> _fetch(HttpClient client, Uri location) async {
+    try {
+      final request = await client.getUrl(location)
+        ..followRedirects = false;
+      final response = await request.close();
       if (response.statusCode != 200) {
         throw HttpException('description ${response.statusCode}');
       }
@@ -220,8 +261,6 @@ class DartSsdpIo implements SsdpIo {
       return device is MediaRenderer ? _renderer1(device) : null;
     } on XmlException {
       return null;
-    } finally {
-      client.close(force: true);
     }
   }
 }
