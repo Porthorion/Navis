@@ -311,6 +311,7 @@ class UpnpTransport implements RemoteTransport {
           await _seek(start);
           if (_disposed) return;
         }
+        if (_disposed) return;
         if (!play) await _quiet(_client.pause());
       } else if (play) {
         await _c(_client.play());
@@ -489,6 +490,7 @@ class UpnpTransport implements RemoteTransport {
     final held = _held.where((h) => h.entry.token == token).lastOrNull;
     if (held == null) return;
     _playingSeen = true;
+    _loads++; // a recovery queued for the old track is stale
     _startNewTrack(held);
   }
 
@@ -511,6 +513,8 @@ class UpnpTransport implements RemoteTransport {
       if (loads != _loads || !_active) return;
       try {
         await _c(_client.setUri(next.url.toString(), next.didl));
+        // A load, stop or dispose during SetURI owns the renderer now.
+        if (loads != _loads || !_active) return;
         await _c(_client.play());
         _playingDueSince = _now();
       } on RendererException {
@@ -548,6 +552,8 @@ class UpnpTransport implements RemoteTransport {
     // Lane items queued before a load or another setNext run after it: only
     // the current state may push.
     if (!_active || !_playingSeen || !_canSetNext || epoch != _reducer.epoch) {
+      // Not lost: the next PLAYING poll pushes again.
+      if (_active && _canSetNext) _nextDirty = true;
       return;
     }
     final next = _nxt;
@@ -631,6 +637,7 @@ class UpnpTransport implements RemoteTransport {
   Future<(RendererPosition, TransportInfo)?> _pollOnce() async {
     try {
       final position = await _c(_client.positionInfo());
+      if (!_active) return null;
       return (position, await _c(_client.transportInfo()));
     } on RendererException {
       return null;
@@ -697,7 +704,7 @@ class UpnpTransport implements RemoteTransport {
         state == TransportState.playing ||
         state == TransportState.transitioning;
     final due = _playingDueSince;
-    if (!live && due != null && now - due >= _noPlayingAfter) {
+    if (state != null && !live && due != null && now - due >= _noPlayingAfter) {
       return _startRecovery();
     }
     // No RelTime while TRANSITIONING counts as not moving; while PLAYING it

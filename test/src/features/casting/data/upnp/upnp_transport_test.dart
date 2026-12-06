@@ -59,6 +59,9 @@ class ScriptedRenderer implements RendererClient {
   /// GetPositionInfo answers NOT_IMPLEMENTED RelTime: no position.
   var nullPosition = false;
 
+  /// A vendor state string the client library maps to null.
+  String? rawState;
+
   @override
   Duration get timeout => const Duration(seconds: 3);
   @override
@@ -143,7 +146,7 @@ class ScriptedRenderer implements RendererClient {
       _playAt = null;
     }
     return TransportInfo(
-      currentTransportState: state.value,
+      currentTransportState: rawState ?? state.value,
       currentTransportStatus: 'OK',
       currentSpeed: '1',
     );
@@ -975,6 +978,53 @@ void main() {
 
     rigTest('T8: a paused renderer is not waiting for PLAYING', (rig) {
       rig.load(1, next: null, play: false);
+      rig.seconds(40);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+  });
+
+  group('review fixes (B6b round 2)', () {
+    rigTest('U1: a paused load with a start position, disposed while '
+        'waiting for PLAYING, sends no Pause', (rig) {
+      rig.r.playResults.add(TransportState.stopped);
+      rig.r.gates['transportInfo'] = Completer<void>();
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 30),
+        play: false,
+      );
+      rig.seconds(1);
+      unawaited(rig.t.dispose());
+      rig.pump();
+      rig.r.gates.remove('transportInfo')!.complete();
+      rig.seconds(2);
+      expect(rig.count('play'), 1);
+      expect(rig.count('pause'), 0);
+    });
+
+    rigTest('U2: a manual advance disposed between SetURI and Play sends no '
+        'Play', (rig) {
+      rig.load(1);
+      rig.seconds(4);
+      rig.r.delays['setUri'] = const Duration(seconds: 3);
+      rig.r.position = const Duration(seconds: 178);
+      rig.seconds(1);
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      for (var i = 0; i < 8 && rig.count('setUri') < 2; i++) {
+        rig.seconds(1);
+      }
+      expect(rig.count('setUri'), 2);
+      unawaited(rig.t.dispose());
+      rig.seconds(6);
+      expect(rig.count('play'), 1);
+    }, gapless: false);
+
+    rigTest('U3: a vendor state we cannot map is not a stall', (rig) {
+      rig.r.rawState = 'BUFFERING';
+      rig.load(1, next: null);
       rig.seconds(40);
       expect(rig.count('stop'), 0);
       expect(rig.ev<RemoteFailed>(), isEmpty);
