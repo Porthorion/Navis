@@ -1162,6 +1162,118 @@ void main() {
       await expectLater(_request(url), throwsA(isA<SocketException>()));
     });
   });
+
+  group('castRoutedAddress', () {
+    List<String> ranked(String renderer, List<String> local) =>
+        rankCastBindCandidates(InternetAddress(renderer), [
+          for (final a in local) InternetAddress(a),
+        ]).map((a) => a.address).toList();
+
+    test('ranks the candidate closest to the renderer first', () {
+      expect(
+        ranked('192.168.1.50', ['172.17.0.1', '10.8.0.2', '192.168.1.89']),
+        ['192.168.1.89', '172.17.0.1', '10.8.0.2'],
+      );
+      expect(ranked('10.0.2.2', ['10.0.2.15', '192.168.122.1']), [
+        '10.0.2.15',
+        '192.168.122.1',
+      ]);
+    });
+
+    test('keeps the interface order on a tie', () {
+      expect(ranked('192.168.1.50', ['192.168.2.1', '192.168.3.1']), [
+        '192.168.2.1',
+        '192.168.3.1',
+      ]);
+    });
+
+    test('a renderer that is a local address ranks that address first', () {
+      expect(
+        ranked('192.168.1.50', ['192.168.1.89', '192.168.1.50', '10.0.0.1']),
+        ['192.168.1.50', '192.168.1.89', '10.0.0.1'],
+      );
+    });
+
+    test('returns the local source, not the renderer address', () async {
+      final listener = await ServerSocket.bind('127.0.0.2', 0);
+      addTearDown(listener.close);
+      listener.listen((s) => s.destroy());
+      final local = await castRoutedAddress(
+        InternetAddress('127.0.0.2'),
+        listener.port,
+      );
+      expect(local.address, '127.0.0.1');
+    }, skip: Platform.isLinux ? false : 'needs 127.0.0.2 as a local address');
+
+    test(
+      'openSession binds and serves for a renderer off this address',
+      () async {
+        final listener = await ServerSocket.bind('127.0.0.2', 0);
+        addTearDown(listener.close);
+        listener.listen((s) => s.destroy());
+        final session = await CastMediaServer.openSession(
+          renderer: InternetAddress('127.0.0.2'),
+          rendererPort: listener.port,
+        );
+        addTearDown(session.close);
+        expect(session.address.address, '127.0.0.1');
+        final probe = await Socket.connect('127.0.0.1', session.port);
+        probe.destroy();
+      },
+      skip: Platform.isLinux ? false : 'needs 127.0.0.2 as a local address',
+    );
+
+    test('no private address is a publicBindAddress error', () async {
+      await expectLater(
+        castRoutedAddress(
+          InternetAddress('192.168.1.50'),
+          1,
+          listLocalAddresses: () async => [
+            InternetAddress('8.8.8.8'),
+            InternetAddress('100.64.0.5'),
+          ],
+        ),
+        throwsA(
+          isA<CastServerException>().having(
+            (e) => e.failure,
+            'failure',
+            CastServerFailure.publicBindAddress,
+          ),
+        ),
+      );
+    });
+
+    test('a typed resolver error reaches the openSession caller', () async {
+      await expectLater(
+        CastMediaServer.openSession(
+          renderer: InternetAddress('192.168.1.50'),
+          rendererPort: 1,
+          localAddressOf: (r, p) => castRoutedAddress(
+            r,
+            p,
+            listLocalAddresses: () async => [InternetAddress('8.8.8.8')],
+          ),
+        ),
+        throwsA(
+          isA<CastServerException>().having(
+            (e) => e.failure,
+            'failure',
+            CastServerFailure.publicBindAddress,
+          ),
+        ),
+      );
+    });
+
+    test('every probe failing rethrows the last error', () async {
+      final closed = await ServerSocket.bind('127.0.0.1', 0);
+      final port = closed.port;
+      await closed.close();
+      await expectLater(
+        castRoutedAddress(InternetAddress.loopbackIPv4, port),
+        throwsA(isA<SocketException>()),
+      );
+    });
+  });
 }
 
 StreamAudioResponse _whole(List<int> bytes) => StreamAudioResponse(

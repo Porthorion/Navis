@@ -111,7 +111,12 @@ and never reads as "no key"; clone runs keep keys in memory only.
 
 `CastMediaServer.openSession` (`data/cast_media_server.dart`) binds the private
 address the OS routes to the renderer, never a wildcard, and serves only that
-renderer (peer-IP check; every denial is the same empty 404). The path token
+renderer (peer-IP check; every denial is the same empty 404). `castRoutedAddress`
+picks the bind address: Dart cannot read a client socket's local address, so it
+lists the private IPv4 interface addresses (no CGNAT), ranks them by shared
+leading bits with the renderer and probes the first three with a connect from
+that source address; none private is `publicBindAddress`, all probes failing
+rethrows the last error. The path token
 `/c/<token>/` is redacted to `/c/REDACTED/` in logs and traces
 (`redactCredentialQueryParameters`).
 
@@ -158,7 +163,7 @@ when the hung close finishes later.
 (`powerChannel`, shared with the battery-optimisation tip), serially, only on
 Android. A `PlatformException` or `MissingPluginException` is logged at debug
 and swallowed, never thrown into the host. `MainActivity.kt` holds one process
-wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, tag `navis:cast`, not
+wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, which Android 14+ maps to low-latency; tag `navis:cast`, not
 reference counted, as media3's `WifiLockManager` does), so acquire and release
 are idempotent. Only the session close releases it: the activity can be
 destroyed (swiped from recents) while the cached audio_service engine keeps

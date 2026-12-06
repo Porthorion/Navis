@@ -150,6 +150,8 @@ abstract final class CastMediaServer {
         renderer,
         rendererPort,
       );
+    } on CastServerException {
+      rethrow;
     } on Exception {
       throw const CastServerException(CastServerFailure.rendererUnreachable);
     }
@@ -168,18 +170,85 @@ abstract final class CastMediaServer {
 }
 
 /// The local address the OS routes to the renderer (multi-NIC, VPN, cellular).
+///
+/// Dart exposes no local address for a connected client socket (its `address`
+/// is the remote one), so this lists the private IPv4 interface addresses,
+/// ranks them by closeness to [renderer] and probes each with a connect from
+/// that source address. Throws [CastServerException] (`publicBindAddress`)
+/// when no private address exists, else rethrows the last probe error.
 Future<InternetAddress> castRoutedAddress(
   InternetAddress renderer,
-  int port,
-) async {
-  final probe = await Socket.connect(
-    renderer,
-    port,
-    timeout: const Duration(seconds: 5),
-  );
-  final local = probe.address;
-  probe.destroy();
-  return local;
+  int port, {
+  @visibleForTesting
+  Future<List<InternetAddress>> Function()? listLocalAddresses,
+}) async {
+  final all = listLocalAddresses != null
+      ? await listLocalAddresses()
+      : [
+          for (final i in await NetworkInterface.list(
+            type: InternetAddressType.IPv4,
+            includeLoopback: true,
+          ))
+            ...i.addresses,
+        ];
+  final candidates = rankCastBindCandidates(renderer, [
+    for (final a in all)
+      if (a.type == InternetAddressType.IPv4 && isPrivateLanAddress(a)) a,
+  ]);
+  if (candidates.isEmpty) {
+    throw const CastServerException(CastServerFailure.publicBindAddress);
+  }
+  Exception? lastError;
+  // ponytail: only the first 3 candidates, so the worst case is 3 x 5 s.
+  for (final candidate in candidates.take(3)) {
+    try {
+      final probe = await Socket.connect(
+        renderer,
+        port,
+        sourceAddress: candidate,
+        timeout: const Duration(seconds: 5),
+      );
+      probe.destroy();
+      return candidate;
+    } on Exception catch (error) {
+      // Strong-host Windows and Android per-UID VPN routing can refuse a
+      // wrong source: try the next one.
+      lastError = error;
+    }
+  }
+  throw lastError!;
+}
+
+/// [candidates] ordered by the longest leading-bit prefix shared with
+/// [renderer] (the likeliest same subnet first); ties keep the given order.
+///
+/// ponytail: Dart gives no netmask, so the prefix match approximates the
+/// subnet; upgrade path is a platform route query.
+@visibleForTesting
+List<InternetAddress> rankCastBindCandidates(
+  InternetAddress renderer,
+  List<InternetAddress> candidates,
+) {
+  int shared(InternetAddress a) {
+    final x = a.rawAddress;
+    final y = renderer.rawAddress;
+    var bits = 0;
+    for (var i = 0; i < x.length && i < y.length; i++) {
+      final diff = x[i] ^ y[i];
+      if (diff == 0) {
+        bits += 8;
+        continue;
+      }
+      return bits + 8 - diff.bitLength;
+    }
+    return bits;
+  }
+
+  final ranked = [
+    for (var i = 0; i < candidates.length; i++)
+      (index: i, bits: shared(candidates[i]), address: candidates[i]),
+  ]..sort((a, b) => b.bits != a.bits ? b.bits - a.bits : a.index - b.index);
+  return [for (final r in ranked) r.address];
 }
 
 /// The accept loop of one session: admits or drops each raw connection
