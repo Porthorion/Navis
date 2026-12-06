@@ -11647,6 +11647,66 @@ abstract class AppLocalizations {
   /// **'Compatibility'**
   String get castCompatibilityHeader;
 
+  /// No description provided for @castFlagPollOnlyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Poll for Status'**
+  String get castFlagPollOnlyTitle;
+
+  /// No description provided for @castFlagPollOnlySubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'For devices that don\'t report playback progress.'**
+  String get castFlagPollOnlySubtitle;
+
+  /// No description provided for @castFlagStopBeforeLoadTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop Before Next Track'**
+  String get castFlagStopBeforeLoadTitle;
+
+  /// No description provided for @castFlagStopBeforeLoadSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Try this if the device doesn\'t change tracks.'**
+  String get castFlagStopBeforeLoadSubtitle;
+
+  /// No description provided for @castFlagPlainProtocolInfoTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Simple Format Info'**
+  String get castFlagPlainProtocolInfoTitle;
+
+  /// No description provided for @castFlagPlainProtocolInfoSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Try this if tracks won\'t start on the device.'**
+  String get castFlagPlainProtocolInfoSubtitle;
+
+  /// No description provided for @castFlagAlwaysTranscodeMp3Title.
+  ///
+  /// In en, this message translates to:
+  /// **'Always Send MP3'**
+  String get castFlagAlwaysTranscodeMp3Title;
+
+  /// No description provided for @castFlagAlwaysTranscodeMp3Subtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Converts every track to MP3. Try this if some formats won\'t play.'**
+  String get castFlagAlwaysTranscodeMp3Subtitle;
+
+  /// No description provided for @castFlagNoVolumeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Disable Volume Control'**
+  String get castFlagNoVolumeTitle;
+
+  /// No description provided for @castFlagNoVolumeSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the device\'s own volume controls instead.'**
+  String get castFlagNoVolumeSubtitle;
+
   /// No description provided for @castVolumeStepTitle.
   ///
   /// In en, this message translates to:

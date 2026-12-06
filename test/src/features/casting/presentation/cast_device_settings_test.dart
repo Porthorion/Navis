@@ -234,6 +234,27 @@ void main() {
       );
     });
 
+    testWidgets('flag titles come from the catalog; unknown ids stay raw', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: [
+            CastCompatibilityFlag(id: 'poll_only', labelKey: 'poll_only'),
+            CastCompatibilityFlag(id: 'x_future', labelKey: 'x_future'),
+          ],
+        ),
+      );
+      expect(find.text('Poll for Status'), findsOneWidget);
+      expect(
+        find.text("For devices that don't report playback progress."),
+        findsOneWidget,
+      );
+      expect(find.text('x_future'), findsOneWidget);
+    });
+
     testWidgets('every change is written through the store', (tester) async {
       await pump(
         tester,
