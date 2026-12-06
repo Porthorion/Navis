@@ -43,6 +43,10 @@ class MainActivity : AudioServiceActivity() {
         // Process-wide, so a recreated activity can still release it.
         @Volatile
         var castWifiLock: WifiManager.WifiLock? = null
+        @Volatile
+        var castWakeLock: PowerManager.WakeLock? = null
+        @Volatile
+        var ssdpMulticastLock: WifiManager.MulticastLock? = null
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -139,6 +143,21 @@ class MainActivity : AudioServiceActivity() {
                 "releaseCastWifiLock" -> {
                     try {
                         releaseCastWifiLock()
+                        result.success(true)
+                    } catch (e: Exception) {
+                        result.error("WIFI_LOCK_ERROR", e.message, null)
+                    }
+                }
+                "acquireMulticastLock" -> {
+                    try {
+                        result.success(acquireMulticastLock())
+                    } catch (e: Exception) {
+                        result.error("WIFI_LOCK_ERROR", e.message, null)
+                    }
+                }
+                "releaseMulticastLock" -> {
+                    try {
+                        releaseMulticastLock()
                         result.success(true)
                     } catch (e: Exception) {
                         result.error("WIFI_LOCK_ERROR", e.message, null)
@@ -860,11 +879,36 @@ class MainActivity : AudioServiceActivity() {
                 castWifiLock = it
             }
         if (!lock.isHeld) lock.acquire()
+        // A CPU wake lock too: polls, renewals and SetNext must run screen-off.
+        val wake = castWakeLock ?: (applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "navis:cast")
+            .also {
+                it.setReferenceCounted(false)
+                castWakeLock = it
+            }
+        if (!wake.isHeld) wake.acquire()
         return lock.isHeld
     }
 
     private fun releaseCastWifiLock() {
         castWifiLock?.takeIf { it.isHeld }?.release()
+        castWakeLock?.takeIf { it.isHeld }?.release()
+    }
+
+    // Held only while discovering: Android drops multicast packets without it.
+    private fun acquireMulticastLock(): Boolean {
+        val lock = ssdpMulticastLock ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
+            .createMulticastLock("navis:ssdp")
+            .also {
+                it.setReferenceCounted(false)
+                ssdpMulticastLock = it
+            }
+        if (!lock.isHeld) lock.acquire()
+        return lock.isHeld
+    }
+
+    private fun releaseMulticastLock() {
+        ssdpMulticastLock?.takeIf { it.isHeld }?.release()
     }
 
     override fun onStop() {
