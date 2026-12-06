@@ -849,13 +849,6 @@ class MainActivity : AudioServiceActivity() {
         startActivity(intent)
     }
 
-    // The Wi-Fi lock follows the cached audio_service engine, which outlives
-    // this activity, so it is released only when that engine is cleaned up.
-    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        releaseCastWifiLock()
-        super.cleanUpFlutterEngine(flutterEngine)
-    }
-
     // media3's WifiLockManager precedent: full high-perf, not reference counted,
     // so acquire and release are idempotent.
     @Suppress("DEPRECATION")

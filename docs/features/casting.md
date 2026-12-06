@@ -160,8 +160,9 @@ Android. A `PlatformException` or `MissingPluginException` is logged at debug
 and swallowed, never thrown into the host. `MainActivity.kt` holds one process
 wide `WifiManager.WifiLock` (`WIFI_MODE_FULL_HIGH_PERF`, tag `navis:cast`, not
 reference counted, as media3's `WifiLockManager` does), so acquire and release
-are idempotent; it is released in `cleanUpFlutterEngine` (the audio_service
-engine is cached and outlives the activity, so `onDestroy` is not the owner).
+are idempotent. Only the session close releases it: the activity can be
+destroyed (swiped from recents) while the cached audio_service engine keeps
+casting, so no activity callback releases it, and process death frees it.
 The manifest adds only `ACCESS_WIFI_STATE` (`WAKE_LOCK` was already declared)
 and the foreground service type stays `mediaPlayback`. Whether a session
 survives screen-off on a real phone is a pre-production check on hardware, not
