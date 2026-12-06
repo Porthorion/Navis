@@ -1,0 +1,780 @@
+// ignore_for_file: avoid_redundant_argument_values, the scripted renderer spells every knob it sets.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
+import 'package:navis/src/features/casting/data/upnp/last_change.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:upnp_client/upnp_client.dart'
+    show ProtocolInfo, TransportInfo, TransportState;
+
+const _s = Duration(seconds: 1);
+const _polls = {'positionInfo', 'transportInfo', 'mediaInfo'};
+
+RendererException _fault(String action, RendererErrorKind kind, [int? code]) =>
+    RendererException(kind, action, code: code);
+
+/// A renderer scripted by the test; every call is recorded with its time.
+class ScriptedRenderer implements RendererClient {
+  Duration Function() clock = () => Duration.zero;
+  final calls = <String>[];
+  final callTimes = <String, List<Duration>>{};
+  final faults = <String, List<RendererException>>{};
+  var state = TransportState.stopped;
+  var trackUri = '';
+  var currentUri = '';
+  var nextUri = '';
+  var position = Duration.zero;
+  Duration? duration = const Duration(seconds: 180);
+
+  /// The renderer keeps a SetNext (false: it answers 200 and forgets it).
+  var acceptNext = true;
+
+  /// While true the position does not move even when PLAYING.
+  var stalled = false;
+
+  /// Results of the next Play calls (default PLAYING).
+  final playResults = <TransportState>[];
+
+  /// After a Play the renderer reports TRANSITIONING for this long.
+  Duration? playingAfter;
+  Duration? _playAt;
+
+  @override
+  Duration get timeout => const Duration(seconds: 3);
+  @override
+  Uri? get eventSubUrl => null;
+
+  Future<void> _act(String name, [String? detail]) async {
+    calls.add(detail == null ? name : '$name:$detail');
+    (callTimes[name] ??= []).add(clock());
+    final queued = faults[name];
+    if (queued != null && queued.isNotEmpty) throw queued.removeAt(0);
+  }
+
+  void tick() {
+    if (state == TransportState.playing && !stalled) position += _s;
+  }
+
+  @override
+  Future<void> setUri(String uri, String didl) async {
+    await _act('setUri', uri);
+    trackUri = currentUri = uri;
+    nextUri = '';
+    state = TransportState.stopped;
+    position = Duration.zero;
+  }
+
+  @override
+  Future<void> setNext(String uri, String didl) async {
+    await _act('setNext', uri);
+    if (acceptNext) nextUri = uri;
+  }
+
+  @override
+  Future<void> play() async {
+    await _act('play');
+    if (playingAfter case final wait?) {
+      state = TransportState.transitioning;
+      _playAt = clock() + wait;
+    } else {
+      state = playResults.isEmpty
+          ? TransportState.playing
+          : playResults.removeAt(0);
+    }
+  }
+
+  @override
+  Future<void> pause() async {
+    await _act('pause');
+    if (state == TransportState.playing) state = TransportState.pausedPlayback;
+  }
+
+  @override
+  Future<void> stop() async {
+    await _act('stop');
+    state = TransportState.stopped;
+    position = Duration.zero;
+  }
+
+  @override
+  Future<void> seek(Duration p) async {
+    await _act('seek', '${p.inSeconds}');
+    position = p;
+  }
+
+  @override
+  Future<RendererPosition> positionInfo() async {
+    await _act('positionInfo');
+    return (position: position, duration: duration, trackUri: trackUri);
+  }
+
+  @override
+  Future<TransportInfo> transportInfo() async {
+    await _act('transportInfo');
+    if (_playAt case final at? when clock() >= at) {
+      state = TransportState.playing;
+      _playAt = null;
+    }
+    return TransportInfo(
+      currentTransportState: state.value,
+      currentTransportStatus: 'OK',
+      currentSpeed: '1',
+    );
+  }
+
+  @override
+  Future<RendererMedia> mediaInfo() async {
+    await _act('mediaInfo');
+    return (currentUri: currentUri, nextUri: nextUri);
+  }
+
+  @override
+  Future<List<String>> actions() async => const [];
+  @override
+  Future<List<ProtocolInfo>> sinkProtocols() async => const [];
+  @override
+  Future<double> volume() async => 1;
+  @override
+  Future<void> setVolume(double fraction) => _act('setVolume', '$fraction');
+}
+
+class FakeGena implements GenaSubscriber {
+  final controller = StreamController<GenaEvent>.broadcast();
+  var starts = 0;
+  var stops = 0;
+
+  @override
+  Stream<GenaEvent> get events => controller.stream;
+  @override
+  Future<void> start() async => starts++;
+  @override
+  Future<void> stop() async => stops++;
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class Rig {
+  Rig(
+    this.async, {
+    Set<String> flags = const {},
+    bool gapless = true,
+    bool? supportsSetNext,
+    bool withGena = false,
+  }) {
+    r.clock = () => async.elapsed;
+    t = UpnpTransport(
+      client: r,
+      present: (entry) async {
+        final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
+        (presented[entry.token] ??= []).add(url.toString());
+        return (url: url, didl: 'didl${entry.token}');
+      },
+      unregister: unregistered.add,
+      gena: withGena ? gena : null,
+      gapless: gapless,
+      supportsSetNext: supportsSetNext,
+      flags: flags,
+      persistSupportsSetNext: persisted.add,
+      clock: () => async.elapsed,
+    );
+    t.events.listen(events.add);
+  }
+
+  final FakeAsync async;
+  final r = ScriptedRenderer();
+  final gena = FakeGena();
+  final events = <RemoteTransportEvent>[];
+  final persisted = <bool>[];
+  final unregistered = <Uri>[];
+  final presented = <int, List<String>>{};
+  late final UpnpTransport t;
+  var _seq = 0;
+
+  String u(int token) => presented[token]!.last;
+
+  RemoteEntry entry(int token, {int seconds = 180, bool ranged = true}) =>
+      RemoteEntry(
+        token: token,
+        source: AudioSource.uri(Uri.parse('http://origin/$token.mp3')),
+        media: RemoteMedia(
+          url: Uri.parse('placeholder:$token'),
+          mime: 'audio/mpeg',
+          duration: Duration(seconds: seconds),
+          ranged: ranged,
+        ),
+      );
+
+  void pump([Duration d = const Duration(milliseconds: 1)]) => async.elapse(d);
+
+  void seconds(int n) {
+    for (var i = 0; i < n; i++) {
+      r.tick();
+      async.elapse(_s);
+    }
+  }
+
+  void load(
+    int token, {
+    int? next = 2,
+    Duration position = Duration.zero,
+    bool play = true,
+  }) {
+    unawaited(
+      t.load(
+        entry(token),
+        next == null ? null : entry(next),
+        position: position,
+        play: play,
+      ),
+    );
+    pump();
+  }
+
+  List<String> get cmds =>
+      r.calls.where((c) => !_polls.contains(c.split(':').first)).toList();
+
+  int count(String name) =>
+      cmds.where((c) => c == name || c.startsWith('$name:')).length;
+
+  List<T> ev<T extends RemoteTransportEvent>() =>
+      events.whereType<T>().toList();
+
+  /// The renderer reaches the end of the current track and goes STOPPED at
+  /// 0:00 without moving on.
+  void endTrack() {
+    r.position = const Duration(seconds: 178);
+    seconds(1);
+    r.state = TransportState.stopped;
+    r.position = Duration.zero;
+    seconds(2);
+  }
+
+  /// The renderer flips gaplessly to [token]: its position restarts.
+  void flip(int token) {
+    r.trackUri = u(token);
+    r.nextUri = '';
+    r.position = Duration.zero;
+  }
+
+  void done() {
+    unawaited(t.dispose());
+    pump();
+  }
+}
+
+void rigTest(
+  String name,
+  void Function(Rig rig) body, {
+  Set<String> flags = const {},
+  bool gapless = true,
+  bool? supportsSetNext,
+  bool withGena = false,
+}) => test(
+  name,
+  () => fakeAsync((async) {
+    final rig = Rig(
+      async,
+      flags: flags,
+      gapless: gapless,
+      supportsSetNext: supportsSetNext,
+      withGena: withGena,
+    );
+    body(rig);
+    rig.done();
+  }),
+);
+
+void main() {
+  group('SetNext support and manual advance', () {
+    rigTest('401 on SetNext: manual advance at the end, persisted false', (
+      rig,
+    ) {
+      rig.r.faults['setNext'] = [
+        _fault('SetNextAVTransportURI', RendererErrorKind.notImplemented, 401),
+      ];
+      rig.load(1);
+      rig.seconds(3);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.persisted, [false]);
+      expect(rig.count('setNext'), 1);
+      expect(rig.cmds.skip(rig.cmds.indexOf('setNext:${rig.u(2)}')), [
+        'setNext:${rig.u(2)}',
+        'setUri:${rig.u(2)}',
+        'play',
+      ]);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('501 on SetNext: manual advance, not persisted', (rig) {
+      rig.r.faults['setNext'] = [
+        _fault('SetNextAVTransportURI', RendererErrorKind.transient, 501),
+      ];
+      rig.load(1);
+      rig.seconds(3);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.persisted, isEmpty);
+      expect(rig.count('setNext'), 1);
+      expect(rig.count('setUri'), 2);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('empty readback: one manual advance, persisted false', (rig) {
+      rig.r.acceptNext = false;
+      rig.load(1);
+      rig.seconds(4);
+      expect(rig.persisted, [false]);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.persisted, [false]);
+      expect(rig.count('setUri'), 2);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('SetNext 1 s before the end, end-ignored: manual, not persisted', (
+      rig,
+    ) {
+      rig.load(1, next: null);
+      rig.r.position = const Duration(seconds: 176);
+      rig.seconds(1);
+      unawaited(rig.t.setNext(rig.entry(2)));
+      rig.seconds(2);
+      expect(rig.count('setNext'), 1);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.persisted, isEmpty);
+      expect(rig.count('setUri'), 2);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('end-ignored after a readback 10 s+ before the end: persisted', (
+      rig,
+    ) {
+      rig.load(1);
+      rig.seconds(4);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.persisted, [false]);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    });
+
+    rigTest('gapless off: no SetNext, manual advance at the end', (rig) {
+      rig.load(1);
+      rig.seconds(4);
+      expect(rig.count('setNext'), 0);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.count('setUri'), 2);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    }, gapless: false);
+
+    rigTest('supportsSetNext false: no SetNext, manual advance', (rig) {
+      rig.load(1);
+      rig.seconds(4);
+      expect(rig.count('setNext'), 0);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    }, supportsSetNext: false);
+
+    rigTest('no SetNext before PLAYING; stop_before_load stops first', (rig) {
+      rig.r.playResults.add(TransportState.stopped);
+      rig.load(1);
+      rig.seconds(3);
+      expect(rig.cmds, ['stop', 'setUri:${rig.u(1)}', 'play']);
+      expect(rig.count('setNext'), 0);
+      rig.r.state = TransportState.playing;
+      rig.seconds(2);
+      expect(rig.count('setNext'), 1);
+    }, flags: {'stop_before_load'});
+
+    rigTest('paused load: SetNext waits for the first play', (rig) {
+      rig.load(1, play: false);
+      rig.seconds(3);
+      expect(rig.cmds, ['setUri:${rig.u(1)}']);
+      unawaited(rig.t.play());
+      rig.seconds(3);
+      expect(rig.count('setNext'), 1);
+    });
+  });
+
+  group('load', () {
+    rigTest('start at 1:30 paused: Play, Seek, Pause', (rig) {
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 90),
+        play: false,
+      );
+      rig.seconds(1);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'play', 'seek:90', 'pause']);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    rigTest('position 0 and paused: SetURI only', (rig) {
+      rig.load(1, next: null, play: false);
+      rig.seconds(6);
+      expect(rig.cmds, ['setUri:${rig.u(1)}']);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    rigTest('a rejected SetURI throws and reports failed', (rig) {
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+      ];
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(1), null).catchError((Object e) => error = e),
+      );
+      rig.pump();
+      expect(error, isA<RendererException>());
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest('pause on a stopped renderer (501) is swallowed', (rig) {
+      rig.load(1, next: null);
+      rig.r.faults['pause'] = [
+        _fault('Pause', RendererErrorKind.transient, 501),
+      ];
+      Object? error;
+      var done = false;
+      unawaited(
+        rig.t.pause().then((_) => done = true).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.pump();
+      expect(done, isTrue);
+      expect(error, isNull);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('seek goes to the renderer', (rig) {
+      rig.load(1, next: null);
+      unawaited(rig.t.seek(const Duration(seconds: 30)));
+      rig.pump();
+      expect(rig.count('seek'), 1);
+      expect(rig.r.calls, contains('seek:30'));
+    });
+  });
+
+  group('watchdog', () {
+    rigTest('a 404 wedge: two recoveries, then failed', (rig) {
+      rig.r.stalled = true;
+      rig.load(1, next: null);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(40);
+      expect(rig.count('stop'), 2);
+      expect(rig.count('setUri'), 3);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      final calls = rig.r.calls.length;
+      rig.seconds(20);
+      expect(rig.r.calls.length, calls, reason: 'no polling after failed');
+    });
+
+    rigTest('TRANSITIONING for 15 s: recovery', (rig) {
+      rig.r.playResults.add(TransportState.transitioning);
+      rig.load(1, next: null);
+      rig.seconds(14);
+      expect(rig.count('stop'), 0);
+      rig.seconds(3);
+      expect(rig.count('stop'), 1);
+      rig.seconds(30);
+      expect(rig.count('stop'), 1);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('a 6 s buffering stall does nothing', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      rig.r.stalled = true;
+      rig.seconds(6);
+      rig.r.stalled = false;
+      rig.seconds(10);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('a healthy track after an advance is kept', (rig) {
+      rig.load(1);
+      rig.seconds(100);
+      rig.flip(2);
+      rig.seconds(20);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.count('stop'), 0);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('recovery Seek waits for PLAYING; 701 is retried once', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(41);
+      rig.r.stalled = true;
+      final stalledAt = rig.r.position.inSeconds;
+      rig.r.playingAfter = const Duration(seconds: 2);
+      rig.r.faults['seek'] = [_fault('Seek', RendererErrorKind.transient, 701)];
+      rig.seconds(14);
+      expect(rig.count('stop'), 1);
+      expect(rig.count('seek'), 2);
+      expect(rig.r.calls, contains('seek:$stalledAt'));
+      final play = rig.r.callTimes['play']!.last;
+      expect(
+        rig.r.callTimes['seek']!.first - play >= const Duration(seconds: 2),
+        isTrue,
+      );
+    });
+  });
+
+  group('reachability', () {
+    rigTest('one failed call does nothing, three fail the session', (rig) {
+      rig.load(1, next: null);
+      rig.r.faults['positionInfo'] = [
+        _fault('GetPositionInfo', RendererErrorKind.timeout),
+      ];
+      rig.seconds(4);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      rig.r.faults['positionInfo'] = [
+        for (var i = 0; i < 3; i++)
+          _fault('GetPositionInfo', RendererErrorKind.timeout),
+      ];
+      rig.seconds(5);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest('a SOAP fault means reachable: three faults do not fail', (rig) {
+      rig.load(1, next: null);
+      rig.r.faults['positionInfo'] = [
+        for (var i = 0; i < 4; i++)
+          _fault('GetPositionInfo', RendererErrorKind.transient, 501),
+      ];
+      rig.seconds(6);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+  });
+
+  group('advance sources', () {
+    rigTest('GENA gave up: polling still advances exactly once', (rig) {
+      rig.load(1);
+      rig.seconds(5);
+      rig.gena.controller.add(const GenaEvent(GenaEventKind.gaveUp));
+      rig.seconds(60);
+      rig.flip(2);
+      rig.seconds(10);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.gena.starts, 1);
+    }, withGena: true);
+
+    rigTest('GENA flip and poll flip give one advance', (rig) {
+      rig.load(1);
+      rig.seconds(100);
+      rig.gena.controller.add(
+        GenaEvent(
+          GenaEventKind.change,
+          AvTransportChange(
+            transportState: TransportState.playing,
+            currentTrackUri: rig.u(2),
+            nextUri: '',
+          ),
+        ),
+      );
+      rig.flip(2);
+      rig.seconds(10);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+    }, withGena: true);
+
+    rigTest('a GENA resync polls at once', (rig) {
+      rig.load(1);
+      rig.seconds(3);
+      final before = rig.r.calls.where((c) => c == 'positionInfo').length;
+      rig.gena.controller.add(const GenaEvent(GenaEventKind.resync));
+      rig.pump();
+      expect(rig.r.calls.where((c) => c == 'positionInfo').length, before + 1);
+    }, withGena: true);
+
+    rigTest(
+      'poll_only never starts GENA',
+      (rig) {
+        rig.load(1);
+        rig.seconds(2);
+        expect(rig.gena.starts, 0);
+      },
+      flags: {'poll_only'},
+      withGena: true,
+    );
+
+    rigTest('an unrequested STOPPED mid-track is a takeover (polls only)', (
+      rig,
+    ) {
+      rig.load(1, next: null);
+      rig.seconds(10);
+      rig.r.state = TransportState.stopped;
+      rig.r.position = Duration.zero;
+      rig.seconds(1);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      rig.seconds(4);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+    });
+
+    rigTest('NO_MEDIA_PRESENT at the end is ended', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      rig.r.position = const Duration(seconds: 178);
+      rig.seconds(1);
+      rig.r.state = TransportState.noMediaPresent;
+      rig.r.position = Duration.zero;
+      rig.seconds(3);
+      expect(rig.ev<RemoteEnded>(), hasLength(1));
+    });
+  });
+
+  group('lifecycle', () {
+    rigTest('events is broadcast: two listeners, a late one too', (rig) {
+      final a = <RemoteTransportEvent>[];
+      final b = <RemoteTransportEvent>[];
+      final subA = rig.t.events.listen(a.add);
+      rig.load(1, next: null);
+      rig.seconds(2);
+      final subB = rig.t.events.listen(b.add);
+      unawaited(subA.cancel());
+      rig.seconds(3);
+      expect(a, isNotEmpty);
+      expect(b, isNotEmpty);
+      unawaited(subB.cancel());
+    });
+
+    rigTest('older registrations are unregistered beyond two behind', (rig) {
+      rig.load(1);
+      for (final token in [3, 4, 5]) {
+        unawaited(rig.t.setNext(rig.entry(token)));
+        rig.seconds(1);
+      }
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(2)]);
+      unawaited(rig.t.setNext(rig.entry(6)));
+      rig.seconds(1);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(2), rig.u(3)]);
+    });
+
+    rigTest('dispose cancels timers, stops GENA and closes events', (rig) {
+      rig.load(1);
+      rig.seconds(3);
+      var closed = false;
+      rig.t.events.listen((_) {}, onDone: () => closed = true);
+      unawaited(rig.t.dispose());
+      rig.pump();
+      expect(rig.async.pendingTimers, isEmpty);
+      expect(rig.gena.stops, 1);
+      expect(closed, isTrue);
+      final calls = rig.r.calls.length;
+      rig.seconds(10);
+      expect(rig.r.calls.length, calls);
+      expect(rig.unregistered, isNotEmpty);
+    }, withGena: true);
+
+    rigTest('volume goes to the renderer', (rig) {
+      rig.load(1, next: null);
+      unawaited(rig.t.setVolume(0.5));
+      rig.pump();
+      expect(rig.r.calls, contains('setVolume:0.5'));
+    });
+  });
+
+  group('proxy presenter and mapper', () {
+    late Directory tmp;
+    late CastMediaSession session;
+
+    setUp(() async {
+      tmp = await Directory.systemTemp.createTemp('upnp_transport_');
+      final renderer = await ServerSocket.bind('127.0.0.1', 0);
+      addTearDown(renderer.close);
+      session = await CastMediaServer.openSession(
+        renderer: InternetAddress.loopbackIPv4,
+        rendererPort: renderer.port,
+      );
+    });
+
+    tearDown(() async {
+      await session.close();
+      await tmp.delete(recursive: true);
+    });
+
+    RemoteEntry fileEntry(File file, {MediaItem? tag}) {
+      final source = AudioSource.uri(Uri.file(file.path), tag: tag);
+      return RemoteEntry(
+        token: 1,
+        source: source,
+        media: proxyRemoteSourceMapper(source),
+      );
+    }
+
+    test('registers the file and builds DIDL with the sink spelling', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
+      final present = proxyPresenter(
+        session,
+        sink: [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')],
+      );
+      final tag = MediaItem(
+        id: 'song-1',
+        title: 'Title & Co',
+        artist: 'Artist',
+        album: 'Album',
+        duration: const Duration(minutes: 3),
+      );
+      final got = await present(fileEntry(file, tag: tag));
+      expect(got.url.path, endsWith('.flac'));
+      expect(got.didl, contains('audio/x-flac'));
+      expect(got.didl, contains('Title &amp; Co'));
+      expect(got.didl, contains(got.url.toString()));
+    });
+
+    test('a format the renderer cannot play is refused', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1]);
+      final present = proxyPresenter(
+        session,
+        sink: [ProtocolInfo.fromString('http-get:*:audio/mpeg:*')],
+      );
+      await expectLater(
+        present(fileEntry(file)),
+        throwsA(isA<UnsupportedError>()),
+      );
+    });
+
+    test('mapper: mime and ranged from the source, radio refused', () {
+      final flac = proxyRemoteSourceMapper(
+        AudioSource.uri(
+          Uri.file('/m/a.flac'),
+          tag: const MediaItem(
+            id: '1',
+            title: 't',
+            duration: Duration(seconds: 90),
+          ),
+        ),
+      );
+      expect(flac.mime, 'audio/flac');
+      expect(flac.ranged, isTrue);
+      expect(flac.duration, const Duration(seconds: 90));
+      final transcoded = proxyRemoteSourceMapper(
+        AudioSource.uri(Uri.parse('https://s/rest/stream?id=1&format=mp3')),
+      );
+      expect(transcoded.mime, 'audio/mpeg');
+      expect(transcoded.ranged, isFalse);
+      expect(
+        () => proxyRemoteSourceMapper(
+          AudioSource.uri(
+            Uri.parse('https://radio/live'),
+            tag: const MediaItem(id: 'radio:7', title: 'r'),
+          ),
+        ),
+        throwsA(isA<UnsupportedError>()),
+      );
+    });
+  });
+}
