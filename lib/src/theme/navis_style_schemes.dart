@@ -389,7 +389,8 @@ ColorScheme _neutralScheme(
       // Tonal spot retains the selected accent while keeping text, headings,
       // and interactive roles sufficiently dark against light surfaces.
       dynamicSchemeVariant: DynamicSchemeVariant.tonalSpot,
-    );
+      // Neutral warm-grey secondary text, independent of the seed hue.
+    ).copyWith(onSurfaceVariant: const Color(0xFF564D49));
   }
   final fidelityScheme = ColorScheme.fromSeed(
     seedColor: seed,

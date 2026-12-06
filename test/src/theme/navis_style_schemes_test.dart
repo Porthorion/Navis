@@ -376,6 +376,72 @@ void main() {
     });
   });
 
+  group('neutral light secondary text', () {
+    const ink = Color(0xFF564D49);
+    for (final seed in [Colors.white, const Color(0xFFE2581E)]) {
+      test('neutral light onSurfaceVariant is #564D49 for $seed', () {
+        final scheme = _scheme(seed, _Mode.light, NavisColorStyle.neutral);
+        expect(scheme.onSurfaceVariant, ink);
+      });
+    }
+    test('other styles and modes keep their own secondary text', () {
+      const seed = Color(0xFFE2581E);
+      for (final entry in {
+        (NavisColorStyle.neutral, _Mode.dark): 0xFFE1BFB4,
+        (NavisColorStyle.neutral, _Mode.oled): 0xE6E1BFB4,
+        (NavisColorStyle.pastel, _Mode.light): 0xFF634A42,
+        (NavisColorStyle.immersive, _Mode.light): 0xFF67493E,
+      }.entries) {
+        expect(
+          _scheme(seed, entry.key.$2, entry.key.$1).onSurfaceVariant.toARGB32(),
+          entry.value,
+        );
+      }
+    });
+    test('non-neutral light styles do not use the neutral ink', () {
+      for (final style in [
+        NavisColorStyle.pastel,
+        NavisColorStyle.immersive,
+        NavisColorStyle.night,
+      ]) {
+        expect(
+          _scheme(Colors.white, _Mode.light, style).onSurfaceVariant,
+          isNot(ink),
+        );
+      }
+    });
+    test('identity tuning keeps it; tinted tuning stays readable', () {
+      const tinted = ColorAdjustment(tint: 1);
+      final scheme = buildStyledColorScheme(
+        seed: Colors.white,
+        brightness: Brightness.light,
+        adjustment: tinted,
+      );
+      for (final bg in [scheme.surface, scheme.surfaceContainer]) {
+        expect(
+          _contrast(scheme.onSurfaceVariant, bg),
+          greaterThanOrEqualTo(4.5),
+        );
+      }
+    });
+    test('secondary text meets 4.5:1 on surface and surfaceContainer', () {
+      for (final style in checked) {
+        for (final mode in _Mode.values) {
+          for (final seed in _seeds.values) {
+            final s = _scheme(seed, mode, style);
+            for (final bg in [s.surface, s.surfaceContainer]) {
+              expect(
+                _contrast(s.onSurfaceVariant, bg),
+                greaterThanOrEqualTo(4.5),
+                reason: '${style.name} ${mode.name} $seed',
+              );
+            }
+          }
+        }
+      }
+    });
+  });
+
   group('styled schemes', () {
     for (final style in checked) {
       for (final mode in _Mode.values) {
@@ -690,7 +756,7 @@ void main() {
   group('neutral style', () {
     const seed = Color(0xFF2196F3);
 
-    test('matches the original schemes apart from dark containers', () {
+    test('matches the original schemes apart from dark containers and light secondary text', () {
       ColorScheme fidelity(Color seed) => ColorScheme.fromSeed(
         seedColor: seed,
         brightness: Brightness.dark,
@@ -706,6 +772,7 @@ void main() {
         ).copyWith(
           primaryContainer: light.primaryContainer,
           secondaryContainer: light.secondaryContainer,
+          onSurfaceVariant: const Color(0xFF564D49),
         ),
       );
       expect(buildDarkTheme(Colors.white).colorScheme, fidelity(Colors.white));

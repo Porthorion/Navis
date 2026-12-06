@@ -4,6 +4,8 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_controller.dart';
 
 /// Registers the current and next queue entries (and the cover, when its cache
 /// file exists) on [session] and returns their URLs, or why one is unsupported.
@@ -51,5 +53,28 @@ Map<String, Object?> castProxyStatusJson(CastMediaServerHost host) {
     'revocations': stats.revocations,
     'keepAlive': host.keepAliveHeld,
     'wifiLock': host.wifiLockHeld,
+  };
+}
+
+/// The `/v1/cast/*` body: session, devices and, over UPnP, the transport
+/// counters (null with the fake controller or when idle). No URLs, no keys.
+Map<String, Object?> castStateJson(CastController controller) {
+  final session = controller.session;
+  return {
+    'session': {
+      'status': session.status.name,
+      'deviceId': session.device?.id,
+      'streamMode': session.streamMode?.name,
+      'volume': session.volume,
+    },
+    'scanning': controller.discovery.scanning,
+    'block': controller.discovery.block.name,
+    'devices': [
+      for (final d in controller.discovery.devices)
+        {'id': d.id, 'name': d.name, 'kind': d.kind.name, 'manual': d.manual},
+    ],
+    'transport': controller is UpnpCastController
+        ? controller.diagnostics
+        : null,
   };
 }

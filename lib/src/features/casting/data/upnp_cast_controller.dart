@@ -304,6 +304,38 @@ class UpnpCastController implements CastController {
   // The hand-back in flight: a connect or a second hand-back waits for it.
   Future<void>? _handingBack;
 
+  /// Clone diagnostics only (`POST /v1/cast/connect`): the address the media
+  /// server advertises to the renderer, as in `/v1/cast/proxy/session`.
+  InternetAddress? debugAdvertiseHost;
+
+  /// Transport counters and the media server's peer drops; null when not
+  /// casting over UPnP (read by `GET /v1/cast/state`).
+  Map<String, Object?>? get diagnostics {
+    final t = _transport;
+    if (t is! UpnpTransport) return null;
+    return {
+      'advances': t.advances,
+      'watchdogRecoveries': t.watchdogRecoveries,
+      'polls': t.polls,
+      'notifies': t.notifies,
+      'wrongPeerDrops': _hostSession?.stats.wrongPeerDrops ?? 0,
+      'setNextSupported': t.setNextSupported,
+    };
+  }
+
+  /// Clone diagnostics only. False when not casting over UPnP.
+  bool debugDropNotify({required bool enabled}) {
+    final t = _transport;
+    if (t is! UpnpTransport) return false;
+    return t.dropNotifies(enabled: enabled);
+  }
+
+  /// Clone diagnostics only: see [UpnpTransport.revokeCurrent].
+  bool debugRevokeCurrent() {
+    final t = _transport;
+    return t is UpnpTransport && t.revokeCurrent();
+  }
+
   @override
   CastSessionState get session => _session;
   @override
@@ -393,6 +425,9 @@ class UpnpCastController implements CastController {
 
   @override
   Future<void> connect(String deviceId) async {
+    // One connect only: a later UI connect advertises the routed address.
+    final advertiseHost = debugAdvertiseHost;
+    debugAdvertiseHost = null;
     _activate();
     final device = _discovery.state.devices
         .where((d) => d.id == deviceId)
@@ -472,6 +507,7 @@ class UpnpCastController implements CastController {
         hostSession = await _host.open(
           renderer: address,
           rendererPort: location.hasPort ? location.port : 80,
+          advertiseHost: advertiseHost,
         );
         if (overtaken()) return;
       }

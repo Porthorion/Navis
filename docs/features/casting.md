@@ -125,6 +125,46 @@ never follow redirects. All native-client requests use `createNavisHttpClient`
 (app User-Agent). A secure-storage read failure throws `CredentialReadException`
 and never reads as "no key"; clone runs keep keys in memory only.
 
+## UPnP control
+
+`UpnpCastController` (`data/upnp_cast_controller.dart`) is the real
+`CastController` when `NAVIS_CASTING` is on (`castControllerProvider`); with the
+flag off the fake is used and nothing opens a socket. Building it does no I/O.
+
+- **Discovery** (`data/upnp/upnp_discovery.dart`): periodic multicast SSDP
+  M-SEARCH plus alive/byebye, a manual add by IP, `host[:port]` (the SSDP port,
+  default 1900) or description URL (`addManualDevice`; local addresses only, the
+  vetted IP is pinned and stored). Multicast failures surface as
+  `CastDiscoveryBlock` values; Android takes a multicast lock while scanning.
+- **Transport** (`data/upnp/upnp_transport.dart`): AVTransport over one serial
+  SOAP lane. The `AdvanceReducer` (`data/upnp/advance_reducer.dart`) is the
+  single place that decides "the renderer moved on", fed by GENA events and
+  polls alike, so an advance is never counted twice. Gapless uses
+  `SetNextAVTransportURI` once the renderer plays the current track; a refusal
+  (401/602, an empty readback, or an end-ignore after a readback confirmed the
+  next 10 s or more before the end) stores `supports_set_next = false`, and the
+  track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load
+  or advance; two recoveries, forgiven after 30 s of progress) re-sets the URI
+  and seeks back; the third stall is `RemoteFailed` and hands playback back.
+- **GENA** (`data/upnp/gena_subscriber.dart`): SUBSCRIBE with the media
+  server's callback URL, renewal at half the granted timeout, resync on a moved
+  SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE
+  answer is held for 2 s. When GENA gives up, or the `poll_only` flag is set,
+  polling alone drives the session (1 s while live, 5 s idle).
+- **Hand-back**: a failure, a lost media-server session or a takeover by
+  another controller returns playback to the local deck at the last known
+  position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
+  renderer and closes the server first. The app returning to the foreground
+  calls `RemoteTransport.resume` (poll now, renew GENA, never a blind advance).
+- **Tunables** (decision 10; measured against gmrender-resurrect, re-tuned on
+  real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
+  `_stall` 10 s, `_stallAfterLoad` 15 s, `_maxRecoveries` 2,
+  `_recoveryForgiven` 30 s (`upnp_transport.dart`); the controller's stop cap
+  (1 s) and Wi-Fi lock refresh (5 min).
+- **Device settings** (Playback settings > Cast Devices): gapless, volume step,
+  stream mode and the compatibility flags `poll_only`, `stop_before_load`,
+  `plain_protocol_info`, `always_transcode_mp3`, `no_volume`.
+
 ## LAN media server (proxy mode)
 
 `CastMediaServer.openSession` (`data/cast_media_server.dart`) binds the private
@@ -154,9 +194,9 @@ a new upstream fetch); `LockCachingAudioSource` and `LockCacheFollowerSource` go
 through their writer, so only on those (mobile, where the resolver builds a
 lock-cached stream) an uncached song is fetched once and fills the rolling
 cache. On desktop the resolver returns `directStream` with a sidecar download:
-the queue holds a plain http `UriAudioSource`, which the proxy relays upstream
-while the sidecar fetches the same song itself, so a cold desktop song is
-fetched twice. A source with a non-zero `positionOffset` (an offset transcode),
+the queue holds a plain http `UriAudioSource`, which the proxy relays upstream.
+While a remote deck is active the sidecar chain is not started
+(`_syncSidecarChain`), so a cold desktop song is fetched once. A source with a non-zero `positionOffset` (an offset transcode),
 HLS/DASH, radio and any other kind are `Unsupported`. The source order
 (permanent download, rolling cache, stream) is the resolver's, untouched. The
 format comes from the file, cache path or `resolvedFormat` extra.
@@ -208,9 +248,6 @@ gets the same empty 404). Upstream credentials never leave the device.
 when one exists (see "API keys"); the key is attached by the device, never put
 in a URL handed to the renderer.
 
-**Known limit until phase 3.** On desktop a cold song is fetched twice, once by
-the proxy and once by the sidecar download. The cast player (phase 3) owns that.
-
 Playback keeps the current, next and previous songs out of rolling-cache
 eviction (`_rollingCacheKeepSongIds`, `rollingCacheProtectedSongIds`). A test
 checks that this set contains the songs behind `castQueueSources()` (current and
@@ -232,3 +269,24 @@ while a session serves it.
   revocations, keepAlive, wifiLock}` (`wifiLock` is whether the keep-alive
   reports its Wi-Fi lock held); no URLs or tokens.
 - `POST /v1/cast/proxy/close`.
+
+Cast control routes (also clone-only; they drive `castControllerProvider`, so
+with `NAVIS_CASTING` off they act on the fake). Responses never contain API
+keys, passwords or full stream URLs.
+
+| Route | Body | Answer |
+|---|---|---|
+| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume}, scanning, block, devices: [{id, name, kind, manual}], transport}`; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported}` |
+| `POST /v1/cast/discover` | none | starts discovery, same body as state |
+| `POST /v1/cast/connect` | `{deviceId}` or `{address}`, optional `advertiseHost` | `address` is a manual add first (`deviceId` wins when both are given); `advertiseHost` applies to this connect only; 400 bad body, 404 unknown device, 409 `{error: <ManualDeviceResult name>}` when the add fails; else state after the connect |
+| `POST /v1/cast/disconnect` | none | hand-back, same body as state |
+| `POST /v1/cast/debug` | `{action: dropNotify, enabled?}` or `{action: revokeCurrent}` | `dropNotify` makes GENA ignore NOTIFYs until `enabled: false`; `revokeCurrent` unregisters the current entry so the renderer's next GET fails (watchdog recovery, then hand-back). 400 bad action, 409 `not casting`, or `not supported by this session` (`dropNotify` on a poll-only session) |
+
+`advertiseHost` (an IP literal) only sets the address the media server
+advertises to the renderer for this clone session, like `advertiseHost` on
+`/v1/cast/proxy/session`. Counters: `advances` counts every `RemoteAdvanced`
+(GENA, poll or manual), `watchdogRecoveries` every recovery attempt,
+`polls` every renderer poll, `notifies` every received NOTIFY (dropped ones
+included), `wrongPeerDrops` the media server's peer-check drops.
+`POST /v1/playback/recovery-fixture` finds the handler behind the desktop
+MPRIS/SMTC wrappers (`navisAudioHandlerOf`), so it no longer answers 503 there.
