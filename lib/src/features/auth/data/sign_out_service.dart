@@ -103,6 +103,7 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
       ref.read(playerOverlayStackProvider.notifier).clear();
       resetPlaybackActionErrors(ref);
     },
+    closeCastSession: () => ref.read(castMediaServerProvider).close(),
     clearCoverArt: () => ref.read(clearCoverArtCachesProvider)(),
     revokeCastApiKey: () async {
       castKeyServerId = null;
@@ -156,6 +157,7 @@ class SessionLifecycleService implements SignOutService {
     this._dismissSyncNotifications,
     this._stopDownloads,
     this._resetPlayback,
+    this._closeCastSession,
     this._resetTransientUi,
     this._clearCoverArt,
     this._revokeCastApiKey,
@@ -182,6 +184,7 @@ class SessionLifecycleService implements SignOutService {
   final Future<void> Function()? _resetPlayback;
   final Future<void> Function()? _resetTransientUi;
   final Future<void> Function()? _clearCoverArt;
+  final Future<void> Function()? _closeCastSession;
   final Future<void> Function()? _revokeCastApiKey;
   final Future<void> Function()? _deleteCastApiKeys;
   final Future<void> Function() _wipeServerData;
@@ -321,6 +324,10 @@ class SessionLifecycleService implements SignOutService {
       await attempt('reset playback', () async {
         await _resetPlayback?.call();
       }, timeout: const Duration(seconds: 10));
+      // Before credentials go: no renderer may pull media once signed out.
+      await attempt('close cast session', () async {
+        await _closeCastSession?.call();
+      }, timeout: const Duration(seconds: 5));
       await attempt('reset transient UI', () async {
         await _resetTransientUi?.call();
       }, timeout: const Duration(seconds: 5));

@@ -3445,6 +3445,33 @@ class NavisAudioHandler extends BaseAudioHandler
   @visibleForTesting
   NavisPlayer get debugActivePlayer => _player;
 
+  /// The current queue entry's source and the one after it in play order (null
+  /// at the end of the queue unless loop-all wraps), for the cast proxy.
+  ({IndexedAudioSource current, IndexedAudioSource? next})? castQueueSources() {
+    final sequence = _player.sequence;
+    final index = _player.currentIndex;
+    if (index == null || index < 0 || index >= sequence.length) return null;
+    final order = _player.effectiveIndices;
+    final at = order.indexOf(index);
+    final nextAt = at < 0
+        ? -1
+        : at + 1 < order.length
+        ? at + 1
+        : _player.loopMode == LoopMode.all
+        ? 0
+        : -1;
+    final nextIndex = nextAt < 0 ? null : order[nextAt];
+    return (
+      current: sequence[index],
+      next:
+          nextIndex == null ||
+              nextIndex == index ||
+              nextIndex >= sequence.length
+          ? null
+          : sequence[nextIndex],
+    );
+  }
+
   /// Songs whose finished sidecar file still waits to replace the stream.
   @visibleForTesting
   Set<String> get debugFileSwapPending => _fileSwapPending;

@@ -45,11 +45,13 @@ void main() {
     Future<void> Function()? revoke,
     Future<void> Function()? delete,
     Future<void> Function()? cancelApi,
+    Future<void> Function()? closeSession,
   }) => SessionLifecycleService(
     credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
     serverConfigRepository: repository,
     database: database,
     cancelApiRequests: cancelApi,
+    closeCastSession: closeSession,
     revokeCastApiKey: revoke,
     deleteCastApiKeys: delete,
     timeoutScale: 0.02,
@@ -92,6 +94,28 @@ void main() {
       ).signOut(wipeLocalData: wipe);
       expect(deleted, isTrue);
       expect(credentials.password, isNull);
+    }, skip: !sqliteAvailable);
+
+    test(
+      'the cast session closes first, even after a failing step, wipe=$wipe',
+      () async {
+        var closed = 0;
+        await service(
+          cancelApi: () async => throw StateError('fixture'),
+          closeSession: () async => closed++,
+        ).signOut(wipeLocalData: wipe);
+        expect(closed, 1);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('a hung session close does not block sign-out, wipe=$wipe', () async {
+      var deleted = false;
+      await service(
+        closeSession: () => Completer<void>().future,
+        delete: () async => deleted = true,
+      ).signOut(wipeLocalData: wipe).timeout(const Duration(seconds: 20));
+      expect(deleted, isTrue);
     }, skip: !sqliteAvailable);
   }
 }

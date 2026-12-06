@@ -93,10 +93,15 @@ final _credentialKeyValue = RegExp(
   caseSensitive: false,
 );
 
+// The path token of a cast proxy URL (`/c/<token>/<entry>`): anyone who reads
+// it may ask the renderer for the file, so it never reaches a log or trace.
+final _castProxyToken = RegExp('/c/[A-Za-z0-9_-]{20,}/');
+
 /// Strips URL user info and replaces the value of every Subsonic credential query parameter in [text]
 /// with `REDACTED`, leaving the rest of the text, including other parameters
 /// such as the song `id`, unchanged.
 String redactCredentialQueryParameters(String text) => text
+    .replaceAll(_castProxyToken, '/c/REDACTED/')
     .replaceAllMapped(_credentialUserInfo, (m) => m[1]!)
     .replaceAllMapped(_credentialQueryParameter, (m) => '${m[1]}REDACTED')
     .replaceAllMapped(

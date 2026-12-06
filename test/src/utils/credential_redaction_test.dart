@@ -481,4 +481,19 @@ void main() {
       'dial <server> now',
     );
   });
+
+  test('a cast proxy path token is redacted in logs and traces', () {
+    const token = 'abcDEF0123456789_-abcDEF0123456789_-abc';
+    final url = 'http://192.168.1.5:41234/c/$token/AbC123.flac';
+    expect(
+      redactCredentialQueryParameters('GET $url 200'),
+      isNot(contains(token)),
+    );
+    expect(
+      redactCredentialQueryParameters(url),
+      contains('/c/REDACTED/AbC123.flac'),
+    );
+    expect(redactDiagnosticsText('GET $url'), isNot(contains(token)));
+    expect(redactCredentialQueryParameters('/c/short/x'), '/c/short/x');
+  });
 }
