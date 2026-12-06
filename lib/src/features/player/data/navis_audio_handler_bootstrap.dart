@@ -288,7 +288,11 @@ Future<void> _detachNavisAudioServiceHandler(NavisAudioHandler handler) {
 }
 
 abstract class _DelegatingNavisPlaybackHandler
-    implements NavisPlaybackHandler, PlaybackStartupObserver, QueueBatchEditor {
+    implements
+        NavisPlaybackHandler,
+        OutputSwitchingHandler,
+        PlaybackStartupObserver,
+        QueueBatchEditor {
   new(this._delegate);
 
   final NavisAudioHandler _delegate;
@@ -304,6 +308,13 @@ abstract class _DelegatingNavisPlaybackHandler
     await _disposeBridge();
     await _delegate.disposeHandler();
   }
+
+  @override
+  Future<void> switchOutput(
+    NavisPlayer Function()? remote, {
+    Duration? position,
+    bool? play,
+  }) => _delegate.switchOutput(remote, position: position, play: play);
 
   @override
   int beginPlaybackSelection(

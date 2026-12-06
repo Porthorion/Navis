@@ -106,7 +106,11 @@ List<String> navisQueueSourceIds(
 
 class NavisAudioHandler extends BaseAudioHandler
     with QueueHandler, SeekHandler
-    implements NavisPlaybackHandler, PlaybackStartupObserver, QueueBatchEditor {
+    implements
+        NavisPlaybackHandler,
+        OutputSwitchingHandler,
+        PlaybackStartupObserver,
+        QueueBatchEditor {
   new({
     required this._libraryDao,
     required this._playlistDao,
@@ -1095,6 +1099,7 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Runs in the queue lane behind any load in flight. A replace that cancels
   /// the waiting switch does not drop it: it is queued again behind the
   /// replace and moves that queue.
+  @override
   Future<void> switchOutput(
     NavisPlayer Function()? remote, {
     Duration? position,

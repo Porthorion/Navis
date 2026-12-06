@@ -51,6 +51,17 @@ abstract interface class QueueBatchEditor {
   Future<QueueBatchEditResult> insertQueueRuns(List<QueueInsertRun> runs);
 }
 
+/// A handler that can move playback to a remote deck: the cast controller's
+/// one seam into the player (see `NavisAudioHandler.switchOutput`). Apart from
+/// [NavisPlaybackHandler] so its many fakes need not implement it.
+abstract interface class OutputSwitchingHandler {
+  Future<void> switchOutput(
+    NavisPlayer Function()? remote, {
+    Duration? position,
+    bool? play,
+  });
+}
+
 abstract class NavisPlaybackHandler {
   PlaybackSnapshot get snapshot;
   Stream<PlaybackSnapshot> get snapshotStream;

@@ -230,13 +230,28 @@ class DartSsdpIo implements SsdpIo {
     }
     try {
       // One deadline for connect, headers and body; the finally aborts it.
-      return await _fetch(client, location).timeout(timeout);
+      final device = await _fetchDevice(client, location).timeout(timeout);
+      return device == null ? null : _renderer1(device);
     } finally {
       client.close(force: true);
     }
   }
 
-  Future<FoundRenderer?> _fetch(HttpClient client, Uri location) async {
+  /// The typed renderer behind [location] (for a controller that is about to
+  /// use it), or null when it is not one. Same limits as [fetchRenderer].
+  Future<MediaRenderer?> fetchMediaRenderer(
+    Uri location, {
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
+    try {
+      return await _fetchDevice(client, location).timeout(timeout);
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<MediaRenderer?> _fetchDevice(HttpClient client, Uri location) async {
     try {
       final request = await client.getUrl(location)
         ..followRedirects = false;
@@ -260,7 +275,7 @@ class DartSsdpIo implements SsdpIo {
         location.toString(),
         root.getElement('URLBase')?.innerText,
       );
-      return device is MediaRenderer ? _renderer1(device) : null;
+      return device is MediaRenderer ? device : null;
     } on XmlException {
       return null;
     }
