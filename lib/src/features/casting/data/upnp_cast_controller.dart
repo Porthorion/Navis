@@ -392,6 +392,9 @@ class UpnpCastController implements CastController {
 
   @override
   Future<void> connect(String deviceId) async {
+    // One connect only: a later UI connect advertises the routed address.
+    final advertiseHost = debugAdvertiseHost;
+    debugAdvertiseHost = null;
     _activate();
     final device = _discovery.state.devices
         .where((d) => d.id == deviceId)
@@ -465,7 +468,7 @@ class UpnpCastController implements CastController {
         hostSession = await _host.open(
           renderer: address,
           rendererPort: location.hasPort ? location.port : 80,
-          advertiseHost: debugAdvertiseHost,
+          advertiseHost: advertiseHost,
         );
         if (overtaken()) return;
       }

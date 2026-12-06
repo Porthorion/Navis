@@ -5226,15 +5226,18 @@ class SyncDiagnosticsServer {
       });
       return;
     }
-    final ok =
+    final casting =
         controller is UpnpCastController &&
-        controller.session.status == CastStatus.casting &&
+        controller.session.status == CastStatus.casting;
+    final ok =
+        casting &&
         (action == 'revokeCurrent'
             ? controller.debugRevokeCurrent()
             : controller.debugDropNotify(enabled: body['enabled'] != false));
     if (!ok) {
+      // A poll-only session has no GENA to drop NOTIFYs from.
       await _respond(request, HttpStatus.conflict, <String, Object?>{
-        'error': 'not casting',
+        'error': casting ? 'not supported by this session' : 'not casting',
       });
       return;
     }

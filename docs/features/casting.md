@@ -278,9 +278,9 @@ keys, passwords or full stream URLs.
 |---|---|---|
 | `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume}, scanning, block, devices: [{id, name, kind, manual}], transport}`; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported}` |
 | `POST /v1/cast/discover` | none | starts discovery, same body as state |
-| `POST /v1/cast/connect` | `{deviceId}` or `{address}`, optional `advertiseHost` | `address` is a manual add first; 400 bad body, 404 unknown device, 409 `{error: <ManualDeviceResult name>}` when the add fails; else state after the connect |
+| `POST /v1/cast/connect` | `{deviceId}` or `{address}`, optional `advertiseHost` | `address` is a manual add first (`deviceId` wins when both are given); `advertiseHost` applies to this connect only; 400 bad body, 404 unknown device, 409 `{error: <ManualDeviceResult name>}` when the add fails; else state after the connect |
 | `POST /v1/cast/disconnect` | none | hand-back, same body as state |
-| `POST /v1/cast/debug` | `{action: dropNotify, enabled?}` or `{action: revokeCurrent}` | `dropNotify` makes GENA ignore NOTIFYs until `enabled: false`; `revokeCurrent` unregisters the current entry so the renderer's next GET fails (watchdog recovery, then hand-back). 400 bad action, 409 `not casting` |
+| `POST /v1/cast/debug` | `{action: dropNotify, enabled?}` or `{action: revokeCurrent}` | `dropNotify` makes GENA ignore NOTIFYs until `enabled: false`; `revokeCurrent` unregisters the current entry so the renderer's next GET fails (watchdog recovery, then hand-back). 400 bad action, 409 `not casting`, or `not supported by this session` (`dropNotify` on a poll-only session) |
 
 `advertiseHost` (an IP literal) only sets the address the media server
 advertises to the renderer for this clone session, like `advertiseHost` on
