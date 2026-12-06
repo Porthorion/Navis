@@ -1279,6 +1279,37 @@ void main() {
       expect(rig.ev<RemoteFailed>(), isEmpty);
     });
 
+    rigTest('live: a slow first play (recovery) then a drop 10 s later '
+        'reloads, not a takeover', (rig) {
+      rig.r.playResults.add(TransportState.stopped);
+      rig.loadLive(1);
+      rig.seconds(17); // recovery #1 by the not-PLAYING rule, now PLAYING
+      expect(rig.count('stop'), 1);
+      rig.seconds(10);
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.count('setUri'), 3);
+    });
+
+    rigTest('live: pause/resume x3 re-sends SetURI directly, no recovery '
+        'budget spent', (rig) {
+      rig.loadLive(1);
+      rig.seconds(5);
+      for (var i = 0; i < 3; i++) {
+        unawaited(rig.t.pause());
+        rig.pump();
+        unawaited(rig.t.play());
+        rig.seconds(3);
+        expect(rig.count('setUri'), 2 + i, reason: 'resume $i');
+      }
+      drop(rig);
+      rig.seconds(6);
+      expect(rig.count('setUri'), 5, reason: 'a drop still reloads');
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
     rigTest('_hold keeps media.live (the held copy still reloads, no '
         'takeover)', (rig) {
       rig.loadLive(1);

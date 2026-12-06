@@ -571,6 +571,9 @@ class UpnpCastController implements CastController {
         throw StateError('The renderer was lost while connecting');
       }
       _deviceSeek = seek;
+      // The subscription's first value is async: the first casting emit
+      // must already know a station is playing (no one-tick seek:true).
+      _station = _radioNow?.call() ?? false;
       _radioSub = _radioMode?.call().listen((isRadio) {
         _station = isRadio;
         final s = _session;

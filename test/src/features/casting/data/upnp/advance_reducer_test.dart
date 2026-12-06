@@ -175,6 +175,13 @@ void main() {
       );
     });
 
+    test('live: a renderer that reports no TrackURI still gets ReloadLive', () {
+      reducer = AdvanceReducer()..load(station, null);
+      feed(1, state: TransportState.playing, position: 0);
+      expect(feed(10, state: TransportState.stopped), isEmpty);
+      expect(feed(13, state: TransportState.stopped), ['reloadLive']);
+    });
+
     test('live: foreign URI -> takeover', () {
       playingStation();
       expect(

@@ -148,6 +148,12 @@ class UpnpTransport implements RemoteTransport {
   var _failures = 0;
   var _recoveries = 0;
   var _lastRecoveryAt = Duration.zero;
+
+  /// When a ReloadLive recovery last succeeded (null: none since the load).
+  Duration? _liveReloadAt;
+
+  /// A station was stopped by pause(): play() restarts it from SetURI.
+  var _livePaused = false;
   Duration? _lastLiveAt;
   var _lastPos = Duration.zero;
   Duration? _lastDuration;
@@ -304,6 +310,8 @@ class UpnpTransport implements RemoteTransport {
       _playingSeen = false;
       _nextDirty = nxt != null;
       _recoveries = 0;
+      _liveReloadAt = null;
+      _livePaused = false;
       _lastPos = start;
       _lastDuration = null;
       _confirmedRemaining = Duration.zero;
@@ -370,6 +378,13 @@ class UpnpTransport implements RemoteTransport {
       _active = true;
       _schedulePoll();
     }
+    if (_livePaused && _active) {
+      // pause() stopped the station: start it afresh, no recovery spent. A
+      // failed attempt leaves _playingDueSince for the not-PLAYING rule.
+      _livePaused = false;
+      await _attempt();
+      return;
+    }
     await _quiet(_client.play());
   });
 
@@ -379,6 +394,7 @@ class UpnpTransport implements RemoteTransport {
     // A paused station would resume at a stale point or drop: stop it, and
     // play() starts it again.
     if (_cur?.entry.media.live ?? false) {
+      _livePaused = true;
       _reducer.stop();
       _stopActivity();
       return _quiet(_client.stop());
@@ -499,10 +515,11 @@ class UpnpTransport implements RemoteTransport {
   /// shared recovery budget. STOPPED again soon after a reload is the user's
   /// Stop on the renderer, not another drop.
   void _reloadLive() {
-    if (_recoveries > 0 && _now() - _lastRecoveryAt < _recoveryForgiven) {
+    final at = _liveReloadAt;
+    if (at != null && _now() - at < _recoveryForgiven) {
       return _onEvent(const RemoteExternalTakeover());
     }
-    _startRecovery();
+    _startRecovery(reload: true);
   }
 
   void _onEvent(RemoteTransportEvent event) {
@@ -797,13 +814,13 @@ class UpnpTransport implements RemoteTransport {
     _startRecovery();
   }
 
-  void _startRecovery() {
+  void _startRecovery({bool reload = false}) {
     if (_recovering) return;
     _recovering = true;
     final loads = _loads;
     _bg(() async {
       try {
-        await _recover(loads);
+        await _recover(loads, reload: reload);
       } finally {
         _recovering = false;
       }
@@ -812,14 +829,17 @@ class UpnpTransport implements RemoteTransport {
 
   /// Stop, SetURI, Play, wait for PLAYING, Seek back; the third stall in a
   /// row is [RemoteFailed].
-  Future<void> _recover(int queuedAt) async {
+  Future<void> _recover(int queuedAt, {bool reload = false}) async {
     // A load queued before this ran owns the renderer now.
     var loads = queuedAt;
     while (_active && loads == _loads) {
       if (_recoveries >= _maxRecoveries) return _fail();
       _recoveries++;
       _lastRecoveryAt = _now();
-      if (await _attempt()) return;
+      if (await _attempt()) {
+        if (reload) _liveReloadAt = _now();
+        return;
+      }
       loads = _loads;
     }
   }

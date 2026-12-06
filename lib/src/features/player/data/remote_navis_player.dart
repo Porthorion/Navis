@@ -530,7 +530,13 @@ class RemoteNavisPlayer implements NavisPlayer {
     bool ended = false,
   }) {
     final entry = index == null ? null : _entry(_sources[index]);
-    _icy = null;
+    // A station's title would otherwise outlive it until the next ICY block
+    // (a new station's present() bumps the relay token, so a late title from
+    // the old registration is dropped upstream); clear it on the stream too.
+    if (_icy != null) {
+      _icy = null;
+      if (!_icyOut.isClosed) _icyOut.add(null);
+    }
     _index = index;
     _current = entry;
     _next = null;

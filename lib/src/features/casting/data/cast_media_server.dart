@@ -128,6 +128,10 @@ class _Entry {
   /// Cutters of this live entry's in-flight responses: `unregister` runs
   /// them, since a live response never finishes by itself.
   final cutters = <void Function()>{};
+
+  /// Set by `unregister`: a response that detaches after it (no cutter was
+  /// registered yet) cuts itself.
+  bool revoked = false;
 }
 
 /// One raw GENA `NOTIFY`: the `SID` and `SEQ` headers (`''` and `-1` when
@@ -692,6 +696,7 @@ class CastMediaSession {
       final entry = _entries.remove(segments.skip(2).join('/'));
       if (entry != null) {
         _revocations++;
+        entry.revoked = true;
         for (final cut in entry.cutters.toList()) {
           cut();
         }
@@ -1025,7 +1030,10 @@ class CastMediaSession {
       onDone: cancel,
       onError: (Object _) => cancel(),
     );
-    if (entry.live) entry.cutters.add(cancel);
+    if (entry.live) {
+      entry.cutters.add(cancel);
+      if (entry.revoked) cancel();
+    }
     void send(String status, [Map<String, Object> headers = const {}]) {
       final text = StringBuffer('HTTP/1.1 $status\r\nconnection: close\r\n');
       headers.forEach((name, value) => text.write('$name: $value\r\n'));

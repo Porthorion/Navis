@@ -211,7 +211,11 @@ class Rig {
       mp3Url: (item) =>
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
       reacquireLocks: () => relocks++,
-      radioMode: () => radio.stream,
+      // Like the provider: the current value first, then the changes.
+      radioMode: () async* {
+        yield stationNow;
+        yield* radio.stream;
+      },
       radioNow: () => stationNow,
       isIOS: isIOS,
       onActive: () => actives++,
@@ -253,7 +257,10 @@ class Rig {
           },
     );
     controller.notices.listen(notices.add);
-    controller.sessionChanges.listen((s) => statuses.add(s.status));
+    controller.sessionChanges.listen((s) {
+      statuses.add(s.status);
+      if (s.status == CastStatus.casting) castingSeeks.add(s.capabilities.seek);
+    });
   }
 
   Future<void> _switch(
@@ -296,6 +303,7 @@ class Rig {
   final opened = <Uri>[];
   final notices = <CastNotice>[];
   final statuses = <CastStatus>[];
+  final castingSeeks = <bool>[];
   Completer<void>? backGate;
   UpnpPresenter? lastPresent;
   var opens = 0;
@@ -537,12 +545,12 @@ void main() {
 
   test('station at connect: casting, seek false', () async {
     final r = await make();
+    r.stationNow = true;
     await r.connect();
-    expect(r.controller.session.capabilities.seek, isTrue);
-    r.radio.add(true);
     await r.settle();
     expect(r.controller.session.status, CastStatus.casting);
     expect(r.controller.session.capabilities.seek, isFalse);
+    expect(r.castingSeeks, everyElement(isFalse), reason: 'never seek:true');
   });
 
   test(
@@ -550,6 +558,7 @@ void main() {
     () async {
       final r = await make();
       await r.connect();
+      await r.settle(); // the yield-first value has landed
       r.radio.add(true);
       await r.settle();
       await r.settle();

@@ -934,11 +934,15 @@ void main() {
           AudioSource.uri(Uri.parse('https://x/a?id=a')),
           AudioSource.uri(Uri.parse('https://x/b?id=b')),
         ]);
+        final seen = <String?>[];
+        player.icyMetadataStream.listen((m) => seen.add(m?.info?.title));
         titles.add('Song A');
         await Future<void>.delayed(_tick);
         expect(player.icyMetadata, isNotNull);
         await player.seek(Duration.zero, index: 1);
+        await Future<void>.delayed(_tick);
         expect(player.icyMetadata, isNull);
+        expect(seen, ['Song A', null], reason: 'stream clears too');
       },
     );
   });

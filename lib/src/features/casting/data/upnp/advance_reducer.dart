@@ -483,8 +483,12 @@ class AdvanceReducer {
     final stopped = state == RemotePlayState.stopped;
     if (!stopped) {
       _stoppedSince = null;
+      final reported = _trackUri(report.trackUri);
+      // A station on a renderer that never names its track (empty,
+      // NOT_IMPLEMENTED) is started once it plays: nothing to compare.
       if (state != RemotePlayState.transitioning &&
-          _trackUri(report.trackUri) == _current!.media.url) {
+          (reported == _current!.media.url ||
+              (reported == null && _current!.media.live))) {
         _awaitingStart = false;
       }
     } else if (!_stopRequested) {

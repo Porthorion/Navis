@@ -229,6 +229,42 @@ void main() {
     },
   );
 
+  test('unregister in the detach gap still cuts the live relay', () async {
+    final closed = Completer<void>();
+    handler = (r) async {
+      final res = r.response;
+      res.headers
+        ..set('content-type', 'audio/mpeg')
+        ..set('icy-metaint', '100000')
+        ..chunkedTransferEncoding = false;
+      final s = await res.detachSocket();
+      s.done.ignore();
+      s.listen((_) {}, onDone: closed.complete, onError: (_) {});
+      try {
+        s.add(List.filled(5, 1));
+        await s.flush();
+      } on Object {
+        if (!closed.isCompleted) closed.complete();
+      }
+    };
+    final url = session.registerLiveUpstream(originUri());
+    session.debugAfterDetach = () async => session.unregister(url);
+    final socket = await Socket.connect(url.host, url.port);
+    final end = Completer<void>();
+    socket.listen(
+      (_) {},
+      onDone: end.complete,
+      onError: (Object _) => end.complete(),
+    );
+    socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+    await end.future.timeout(const Duration(seconds: 2));
+    await Future<void>.delayed(const Duration(milliseconds: 200));
+    // The upstream either was never opened or sees the abort.
+    if (requests.isNotEmpty) {
+      await closed.future.timeout(const Duration(seconds: 2));
+    }
+  });
+
   test('close() cuts an in-flight live relay', () async {
     final closed = Completer<void>();
     await startStalledIcy(closed);

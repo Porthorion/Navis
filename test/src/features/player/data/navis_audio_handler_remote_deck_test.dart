@@ -151,6 +151,7 @@ void main() {
     NavisPlayer Function()? crossfadeBuild,
     ScrobbleService? scrobbles,
     bool Function(Uri)? radioAllowed,
+    Future<bool> Function()? deviceConnected,
   }) async {
     transport = FakeRemoteTransport();
     decks = [];
@@ -177,6 +178,7 @@ void main() {
       deck: initial,
       scrobbleService: scrobbles,
       readRadioPlaybackAllowed: radioAllowed,
+      checkDeviceConnected: deviceConnected,
       crossfadeDeckFactory: crossfadeBuild,
       deckFactory: useDeckParameter
           ? null
@@ -471,7 +473,11 @@ void main() {
       NavisPlayer Function()? crossfadeBuild,
       ScrobbleService? scrobbles,
       bool Function(Uri)? radioAllowed,
+      Future<bool> Function()? deviceConnected,
+      NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
     }) => make(
+      deviceConnected: deviceConnected,
+      timeouts: timeouts,
       crossfade: crossfade,
       crossfadeBuild: crossfadeBuild,
       scrobbles: scrobbles,
@@ -769,6 +775,33 @@ void main() {
       },
     );
 
+    test('switchOutput(remote) during a pending radio recovery: one live load, '
+        'the retry timer does nothing', () async {
+      var connected = false;
+      await makeLocal(
+        radioAllowed: (_) => true,
+        timeouts: const NavisPlaybackTimeouts(
+          radioRecovery: Duration(milliseconds: 600),
+        ),
+        deviceConnected: () async => connected,
+      );
+      await playStation();
+      await settle();
+      active()
+        ..state = ProcessingState.completed
+        ..isPlaying = true;
+      active().playbackEvents.add(active().playbackEvent);
+      await pumpEventQueue(times: 100);
+      await handler.switchOutput(remoteDeck);
+      await settle();
+      expect(transport.loads, hasLength(1));
+      connected = true;
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      await settle();
+      expect(transport.loads, hasLength(1));
+      expect(handler.debugActivePlayer.isRemote, isTrue);
+    });
+
     test('a station started on a remote deck stays on the receiver', () async {
       await makeLocal(radioAllowed: (_) => true);
       await start();
@@ -842,6 +875,66 @@ void main() {
         expect(transport.loads.last.current.media.live, isFalse);
       },
     );
+
+    test(
+      'a replace made during a station switch beats the station load',
+      () async {
+        await makeLocal(radioAllowed: (_) => true);
+        await playStation();
+        await settle();
+        Future<void>? replace;
+        await handler.switchOutput(() {
+          replace = handler.replaceQueue(
+            ['song-2', 'song-0'],
+            startIndex: 0,
+            expandMatchFlows: false,
+          );
+          return remoteDeck();
+        });
+        await replace;
+        await settle();
+        expect(handler.snapshot.isRadioMode, isFalse);
+        expect(handler.currentMediaItem?.id, 'song-2');
+        expect(
+          transport.loads,
+          hasLength(1),
+          reason: 'only the replace loaded',
+        );
+        expect(transport.loads.single.current.media.live, isFalse);
+      },
+    );
+
+    test('a replace made while the hand-back loads the station wins', () async {
+      final gate = Completer<void>();
+      var built = 0;
+      await make(
+        radioAllowed: (_) => true,
+        build: () {
+          final deck = ControllableAudioPlayer()..simulateProgress = true;
+          if (++built == 2) deck.loadGate = gate;
+          localDecks.add(deck);
+          return deck;
+        },
+      );
+      await playStation();
+      await settle();
+      await handler.switchOutput(remoteDeck);
+      await settle();
+      final back = handler.switchOutput(null, play: true);
+      await pumpEventQueue(times: 50);
+      final replace = handler.replaceQueue(
+        ['song-2'],
+        startIndex: 0,
+        expandMatchFlows: false,
+      );
+      gate.complete();
+      await Future.wait([back, replace]);
+      await settle();
+      expect(handler.snapshot.isRadioMode, isFalse);
+      expect(handler.currentMediaItem?.id, 'song-2');
+      expect(active().playing, isTrue);
+      expect(active().audioSources, hasLength(1), reason: 'only the replace');
+    });
 
     test('a replace made during the switch beats its stale reload', () async {
       await makeLocal();
