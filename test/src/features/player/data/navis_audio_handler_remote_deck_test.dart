@@ -91,7 +91,7 @@ class _Deck extends RemoteNavisPlayer {
 
 /// A remote deck whose renderer refuses every queue.
 class _RefusingDeck extends _Deck {
-  new(RemoteTransport transport) : super(transport);
+  new(super.transport);
 
   @override
   Future<Duration?> setAudioSources(
