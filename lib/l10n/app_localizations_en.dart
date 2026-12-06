@@ -4654,7 +4654,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceCornerStyleArtworkNote =>
-      'Artwork follows Artwork Shape.';
+      'Artwork follows the art shapes below.';
 
   @override
   String get appearanceDynamicAlbumColorLabel => 'Dynamic Album Color';
@@ -5132,11 +5132,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceGridDensityAuto => 'Auto';
 
   @override
-  String get appearanceCoverArtShapeLabel => 'Artwork Shape';
+  String appearancePreviewLabel(String section) {
+    return 'Preview · $section';
+  }
 
   @override
-  String get appearanceCoverArtShapeNote =>
-      'Cards and buttons follow Corner Style.';
+  String get appearancePreviewButton => 'Button';
+
+  @override
+  String get appearancePreviewSheet => 'Sheet Corner';
+
+  @override
+  String get appearancePreviewCard => 'Card';
+
+  @override
+  String get appearanceNpArtShapeSub =>
+      'The shape of the cover on Now Playing.';
+
+  @override
+  String get appearanceCoverArtShapeSub =>
+      'The cover shape in album grids and carousels.';
+
+  @override
+  String get appearanceArtistCardShapeSub =>
+      'The shape of artist pictures in grids and carousels.';
 
   @override
   String get appearanceCoverArtShapeSubLabel => 'Library & Carousel Art';

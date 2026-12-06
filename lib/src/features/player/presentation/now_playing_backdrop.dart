@@ -34,6 +34,7 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
     required this.child,
     this.textAcrossCover = false,
     this.drawsSurface = true,
+    this.previewTint,
     this.artworkFailedKey,
     super.key,
   });
@@ -56,6 +57,11 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
   /// the background behind this one: no surface, tint or artwork is painted,
   /// but the artwork scope still tells the content which colours to use.
   final bool drawsSurface;
+
+  /// Settings previews: paints this tint as if it were the cover's, so the
+  /// Flat Now Playing area can be shown without playback. Null (every other
+  /// caller) keeps the playback-driven tint.
+  final Color? previewTint;
 
   /// Shared between the shell backdrop and the pane in compact wide: a layer
   /// that draws the artwork reports the key of a cover that failed to load,
@@ -361,10 +367,12 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
         }
       });
     }
-    final tintColor = artTinted
-        ? (extractedTintColor ??
-              (hasActivePlayback ? _lastStableTintColor : null))
-        : null;
+    final tintColor =
+        widget.previewTint ??
+        (artTinted
+            ? (extractedTintColor ??
+                  (hasActivePlayback ? _lastStableTintColor : null))
+            : null);
 
     if (!widget.drawsSurface) {
       return Material(

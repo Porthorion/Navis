@@ -218,6 +218,10 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Shape settings show a live preview of what each option changes',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The Speed & Pitch quick picks now step by 0.2: 0.6×, 0.8×, 1×, 1.2× '
         'and 1.4×',
         type: ChangelogEntryType.improvement,

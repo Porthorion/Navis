@@ -2160,7 +2160,7 @@
   "appearanceCornerStyleRoundedSub": "Pill-shaped buttons, chips and tags; gently rounded cards.",
   "appearanceCornerStyleSoftSub": "Larger, softer corners on cards, buttons and sheets.",
   "appearanceCornerStyleSquareSub": "Crisp corners on cards, buttons and chips.",
-  "appearanceCornerStyleArtworkNote": "Artwork follows Artwork Shape.",
+  "appearanceCornerStyleArtworkNote": "Artwork follows the art shapes below.",
   "appearanceDynamicAlbumColorLabel": "Dynamic Album Color",
   "appearanceDynamicAlbumColorSub": "Album art replaces your accent when a cover has one.",
   "appearanceAlbumArtShadeLabel": "Album Art Shade",
@@ -2418,8 +2418,20 @@
   "appearanceShowLikedPageSubtitle": "Show the Liked tab in the Library screen.",
 
   "appearanceGridDensityAuto": "Auto",
-  "appearanceCoverArtShapeLabel": "Artwork Shape",
-  "appearanceCoverArtShapeNote": "Cards and buttons follow Corner Style.",
+  "appearancePreviewLabel": "Preview \u00b7 {section}",
+  "@appearancePreviewLabel": {
+    "placeholders": {
+      "section": {
+        "type": "String"
+      }
+    }
+  },
+  "appearancePreviewButton": "Button",
+  "appearancePreviewSheet": "Sheet Corner",
+  "appearancePreviewCard": "Card",
+  "appearanceNpArtShapeSub": "The shape of the cover on Now Playing.",
+  "appearanceCoverArtShapeSub": "The cover shape in album grids and carousels.",
+  "appearanceArtistCardShapeSub": "The shape of artist pictures in grids and carousels.",
   "appearanceCoverArtShapeSubLabel": "Library & Carousel Art",
   "appearanceNpArtShapeLabel": "Now Playing Art",
   "appearanceArtistCardShapeLabel": "Artist Card Art",

@@ -148,6 +148,31 @@ void main() {
       return () => tester.widget<MaterialApp>(find.byType(MaterialApp));
     }
 
+    testWidgets('theme changes ease unless Reduce Motion is on', (
+      tester,
+    ) async {
+      var app = await pumpScheduled(
+        tester,
+        source: 'schedule',
+        oled: true,
+        now: () => DateTime(2026, 10, 8, 12),
+      );
+      expect(app().themeAnimationDuration, isNot(Duration.zero));
+      // No MediaQuery sits above MaterialApp: the platform flag decides.
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      app = await pumpScheduled(
+        tester,
+        source: 'schedule',
+        oled: true,
+        now: () => DateTime(2026, 10, 8, 12),
+      );
+      expect(app().themeAnimationDuration, Duration.zero);
+    });
+
     testWidgets('the schedule picks light outside the window', (tester) async {
       // Platform is light too, so also assert the explicit mode.
       final app = await pumpScheduled(

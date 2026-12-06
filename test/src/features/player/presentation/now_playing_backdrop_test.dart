@@ -51,6 +51,8 @@ void main() {
     required NowPlayingBackground background,
     bool flat = false,
     bool oled = false,
+    bool hasActivePlayback = true,
+    Color? previewTint,
     ValueNotifier<NowPlayingBackground>? backgroundSetting,
     ImageProvider<Object>? image,
     Widget? body,
@@ -90,7 +92,8 @@ void main() {
         child: MaterialApp(
           theme: theme,
           home: NowPlayingBackdrop(
-            hasActivePlayback: true,
+            hasActivePlayback: hasActivePlayback,
+            previewTint: previewTint,
             coverArtId: 'cover-1',
             coverArtRevision: 0,
             artUrl: null,
@@ -159,6 +162,44 @@ void main() {
     expect(find.text('bare'), findsOneWidget);
     expect(decoration(tester).gradient, isNull);
     expect(decoration(tester).color, isNot(const Color(0x00000000)));
+  });
+
+  group('previewTint (settings previews)', () {
+    testWidgets('set: replaces the playback tint', (tester) async {
+      await pump(tester, background: NowPlayingBackground.tinted);
+      final cached = (decoration(tester).gradient! as LinearGradient).colors;
+      await pump(
+        tester,
+        background: NowPlayingBackground.tinted,
+        previewTint: const Color(0xFF00AA00),
+      );
+      final preview = (decoration(tester).gradient! as LinearGradient).colors;
+      expect(preview.first, isNot(cached.first));
+    });
+
+    // Null keeps today's behaviour: every other test here runs without it.
+    testWidgets('set: Flat is a solid wash, not Flat is a gradient', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        background: NowPlayingBackground.tinted,
+        hasActivePlayback: false,
+        previewTint: _tint,
+      );
+      final gradient = decoration(tester);
+      await pump(
+        tester,
+        background: NowPlayingBackground.tinted,
+        flat: true,
+        hasActivePlayback: false,
+        previewTint: _tint,
+      );
+      final solid = decoration(tester);
+      expect(gradient.gradient, isNotNull);
+      expect(solid.gradient, isNull);
+      expect(solid.color, isNotNull);
+    });
   });
 
   testWidgets('Plain is the plain surface', (tester) async {
