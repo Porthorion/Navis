@@ -779,6 +779,7 @@ class CastMediaSession {
               ? stripIcyMetadata(body, metaint, onIcyTitle ?? (_) {})
               : body,
           contentType: type.isEmpty ? 'audio/mpeg' : type,
+          rangeRequestsSupported: false,
         );
       }
       if (status == HttpStatus.partialContent && contentRange != null) {

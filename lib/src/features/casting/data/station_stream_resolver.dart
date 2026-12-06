@@ -73,14 +73,34 @@ Future<Uri> resolveStationStreamUrl(
   }
 }
 
+const _readTimeout = Duration(seconds: 5);
+
 Future<String> _read(Uri uri, HttpClient client) async {
-  final response = await (await client.getUrl(uri)).close();
+  final clock = Stopwatch()..start();
+  final request = await client.getUrl(uri);
+  // `.timeout` cannot cancel the request: cut it ourselves. abort() only acts
+  // until the response arrives; after that, cancelling the body does it.
+  final cut = Timer(_readTimeout, request.abort);
+  final HttpClientResponse response;
+  try {
+    response = await request.close();
+  } finally {
+    cut.cancel();
+  }
   if (response.statusCode != HttpStatus.ok) {
     await response.listen(null).cancel();
     throw const StationNotCastable('playlist unavailable');
   }
   final bytes = <int>[];
-  await for (final chunk in response) {
+  final left = _readTimeout - clock.elapsed;
+  final body = response.timeout(
+    left.isNegative ? Duration.zero : left,
+    onTimeout: (sink) {
+      sink.addError(TimeoutException('playlist read'));
+      sink.close();
+    },
+  );
+  await for (final chunk in body) {
     bytes.addAll(chunk);
     if (bytes.length >= _maxPlaylistBytes) break;
   }

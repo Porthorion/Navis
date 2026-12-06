@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -111,6 +112,24 @@ void main() {
           reason: p,
         );
       }
+    });
+
+    test('a hanging playlist is aborted on timeout', () async {
+      final hang = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => hang.close(force: true));
+      final closed = Completer<void>();
+      hang.listen((r) async {
+        final s = await r.response.detachSocket();
+        s.listen((_) {}, onDone: closed.complete, onError: (_) {});
+      });
+      await expectLater(
+        resolveStationStreamUrl(
+          Uri.parse('http://127.0.0.1:${hang.port}/a.m3u'),
+          client: client,
+        ),
+        throwsA(isA<StationNotCastable>()),
+      );
+      await closed.future.timeout(const Duration(seconds: 1));
     });
   });
 }

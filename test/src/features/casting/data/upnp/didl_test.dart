@@ -204,4 +204,23 @@ void main() {
     expect(didl, contains('<dc:title>Station</dc:title>'));
     expect(didl, contains('albumArtURI'));
   });
+
+  test('live item keeps a title that looks like the duration attribute', () {
+    const title = 'A duration="00:00:00" audioItem.musicTrack';
+    final didl = buildTrackDidl(
+      id: 'radio:1',
+      uri: 'http://h/s.mp3',
+      title: title,
+      artist: null,
+      album: '',
+      duration: null,
+      artUri: null,
+      format: _mp3,
+      ranged: false,
+    );
+    final doc = XmlDocument.parse(didl);
+    expect(doc.findAllElements('dc:title').single.innerText, title);
+    expect(doc.findAllElements('res').single.getAttribute('duration'), isNull);
+    expect(didl, contains('audioBroadcast'));
+  });
 }

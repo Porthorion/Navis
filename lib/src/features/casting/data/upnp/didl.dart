@@ -1,5 +1,6 @@
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:upnp_client/didl.dart' show MusicTrack;
+import 'package:xml/xml.dart';
 
 /// `DLNA.ORG_FLAGS` for streamed audio: streaming transfer mode, background
 /// transfer, connection stalling and DLNA v1.5 (the value minidlna and most
@@ -56,9 +57,12 @@ String buildTrackDidl({
     protocolInfo: 'http-get:*:${format.mime}:$info',
   ).toXml();
   if (duration == null) {
-    xml = xml
-        .replaceAll(' duration="00:00:00"', '')
-        .replaceAll('audioItem.musicTrack', 'audioItem.audioBroadcast');
+    // MusicTrack always writes both: edit the parsed tree, not the text.
+    final doc = XmlDocument.parse(xml);
+    doc.findAllElements('res').single.removeAttribute('duration');
+    doc.findAllElements('upnp:class').single.innerText =
+        'object.item.audioItem.audioBroadcast';
+    xml = doc.toXmlString();
   }
   final out = StringBuffer();
   for (final r

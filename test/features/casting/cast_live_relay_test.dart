@@ -183,6 +183,61 @@ void main() {
     await gone.future.timeout(const Duration(seconds: 3));
   });
 
+  Future<Socket> startStalledIcy(Completer<void> upstreamClosed) async {
+    handler = (r) async {
+      final res = r.response;
+      res.headers
+        ..set('content-type', 'audio/mpeg')
+        ..set('icy-metaint', '100000')
+        ..chunkedTransferEncoding = false;
+      final s = await res.detachSocket();
+      s.add(List.filled(5, 1));
+      await s.flush();
+      s.listen((_) {}, onDone: upstreamClosed.complete, onError: (_) {});
+    };
+    final url = session.registerLiveUpstream(originUri());
+    final socket = await Socket.connect(url.host, url.port);
+    final first = Completer<void>();
+    socket.listen((_) {
+      if (!first.isCompleted) first.complete();
+    });
+    socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+    await first.future.timeout(const Duration(seconds: 3));
+    return socket;
+  }
+
+  test(
+    'stalled ICY upstream is cut promptly when the renderer leaves',
+    () async {
+      final closed = Completer<void>();
+      final socket = await startStalledIcy(closed);
+      socket.destroy();
+      await closed.future.timeout(const Duration(seconds: 1));
+      await session.close();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    },
+  );
+
+  test('live responses carry no accept-ranges, GET or HEAD', () async {
+    final url = session.registerLiveUpstream(originUri());
+    final get = await _get(url);
+    expect(get.headers.containsKey('accept-ranges'), isFalse);
+    final client = HttpClient();
+    addTearDown(() => client.close(force: true));
+    final head = await (await client.headUrl(url)).close();
+    expect(head.headers.value('accept-ranges'), isNull);
+    expect(head.statusCode, 200);
+  });
+
+  test('an onIcyTitle that throws does not kill the stream', () async {
+    final url = session.registerLiveUpstream(
+      originUri(),
+      onIcyTitle: (_) => throw StateError('boom'),
+    );
+    final r = await _get(url);
+    expect(r.body, audio);
+  });
+
   test('non-http scheme is refused', () {
     expect(
       () => session.registerLiveUpstream(Uri.parse('rtsp://x/y')),
