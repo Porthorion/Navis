@@ -619,6 +619,35 @@ void main() {
         expect(outgoing.playing, isFalse);
       });
     }
+
+    test('a player event during disposal reads no settings (#963)', () async {
+      var disposing = false;
+      final (handler, outgoing) = await gained(
+        [-10, -20, null],
+        crossfade: true,
+        positionStreams: true,
+        readMode: () {
+          // The provider ref behind the settings reader is gone by now.
+          if (disposing) throw StateError('Ref used after dispose');
+          return 'track';
+        },
+      );
+      await handler.replaceQueue(['song-0', 'song-1'], expandMatchFlows: false);
+      final incoming = handler.debugInactiveDeck! as ControllableAudioPlayer;
+      handler.debugCheckCrossfadeTrigger(const Duration(seconds: 175));
+      for (var i = 0; i < 800 && !incoming.playing; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await handler.debugCompleteCrossfade();
+      final active = handler.debugActivePlayer as ControllableAudioPlayer;
+      expect(active, isNot(same(outgoing)));
+
+      disposing = true;
+      final disposal = handler.disposeHandler();
+      active.emitIndexAgain();
+      await Future<void>.delayed(Duration.zero);
+      await disposal;
+    });
   });
 
   group('ReplayGain refresh after a sync', () {
