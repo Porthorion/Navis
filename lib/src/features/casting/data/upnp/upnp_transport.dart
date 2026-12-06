@@ -163,6 +163,35 @@ class UpnpTransport implements RemoteTransport {
 
   Duration _now() => clock?.call() ?? _stopwatch.elapsed;
 
+  // Diagnostics counters, read through `UpnpCastController.diagnostics`.
+  int advances = 0;
+  int polls = 0;
+  int watchdogRecoveries = 0;
+
+  /// Whether SetNext is still in use for this session.
+  bool get setNextSupported => _canSetNext;
+
+  /// NOTIFYs the GENA subscription received (0 when polling only).
+  int get notifies => _gena?.notifies ?? 0;
+
+  /// Clone diagnostics only: ignores GENA NOTIFYs until cleared. False when
+  /// polling only.
+  bool dropNotifies({required bool enabled}) {
+    final gena = _gena;
+    if (gena == null) return false;
+    gena.dropNotifies = enabled;
+    return true;
+  }
+
+  /// Clone diagnostics only: unregisters the current entry so the renderer's
+  /// next GET fails. False when nothing is loaded.
+  bool revokeCurrent() {
+    final cur = _cur;
+    if (cur == null) return false;
+    _unregister(cur.url);
+    return true;
+  }
+
   bool get _canSetNext => gapless && supportsSetNext != false && _setNextOk;
 
   /// Broadcast: on an output switch the new deck subscribes before the old
@@ -171,6 +200,7 @@ class UpnpTransport implements RemoteTransport {
   Stream<RemoteTransportEvent> get events => _events.stream;
 
   void _emit(RemoteTransportEvent event) {
+    if (event is RemoteAdvanced) advances++;
     if (!_events.isClosed) _events.add(event);
   }
 
@@ -663,6 +693,7 @@ class UpnpTransport implements RemoteTransport {
   Future<void> _poll() async {
     _pollQueued = false;
     if (!_active) return;
+    polls++;
     try {
       final polled = await _pollOnce();
       if (polled == null || !_active) return;
@@ -769,6 +800,7 @@ class UpnpTransport implements RemoteTransport {
     while (_active && loads == _loads) {
       if (_recoveries >= _maxRecoveries) return _fail();
       _recoveries++;
+      watchdogRecoveries++;
       _lastRecoveryAt = _now();
       if (await _attempt()) return;
       loads = _loads;

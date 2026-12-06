@@ -72,6 +72,12 @@ class GenaSubscriber {
 
   Stream<GenaEvent> get events => _events.stream;
 
+  /// NOTIFYs received (diagnostics), dropped ones included.
+  int notifies = 0;
+
+  /// Clone diagnostics only: ignores NOTIFYs, to prove polling still advances.
+  bool dropNotifies = false;
+
   /// Subscribes; completes when the first answer (or the failure) is in.
   Future<void> start() {
     // A revoked callback ends the stream: stop renewing.
@@ -174,6 +180,8 @@ class GenaSubscriber {
 
   void _onNotify(CastGenaNotification n) {
     if (_stopped || _gaveUp) return;
+    notifies++;
+    if (dropNotifies) return;
     if (_sid != null && n.sid == _sid) return _deliver(n);
     // Unknown SID: the NOTIFY may beat the SUBSCRIBE response; hold it
     // briefly (an old or foreign SID is dropped when the response names

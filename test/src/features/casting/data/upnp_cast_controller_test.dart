@@ -176,6 +176,7 @@ class Rig {
       isSignedIn: () => true,
       open: ({required renderer, required rendererPort, advertiseHost}) async {
         opens++;
+        advertised.add(advertiseHost);
         if (session.closes > 0) session = FakeSession();
         if (openError != null) throw openError!;
         return session;
@@ -288,6 +289,7 @@ class Rig {
   Completer<void>? backGate;
   UpnpPresenter? lastPresent;
   var opens = 0;
+  final advertised = <InternetAddress?>[];
   var relocks = 0;
   ({
     bool gapless,
@@ -435,6 +437,15 @@ void main() {
     expect(r.controller.session.status, CastStatus.casting);
     expect(r.statuses.last, CastStatus.casting);
     expect(r.switches.map((s) => s.remote), [true, false, true]);
+  });
+
+  test('a debug advertise host applies to one connect only', () async {
+    final r = await make();
+    r.controller.debugAdvertiseHost = InternetAddress('127.0.0.1');
+    await r.connect();
+    await r.controller.disconnect();
+    await r.connect();
+    expect(r.advertised, [InternetAddress('127.0.0.1'), null]);
   });
 
   test('volume goes to the renderer only', () async {

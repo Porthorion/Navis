@@ -27,6 +27,9 @@ import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/data/linux_mpris_bridge.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
@@ -4737,6 +4740,175 @@ void main() {
     expect(reply.body, {'error': 'signed out'});
   });
 
+  group('cast diagnostics routes', () {
+    const routes = <(String, String)>[
+      ('GET', '/v1/cast/state'),
+      ('POST', '/v1/cast/discover'),
+      ('POST', '/v1/cast/connect'),
+      ('POST', '/v1/cast/disconnect'),
+      ('POST', '/v1/cast/debug'),
+    ];
+
+    Future<_Response> call(
+      _DiagnosticsFixture f,
+      String m,
+      String path, [
+      Map<String, Object?> body = const {},
+    ]) => m == 'GET' ? f.get(path) : f.post(path, body);
+
+    test('every route is clone-only', () async {
+      final primary = await _startFixture(
+        SyncDiagnosticsMode.primaryCertification,
+      );
+      addTearDown(primary.close);
+      for (final (m, path) in routes) {
+        expect(
+          (await call(primary, m, path, {'deviceId': 'x'})).statusCode,
+          HttpStatus.forbidden,
+          reason: path,
+        );
+      }
+    });
+
+    test('state with the flag off: devices, transport null', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      final fake =
+          clone.container.read(castControllerProvider) as FakeCastController;
+      fake.addDevice(
+        CastDevice(
+          id: 'uuid:a',
+          name: 'Living room',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+      final reply = await clone.get('/v1/cast/state');
+      expect(reply.statusCode, HttpStatus.ok);
+      expect(reply.body['transport'], isNull);
+      expect((reply.body['session'] as Map)['status'], 'idle');
+      expect((reply.body['devices'] as List).single['id'], 'uuid:a');
+      final discover = await clone.post('/v1/cast/discover', {});
+      expect(discover.statusCode, HttpStatus.ok);
+      expect(discover.body['scanning'], isTrue);
+    });
+
+    test('connect: bad body is 400, unknown device 404', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      for (final bad in <Map<String, Object?>>[
+        {},
+        {'deviceId': 3},
+        {'address': ''},
+        {'deviceId': 'x', 'advertiseHost': 'nope'},
+      ]) {
+        expect(
+          (await clone.post('/v1/cast/connect', bad)).statusCode,
+          HttpStatus.badRequest,
+          reason: '$bad',
+        );
+      }
+      expect(
+        (await clone.post('/v1/cast/connect', {'deviceId': 'x'})).statusCode,
+        HttpStatus.notFound,
+      );
+    });
+
+    test('connect by deviceId and by address, then disconnect', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      final fake =
+          clone.container.read(castControllerProvider) as FakeCastController;
+      fake.addDevice(
+        CastDevice(
+          id: 'uuid:a',
+          name: 'A',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+      var reply = await clone.post('/v1/cast/connect', {
+        'deviceId': 'uuid:a',
+        'advertiseHost': '127.0.0.1',
+      });
+      expect(reply.statusCode, HttpStatus.ok);
+      expect((reply.body['session'] as Map)['status'], 'casting');
+      expect((reply.body['session'] as Map)['deviceId'], 'uuid:a');
+      reply = await clone.post('/v1/cast/disconnect', {});
+      expect((reply.body['session'] as Map)['status'], 'idle');
+      reply = await clone.post('/v1/cast/connect', {'address': '10.0.0.9'});
+      expect(reply.statusCode, HttpStatus.ok);
+      expect((reply.body['session'] as Map)['deviceId'], 'manual:10.0.0.9');
+      fake.manualResult = ManualDeviceResult.unreachable;
+      await clone.post('/v1/cast/disconnect', {});
+      reply = await clone.post('/v1/cast/connect', {'address': '10.0.0.8'});
+      expect(reply.statusCode, HttpStatus.conflict);
+      expect(reply.body['error'], 'unreachable');
+    });
+
+    test('debug: 400 on a bad action, 409 when not casting', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      expect(
+        (await clone.post('/v1/cast/debug', {'action': 'nope'})).statusCode,
+        HttpStatus.badRequest,
+      );
+      for (final action in ['dropNotify', 'revokeCurrent']) {
+        expect(
+          (await clone.post('/v1/cast/debug', {'action': action})).statusCode,
+          HttpStatus.conflict,
+          reason: action,
+        );
+      }
+    });
+
+    test('no response carries credentials or stream URL parameters', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      final fake =
+          clone.container.read(castControllerProvider) as FakeCastController;
+      final bodies = <Object?>[
+        (await clone.get('/v1/cast/state')).body,
+        (await clone.post('/v1/cast/discover', {})).body,
+        (await clone.post('/v1/cast/connect', {'address': '10.0.0.9'})).body,
+        (await clone.post('/v1/cast/debug', {'action': 'nope'})).body,
+        (await clone.post('/v1/cast/disconnect', {})).body,
+      ];
+      expect(fake.session.status, CastStatus.idle);
+      for (final body in bodies) {
+        final text = jsonEncode(body);
+        for (final needle in ['apiKey', 'u=', 't=', 's=', 'password']) {
+          expect(text, isNot(contains(needle)), reason: needle);
+        }
+      }
+    });
+  });
+
+  test(
+    'recovery fixture reaches the handler behind a desktop wrapper',
+    () async {
+      final inner = _MockNavisAudioHandler();
+      when(() => inner.loadFailureStream)
+          .thenAnswer((_) => const Stream<PlaybackLoadFailure>.empty());
+      when(() => inner.customAction(any(), any()))
+          .thenAnswer((_) async => null);
+      final wrapper = LinuxNavisPlaybackHandler.forTesting(
+        inner,
+        bridge: _MockLinuxBridge(),
+      );
+      final clone = await _startFixture(
+        SyncDiagnosticsMode.clone,
+        handler: wrapper,
+      );
+      addTearDown(clone.close);
+      final result = await clone.post('/v1/playback/recovery-fixture', {
+        'action': 'closeProxy',
+      });
+      expect(result.statusCode, HttpStatus.ok);
+      verify(() => inner.customAction('navisDiagnosticsCloseProxy')).called(1);
+    },
+  );
+
   test('current diagnostics playback source is resumed, not replaced', () {
     const active = PlaybackSnapshot(
       queueSongIds: <String>['song-1'],
@@ -4866,6 +5038,8 @@ _MockPlaybackHandler _idleHandler() {
 }
 
 class _MockNavisAudioHandler extends Mock implements NavisAudioHandler {}
+
+class _MockLinuxBridge extends Mock implements LinuxMprisBridge {}
 
 class _MockDownloadService extends Mock implements DownloadService;
 

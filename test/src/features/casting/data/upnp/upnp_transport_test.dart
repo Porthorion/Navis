@@ -1174,4 +1174,55 @@ void main() {
       expect(rig.gena.renewals, 1);
     }, withGena: true);
   });
+  group('diagnostic counters', () {
+    rigTest('advances counts a flip', (rig) {
+      rig.load(1);
+      rig.seconds(5);
+      expect(rig.t.advances, 0);
+      rig.flip(2);
+      rig.seconds(10);
+      expect(rig.t.advances, 1);
+    });
+
+    rigTest('advances counts a manual advance too', (rig) {
+      rig.load(1);
+      rig.seconds(5);
+      rig.endTrack();
+      expect(rig.t.advances, 1);
+    });
+
+    rigTest('polls counts the renderer polls', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(10);
+      expect(rig.t.polls, greaterThan(3));
+    });
+
+    rigTest('watchdogRecoveries counts every recovery, not the live streak', (
+      rig,
+    ) {
+      rig.r.stalled = true;
+      rig.load(1, next: null);
+      rig.seconds(17);
+      expect(rig.t.watchdogRecoveries, 1);
+      rig.r.stalled = false;
+      rig.seconds(40);
+      expect(rig.t.watchdogRecoveries, 1);
+    });
+
+    rigTest('setNextSupported follows the refusal', (rig) {
+      expect(rig.t.setNextSupported, isTrue);
+      rig.load(1);
+      rig.seconds(5);
+      rig.endTrack();
+      expect(rig.t.setNextSupported, isFalse);
+    });
+
+    rigTest('revokeCurrent unregisters the current entry only', (rig) {
+      expect(rig.t.revokeCurrent(), isFalse);
+      rig.load(1);
+      rig.seconds(2);
+      expect(rig.t.revokeCurrent(), isTrue);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
+    });
+  });
 }

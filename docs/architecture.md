@@ -5579,8 +5579,12 @@ Casting's LAN media server (`castMediaServerProvider`, `CastMediaServerHost`)
 owns at most one session that serves the current and next queue entries to one
 renderer; the host closes a session on sign-out, account switch, route change or
 a 5 s close timeout, and releases the Android Wi-Fi lock exactly once per
-session through `CastSessionKeepAlive`. Details and limits are in
-[features/casting.md](features/casting.md).
+session through `CastSessionKeepAlive`. With `NAVIS_CASTING` on,
+`castControllerProvider` is `UpnpCastController`: SSDP discovery, an AVTransport
+`RemoteTransport` (`UpnpTransport`, one advance reducer fed by GENA and polling)
+under `RemoteNavisPlayer`, swapped in through `OutputSwitchingHandler`. Clone
+mode exposes it through `/v1/cast/*` diagnostics routes. Details and limits are
+in [features/casting.md](features/casting.md).
 
 Schema 123 (`from122To123`, guarded by `_tableExists`/`_columnExists`) adds the
 `cast_devices` table (cast device settings and known devices, see
