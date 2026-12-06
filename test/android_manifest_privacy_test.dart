@@ -85,15 +85,19 @@ void main() {
     // multicast lock, both on the one power channel.
     expect(kotlin, contains('PARTIAL_WAKE_LOCK, "navis:cast"'));
     expect(kotlin, contains('createMulticastLock("navis:ssdp")'));
-    // Review round 1: the wake lock times out (re-armed on every acquire) and
-    // the engine cleanup releases every cast/discovery lock, each separately.
+    // The wake lock times out (re-armed on every acquire). Engine cleanup
+    // drops only the discovery lock: the cached audio_service engine keeps a
+    // cast running after the activity goes.
     expect(kotlin, contains('wake.acquire(CAST_WAKE_LOCK_TIMEOUT_MS)'));
-    expect(kotlin, contains('override fun cleanUpFlutterEngine'));
-    expect(kotlin, contains('releaseAllCastLocks()'));
     final cleanup = RegExp(
-      r'private fun releaseAllCastLocks\(\)\s*\{([\s\S]*?)\n    \}',
+      r'override fun cleanUpFlutterEngine\(flutterEngine: FlutterEngine\) \{([\s\S]*?)\n    \}',
     ).firstMatch(kotlin)!.group(1)!;
-    expect('runCatching'.allMatches(cleanup), hasLength(3));
+    expect(cleanup, contains('releaseMulticastLock()'));
+    expect(cleanup, isNot(contains('releaseCastWifiLock')));
+    final release = RegExp(
+      r'private fun releaseCastWifiLock\(\)\s*\{([\s\S]*?)\n    \}',
+    ).firstMatch(kotlin)!.group(1)!;
+    expect('runCatching'.allMatches(release), hasLength(2));
     final service = manifest
         .findAllElements('service')
         .where((e) => e.getAttribute('android:foregroundServiceType') != null)

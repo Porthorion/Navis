@@ -915,15 +915,13 @@ class MainActivity : AudioServiceActivity() {
         runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
     }
 
-    // Each release on its own, so one throwing never skips the others.
-    private fun releaseAllCastLocks() {
-        runCatching { castWifiLock?.takeIf { it.isHeld }?.release() }
-        runCatching { castWakeLock?.takeIf { it.isHeld }?.release() }
-        runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
-    }
 
+    // The audio_service engine is cached and outlives this activity, so a cast
+    // keeps running after cleanup: keep the cast Wi-Fi/wake locks (the session
+    // close releases them; the wake lock also times out). Discovery is
+    // foreground-only, so its multicast lock goes with the activity.
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        releaseAllCastLocks()
+        releaseMulticastLock()
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
