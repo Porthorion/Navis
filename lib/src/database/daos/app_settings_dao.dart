@@ -1060,6 +1060,39 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the Now Playing layout (see `AppSettingsModel.nowPlayingLayouts`).
+  Future<void> updateNowPlayingLayout(String layout) {
+    return _writeSettings(
+      AppSettingsTableCompanion(nowPlayingLayout: Value(layout)),
+    );
+  }
+
+  /// Targeted update for the mini player style.
+  Future<void> updateMiniPlayerStyle(String style) {
+    return _writeSettings(
+      AppSettingsTableCompanion(miniPlayerStyle: Value(style)),
+    );
+  }
+
+  /// Targeted update for the mini player progress display.
+  Future<void> updateMiniPlayerProgress(String progress) {
+    return _writeSettings(
+      AppSettingsTableCompanion(miniPlayerProgress: Value(progress)),
+    );
+  }
+
+  /// Targeted update for the desktop side panel; only the given parts change,
+  /// so closing the panel keeps its tab.
+  Future<void> updateDesktopSidePanel({bool? open, String? tab}) {
+    if (open == null && tab == null) return Future.value();
+    return _writeSettings(
+      AppSettingsTableCompanion(
+        desktopSidePanelOpen: open == null ? const Value.absent() : Value(open),
+        desktopSidePanelTab: tab == null ? const Value.absent() : Value(tab),
+      ),
+    );
+  }
+
   /// Targeted update for home section order (JSON string list, or null for default).
   Future<void> updateHomeSectionOrder(String? json) {
     return _writeSettings(

@@ -138,6 +138,11 @@ class AppSettingsModel {
     required this.libraryPageOrder,
     this.desktopNavbarStyle = 'compact',
     this.desktopNavbarAutohide = false,
+    this.nowPlayingLayout = 'classic',
+    this.miniPlayerStyle = 'floating',
+    this.miniPlayerProgress = 'ring',
+    this.desktopSidePanelOpen = false,
+    this.desktopSidePanelTab = 'queue',
     this.tabletMediumSidebar = false,
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
@@ -248,6 +253,11 @@ class AppSettingsModel {
       libraryPageOrder = null,
       desktopNavbarStyle = 'compact',
       desktopNavbarAutohide = false,
+      nowPlayingLayout = 'classic',
+      miniPlayerStyle = 'floating',
+      miniPlayerProgress = 'ring',
+      desktopSidePanelOpen = false,
+      desktopSidePanelTab = 'queue',
       tabletMediumSidebar = false,
       queueEndStartAgain = true,
       albumQueueEnabled = true,
@@ -418,6 +428,48 @@ class AppSettingsModel {
   /// When true on desktop, the navigation sidebar autohides.
   final bool desktopNavbarAutohide;
 
+  /// Now Playing layouts, default first: Classic, Cover First, Cover with
+  /// What's Next, Just the Music. Strings, not an enum, until a screen
+  /// switches on them.
+  static const nowPlayingLayouts = [
+    'classic',
+    'coverFirst',
+    'upNext',
+    'justTheMusic',
+  ];
+
+  /// Mini player styles, default first.
+  static const miniPlayerStyles = ['floating', 'docked', 'compact'];
+
+  /// Mini player progress displays, default first: Ring around Play, Edge
+  /// Line, Fill, Cover Ring, Off.
+  static const miniPlayerProgressStyles = [
+    'ring',
+    'edgeLine',
+    'fill',
+    'coverRing',
+    'off',
+  ];
+
+  /// Desktop side panel tabs, default first (desktop lyrics is a mode, not a
+  /// tab).
+  static const desktopSidePanelTabs = ['queue', 'info'];
+
+  /// One of [nowPlayingLayouts].
+  final String nowPlayingLayout;
+
+  /// One of [miniPlayerStyles].
+  final String miniPlayerStyle;
+
+  /// One of [miniPlayerProgressStyles].
+  final String miniPlayerProgress;
+
+  /// Whether the desktop side panel is open; independent of its tab.
+  final bool desktopSidePanelOpen;
+
+  /// One of [desktopSidePanelTabs].
+  final String desktopSidePanelTab;
+
   /// When true, a touch tablet window 600-839 wide uses the sidebar rail
   /// instead of the bottom tabs.
   final bool tabletMediumSidebar;
@@ -577,6 +629,11 @@ class AppSettingsModel {
     List<String>? libraryPageOrder,
     String? desktopNavbarStyle,
     bool? desktopNavbarAutohide,
+    String? nowPlayingLayout,
+    String? miniPlayerStyle,
+    String? miniPlayerProgress,
+    bool? desktopSidePanelOpen,
+    String? desktopSidePanelTab,
     bool? tabletMediumSidebar,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
@@ -744,6 +801,11 @@ class AppSettingsModel {
       desktopNavbarStyle: desktopNavbarStyle ?? this.desktopNavbarStyle,
       desktopNavbarAutohide:
           desktopNavbarAutohide ?? this.desktopNavbarAutohide,
+      nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
+      miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
+      miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
+      desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
+      desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
       tabletMediumSidebar: tabletMediumSidebar ?? this.tabletMediumSidebar,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,

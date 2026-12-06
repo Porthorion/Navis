@@ -1402,7 +1402,11 @@ target-selection rules.
     The authenticated, clone-gated `/v1/presentation/appearance` endpoint
     returns `flatAreas` as an integer and `albumArtShade` / `albumArtColoredShade` /
     `keepTitleVersionVisible` as booleans; POST validates their types and mask bounds before any targeted
-    writes. Either shade flag can be set independently.
+    writes. Either shade flag can be set independently. The same endpoint reads
+    and writes the redesign layout settings `nowPlayingLayout`,
+    `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen` and
+    `desktopSidePanelTab` (targeted DAO writes; GET returns the model's
+    normalised values).
   - Colour and Brightness tuning (`ColorAdjustment`) layer on every style,
     including Neutral, in Light, Dark and OLED. Vividness and depth are integer
     steps −5…+5, default zero. `buildStyledColorScheme` runs the HCT
@@ -5582,6 +5586,18 @@ Schema 123 (`from122To123`, guarded by `_tableExists`/`_columnExists`) adds the
 `cast_devices` table (cast device settings and known devices, see
 [features/casting.md](features/casting.md)) and
 `app_settings.cast_direct_token_note_shown`; both survive sign-out and resets.
+
+Schema 124 (`from123To124`, guarded by `_columnExists`) adds five
+`app_settings` layout columns: `now_playing_layout` (classic), `mini_player_style`
+(floating), `mini_player_progress` (ring), `desktop_side_panel_open` (false) and
+`desktop_side_panel_tab` (queue). There is no backfill: the column default is
+the upgrade value, so upgraders get the floating mini player too. They are
+written by targeted DAO methods, not `saveSettings` or Looks, and the
+repository reads an unknown stored value (from a newer build) as the default.
+An older build opening a schema 124 file runs `onUpgrade` with `from > to`: no
+step runs and it only lowers `user_version` to its own number, keeping the
+columns, whose SQL defaults let its writes succeed. The next open by this build
+re-runs `from123To124`, whose `_columnExists` guards keep the stored values.
 
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)

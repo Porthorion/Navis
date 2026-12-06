@@ -97,6 +97,41 @@ void main() {
     expect(restored.scrobbleEnabled, isTrue);
   }, skip: !sqliteAvailable);
 
+  test('applying a Look leaves the redesign layout settings alone', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final dao = database.appSettingsDao;
+    final repository = SettingsRepository(dao);
+    await dao.getSettings();
+    final before = await repository.getSettings();
+    final look = AppearanceSnapshot.capture(before).toJson();
+    await dao.updateAppearanceLooks(
+      selectedLookId: 'plain',
+      looksJson: jsonEncode([
+        {
+          'id': 'plain',
+          'name': 'Plain',
+          'version': 1,
+          'snapshot': {...look, 'themeMode': 'light'},
+        },
+      ]),
+    );
+    await dao.updateMiniPlayerStyle('docked');
+    await dao.updateNowPlayingLayout('coverFirst');
+    await dao.updateMiniPlayerProgress('fill');
+    await dao.updateDesktopSidePanel(open: true, tab: 'info');
+    final saved = (await repository.getSettings()).appearanceLooks.single;
+    await dao.applyAppearanceSnapshot(saved.snapshot);
+    final after = await repository.getSettings();
+    expect(after.themeMode, 'light');
+    expect(after.miniPlayerStyle, 'docked');
+    expect(after.nowPlayingLayout, 'coverFirst');
+    expect(after.miniPlayerProgress, 'fill');
+    expect(after.desktopSidePanelOpen, isTrue);
+    expect(after.desktopSidePanelTab, 'info');
+    expect(matchingAppearanceLookId(after), 'plain');
+  }, skip: !sqliteAvailable);
+
   test('legacy queue and menu keys in a saved Look are ignored', () async {
     const legacy = <String, Object?>{
       'customizeQueueAndMenus': true,

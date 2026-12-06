@@ -21,6 +21,70 @@ void main() {
       await database.close();
     });
 
+    group('redesign layout settings', () {
+      Future<List<Object>> snapshot() async {
+        final r = (await database.appSettingsDao.getSettings())!;
+        return [
+          r.nowPlayingLayout,
+          r.miniPlayerStyle,
+          r.miniPlayerProgress,
+          r.desktopSidePanelOpen,
+          r.desktopSidePanelTab,
+        ];
+      }
+
+      test('each update round-trips and leaves the others untouched', () async {
+        final dao = database.appSettingsDao;
+        expect(await snapshot(), [
+          'classic',
+          'floating',
+          'ring',
+          false,
+          'queue',
+        ]);
+        await dao.updateNowPlayingLayout('upNext');
+        expect(await snapshot(), [
+          'upNext',
+          'floating',
+          'ring',
+          false,
+          'queue',
+        ]);
+        await dao.updateMiniPlayerStyle('compact');
+        expect(await snapshot(), ['upNext', 'compact', 'ring', false, 'queue']);
+        await dao.updateMiniPlayerProgress('edgeLine');
+        expect(await snapshot(), [
+          'upNext',
+          'compact',
+          'edgeLine',
+          false,
+          'queue',
+        ]);
+        await dao.updateDesktopSidePanel(open: true, tab: 'info');
+        expect(await snapshot(), [
+          'upNext',
+          'compact',
+          'edgeLine',
+          true,
+          'info',
+        ]);
+      }, skip: !sqliteAvailable);
+
+      test('the side panel open flag and tab are independent', () async {
+        final dao = database.appSettingsDao;
+        await dao.updateDesktopSidePanel(open: true, tab: 'info');
+        await dao.updateDesktopSidePanel(open: false);
+        expect((await snapshot()).sublist(3), [false, 'info']);
+        await dao.updateDesktopSidePanel(tab: 'queue');
+        expect((await snapshot()).sublist(3), [false, 'queue']);
+        await dao.updateDesktopSidePanel(open: true);
+        expect((await snapshot()).sublist(3), [true, 'queue']);
+        // Nothing to write is a no-op, not an error.
+        await dao.updateDesktopSidePanel();
+        expect((await snapshot()).sublist(3), [true, 'queue']);
+      }, skip: !sqliteAvailable);
+    });
+
     group('haptics', () {
       test('a fresh database has every haptic on', () async {
         final row = (await database.appSettingsDao.getSettings())!;

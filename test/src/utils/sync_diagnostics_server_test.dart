@@ -611,6 +611,11 @@ void main() {
         'albumArtShade': false,
         'albumArtColoredShade': false,
         'keepTitleVersionVisible': true,
+        'nowPlayingLayout': 'classic',
+        'miniPlayerStyle': 'floating',
+        'miniPlayerProgress': 'ring',
+        'desktopSidePanelOpen': false,
+        'desktopSidePanelTab': 'queue',
       });
       final observed = await fixture.get('/v1/presentation/appearance');
       expect(observed.body, changed.body);
@@ -980,6 +985,77 @@ void main() {
       body: values,
     );
     expect(forbidden.statusCode, HttpStatus.forbidden);
+  });
+
+  test('layout diagnostics accept every value and reject the rest', () async {
+    final fixture = await _startFixture(SyncDiagnosticsMode.clone);
+    addTearDown(fixture.close);
+    const path = '/v1/presentation/appearance';
+    const defaults = {
+      'nowPlayingLayout': 'classic',
+      'miniPlayerStyle': 'floating',
+      'miniPlayerProgress': 'ring',
+      'desktopSidePanelOpen': false,
+      'desktopSidePanelTab': 'queue',
+    };
+    Future<void> expectLayout(Map<String, Object?> expected) async {
+      final observed = (await fixture.get(path)).body;
+      for (final entry in expected.entries) {
+        expect(observed[entry.key], entry.value, reason: entry.key);
+      }
+    }
+
+    await expectLayout(defaults);
+    for (final (key, values) in [
+      ('nowPlayingLayout', AppSettingsModel.nowPlayingLayouts),
+      ('miniPlayerStyle', AppSettingsModel.miniPlayerStyles),
+      ('miniPlayerProgress', AppSettingsModel.miniPlayerProgressStyles),
+      ('desktopSidePanelTab', AppSettingsModel.desktopSidePanelTabs),
+    ]) {
+      for (final value in values) {
+        final changed = await fixture.post(path, {key: value});
+        expect(changed.statusCode, HttpStatus.ok, reason: '$key $value');
+        expect(changed.body[key], value);
+      }
+    }
+    for (final open in [true, false]) {
+      final changed = await fixture.post(path, {'desktopSidePanelOpen': open});
+      expect(changed.statusCode, HttpStatus.ok);
+      expect(changed.body['desktopSidePanelOpen'], open);
+    }
+    final both = await fixture.post(path, {
+      'nowPlayingLayout': 'upNext',
+      'desktopSidePanelOpen': true,
+      'desktopSidePanelTab': 'info',
+    });
+    expect(both.statusCode, HttpStatus.ok);
+    final stored = {
+      'nowPlayingLayout': 'upNext',
+      'miniPlayerStyle': 'compact',
+      'miniPlayerProgress': 'off',
+      'desktopSidePanelOpen': true,
+      'desktopSidePanelTab': 'info',
+    };
+    await expectLayout(stored);
+    for (final invalid in <Map<String, Object?>>[
+      {'miniPlayerStyle': 'Floating'},
+      {'miniPlayerProgress': 'bar'},
+      {'nowPlayingLayout': null},
+      {'nowPlayingLayout': 1},
+      {'desktopSidePanelTab': 'lyrics'},
+      {'desktopSidePanelOpen': 'true'},
+      {'desktopSidePanelOpen': null},
+      {'miniPlayerStyle': 'docked', 'nowPlayingLayout': 'sideways'},
+    ]) {
+      final result = await fixture.post(path, invalid);
+      expect(result.statusCode, HttpStatus.badRequest, reason: '$invalid');
+    }
+    // Nothing from a rejected body, including its valid keys, was written.
+    await expectLayout(stored);
+    final db = fixture.container.read(navisDatabaseProvider);
+    final row = (await db.appSettingsDao.getSettings())!;
+    expect(row.miniPlayerStyle, 'compact');
+    expect(row.desktopSidePanelTab, 'info');
   });
 
   test(
