@@ -20,6 +20,24 @@ not part of that pair: its default is the standalone `NavisCastApiKeyController`
 (keys follow the signed-in account and work in settings with no cast session).
 The only user-visible events are the three `CastNotice` types.
 
+## Device settings and known devices
+
+With `NAVIS_CASTING` on, `castDeviceSettingsStoreProvider` is the
+`DriftCastDeviceSettingsStore` over the `cast_devices` table (schema 123);
+with it off the fake. One row per device id: the settings columns (`gapless`,
+`enabled_flags`, `volume_step` clamped 1..25, `stream_mode`, `supports_set_next`
+null until probed) and the identity columns (`kind`, `name`, `location`,
+`manual`, `last_seen`). `write` upserts settings only; `remember` upserts
+identity only. A row whose `name` is null holds settings alone and is not a
+known device (`watchKnownDevices` lists named rows, newest `last_seen` first;
+`forget` deletes the row with its settings). A never-seen id reads defaults
+with the frozen UPnP flag ids (`kUpnpCompatibilityFlags`, `labelKey == id`:
+`poll_only`, `stop_before_load`, `plain_protocol_info`, `always_transcode_mp3`,
+`no_volume`). A flag id no longer in that list is ignored on read and kept on
+write. Sign-out (both forms), the wipe and the library reset keep the table:
+they describe the LAN, not the account. `app_settings.cast_direct_token_note_shown`
+(default false) is the once-only direct-token note bit for the controller.
+
 ## Casting state on player surfaces
 
 While the session is not idle (flag on), `presentation/cast_availability.dart`

@@ -1,9 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+
+import '../../helpers/test_database.dart';
 
 void main() {
   test('castingEnabledProvider defaults to false', () {
@@ -11,6 +14,28 @@ void main() {
     addTearDown(container.dispose);
     expect(container.read(castingEnabledProvider), isFalse);
   });
+
+  test('the settings store is the fake when off, drift when on', () {
+    final off = ProviderContainer();
+    addTearDown(off.dispose);
+    expect(
+      off.read(castDeviceSettingsStoreProvider),
+      same(off.read(castControllerProvider)),
+    );
+    final db = createTestDatabase();
+    addTearDown(db.close);
+    final on = ProviderContainer(
+      overrides: withTestDatabase(
+        db,
+        overrides: [castingEnabledProvider.overrideWithValue(true)],
+      ),
+    );
+    addTearDown(on.dispose);
+    expect(
+      on.read(castDeviceSettingsStoreProvider),
+      isA<DriftCastDeviceSettingsStore>(),
+    );
+  }, skip: !sqliteAvailable);
 
   test(
     'castSessionProvider reflects controller changes synchronously',

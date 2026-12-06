@@ -1,6 +1,9 @@
+import 'package:flutter/foundation.dart' show immutable;
+
 enum CastDeviceKind { upnp, cast }
 
 /// A receiver. [id] is the UPnP UDN or Cast device id, stable across sessions.
+@immutable
 class CastDevice {
   const new({
     required this.id,
@@ -17,6 +20,18 @@ class CastDevice {
   /// Added by address rather than discovered.
   final bool manual;
   final DateTime lastSeen;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CastDevice &&
+      other.id == id &&
+      other.name == name &&
+      other.kind == kind &&
+      other.manual == manual &&
+      other.lastSeen == lastSeen;
+
+  @override
+  int get hashCode => Object.hash(id, name, kind, manual, lastSeen);
 }
 
 enum CastStatus { idle, connecting, casting, reconnecting, handingBack }

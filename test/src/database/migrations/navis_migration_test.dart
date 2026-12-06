@@ -4172,6 +4172,129 @@ CREATE TABLE scrobble_queue (
     });
   }, skip: !sqliteAvailable);
 
+  group('122 to 123 cast devices', () {
+    Future<File> fixture122({
+      bool dropTable = true,
+      bool dropColumn = true,
+    }) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v123_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropTable) raw.execute('DROP TABLE cast_devices');
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN cast_direct_token_note_shown',
+          );
+        }
+        raw.execute('PRAGMA user_version = 122');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    Future<List<Map<String, Object?>>> tableInfo(
+      NavisDatabase db,
+      String table,
+    ) async => [
+      for (final r in await db.customSelect('PRAGMA table_info($table)').get())
+        {
+          'name': r.read<String>('name'),
+          'type': r.read<String>('type'),
+          'notnull': r.read<int>('notnull'),
+          'dflt': r.readNullable<String>('dflt_value'),
+          'pk': r.read<int>('pk'),
+        },
+    ];
+
+    test('the schema version is at least 123', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(123));
+    });
+
+    test(
+      'creates the table and column, keeps settings, re-runs safely',
+      () async {
+        final db = createTestDatabase(file: await fixture122());
+        addTearDown(db.close);
+        final settings = (await db.appSettingsDao.getSettings())!;
+        expect(settings.hapticsEnabled, isFalse);
+        expect(settings.castDirectTokenNoteShown, isFalse);
+        expect(
+          (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+            'user_version',
+          ),
+          NavisDatabase.currentSchemaVersion,
+        );
+        expect(await db.select(db.castDevicesTable).get(), isEmpty);
+        await db.customStatement(
+          "INSERT INTO cast_devices (id, name) VALUES ('uuid:a', 'TV')",
+        );
+        await db.customStatement(
+          'UPDATE app_settings SET cast_direct_token_note_shown = 1',
+        );
+        // Idempotent: running the step again keeps rows and values.
+        await db.from122To123(Migrator(db));
+        expect((await db.select(db.castDevicesTable).getSingle()).name, 'TV');
+        expect(
+          (await db.appSettingsDao.getSettings())!.castDirectTokenNoteShown,
+          isTrue,
+        );
+      },
+    );
+
+    for (final (name, dropTable, dropColumn) in [
+      ('the table without the column', false, true),
+      ('the column without the table', true, false),
+    ]) {
+      test('a partial state with $name ends with both', () async {
+        final db = createTestDatabase(
+          file: await fixture122(dropTable: dropTable, dropColumn: dropColumn),
+        );
+        addTearDown(db.close);
+        expect(await db.select(db.castDevicesTable).get(), isEmpty);
+        expect(
+          (await db.appSettingsDao.getSettings())!.castDirectTokenNoteShown,
+          isFalse,
+        );
+        expect(await tableInfo(db, 'cast_devices'), isNotEmpty);
+      });
+    }
+
+    test('an upgraded schema equals a fresh one', () async {
+      final fresh = createTestDatabase();
+      addTearDown(fresh.close);
+      final upgraded = createTestDatabase(file: await fixture122());
+      addTearDown(upgraded.close);
+      await upgraded.customSelect('SELECT 1').get();
+      expect(
+        await tableInfo(upgraded, 'cast_devices'),
+        await tableInfo(fresh, 'cast_devices'),
+      );
+      expect(
+        (await tableInfo(
+          upgraded,
+          'app_settings',
+        )).where((c) => c['name'] == 'cast_direct_token_note_shown'),
+        (await tableInfo(
+          fresh,
+          'app_settings',
+        )).where((c) => c['name'] == 'cast_direct_token_note_shown'),
+      );
+      expect(
+        (await tableInfo(
+          fresh,
+          'app_settings',
+        )).where((c) => c['name'] == 'cast_direct_token_note_shown'),
+        hasLength(1),
+      );
+    });
+  }, skip: !sqliteAvailable);
+
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',

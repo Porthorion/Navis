@@ -1,0 +1,303 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/cache/data/library_cache_reset_service.dart';
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+
+import '../../helpers/test_database.dart';
+
+CastDevice _device(
+  String id, {
+  String name = 'TV',
+  int seen = 1,
+  bool manual = false,
+}) => CastDevice(
+  id: id,
+  name: name,
+  kind: CastDeviceKind.upnp,
+  manual: manual,
+  lastSeen: DateTime.fromMillisecondsSinceEpoch(seen),
+);
+
+void main() {
+  if (!sqliteAvailable) return;
+  late NavisDatabase db;
+  late DriftCastDeviceSettingsStore store;
+  setUp(() {
+    db = createTestDatabase();
+    store = DriftCastDeviceSettingsStore(db);
+  });
+  tearDown(() => db.close());
+
+  group('settings', () {
+    test('an unknown id reads defaults with the frozen UPnP flags', () async {
+      final s = await store.read('uuid:none');
+      expect(s.deviceId, 'uuid:none');
+      expect(s.gapless, isTrue);
+      expect(s.enabledFlagIds, isEmpty);
+      expect(s.volumeStep, 5);
+      expect(s.streamMode, CastStreamMode.proxy);
+      expect(s.supportsSetNext, isNull);
+      expect(s.availableFlags.map((f) => f.id), [
+        'poll_only',
+        'stop_before_load',
+        'plain_protocol_info',
+        'always_transcode_mp3',
+        'no_volume',
+      ]);
+      expect(s.availableFlags.every((f) => f.labelKey == f.id), isTrue);
+      expect(await db.select(db.castDevicesTable).get(), isEmpty);
+    });
+
+    test(
+      'round trip keeps flag order and every supportsSetNext state',
+      () async {
+        for (final probed in <bool?>[null, true, false]) {
+          await store.write(
+            CastDeviceSettings(
+              deviceId: 'uuid:a',
+              gapless: false,
+              enabledFlagIds: const {
+                'no_volume',
+                'poll_only',
+                'stop_before_load',
+              },
+              volumeStep: 10,
+              streamMode: CastStreamMode.directApiKey,
+              supportsSetNext: probed,
+            ),
+          );
+          final s = await store.read('uuid:a');
+          expect(s.gapless, isFalse);
+          expect(s.enabledFlagIds.toList(), [
+            'no_volume',
+            'poll_only',
+            'stop_before_load',
+          ]);
+          expect(s.volumeStep, 10);
+          expect(s.streamMode, CastStreamMode.directApiKey);
+          expect(s.supportsSetNext, probed);
+        }
+      },
+    );
+
+    test('an unknown stream mode reads as proxy', () async {
+      await db.customStatement(
+        "INSERT INTO cast_devices (id, stream_mode) VALUES ('uuid:a', 'bogus')",
+      );
+      expect((await store.read('uuid:a')).streamMode, CastStreamMode.proxy);
+    });
+
+    test('the volume step is clamped to 1..25 on write and read', () async {
+      for (final (input, expected) in [(0, 1), (-4, 1), (99, 25), (7, 7)]) {
+        await store.write(CastDeviceSettings(deviceId: 'a', volumeStep: input));
+        expect((await store.read('a')).volumeStep, expected);
+      }
+      await db.customStatement(
+        "INSERT INTO cast_devices (id, volume_step) VALUES ('b', 400)",
+      );
+      expect((await store.read('b')).volumeStep, 25);
+    });
+
+    test('a removed flag id is ignored on read but kept on write', () async {
+      await db.customStatement(
+        'INSERT INTO cast_devices (id, enabled_flags) '
+        "VALUES ('a', '[\"gone_flag\",\"poll_only\"]')",
+      );
+      expect((await store.read('a')).enabledFlagIds, {'poll_only'});
+      await store.write(
+        const CastDeviceSettings(deviceId: 'a', enabledFlagIds: {'no_volume'}),
+      );
+      expect((await store.read('a')).enabledFlagIds, {'no_volume'});
+      final raw =
+          (await db.select(db.castDevicesTable).getSingle()).enabledFlags;
+      expect(raw, containsAll(['gone_flag', 'no_volume']));
+      expect(raw, isNot(contains('poll_only')));
+    });
+  });
+
+  group('known devices', () {
+    test(
+      'write before remember stays hidden and never names the row',
+      () async {
+        await store.write(
+          const CastDeviceSettings(deviceId: 'a', volumeStep: 9),
+        );
+        expect(await store.watchKnownDevices().first, isEmpty);
+      },
+    );
+
+    test('remember then write keeps name, location and manual', () async {
+      await store.remember(
+        _device('a', name: 'Living room', manual: true),
+        location: 'http://192.168.1.5:1400/desc.xml',
+      );
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+      final row = await db.select(db.castDevicesTable).getSingle();
+      expect(row.name, 'Living room');
+      expect(row.location, 'http://192.168.1.5:1400/desc.xml');
+      expect(row.manual, isTrue);
+      expect(row.volumeStep, 9);
+      expect(
+        (await store.watchKnownDevices().first).single.name,
+        'Living room',
+      );
+    });
+
+    test('remember keeps settings and an earlier location', () async {
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+      await store.remember(_device('a'), location: 'http://h/d.xml');
+      await store.remember(_device('a', name: 'Renamed', seen: 5));
+      final row = await db.select(db.castDevicesTable).getSingle();
+      expect(row.volumeStep, 9);
+      expect(row.location, 'http://h/d.xml');
+      expect(row.name, 'Renamed');
+      expect(row.lastSeen, 5);
+    });
+
+    test('an empty name falls back to the location host', () async {
+      await store.remember(
+        _device('a', name: ''),
+        location: 'http://192.168.1.7:8080/desc.xml',
+      );
+      expect(
+        (await store.watchKnownDevices().first).single.name,
+        '192.168.1.7',
+      );
+    });
+
+    test('a rediscovered manual device stays manual', () async {
+      await store.remember(_device('a', manual: true));
+      await store.remember(_device('a', seen: 5));
+      final known = await store.watchKnownDevices().first;
+      expect(known.single.manual, isTrue);
+      await store.remember(_device('b'));
+      await store.remember(_device('b', manual: true, seen: 2));
+      expect((await store.watchKnownDevices().first).last.manual, isTrue);
+    });
+
+    test('an empty or blank incoming name keeps the stored one', () async {
+      await store.remember(_device('a', name: 'Living room'));
+      await store.remember(_device('a', name: ''), location: 'http://h/d.xml');
+      await store.remember(_device('a', name: '  '));
+      expect(
+        (await store.watchKnownDevices().first).single.name,
+        'Living room',
+      );
+      await store.remember(_device('b', name: '   '));
+      expect((await store.watchKnownDevices().first).last.name, 'b');
+      await store.write(const CastDeviceSettings(deviceId: 'c'));
+      await store.remember(_device('c', name: ' '), location: 'http://h2:1/x');
+      final names = {
+        for (final d in await store.watchKnownDevices().first) d.id: d.name,
+      };
+      expect(names['c'], 'h2');
+    });
+
+    test('remember never moves lastSeen backwards', () async {
+      await store.remember(_device('a', seen: 9));
+      await store.remember(_device('a', seen: 3));
+      expect(
+        (await store.watchKnownDevices().first).single.lastSeen,
+        DateTime.fromMillisecondsSinceEpoch(9),
+      );
+      await store.remember(_device('a', seen: 12));
+      expect(
+        (await store.watchKnownDevices().first).single.lastSeen,
+        DateTime.fromMillisecondsSinceEpoch(12),
+      );
+    });
+
+    test('equal lastSeen sorts by id', () async {
+      await store.remember(_device('b', seen: 4));
+      await store.remember(_device('a', seen: 4));
+      expect((await store.watchKnownDevices().first).map((d) => d.id), [
+        'a',
+        'b',
+      ]);
+    });
+
+    test('a settings write does not re-emit the known devices', () async {
+      var emissions = 0;
+      final sub = store.watchKnownDevices().listen((_) => emissions++);
+      await Future<void>.delayed(Duration.zero);
+      await store.remember(_device('a'));
+      await Future<void>.delayed(Duration.zero);
+      final before = emissions;
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(emissions, before);
+    });
+
+    test('lists named rows, newest lastSeen first', () async {
+      await store.remember(_device('old', name: 'Old', seen: 1));
+      await store.remember(_device('new', name: 'New', seen: 9, manual: true));
+      await store.write(const CastDeviceSettings(deviceId: 'hidden'));
+      final known = await store.watchKnownDevices().first;
+      expect(known.map((d) => d.id), ['new', 'old']);
+      expect(known.first.manual, isTrue);
+      expect(known.first.kind, CastDeviceKind.upnp);
+      expect(known.first.lastSeen, DateTime.fromMillisecondsSinceEpoch(9));
+    });
+
+    test('the stream follows remember and forget', () async {
+      final emissions = <List<String>>[];
+      final sub = store.watchKnownDevices().listen(
+        (l) => emissions.add([for (final d in l) d.id]),
+      );
+      await Future<void>.delayed(Duration.zero);
+      await store.remember(_device('a'));
+      await Future<void>.delayed(Duration.zero);
+      await store.forget('a');
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(emissions, [
+        <String>[],
+        ['a'],
+        <String>[],
+      ]);
+    });
+
+    test('forget removes the device and its settings only', () async {
+      await store.remember(_device('a'));
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+      await store.remember(_device('b'));
+      await store.forget('a');
+      expect((await store.watchKnownDevices().first).map((d) => d.id), ['b']);
+      expect((await store.read('a')).volumeStep, 5);
+      await store.forget('missing');
+    });
+  });
+
+  group('rows survive account and library resets', () {
+    Future<void> seed() async {
+      await store.remember(_device('a'));
+      await store.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+    }
+
+    Future<void> expectKept() async {
+      expect((await store.read('a')).volumeStep, 9);
+      expect(await store.watchKnownDevices().first, hasLength(1));
+    }
+
+    test('clearLibraryData keeps cast_devices', () async {
+      await seed();
+      await db.libraryDao.clearLibraryData();
+      await expectKept();
+    });
+
+    test('the library cache reset keeps cast_devices', () async {
+      await seed();
+      await LibraryCacheResetService(database: db).reset();
+      await expectKept();
+    });
+
+    test('the sign-out wipe keeps cast_devices', () async {
+      await seed();
+      await ServerDataResetService(database: db).reset(fenceSync: true);
+      await expectKept();
+    });
+  });
+}

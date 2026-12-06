@@ -1,7 +1,10 @@
 import 'dart:async';
 
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:flutter/foundation.dart' show listEquals;
+import 'package:rxdart/rxdart.dart';
 
 /// In-memory stand-in for the real cast stack; tests script it through the
 /// public fields and methods. Streams are synchronous broadcasts so providers
@@ -20,6 +23,7 @@ class FakeCastController
   final _keyStreams = <String, StreamController<CastApiKeyState>>{};
   final _keyStates = <String, CastApiKeyState>{};
   final _settings = <String, CastDeviceSettings>{};
+  final _known = BehaviorSubject<List<CastDevice>>.seeded(const []);
 
   CastSessionState _session = const CastSessionState.idle();
   CastDiscoveryState _discovery = const CastDiscoveryState();
@@ -179,12 +183,61 @@ class FakeCastController
       setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
 
   @override
-  Future<CastDeviceSettings> read(String deviceId) async =>
-      _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
+  Future<CastDeviceSettings> read(String deviceId) async {
+    final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
+    // Flags stay as scripted (the real store fills the UPnP list).
+    return CastDeviceSettings(
+      deviceId: deviceId,
+      gapless: s.gapless,
+      enabledFlagIds: s.enabledFlagIds,
+      volumeStep: s.volumeStep.clamp(1, 25),
+      streamMode: s.streamMode,
+      supportsSetNext: s.supportsSetNext,
+      availableFlags: s.availableFlags,
+    );
+  }
 
   @override
   Future<void> write(CastDeviceSettings settings) async =>
       _settings[settings.deviceId] = settings;
+
+  @override
+  Stream<List<CastDevice>> watchKnownDevices() =>
+      _known.stream.distinct(listEquals);
+
+  @override
+  Future<void> forget(String id) async {
+    _settings.remove(id);
+    _setKnown(_known.value.where((d) => d.id != id).toList());
+  }
+
+  @override
+  Future<void> remember(CastDevice device, {String? location}) async {
+    final old = _known.value.where((d) => d.id == device.id).firstOrNull;
+    final named = CastDevice(
+      id: device.id,
+      name: resolveCastDeviceName(
+        device,
+        location: location,
+        stored: old?.name,
+      ),
+      kind: device.kind,
+      manual: device.manual || (old?.manual ?? false),
+      lastSeen: old != null && old.lastSeen.isAfter(device.lastSeen)
+          ? old.lastSeen
+          : device.lastSeen,
+    );
+    _setKnown(
+      [..._known.value.where((d) => d.id != device.id), named]..sort((a, b) {
+        final byTime = b.lastSeen.compareTo(a.lastSeen);
+        return byTime != 0 ? byTime : a.id.compareTo(b.id);
+      }),
+    );
+  }
+
+  void _setKnown(List<CastDevice> devices) {
+    if (!disposed) _known.add(devices);
+  }
 
   @override
   CastApiKeyState stateFor(String serverId) =>
@@ -224,6 +277,7 @@ class FakeCastController
     unawaited(_sessionStream.close());
     unawaited(_discoveryStream.close());
     unawaited(_noticeStream.close());
+    unawaited(_known.close());
     for (final s in _keyStreams.values) {
       unawaited(s.close());
     }

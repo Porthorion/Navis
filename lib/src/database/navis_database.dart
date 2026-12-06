@@ -63,6 +63,7 @@ import 'package:navis/src/database/tables/library_sync_run_outcome_table.dart';
 import 'package:navis/src/database/tables/library_sync_run_request_table.dart';
 import 'package:navis/src/database/tables/match_flow_songs_table.dart';
 import 'package:navis/src/database/tables/match_flows_table.dart';
+import 'package:navis/src/database/tables/cast_devices_table.dart';
 import 'package:navis/src/database/tables/play_history_table.dart';
 import 'package:navis/src/database/tables/network_usage_table.dart';
 import 'package:navis/src/database/tables/play_queue_items_table.dart';
@@ -102,6 +103,7 @@ part 'navis_database.g.dart';
     ExternalLyricsCacheTable,
     PlaylistsTable,
     LocalRadioStationsTable,
+    CastDevicesTable,
     PlaylistSongsTable,
     CachedTracksTable,
     CacheSystemStateTable,
@@ -239,7 +241,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 122;
+  static const currentSchemaVersion = 123;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -422,6 +424,7 @@ class NavisDatabase extends _$NavisDatabase {
       from119To120,
       from120To121,
       from121To122,
+      from122To123,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -628,6 +631,21 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.homeRecommendationsIntervalSeconds,
+      );
+    }
+  }
+
+  /// Casting: the `cast_devices` table (settings and known devices) and the
+  /// once-only direct-token note flag. A new table and one column; nothing
+  /// existing is touched.
+  Future<void> from122To123(Migrator migrator) async {
+    if (!await _tableExists('cast_devices')) {
+      await migrator.createTable(castDevicesTable);
+    }
+    if (!await _columnExists('app_settings', 'cast_direct_token_note_shown')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.castDirectTokenNoteShown,
       );
     }
   }

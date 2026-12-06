@@ -6,6 +6,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/cast_wifi_lock_keep_alive.dart';
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
@@ -30,8 +31,12 @@ final castControllerProvider = Provider<CastController>(
   (ref) => ref.watch(_fakeCastProvider),
 );
 
+/// The `cast_devices` table when casting is enabled, else the fake (no
+/// database access with the feature off).
 final castDeviceSettingsStoreProvider = Provider<CastDeviceSettingsStore>(
-  (ref) => ref.watch(_fakeCastProvider),
+  (ref) => ref.watch(castingEnabledProvider)
+      ? DriftCastDeviceSettingsStore(ref.watch(navisDatabaseProvider))
+      : ref.watch(_fakeCastProvider),
 );
 
 /// Standalone: keys follow the signed-in account, need no cast session and

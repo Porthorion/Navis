@@ -215,4 +215,78 @@ void main() {
     addTearDown(fake.dispose);
     expect(fake.canCreateNavisKey('s'), isTrue);
   });
+
+  test(
+    'known devices: remember, newest first, name fallback, forget',
+    () async {
+      final seen = <List<String>>[];
+      final sub = fake.watchKnownDevices().listen(
+        (l) => seen.add([for (final d in l) d.name]),
+      );
+      await fake.remember(
+        CastDevice(
+          id: 'a',
+          name: 'Old',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+      await fake.remember(
+        CastDevice(
+          id: 'b',
+          name: '',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2027),
+        ),
+        location: 'http://10.0.0.4:80/d.xml',
+      );
+      await fake.forget('a');
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(seen, [
+        <String>[],
+        ['Old'],
+        ['10.0.0.4', 'Old'],
+        ['10.0.0.4'],
+      ]);
+    },
+  );
+  group('settings store parity with the real store', () {
+    test('read clamps the volume step like the drift store', () async {
+      await fake.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 99));
+      expect((await fake.read('a')).volumeStep, 25);
+      await fake.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 0));
+      expect((await fake.read('a')).volumeStep, 1);
+    });
+
+    test('remember merges like the drift store', () async {
+      CastDevice d(String id, String name, int seen, {bool manual = false}) =>
+          CastDevice(
+            id: id,
+            name: name,
+            kind: CastDeviceKind.upnp,
+            manual: manual,
+            lastSeen: DateTime.fromMillisecondsSinceEpoch(seen),
+          );
+      await fake.remember(d('b', 'B', 4, manual: true));
+      await fake.remember(d('a', 'A', 4));
+      await fake.remember(d('b', ' ', 2));
+      final known = await fake.watchKnownDevices().first;
+      expect(known.map((x) => x.id), ['a', 'b']);
+      expect(known.last.name, 'B');
+      expect(known.last.manual, isTrue);
+      expect(known.last.lastSeen, DateTime.fromMillisecondsSinceEpoch(4));
+    });
+
+    test('identical known lists are not re-emitted', () async {
+      final seen = <int>[];
+      final sub = fake.watchKnownDevices().listen((l) => seen.add(l.length));
+      final d = device('a');
+      await fake.remember(d);
+      await fake.remember(d);
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(seen, [0, 1]);
+    });
+  });
 }

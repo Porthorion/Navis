@@ -5587,6 +5587,11 @@ a 5 s close timeout, and releases the Android Wi-Fi lock exactly once per
 session through `CastSessionKeepAlive`. Details and limits are in
 [features/casting.md](features/casting.md).
 
+Schema 123 (`from122To123`, guarded by `_tableExists`/`_columnExists`) adds the
+`cast_devices` table (cast device settings and known devices, see
+[features/casting.md](features/casting.md)) and
+`app_settings.cast_direct_token_note_shown`; both survive sign-out and resets.
+
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)
 and album alive (the admin flag loads when the dialog opens), one request per song, cancelled on skip, deferred
