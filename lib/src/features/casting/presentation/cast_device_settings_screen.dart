@@ -467,6 +467,11 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
       color: scheme.onSurfaceVariant,
     );
     final managed = widget.state == CastApiKeyState.navisManaged;
+    // Read per build: the controller fills this in asynchronously before its
+    // first state change, and every state change rebuilds this section.
+    final canCreate = ref
+        .read(castApiKeyControllerProvider)
+        .canCreateNavisKey(widget.serverId);
     final children = <Widget>[
       if (managed) ...[
         Text(l10n.castApiKeyManaged(widget.serverLabel), style: muted),
@@ -487,19 +492,21 @@ class _ApiKeySectionState extends ConsumerState<_ApiKeySection> {
           style: muted,
         ),
         const SizedBox(height: NavisSpace.sm),
-        Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: FilledButton.tonal(
-            key: const ValueKey<String>('castApiKeyCreate'),
-            onPressed: _busy
-                ? null
-                : () => unawaited(
-                    _run((c) => c.createNavisCastKey(widget.serverId)),
-                  ),
-            child: Text(l10n.castApiKeyCreate),
+        if (canCreate) ...[
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: FilledButton.tonal(
+              key: const ValueKey<String>('castApiKeyCreate'),
+              onPressed: _busy
+                  ? null
+                  : () => unawaited(
+                      _run((c) => c.createNavisCastKey(widget.serverId)),
+                    ),
+              child: Text(l10n.castApiKeyCreate),
+            ),
           ),
-        ),
-        const SizedBox(height: NavisSpace.sm),
+          const SizedBox(height: NavisSpace.sm),
+        ],
         Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

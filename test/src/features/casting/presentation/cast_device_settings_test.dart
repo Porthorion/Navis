@@ -31,6 +31,7 @@ class _KeyFake extends FakeCastController {
 
   CastApiKeyState? seed;
   bool failCalls = false;
+  bool canCreate = true;
   final calls = <String>[];
 
   /// The next [holdWrites] writes wait on a gate each; [gates] lists them.
@@ -58,6 +59,9 @@ class _KeyFake extends FakeCastController {
 
   @override
   CastApiKeyState stateFor(String serverId) => seed ?? super.stateFor(serverId);
+
+  @override
+  bool canCreateNavisKey(String serverId) => canCreate;
 
   Future<void> _call(
     String call,
@@ -158,8 +162,11 @@ void main() {
     CastApiKeyState? keyState,
     bool discovered = false,
     String deviceId = 'tv',
+    bool canCreate = true,
   }) async {
-    fake = _KeyFake()..seed = keyState;
+    fake = _KeyFake()
+      ..seed = keyState
+      ..canCreate = canCreate;
     if (discovered) {
       fake.addDevice(
         CastDevice(
@@ -536,6 +543,19 @@ void main() {
       await tester.pumpAndSettle();
       expect(fake.calls, ['create']);
       expect(key('castApiKeyRemove'), findsOneWidget);
+    });
+
+    testWidgets('Create Key is hidden when the server cannot create one', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: directKey,
+        keyState: CastApiKeyState.pasteRequired,
+        canCreate: false,
+      );
+      expect(key('castApiKeyCreate'), findsNothing);
+      expect(key('castApiKeyField'), findsOneWidget);
     });
 
     testWidgets('paste trims, obscures and rejects empty input', (
