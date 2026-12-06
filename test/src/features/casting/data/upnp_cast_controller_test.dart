@@ -149,6 +149,7 @@ class Rig {
       },
       switchOutput: (remote, {position, play}) async {
         switches.add((remote: remote != null, position: position, play: play));
+        if (remote == null) await backGate?.future;
         if (remote != null) {
           if (directSwitchError != null) throw directSwitchError!;
           decks.add(remote());
@@ -196,6 +197,7 @@ class Rig {
   final opened = <Uri>[];
   final notices = <CastNotice>[];
   final statuses = <CastStatus>[];
+  Completer<void>? backGate;
   var opens = 0;
   var relocks = 0;
   ({
@@ -316,9 +318,13 @@ void main() {
   test('a connect during a hand-back waits for it and then casts', () async {
     final r = await make();
     await r.connect();
+    r.backGate = Completer<void>();
     final back = r.controller.disconnect();
-    await r.controller.connect(_tv.udn);
-    await back;
+    final again = r.controller.connect(_tv.udn);
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.handingBack);
+    r.backGate!.complete();
+    await Future.wait([back, again]);
     expect(r.controller.session.status, CastStatus.casting);
     expect(r.statuses.last, CastStatus.casting);
     expect(r.switches.map((s) => s.remote), [true, false, true]);
