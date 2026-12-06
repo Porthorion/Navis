@@ -1,5 +1,6 @@
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/cover_art_viewer.dart';
 import 'package:flutter/services.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
@@ -532,7 +533,6 @@ Future<void> _pumpAlbumDetail(
   required NavisDatabase database,
   required AdaptiveContext adaptiveContext,
   required AlbumWithSongs album,
-  String? openingHeroTag,
   List<dynamic> overrides = const <dynamic>[],
   TextScaler? textScaler,
   ThemeData? theme,
@@ -543,10 +543,7 @@ Future<void> _pumpAlbumDetail(
     _buildApp(
       notices: notices,
       textDirection: textDirection,
-      child: AlbumDetailScreen(
-        albumId: 'album-1',
-        openingHeroTag: openingHeroTag,
-      ),
+      child: const AlbumDetailScreen(albumId: 'album-1'),
       database: database,
       adaptiveContext: adaptiveContext,
       textScaler: textScaler,
@@ -1960,25 +1957,184 @@ void main() {
       await _disposeApp(tester);
     });
 
-    testWidgets('mobile album detail does not create a destination art Hero', (
-      tester,
-    ) async {
+    testWidgets('mobile album detail has no cover Hero', (tester) async {
       await _pumpAlbumDetail(
         tester,
         database: database,
         adaptiveContext: _mobileContext,
         album: _albumWithSongs(const <SongsTableData>[]),
-        openingHeroTag: 'cover_art_search_album_album-1',
       );
 
-      expect(
-        find.byWidgetPredicate(
-          (widget) =>
-              widget is Hero && widget.tag == 'cover_art_search_album_album-1',
-        ),
-        findsNothing,
-      );
+      expect(find.byType(Hero), findsNothing);
       await _disposeApp(tester);
+    });
+
+    for (final (name, context, size) in <(String, AdaptiveContext, Size)>[
+      ('header row (tablet 900)', _tabletContext, const Size(900, 700)),
+      ('compact-wide', _compactWideContext, const Size(844, 390)),
+    ]) {
+      testWidgets(
+        '$name keeps one album_detail cover Hero that opens the viewer zoom',
+        (tester) async {
+          setAdaptiveTestViewport(tester, size);
+          await _pumpAlbumDetail(
+            tester,
+            database: database,
+            adaptiveContext: context,
+            album: _albumWithSongs(const <SongsTableData>[], coverArt: 'c-1'),
+          );
+          const tag = 'cover_art_album_detail_album-1';
+          bool isTagged(Widget w) => w is Hero && w.tag == tag;
+
+          expect(find.byType(Hero), findsOneWidget);
+          expect(find.byWidgetPredicate(isTagged), findsOneWidget);
+
+          await tester.tap(find.byType(HeroCoverArt));
+          await tester.pump(const Duration(milliseconds: 300));
+          await tester.pump(const Duration(seconds: 1));
+          expect(find.byType(CoverArtViewerScreen), findsOneWidget);
+          expect(
+            find.byWidgetPredicate(isTagged, skipOffstage: false),
+            findsNWidgets(2),
+            reason: 'page cover + viewer zoom Hero share the tag',
+          );
+          await _disposeApp(tester);
+        },
+      );
+    }
+
+    testWidgets(
+      'tablet: a Library tile opens its album without a cover flight',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(900, 700));
+        final album = _albumWithSongs(
+          const <SongsTableData>[],
+          coverArt: 'c-1',
+        );
+        await tester.pumpWidget(
+          _buildApp(
+            database: database,
+            overrides: [
+              albumProvider('album-1').overrideWithValue(AsyncData(album)),
+            ],
+            child: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: SizedBox(
+                    width: 200,
+                    child: AlbumCard(
+                      album: album.album,
+                      onTap: () => unawaited(
+                        Navigator.of(context).push(
+                          PageRouteBuilder<void>(
+                            transitionDuration: const Duration(
+                              milliseconds: 180,
+                            ),
+                            pageBuilder: (_, _, _) => AdaptiveContextScope(
+                              adaptiveContext: _tabletContext,
+                              child: const AlbumDetailScreen(
+                                albumId: 'album-1',
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.byType(Hero), findsNothing, reason: 'tiles have no Hero');
+
+        await tester.tap(find.byKey(const ValueKey('albumCardTapTarget')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        final heroes = tester.widgetList<Hero>(
+          find.byType(Hero, skipOffstage: false),
+        );
+        expect(heroes.map((h) => h.tag), <Object>[
+          'cover_art_album_detail_album-1',
+        ]);
+        await _disposeApp(tester);
+      },
+    );
+
+    group('header rise', () {
+      Future<NavigatorState> pumpRouted(
+        WidgetTester tester, {
+        bool reduceMotion = false,
+      }) async {
+        setAdaptiveTestViewport(tester, const Size(900, 700));
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduceMotion);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await tester.pumpWidget(
+          _buildApp(
+            child: const SizedBox(),
+            database: database,
+            overrides: [
+              albumProvider('album-1').overrideWithValue(
+                AsyncData(_albumWithSongs(const <SongsTableData>[])),
+              ),
+            ],
+          ),
+        );
+        final nav = tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(
+          nav.push(
+            PageRouteBuilder<void>(
+              transitionDuration: const Duration(milliseconds: 180),
+              reverseTransitionDuration: const Duration(milliseconds: 180),
+              pageBuilder: (_, _, _) => AdaptiveContextScope(
+                adaptiveContext: _tabletContext,
+                child: const AlbumDetailScreen(albumId: 'album-1'),
+              ),
+            ),
+          ),
+        );
+        return nav;
+      }
+
+      double titleY(WidgetTester tester) =>
+          tester.getTopLeft(find.text('Album 1', skipOffstage: false).first).dy;
+
+      testWidgets('lifts the header in while the route arrives', (
+        tester,
+      ) async {
+        await pumpRouted(tester);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        final mid = titleY(tester);
+        await tester.pump(const Duration(seconds: 1));
+        expect(mid, greaterThan(titleY(tester)));
+        await _disposeApp(tester);
+      });
+
+      testWidgets('does not move under reduced motion', (tester) async {
+        await pumpRouted(tester, reduceMotion: true);
+        await tester.pump();
+        final first = titleY(tester);
+        await tester.pump(const Duration(seconds: 1));
+        expect(first, titleY(tester));
+        await _disposeApp(tester);
+      });
+
+      testWidgets('does not move on pop', (tester) async {
+        final nav = await pumpRouted(tester);
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        final settled = titleY(tester);
+        nav.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 90));
+        expect(titleY(tester), settled);
+        await _disposeApp(tester);
+      });
     });
 
     testWidgets(

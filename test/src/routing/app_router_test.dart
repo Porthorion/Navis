@@ -24,7 +24,6 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
-import 'package:navis/src/features/library/presentation/album_detail_screen.dart';
 import 'package:navis/src/features/library/presentation/genre_detail_screen.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
@@ -44,7 +43,6 @@ import 'package:navis/src/routing/shell_offline_banner.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
-import 'package:navis/src/routing/navigation_service.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../helpers/test_database.dart';
@@ -221,10 +219,8 @@ Future<ProviderContainer> _createContainerWithDatabase({
 void main() {
   for (final extra in <Object?>[
     null,
+    // A stale extra from older history entries is ignored.
     'cover_art_album_album-1',
-    // NavService never sends a Hero tag on desktop; the route trusts the
-    // request it builds.
-    const AlbumDetailRouteRequest(fadeOnly: true),
   ]) {
     for (final reduceMotion in [false, true]) {
       testWidgets(
@@ -287,10 +283,6 @@ void main() {
                         context,
                         state,
                       ) as CustomTransitionPage<void>;
-                      expect(
-                        (page.child as AlbumDetailScreen).openingHeroTag,
-                        isNull,
-                      );
                       expect(
                         page.transitionDuration,
                         reduceMotion
@@ -1644,38 +1636,6 @@ void main() {
     },
   );
 
-  testWidgets('hero-driven album detail does not fade the landing artwork', (
-    tester,
-  ) async {
-    final child = SizedBox(key: UniqueKey());
-
-    await tester.pumpWidget(
-      Directionality(
-        textDirection: TextDirection.ltr,
-        child: Builder(
-          builder: (context) {
-            final page = buildSlideFadePage<void>(
-              context: context,
-              key: const ValueKey<String>('album-detail'),
-              heroDriven: true,
-              child: child,
-            ) as CustomTransitionPage<void>;
-            return page.transitionsBuilder(
-              context,
-              const AlwaysStoppedAnimation<double>(0.5),
-              const AlwaysStoppedAnimation<double>(0),
-              child,
-            );
-          },
-        ),
-      ),
-    );
-
-    expect(find.byKey(child.key!), findsOneWidget);
-    expect(find.byType(FadeTransition), findsNothing);
-    expect(find.byType(SlideTransition), findsNothing);
-  });
-
   testWidgets('fade-only album detail does not travel during the route fade', (
     tester,
   ) async {
@@ -1813,7 +1773,6 @@ void main() {
     tester,
   ) async {
     late Page<void> page;
-    late Page<void> heroPage;
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(platform: TargetPlatform.iOS),
@@ -1824,20 +1783,143 @@ void main() {
               key: const ValueKey('detail'),
               child: const SizedBox(),
             );
-            heroPage = buildSlideFadePage<void>(
-              context: context,
-              key: const ValueKey('hero'),
-              heroDriven: true,
-              child: const SizedBox(),
-            );
             return const SizedBox();
           },
         ),
       ),
     );
     expect(page, isA<CupertinoPage<void>>());
-    expect(heroPage, isA<CustomTransitionPage<void>>());
   });
+
+  for (final (platform, reduce) in <(TargetPlatform, bool)>[
+    (TargetPlatform.android, false),
+    (TargetPlatform.android, true),
+    (TargetPlatform.iOS, false),
+    (TargetPlatform.iOS, true),
+  ]) {
+    testWidgets('album route page on $platform, reduced=$reduce', (
+      tester,
+    ) async {
+      final container = await _createContainerWithDatabase(
+        overrides: [
+          serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+          librarySyncControllerProvider.overrideWith(
+            _StaticLibrarySyncController.new,
+          ),
+        ],
+      );
+      final router = container.read(appRouterProvider);
+      GoRoute? albumRoute;
+      void visit(RouteBase route) {
+        if (route is GoRoute) {
+          if (route.path == 'albums/:id') albumRoute = route;
+          route.routes.forEach(visit);
+        } else if (route is StatefulShellRoute) {
+          for (final branch in route.branches) {
+            branch.routes.forEach(visit);
+          }
+        }
+      }
+
+      router.configuration.routes.forEach(visit);
+      final state = GoRouterState(
+        router.configuration,
+        uri: Uri.parse('/library/albums/album-1'),
+        matchedLocation: '/library/albums/album-1',
+        fullPath: '/library/albums/:id',
+        pathParameters: const {'id': 'album-1'},
+        pageKey: const ValueKey('album-1'),
+      );
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      late Page<void> page;
+      late Route<void> route;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: platform),
+          home: Builder(
+            builder: (context) {
+              page = albumRoute!.pageBuilder!(context, state) as Page<void>;
+              route = page.createRoute(context);
+              return const SizedBox();
+            },
+          ),
+        ),
+      );
+      if (platform == TargetPlatform.iOS) {
+        // Edge-swipe back needs a Cupertino route; reduced motion keeps it
+        // but removes its slide.
+        expect(route, isA<PageRoute<void>>());
+        final pageRoute = route as PageRoute<void>;
+        expect(
+          pageRoute.transitionDuration,
+          reduce ? Duration.zero : const Duration(milliseconds: 500),
+        );
+        expect(
+          pageRoute.reverseTransitionDuration,
+          reduce ? Duration.zero : const Duration(milliseconds: 500),
+        );
+        expect(
+          page,
+          reduce
+              ? isNot(isA<CupertinoPage<void>>())
+              : isA<CupertinoPage<void>>(),
+        );
+      } else {
+        expect(page, isA<CustomTransitionPage<void>>());
+        final custom = page as CustomTransitionPage<void>;
+        expect(
+          custom.transitionDuration,
+          reduce ? Duration.zero : const Duration(milliseconds: 180),
+        );
+      }
+    });
+  }
+
+  for (final reduce in [false, true]) {
+    testWidgets('iOS edge-swipe back pops the album page, reduced=$reduce', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(platform: TargetPlatform.iOS),
+          home: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => Navigator.of(context).push<void>(
+                buildSlideFadePage<void>(
+                  context: context,
+                  key: const ValueKey('detail'),
+                  fadeOnly: true,
+                  child: const Scaffold(body: Text('Detail page')),
+                ).createRoute(context),
+              ),
+              child: const Text('Open'),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      expect(find.text('Detail page'), findsOneWidget);
+
+      await tester.timedDragFrom(
+        const Offset(4, 300),
+        const Offset(500, 0),
+        const Duration(milliseconds: 300),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Detail page'), findsNothing);
+      expect(find.text('Open'), findsOneWidget);
+    });
+  }
 
   testWidgets('every AppRoutes location resolves to a real route', (
     tester,

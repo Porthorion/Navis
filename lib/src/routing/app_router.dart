@@ -43,30 +43,26 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/app_shell.dart';
 import 'package:navis/src/routing/route_not_found_screen.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
-import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
 /// Returns a [CustomTransitionPage] with a subtle slide-up + fade-in entry
 /// (and slide-down + fade-out on pop). Used for all list-to-detail and
 /// settings sub-route pushes so navigation feels snappy and polished.
 ///
-/// A Hero-driven route deliberately has no route-level transition: fading the
-/// whole destination also fades the Hero's landing artwork, which produces a
-/// visible brightness jump as Flutter hands the flight back to that widget.
-///
-/// On iOS, routes without a Hero use [CupertinoPage] so the edge-swipe back
-/// gesture works; a custom transition page has no gesture.
+/// On iOS this is a [CupertinoPage] so the edge-swipe back gesture works; a
+/// custom transition page has no gesture.
 Page<T> buildSlideFadePage<T>({
   required BuildContext context,
   required LocalKey key,
   required Widget child,
-  bool heroDriven = false,
   bool fadeOnly = false,
 }) {
-  if (!heroDriven && Theme.of(context).platform == TargetPlatform.iOS) {
-    return CupertinoPage<T>(key: key, child: child);
-  }
   final motion = MotionPolicy.of(context);
+  if (Theme.of(context).platform == TargetPlatform.iOS) {
+    return motion.reduceMotion
+        ? _StillCupertinoPage<T>(key: key, child: child)
+        : CupertinoPage<T>(key: key, child: child);
+  }
   return CustomTransitionPage<T>(
     key: key,
     child: child,
@@ -75,7 +71,7 @@ Page<T> buildSlideFadePage<T>({
         ? motion.surface
         : motion.navigationReverse,
     transitionsBuilder: (context, animation, secondaryAnimation, child) {
-      if (heroDriven || motion.reduceMotion) {
+      if (motion.reduceMotion) {
         return child;
       }
       if (fadeOnly) {
@@ -107,6 +103,41 @@ Page<T> buildSlideFadePage<T>({
       );
     },
   );
+}
+
+/// A [CupertinoPage] without the slide, for reduced motion: Flutter's iOS
+/// route ignores the accessibility setting. The edge-swipe back gesture stays.
+class _StillCupertinoPage<T> extends Page<T> {
+  const _StillCupertinoPage({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Route<T> createRoute(BuildContext context) => _StillCupertinoRoute<T>(this);
+}
+
+class _StillCupertinoRoute<T> extends PageRoute<T>
+    with CupertinoRouteTransitionMixin<T> {
+  _StillCupertinoRoute(_StillCupertinoPage<T> page) : super(settings: page);
+
+  @override
+  Widget buildContent(BuildContext context) =>
+      (settings as _StillCupertinoPage<T>).child;
+
+  @override
+  String? get title => null;
+
+  @override
+  bool get maintainState => true;
+
+  @override
+  Duration get transitionDuration => Duration.zero;
+
+  @override
+  Duration get reverseTransitionDuration => Duration.zero;
+
+  @override
+  String get debugLabel => '${super.debugLabel}(${settings.name})';
 }
 
 /// Desktop-only Settings pages are not reachable on phones and tablets.
@@ -349,22 +380,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   GoRoute(
                     path: AppRoutes.albumSegment,
                     pageBuilder: (context, state) {
-                      // Links without a request (restored history entries,
-                      // diagnostics) use the calm composed-page fade.
-                      final request = state.extra is AlbumDetailRouteRequest
-                          ? state.extra! as AlbumDetailRouteRequest
-                          : const AlbumDetailRouteRequest(fadeOnly: true);
                       return buildSlideFadePage(
                         context: context,
                         key: state.pageKey,
-                        heroDriven: request.openingHeroTag != null,
-                        fadeOnly: request.fadeOnly,
+                        fadeOnly: true,
                         child: AlbumDetailScreen(
                           key: ValueKey<String>(
                             'album:${state.pathParameters['id']!}',
                           ),
                           albumId: state.pathParameters['id']!,
-                          openingHeroTag: request.openingHeroTag,
                           nameHint: state
                               .uri
                               .queryParameters[AppRoutes.detailNameParam],

@@ -10,7 +10,6 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
@@ -340,7 +339,7 @@ void main() {
           overrides: [coverArtShapeProvider.overrideWithValue(setting)],
         );
         final radius = tester
-            .widget<HeroCoverArt>(find.byType(HeroCoverArt))
+            .widget<CoverArtImage>(find.byType(CoverArtImage))
             .borderRadius;
         expect(radius == BorderRadius.zero, square);
       });
@@ -808,10 +807,10 @@ void main() {
       await pump(tester, [_song, album25]);
       expect(
         tester
-            .widget<HeroCoverArt>(
+            .widget<CoverArtImage>(
               find.descendant(
                 of: key('search-top-result-1'),
-                matching: find.byType(HeroCoverArt),
+                matching: find.byType(CoverArtImage),
               ),
             )
             .coverArtId,
@@ -832,10 +831,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(
         tester
-            .widget<HeroCoverArt>(
+            .widget<CoverArtImage>(
               find.descendant(
                 of: key('search-top-result-1'),
-                matching: find.byType(HeroCoverArt),
+                matching: find.byType(CoverArtImage),
               ),
             )
             .coverArtId,
@@ -1005,10 +1004,10 @@ void main() {
           overrides: [coverArtShapeProvider.overrideWithValue(setting)],
         );
         final radius = tester
-            .widget<HeroCoverArt>(
+            .widget<CoverArtImage>(
               find.descendant(
                 of: key('search-top-result-1'),
-                matching: find.byType(HeroCoverArt),
+                matching: find.byType(CoverArtImage),
               ),
             )
             .borderRadius;

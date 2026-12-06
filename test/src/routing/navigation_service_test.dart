@@ -4,7 +4,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
-import 'package:navis/src/routing/navigation_service.dart';
 
 import '../../helpers/adaptive_test_harness.dart';
 import '../../helpers/navigation_shell_harness.dart';
@@ -12,18 +11,16 @@ import '../../helpers/test_theme.dart';
 
 void main() {
   for (final scenario in [
-    (desktop: true, size: const Size(800, 600), fade: true),
-    (desktop: true, size: const Size(1920, 1080), fade: true),
-    (desktop: false, size: const Size(390, 844), fade: true),
-    (desktop: false, size: const Size(844, 390), fade: false),
+    (desktop: true, size: const Size(800, 600)),
+    (desktop: true, size: const Size(1920, 1080)),
+    (desktop: false, size: const Size(390, 844)),
+    (desktop: false, size: const Size(844, 390)),
   ]) {
     testWidgets(
-      'album opening policy at ${scenario.size}, desktop=${scenario.desktop}',
+      'album opens without a request at ${scenario.size}, desktop=${scenario.desktop}',
       (tester) async {
         setAdaptiveTestViewport(tester, scenario.size);
-        final router = createNavigationShellHarnessRouter(
-          heroTag: 'source-album-art',
-        );
+        final router = createNavigationShellHarnessRouter();
         addTearDown(router.dispose);
         await tester.pumpWidget(
           ProviderScope(
@@ -43,12 +40,7 @@ void main() {
         );
         await tester.tap(find.text('Open Album'));
         await tester.pumpAndSettle();
-        final request = router.state.extra! as AlbumDetailRouteRequest;
-        expect(request.fadeOnly, scenario.fade);
-        expect(
-          request.openingHeroTag,
-          scenario.fade ? isNull : 'source-album-art',
-        );
+        expect(router.state.extra, isNull);
         expect(find.text('Album album-1'), findsOneWidget);
         await tester.binding.handlePopRoute();
         await tester.pumpAndSettle();

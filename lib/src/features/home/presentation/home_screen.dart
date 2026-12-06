@@ -26,7 +26,6 @@ import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
 import 'package:navis/src/common_widgets/song_context_menu.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
@@ -1412,7 +1411,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => _LocalAlbumCarousel(
               albums: albums,
-              heroContext: 'home_recently_liked',
+              limitToShelf: true,
               density: sectionDensity,
               desktopMode: desktopMode,
               tabletMode:
@@ -1420,12 +1419,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
               adaptiveLayoutClass: adaptiveLayoutClass,
               compactWideLandscapeMode: compactWideLandscapeMode,
-              onTap: (album, heroTag) => NavService.openAlbumDetail(
-                context,
-                ref,
-                album.id,
-                heroTag: heroTag,
-              ),
+              onTap: (album) =>
+                  NavService.openAlbumDetail(context, ref, album.id),
             ),
             emptyTitle: l10n.homeRecentlyLikedAlbumsEmptyTitle,
             emptySubtitle: l10n.homeRecentlyLikedAlbumsEmptySubtitle,
@@ -1517,7 +1512,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               isEmpty: (items) => items.isEmpty,
               builder: (context, albums) => _LocalAlbumCarousel(
                 albums: albums,
-                heroContext: 'home_recently_added',
                 density: sectionDensity,
                 desktopMode: desktopMode,
                 tabletMode:
@@ -1525,12 +1519,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
                 adaptiveLayoutClass: adaptiveLayoutClass,
                 compactWideLandscapeMode: compactWideLandscapeMode,
-                onTap: (album, heroTag) => NavService.openAlbumDetail(
-                  context,
-                  ref,
-                  album.id,
-                  heroTag: heroTag,
-                ),
+                onTap: (album) =>
+                    NavService.openAlbumDetail(context, ref, album.id),
               ),
               emptyTitle: l10n.libraryDownloadedOnlyEmpty,
               emptySubtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
@@ -1558,7 +1548,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => _ServerAlbumCarousel(
               albums: albums,
-              heroContext: 'home_recently_added',
               density: sectionDensity,
               desktopMode: desktopMode,
               tabletMode:
@@ -1566,12 +1555,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
               adaptiveLayoutClass: adaptiveLayoutClass,
               compactWideLandscapeMode: compactWideLandscapeMode,
-              onTap: (album, heroTag) => NavService.openAlbumDetail(
-                context,
-                ref,
-                album.id,
-                heroTag: heroTag,
-              ),
+              onTap: (album) =>
+                  NavService.openAlbumDetail(context, ref, album.id),
             ),
             emptyTitle: l10n.homeRecentlyAddedEmptyTitle,
             emptySubtitle: l10n.homeRecentlyAddedEmptySubtitle,
@@ -1602,7 +1587,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               isEmpty: (items) => items.isEmpty,
               builder: (context, albums) => _LocalAlbumCarousel(
                 albums: albums,
-                heroContext: 'home_random_album_list',
                 density: sectionDensity,
                 desktopMode: desktopMode,
                 tabletMode:
@@ -1610,12 +1594,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                     adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
                 adaptiveLayoutClass: adaptiveLayoutClass,
                 compactWideLandscapeMode: compactWideLandscapeMode,
-                onTap: (album, heroTag) => NavService.openAlbumDetail(
-                  context,
-                  ref,
-                  album.id,
-                  heroTag: heroTag,
-                ),
+                onTap: (album) =>
+                    NavService.openAlbumDetail(context, ref, album.id),
               ),
               emptyTitle: l10n.libraryDownloadedOnlyEmpty,
               emptySubtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
@@ -1643,7 +1623,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => _ServerAlbumCarousel(
               albums: albums,
-              heroContext: 'home_random_album_list',
               density: sectionDensity,
               desktopMode: desktopMode,
               tabletMode:
@@ -1651,12 +1630,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
               adaptiveLayoutClass: adaptiveLayoutClass,
               compactWideLandscapeMode: compactWideLandscapeMode,
-              onTap: (album, heroTag) => NavService.openAlbumDetail(
-                context,
-                ref,
-                album.id,
-                heroTag: heroTag,
-              ),
+              onTap: (album) =>
+                  NavService.openAlbumDetail(context, ref, album.id),
             ),
             emptyTitle: l10n.homeRandomAlbumListEmptyTitle,
             emptySubtitle: l10n.homeRandomAlbumListEmptySubtitle,
@@ -1728,7 +1703,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => _LocalAlbumCarousel(
               albums: albums,
-              heroContext: 'home_recently_played',
               density: sectionDensity,
               desktopMode: desktopMode,
               tabletMode:
@@ -1736,12 +1710,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
               adaptiveLayoutClass: adaptiveLayoutClass,
               compactWideLandscapeMode: compactWideLandscapeMode,
-              onTap: (album, heroTag) => NavService.openAlbumDetail(
-                context,
-                ref,
-                album.id,
-                heroTag: heroTag,
-              ),
+              onTap: (album) =>
+                  NavService.openAlbumDetail(context, ref, album.id),
             ),
             emptyTitle: l10n.homeRecentlyPlayedAlbumsEmptyTitle,
             emptySubtitle: l10n.homeRecentlyPlayedAlbumsEmptySubtitle,
@@ -1781,13 +1751,11 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               return desktopMode
                   ? _DesktopRandomAlbumsPager(
                       albums: albums,
-                      heroContext: 'home_random',
                       density: sectionDensity,
                       freezeListUpdates: freezeListUpdates,
                     )
                   : _RandomAlbumsHeroCarousel(
                       albums: albums,
-                      heroContext: 'home_random',
                       density: sectionDensity,
                       freezeListUpdates: freezeListUpdates,
                       desktopMode: desktopMode,
@@ -1932,7 +1900,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             isEmpty: (items) => items.isEmpty,
             builder: (context, albums) => _ServerAlbumCarousel(
               albums: albums,
-              heroContext: 'home_frequent',
               density: sectionDensity,
               desktopMode: desktopMode,
               tabletMode:
@@ -1940,12 +1907,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
               adaptiveLayoutClass: adaptiveLayoutClass,
               compactWideLandscapeMode: compactWideLandscapeMode,
-              onTap: (album, heroTag) => NavService.openAlbumDetail(
-                context,
-                ref,
-                album.id,
-                heroTag: heroTag,
-              ),
+              onTap: (album) =>
+                  NavService.openAlbumDetail(context, ref, album.id),
             ),
             emptyTitle: l10n.homeFrequentEmptyTitle,
             emptySubtitle: l10n.homeFrequentEmptySubtitle,
@@ -2415,7 +2378,6 @@ class _ServerAlbumCarousel extends ConsumerWidget {
   const new({
     required this.albums,
     required this.onTap,
-    required this.heroContext,
     required this.desktopMode,
     required this.tabletMode,
     required this.adaptiveLayoutClass,
@@ -2424,8 +2386,7 @@ class _ServerAlbumCarousel extends ConsumerWidget {
   });
 
   final List<Album> albums;
-  final void Function(Album album, String heroTag) onTap;
-  final String heroContext;
+  final void Function(Album album) onTap;
   final bool desktopMode;
   final bool tabletMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;
@@ -2440,10 +2401,6 @@ class _ServerAlbumCarousel extends ConsumerWidget {
       itemCount: (_, _) => albums.length,
       itemBuilder: (context, index, cardSize) {
         final album = albums[index];
-        final heroTag = buildCoverArtHeroTag(
-          coverArtId: album.coverArt,
-          context: '${heroContext}_${album.id}',
-        );
         return AlbumCardContent(
           name: album.name,
           artist: album.artist,
@@ -2455,8 +2412,7 @@ class _ServerAlbumCarousel extends ConsumerWidget {
             id: album.id,
             apiIsExternal: album.isExternal,
           ),
-          heroTag: heroTag,
-          onTap: () => onTap(album, heroTag),
+          onTap: () => onTap(album),
           onLongPress: () => showAlbumContextMenu(context, ref, album.id),
           onSecondaryTapDown: (details) => showAlbumContextMenu(
             context,
@@ -2474,17 +2430,19 @@ class _LocalAlbumCarousel extends ConsumerWidget {
   const new({
     required this.albums,
     required this.onTap,
-    required this.heroContext,
     required this.desktopMode,
     required this.tabletMode,
     required this.adaptiveLayoutClass,
     required this.compactWideLandscapeMode,
+    this.limitToShelf = false,
     this.density = _HomeSectionDensity.comfortable,
   });
 
   final List<AlbumsTableData> albums;
-  final void Function(AlbumsTableData album, String heroTag) onTap;
-  final String heroContext;
+  final void Function(AlbumsTableData album) onTap;
+
+  /// Caps the shelf at what fits one row (Recently Liked).
+  final bool limitToShelf;
   final bool desktopMode;
   final bool tabletMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;
@@ -2496,7 +2454,7 @@ class _LocalAlbumCarousel extends ConsumerWidget {
     return _AlbumShelf(
       padded: !(desktopMode || tabletMode),
       density: density,
-      itemCount: (usableWidth, cardSize) => heroContext == 'home_recently_liked'
+      itemCount: (usableWidth, cardSize) => limitToShelf
           ? math.min(
               albums.length,
               ContentLayout.shelfLimit(usableWidth, cardSize),
@@ -2504,16 +2462,11 @@ class _LocalAlbumCarousel extends ConsumerWidget {
           : albums.length,
       itemBuilder: (context, index, cardSize) {
         final album = albums[index];
-        final heroTag = buildCoverArtHeroTag(
-          coverArtId: album.coverArt,
-          context: '${heroContext}_${album.id}',
-        );
         return AlbumCard(
           album: album,
           size: AlbumCardSize.compact,
           extent: cardSize,
-          heroTag: heroTag,
-          onTap: () => onTap(album, heroTag),
+          onTap: () => onTap(album),
           onLongPress: () => showAlbumContextMenu(context, ref, album.id),
           onSecondaryTapDown: (details) => showAlbumContextMenu(
             context,
@@ -2571,13 +2524,11 @@ class _CarouselEdgeArrow extends StatelessWidget {
 class _DesktopRandomAlbumsPager extends ConsumerStatefulWidget {
   const new({
     required this.albums,
-    required this.heroContext,
     this.density = _HomeSectionDensity.comfortable,
     this.freezeListUpdates = false,
   });
 
   final List<HomeRandomShowcaseItem> albums;
-  final String heroContext;
   final _HomeSectionDensity density;
   final bool freezeListUpdates;
 
@@ -2726,11 +2677,9 @@ class _DesktopRandomAlbumsPagerState
                             child: cardMode
                                 ? _RandomAlbumsHeroCard(
                                     album: _displayedAlbums[index],
-                                    heroContext: widget.heroContext,
                                   )
                                 : _DesktopRandomAlbumPage(
                                     album: _displayedAlbums[index],
-                                    heroContext: widget.heroContext,
                                   ),
                           ),
                         );
@@ -2794,10 +2743,9 @@ class _DesktopRandomAlbumsPagerState
 }
 
 class _DesktopRandomAlbumPage extends ConsumerWidget {
-  const new({required this.album, required this.heroContext});
+  const new({required this.album});
 
   final HomeRandomShowcaseItem album;
-  final String heroContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2822,10 +2770,7 @@ class _DesktopRandomAlbumPage extends ConsumerWidget {
             SizedBox(
               width: coverWidth,
               height: pageHeight,
-              child: _DesktopRandomAlbumVisual(
-                album: album,
-                heroContext: heroContext,
-              ),
+              child: _DesktopRandomAlbumVisual(album: album),
             ),
             SizedBox(width: flat ? NavisSpace.md : 8),
             Expanded(
@@ -2870,10 +2815,9 @@ Widget _desktopPageSurface({
 }
 
 class _DesktopRandomAlbumVisual extends ConsumerWidget {
-  const new({required this.album, required this.heroContext});
+  const new({required this.album});
 
   final HomeRandomShowcaseAlbum album;
-  final String heroContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2882,23 +2826,13 @@ class _DesktopRandomAlbumVisual extends ConsumerWidget {
       coverShape,
       extent: double.infinity,
     );
-    final heroTag = buildCoverArtHeroTag(
-      coverArtId: album.coverArtId,
-      context: '${heroContext}_${album.id}_desktop_page',
-      entityId: album.id,
-    );
 
     return Material(
       color: Colors.transparent,
       borderRadius: NavisShapeData.of(context).lgAll,
       child: InkWell(
         borderRadius: NavisShapeData.of(context).lgAll,
-        onTap: () => NavService.openAlbumDetail(
-          context,
-          ref,
-          album.id,
-          heroTag: heroTag,
-        ),
+        onTap: () => NavService.openAlbumDetail(context, ref, album.id),
         enableFeedback: false,
         onLongPress: withLongPressHaptic(
           () => showAlbumContextMenu(context, ref, album.id),
@@ -2921,83 +2855,77 @@ class _DesktopRandomAlbumVisual extends ConsumerWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  HeroCoverArt(
+                  CoverArtImage(
                     coverArtId: album.coverArtId,
                     revision: album.coverArtRevision,
-                    heroTag: heroTag,
                     size: kCoverArtStandardSize,
                     fit: BoxFit.cover,
                     placeholderIcon: Icons.album_outlined,
                     borderRadius: coverRadius,
                     isExternalSource: album.isExternal,
                   ),
-                  HeroRouteChrome(
-                    heroTag: heroTag,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: <Widget>[
-                        const Positioned.fill(
-                          child: ArtworkScrim(
-                            alphas: <int>[0, 0, 0x66, 0xD0],
-                            stops: <double>[0, 0.52, 0.74, 1],
-                          ),
+                  Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      const Positioned.fill(
+                        child: ArtworkScrim(
+                          alphas: <int>[0, 0, 0x66, 0xD0],
+                          stops: <double>[0, 0.52, 0.74, 1],
                         ),
-                        Positioned(
-                          left: 0,
-                          right: 0,
-                          bottom: 0,
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                MarqueeText(
-                                  album.name,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleMedium!
-                                      .copyWith(
-                                        color: Colors.white,
-                                        fontWeight: FontWeight.w700,
-                                        shadows: const <Shadow>[
-                                          Shadow(
-                                            offset: Offset(0, 1),
-                                            blurRadius: 2,
-                                            color: Color(0x99000000),
-                                          ),
-                                        ],
-                                      ),
-                                ),
-                                if (album.artist != null &&
-                                    album.artist!.trim().isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 2),
-                                    child: Text(
-                                      album.artist!,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodyMedium
-                                          ?.copyWith(
-                                            color: const Color(0xE6FFFFFF),
-                                            shadows: const <Shadow>[
-                                              Shadow(
-                                                offset: Offset(0, 1),
-                                                blurRadius: 2,
-                                                color: Color(0x99000000),
-                                              ),
-                                            ],
-                                          ),
+                      ),
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              MarqueeText(
+                                album.name,
+                                style: Theme.of(context).textTheme.titleMedium!
+                                    .copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w700,
+                                      shadows: const <Shadow>[
+                                        Shadow(
+                                          offset: Offset(0, 1),
+                                          blurRadius: 2,
+                                          color: Color(0x99000000),
+                                        ),
+                                      ],
                                     ),
+                              ),
+                              if (album.artist != null &&
+                                  album.artist!.trim().isNotEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 2),
+                                  child: Text(
+                                    album.artist!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(
+                                          color: const Color(0xE6FFFFFF),
+                                          shadows: const <Shadow>[
+                                            Shadow(
+                                              offset: Offset(0, 1),
+                                              blurRadius: 2,
+                                              color: Color(0x99000000),
+                                            ),
+                                          ],
+                                        ),
                                   ),
-                              ],
-                            ),
+                                ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -3761,7 +3689,6 @@ int _compareDesktopRandomSongs(SongsTableData a, SongsTableData b) {
 class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
   const new({
     required this.albums,
-    required this.heroContext,
     required this.desktopMode,
     required this.adaptiveLayoutClass,
     this.density = _HomeSectionDensity.comfortable,
@@ -3769,7 +3696,6 @@ class _RandomAlbumsHeroCarousel extends ConsumerStatefulWidget {
   });
 
   final List<HomeRandomShowcaseItem> albums;
-  final String heroContext;
   final bool desktopMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;
   final _HomeSectionDensity density;
@@ -4173,7 +4099,6 @@ class _RandomAlbumsHeroCarouselState
                   dimension: side,
                   child: _ShowcaseCoverCard(
                     item: _displayedAlbums[logicalIndex],
-                    heroContext: widget.heroContext,
                     focused: _currentVirtualPage == index,
                   ),
                 );
@@ -4251,7 +4176,7 @@ class _RandomAlbumsHeroCarouselState
             );
           },
         ),
-        _ShowcaseInfoPanel(item: currentItem, heroContext: widget.heroContext),
+        _ShowcaseInfoPanel(item: currentItem),
         if (_displayedAlbums.length > 1) ...[
           const SizedBox(height: NavisSpace.sm),
           Wrap(
@@ -4292,10 +4217,9 @@ class _RandomAlbumsHeroCarouselState
 }
 
 class _RandomAlbumsHeroCard extends ConsumerWidget {
-  const new({required this.album, required this.heroContext});
+  const new({required this.album});
 
   final HomeRandomShowcaseItem album;
-  final String heroContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -4312,11 +4236,6 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
     WidgetRef ref,
     HomeRandomShowcaseAlbum album,
   ) {
-    final heroTag = buildCoverArtHeroTag(
-      coverArtId: album.coverArtId,
-      context: '${heroContext}_hero',
-      entityId: album.id,
-    );
     final metadataParts = <String>[
       if (album.year != null && album.year! > 0) album.year.toString(),
       if (album.songCount != null && album.songCount! > 0)
@@ -4332,12 +4251,7 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
         ),
       ),
       child: InkWell(
-        onTap: () => NavService.openAlbumDetail(
-          context,
-          ref,
-          album.id,
-          heroTag: heroTag,
-        ),
+        onTap: () => NavService.openAlbumDetail(context, ref, album.id),
         enableFeedback: false,
         onLongPress: withLongPressHaptic(
           () => showAlbumContextMenu(context, ref, album.id),
@@ -4351,10 +4265,9 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
         child: Stack(
           fit: StackFit.expand,
           children: <Widget>[
-            HeroCoverArt(
+            CoverArtImage(
               coverArtId: album.coverArtId,
               revision: album.coverArtRevision,
-              heroTag: heroTag,
               size: kCoverArtStandardSize,
               fit: BoxFit.cover,
               placeholderIcon: Icons.album_outlined,
@@ -4364,70 +4277,67 @@ class _RandomAlbumsHeroCard extends ConsumerWidget {
               ),
               isExternalSource: album.isExternal,
             ),
-            HeroRouteChrome(
-              heroTag: heroTag,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  ArtworkScrim(alphas: const <int>[0, 194]),
-                  Align(
-                    alignment: Alignment.bottomLeft,
-                    child: SizedBox(
-                      width: double.infinity,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 44, 14, 14),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              album.name,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+            Stack(
+              fit: StackFit.expand,
+              children: <Widget>[
+                ArtworkScrim(alphas: const <int>[0, 194]),
+                Align(
+                  alignment: Alignment.bottomLeft,
+                  child: SizedBox(
+                    width: double.infinity,
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(14, 44, 14, 14),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            album.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          if (album.artist != null &&
+                              album.artist!.trim().isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 4),
+                              child: Text(
+                                album.artist!,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.86,
+                                      ),
+                                    ),
+                              ),
                             ),
-                            if (album.artist != null &&
-                                album.artist!.trim().isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 4),
-                                child: Text(
-                                  album.artist!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodyMedium
-                                      ?.copyWith(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.86,
-                                        ),
+                          if (metadataParts.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 6),
+                              child: Text(
+                                metadataParts.join(' • '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.72,
                                       ),
-                                ),
+                                    ),
                               ),
-                            if (metadataParts.isNotEmpty)
-                              Padding(
-                                padding: const EdgeInsets.only(top: 6),
-                                child: Text(
-                                  metadataParts.join(' • '),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.72,
-                                        ),
-                                      ),
-                                ),
-                              ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ),
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         ),

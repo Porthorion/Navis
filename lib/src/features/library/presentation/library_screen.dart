@@ -15,7 +15,6 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/common_widgets/album_download_badge.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
-import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -1470,17 +1469,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                         itemCount: typeFiltered.length,
                         itemBuilder: (context, index) {
                           final album = typeFiltered[index];
-                          final heroTag = buildCoverArtHeroTag(
-                            coverArtId: album.coverArt,
-                            context: 'album',
-                            entityId: album.id,
-                          );
                           return RepaintBoundary(
                             child: AlbumCard(
                               key: ValueKey(album.id),
                               album: album,
                               size: AlbumCardSize.library,
-                              heroTag: heroTag,
                               badge: AlbumDownloadBadge(albumId: album.id),
                               onTap: () {
                                 ref
@@ -1492,7 +1485,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                   context,
                                   ref,
                                   album.id,
-                                  heroTag: heroTag,
                                 );
                               },
                               onLongPress: () =>
@@ -1700,23 +1692,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _buildYearAlbumCard(BuildContext context, AlbumsTableData album) {
-    final heroTag = buildCoverArtHeroTag(
-      coverArtId: album.coverArt,
-      context: 'year_album',
-      entityId: album.id,
-    );
     return RepaintBoundary(
       child: AlbumCard(
         key: ValueKey('year-album-${album.id}'),
         album: album,
         size: AlbumCardSize.library,
-        heroTag: heroTag,
         badge: AlbumDownloadBadge(albumId: album.id),
         onTap: () {
           ref
               .read(librarySyncControllerProvider.notifier)
               .registerAlbumInteraction(album.id);
-          NavService.openAlbumDetail(context, ref, album.id, heroTag: heroTag);
+          NavService.openAlbumDetail(context, ref, album.id);
         },
         onLongPress: () => showAlbumContextMenu(context, ref, album.id),
         onSecondaryTapDown: (details) => showAlbumContextMenu(
@@ -1989,18 +1975,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                         itemCount: albumPreview.length,
                         itemBuilder: (context, index) {
                           final album = albumPreview[index];
-                          final heroTag = buildCoverArtHeroTag(
-                            coverArtId: album.coverArt,
-                            context: 'liked_album',
-                            entityId: album.id,
-                          );
                           return RepaintBoundary(
                             child: AlbumCard(
                               key: ValueKey('liked-album-${album.id}'),
                               album: album,
                               size: AlbumCardSize.compact,
                               extent: albumExtent,
-                              heroTag: heroTag,
                               badge: AlbumDownloadBadge(albumId: album.id),
                               onTap: () {
                                 ref
@@ -2012,7 +1992,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                                   context,
                                   ref,
                                   album.id,
-                                  heroTag: heroTag,
                                 );
                               },
                               onLongPress: () =>

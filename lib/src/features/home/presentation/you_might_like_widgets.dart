@@ -108,16 +108,11 @@ class _ShowcasePlaylistArtwork extends StatelessWidget {
 /// Titles live in [_ShowcaseInfoPanel] below the carousel so the artwork is
 /// never darkened or covered; only the focused cover shows a Play button.
 class _ShowcaseCoverCard extends ConsumerWidget {
-  const new({
-    required this.item,
-    required this.heroContext,
-    required this.focused,
-  });
+  const new({required this.item, required this.focused});
 
   static const Key playKey = ValueKey<String>('home-showcase-play');
 
   final HomeRandomShowcaseItem item;
-  final String heroContext;
   final bool focused;
 
   @override
@@ -139,23 +134,16 @@ class _ShowcaseCoverCard extends ConsumerWidget {
     String semanticLabel;
     switch (item) {
       case HomeRandomShowcaseAlbum():
-        final heroTag = buildCoverArtHeroTag(
-          coverArtId: item.coverArtId,
-          context: '${heroContext}_hero',
-          entityId: item.id,
-        );
-        artwork = HeroCoverArt(
+        artwork = CoverArtImage(
           coverArtId: item.coverArtId,
           revision: item.coverArtRevision,
-          heroTag: heroTag,
           size: kCoverArtStandardSize,
           fit: BoxFit.cover,
           placeholderIcon: Icons.album_outlined,
           borderRadius: radius,
           isExternalSource: item.isExternal,
         );
-        onTap = () =>
-            NavService.openAlbumDetail(context, ref, item.id, heroTag: heroTag);
+        onTap = () => NavService.openAlbumDetail(context, ref, item.id);
         onLongPress = () => showAlbumContextMenu(context, ref, item.id);
         onSecondaryTapDown = (details) => showAlbumContextMenu(
           context,
@@ -284,12 +272,11 @@ class _ShowcaseLine extends StatelessWidget {
 /// Always three fixed-height lines (the artist line stays reserved when it is
 /// empty), so the panel is the same height for every item and script.
 class _ShowcaseInfoPanel extends ConsumerWidget {
-  const new({required this.item, required this.heroContext});
+  const new({required this.item});
 
   static const Key panelKey = ValueKey<String>('home-showcase-info');
 
   final HomeRandomShowcaseItem item;
-  final String heroContext;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
