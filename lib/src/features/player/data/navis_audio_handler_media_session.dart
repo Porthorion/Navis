@@ -659,6 +659,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     bool forceDuringCrossfade = false,
     bool live = false,
   }) {
+    if (_disposeHandlerStarted) return; // settings may already be gone
     final loading = _isLoading || _pendingLogicalQueueSongIds != null;
     if (loading || (_isCrossfading && !forceDuringCrossfade)) {
       // A settings change held back by a load or a fade still has to reach
