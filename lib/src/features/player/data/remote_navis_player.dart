@@ -250,14 +250,16 @@ class RemoteNavisPlayer implements NavisPlayer {
     final current = _index;
     _sources.removeRange(start, end);
     if (current != null && current >= start && current < end) {
-      // The next item takes the removed one's place (the last one, the one
-      // before it); nothing left leaves no current item.
+      // The next item takes the removed one's place; removing the last item
+      // ends playback (index on the one before) like a native player. Nothing
+      // left leaves no current item.
+      final ended = _sources.isNotEmpty && start >= _sources.length;
       final index = _sources.isEmpty
           ? null
-          : start < _sources.length
-          ? start
-          : _sources.length - 1;
-      _setCurrent(index, Duration.zero, preload: false);
+          : ended
+          ? _sources.length - 1
+          : start;
+      _setCurrent(index, Duration.zero, preload: false, ended: ended);
     } else if (current != null && current >= end) {
       _index = current - (end - start);
     }
@@ -443,16 +445,32 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// Makes [index] current at [to] (zero when it cannot be sought). Maps first,
   /// so a refusing mapper leaves the state untouched. The renderer is told
-  /// when it already holds the queue, is playing, or [preload] asks.
-  void _setCurrent(int? index, Duration to, {required bool preload}) {
+  /// when it already holds the queue, is playing, or [preload] asks; [ended]
+  /// (the playing last item was removed) stops it instead.
+  void _setCurrent(
+    int? index,
+    Duration to, {
+    required bool preload,
+    bool ended = false,
+  }) {
     final entry = index == null ? null : _entry(_sources[index]);
     _index = index;
     _current = entry;
     _next = null;
     _refreshNext();
-    _anchor(entry != null && entry.media.ranged ? to : Duration.zero);
-    _state = entry == null ? ProcessingState.idle : ProcessingState.ready;
-    if (entry == null) {
+    _anchor(
+      ended
+          ? entry?.media.duration ?? Duration.zero
+          : entry != null && entry.media.ranged
+          ? to
+          : Duration.zero,
+    );
+    _state = entry == null
+        ? ProcessingState.idle
+        : ended
+        ? ProcessingState.completed
+        : ProcessingState.ready;
+    if (entry == null || ended) {
       if (_loaded) _run(_transport.stop);
       _loaded = false;
     } else if (preload || _loaded || _playing) {
@@ -523,6 +541,8 @@ class RemoteNavisPlayer implements NavisPlayer {
       case RemoteAdvanced(:final token):
         _advance(token);
       case RemotePositionChanged(:final position):
+        // ponytail: forward-only, so a stale higher report after a backward
+        // seek or an advance is accepted; B6a's stale window owns that.
         // A late report never moves the position back; a seek does.
         if (position > this.position) {
           _anchor(position);

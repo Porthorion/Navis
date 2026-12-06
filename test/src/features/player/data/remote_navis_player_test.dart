@@ -173,6 +173,36 @@ void main() {
     );
   });
 
+  group('removing the playing item', () {
+    test('the next item takes its place and is loaded', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+      unawaited(player.play());
+      await Future<void>.delayed(_tick);
+      await player.removeAudioSourceAt(0);
+      await Future<void>.delayed(_tick);
+      expect(player.currentIndex, 0);
+      expect(transport.loads.last.current.source, player.audioSources[0]);
+      expect(transport.loads.last.play, isTrue);
+    });
+
+    test(
+      'removing the last one ends playback and stops the renderer',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b')], initialIndex: 1);
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        transport.calls.clear();
+        await player.removeAudioSourceAt(1);
+        await Future<void>.delayed(_tick);
+        expect(player.processingState, ProcessingState.completed);
+        expect(player.currentIndex, 0);
+        expect(transport.calls, ['stop']);
+      },
+    );
+  });
+
   group('advance', () {
     test('only a transport advance moves on; the index is set before the '
         'discontinuity fires', () async {
