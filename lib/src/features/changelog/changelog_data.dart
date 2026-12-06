@@ -198,6 +198,33 @@ enum ChangelogHighlightIcon {
 /// All changelogs, newest first.
 const List<ChangelogVersion> changelogs = [
   ChangelogVersion(
+    version: '1.6.0',
+    highlights: [
+      ChangelogHighlight(
+        icon: ChangelogHighlightIcon.headphones,
+        title: 'Cast Anywhere',
+        body: 'Play to TVs and speakers on your network',
+      ),
+      ChangelogHighlight(
+        icon: ChangelogHighlightIcon.sparkle,
+        title: 'A Fresh Look',
+        body: 'A redesigned player and app on phones, tablets and desktop',
+      ),
+      ChangelogHighlight(
+        icon: ChangelogHighlightIcon.speed,
+        title: 'Quicker Speed Picks',
+        body: 'One tap for 0.6×, 0.8×, 1×, 1.2× or 1.4×',
+      ),
+    ],
+    entries: [
+      ChangelogEntry(
+        'The Speed & Pitch quick picks now step by 0.2: 0.6×, 0.8×, 1×, 1.2× '
+        'and 1.4×',
+        type: ChangelogEntryType.improvement,
+      ),
+    ],
+  ),
+  ChangelogVersion(
     version: '1.5.3',
     summary:
         'Navis 1.5.3 adds a Loudness setting that controls how loud '

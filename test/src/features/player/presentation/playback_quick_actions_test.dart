@@ -193,11 +193,11 @@ void main() {
       ),
     );
 
-    await tester.tap(find.byKey(const ValueKey('adjustment-speed-chip-1.5')));
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-chip-1.4')));
     await tester.pumpAndSettle();
     verify(
       () => repository.savePlaybackAdjustments(
-        values: const PlaybackAdjustments(speed: 1.5),
+        values: const PlaybackAdjustments(speed: 1.4),
         selectedPresetId: null,
       ),
     ).called(1);
@@ -205,7 +205,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(popover, findsNothing);
-    expect(find.text('1.5×'), findsOneWidget);
+    expect(find.text('1.4×'), findsOneWidget);
   });
 
   testWidgets('desktop popover closes on an outside click', (tester) async {

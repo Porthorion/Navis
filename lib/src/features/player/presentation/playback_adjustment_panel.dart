@@ -43,7 +43,7 @@ class PlaybackAdjustmentSummary extends ConsumerWidget {
 
 /// Common speeds offered as one-tap choices, filtered by backend limits.
 /// Symmetric around 1× so the normal speed sits in the middle of the row.
-const playbackSpeedQuickPicks = <double>[0.5, 0.75, 1, 1.25, 1.5];
+const playbackSpeedQuickPicks = <double>[0.6, 0.8, 1, 1.2, 1.4];
 
 /// Formats a quick-pick speed without trailing zeros (for example `1.5`).
 String formatCompactAdjustmentNumber(double value) {
