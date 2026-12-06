@@ -1,6 +1,4 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart'
-    show kUpnpCompatibilityFlags;
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 
@@ -254,20 +252,9 @@ void main() {
     },
   );
   group('settings store parity with the real store', () {
-    test('read normalises like the drift store', () async {
-      final unknown = await fake.read('x');
-      expect(unknown.availableFlags, kUpnpCompatibilityFlags);
-      await fake.write(
-        const CastDeviceSettings(
-          deviceId: 'a',
-          volumeStep: 99,
-          enabledFlagIds: {'gone', 'no_volume'},
-        ),
-      );
-      final s = await fake.read('a');
-      expect(s.volumeStep, 25);
-      expect(s.enabledFlagIds, {'no_volume'});
-      expect(s.availableFlags, kUpnpCompatibilityFlags);
+    test('read clamps the volume step like the drift store', () async {
+      await fake.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 99));
+      expect((await fake.read('a')).volumeStep, 25);
       await fake.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 0));
       expect((await fake.read('a')).volumeStep, 1);
     });

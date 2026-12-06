@@ -185,17 +185,15 @@ class FakeCastController
   @override
   Future<CastDeviceSettings> read(String deviceId) async {
     final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
+    // Flags stay as scripted (the real store fills the UPnP list).
     return CastDeviceSettings(
       deviceId: deviceId,
       gapless: s.gapless,
-      enabledFlagIds: {
-        for (final id in s.enabledFlagIds)
-          if (kUpnpCompatibilityFlags.any((f) => f.id == id)) id,
-      },
+      enabledFlagIds: s.enabledFlagIds,
       volumeStep: s.volumeStep.clamp(1, 25),
       streamMode: s.streamMode,
       supportsSetNext: s.supportsSetNext,
-      availableFlags: kUpnpCompatibilityFlags,
+      availableFlags: s.availableFlags,
     );
   }
 
