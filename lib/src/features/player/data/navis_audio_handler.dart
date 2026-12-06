@@ -35,6 +35,7 @@ import 'package:navis/src/common_widgets/cover_art_cache_manager.dart';
 import 'package:navis/src/features/auto/data/android_auto_browse_notifier.dart';
 import 'package:navis/src/features/auto/data/auto_media_tree_service.dart';
 import 'package:navis/src/features/auto/domain/android_auto_constants.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/utils/constants.dart';
 import 'package:navis/src/utils/credential_redaction.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
@@ -137,7 +138,7 @@ class NavisAudioHandler extends BaseAudioHandler
     this._readRadioPlaybackAllowed,
     this._readRadioArtworkAllowed,
     this._createRadioMetadataDio,
-    AudioPlayer? player,
+    NavisPlayer? player,
     RollingCacheSidecarDownloader? sidecarDownloader,
     this._adjustmentCapabilities,
     this._replayGainInPipelineOverride,
@@ -227,10 +228,10 @@ class NavisAudioHandler extends BaseAudioHandler
   /// Tests inject the in-pipeline capability the way they inject the backend.
   final bool? _replayGainInPipelineOverride;
   final EqCapabilities? _injectedEqualizerCapabilities;
-  final AudioPlayer Function()? _crossfadePlayerFactory;
+  final NavisPlayer Function()? _crossfadePlayerFactory;
 
   /// Builds the main player instead of the platform player (tests).
-  final AudioPlayer Function()? _playerFactory;
+  final NavisPlayer Function()? _playerFactory;
   final NavisPlaybackTimeouts _timeouts;
   @visibleForTesting
   final bool? desktopRuntimeOverride;
@@ -367,7 +368,7 @@ class NavisAudioHandler extends BaseAudioHandler
   // audio_service can populate METADATA_KEY_ALBUM_ART on the MediaSession,
   // which AAOS uses for the background art behind playback controls.
   final PlaybackArtCache? _artCache;
-  late AudioPlayer _player;
+  late NavisPlayer _player;
   // Diagnostics-only counters; cheap monotonic integers reported through
   // collectPlaybackDiagnostics().
   int _snapshotBroadcastCount = 0;
@@ -691,14 +692,14 @@ class NavisAudioHandler extends BaseAudioHandler
     milliseconds: 1800,
   );
   static const double _volumeNoopEpsilon = 0.01;
-  AudioPlayer? _crossfadePlayer;
+  NavisPlayer? _crossfadePlayer;
   Timer? _crossfadeFadeTimer;
   Timer? _crossfadeFallbackTimer;
   bool _isCrossfading = false;
   bool _crossfadeHandoffInProgress = false;
 
   /// The deck fading out and the song it was playing when the fade began.
-  ({AudioPlayer deck, NavisResolvedQueueMetadata from})? _crossfadeOutgoing;
+  ({NavisPlayer deck, NavisResolvedQueueMetadata from})? _crossfadeOutgoing;
 
   /// The index event of the outgoing deck's mid-fade advance was withheld from
   /// the UI; a cancelled fade replays it.
@@ -1052,7 +1053,7 @@ class NavisAudioHandler extends BaseAudioHandler
   String? cachedSystemArtwork(String coverArtId) =>
       _artCache?.cachedPath(coverArtId);
 
-  AudioPlayer _buildAudioPlayer({required bool enableEqualizer}) {
+  NavisPlayer _buildAudioPlayer({required bool enableEqualizer}) {
     _equalizerPipelineEnabled = enableEqualizer;
     return _playerFactory?.call() ?? _buildBaseAudioPlayer();
   }
@@ -1070,7 +1071,7 @@ class NavisAudioHandler extends BaseAudioHandler
   String get _playbackUserAgent =>
       playerRequestPolicy(desktop: _isDesktopRuntime).userAgent;
 
-  AudioPlayer _buildBaseAudioPlayer({AudioPipeline? audioPipeline}) =>
+  NavisPlayer _buildBaseAudioPlayer({AudioPipeline? audioPipeline}) =>
       buildBaseAudioPlayer(
         desktop: _isDesktopRuntime,
         audioPipeline: audioPipeline,
@@ -1080,9 +1081,9 @@ class NavisAudioHandler extends BaseAudioHandler
       );
 
   /// The real player builder, static so tests can inspect what the
-  /// [AudioPlayer] receives.
+  /// [LocalNavisPlayer] receives.
   @visibleForTesting
-  static AudioPlayer buildBaseAudioPlayer({
+  static LocalNavisPlayer buildBaseAudioPlayer({
     required bool desktop,
     AudioPipeline? audioPipeline,
     EqualizerConfigurationMessage? equalizerConfiguration,
@@ -1094,7 +1095,7 @@ class NavisAudioHandler extends BaseAudioHandler
     // is why cleartext http server addresses work despite Android's
     // network_security_config (#847). See docs/architecture.md.
     final policy = playerRequestPolicy(desktop: desktop);
-    return AudioPlayer(
+    return LocalNavisPlayer(
       handleInterruptions: false,
       audioLoadConfiguration: androidLoadConfiguration,
       audioPipeline: audioPipeline,
@@ -1436,7 +1437,7 @@ class NavisAudioHandler extends BaseAudioHandler
     unawaited(_startCrossfade(nextIndex, delayBeforeFade: delayBeforeFade));
   }
 
-  Future<void> _setVolumeIfChanged(AudioPlayer player, double target) async {
+  Future<void> _setVolumeIfChanged(NavisPlayer player, double target) async {
     if (identical(player, _player) && _warmMuted) target = 0;
     if ((player.volume - target).abs() <= _volumeNoopEpsilon) {
       return;
@@ -3442,7 +3443,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The player whose output is heard.
   @visibleForTesting
-  AudioPlayer get debugActivePlayer => _player;
+  NavisPlayer get debugActivePlayer => _player;
 
   /// Songs whose finished sidecar file still waits to replace the stream.
   @visibleForTesting
@@ -3463,7 +3464,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The cross-fade deck, when cross-fade is on.
   @visibleForTesting
-  AudioPlayer? get debugInactiveDeck => _crossfadePlayer;
+  NavisPlayer? get debugInactiveDeck => _crossfadePlayer;
 
   @visibleForTesting
   Future<void> debugRebuildPlayerWithoutEqualizer() =>
@@ -3471,7 +3472,7 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// Sends [deck] its ReplayGain levels as the handler does.
   @visibleForTesting
-  Future<void> debugSendReplayGainBoostTo(AudioPlayer deck) =>
+  Future<void> debugSendReplayGainBoostTo(NavisPlayer deck) =>
       _sendReplayGainLevelsTo(deck);
 
   /// The songs whose Smart ReplayGain neighbours are frozen.
@@ -3623,8 +3624,13 @@ class NavisAudioHandler extends BaseAudioHandler
   }
 
   Map<String, Object?> _proxyStatus() {
-    // ignore: invalid_use_of_visible_for_testing_member, reason: read-only #527 status.
-    final state = _player.debugProxyState;
+    // Only the on-device player owns a loopback proxy.
+    final player = _player;
+    final state = switch (player) {
+      // ignore: invalid_use_of_visible_for_testing_member, reason: read-only #527 status.
+      LocalNavisPlayer() => player.debugProxyState,
+      _ => (running: false, port: null),
+    };
     return {'running': state.running, 'port': state.port};
   }
 
@@ -3636,18 +3642,25 @@ class NavisAudioHandler extends BaseAudioHandler
             'clone' &&
         const String.fromEnvironment('NAVIS_APP_ID_SUFFIX') != '') {
       if (name == 'navisDiagnosticsDenyFocus') {
-        // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
-        _player.debugAudioFocusDenialsRemaining = 3;
+        final player = _player;
+        if (player case LocalNavisPlayer()) {
+          // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
+          player.debugAudioFocusDenialsRemaining = 3;
+        }
         return Future<void>.value();
       }
       if (name == 'navisDiagnosticsCloseProxy' ||
           name == 'navisDiagnosticsCloseProxyNotified') {
         // Harness only (#527): force-close the loopback proxy socket, silently
         // or with `running` cleared so the rebind path can run.
-        // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
-        return _player.debugKillProxy(
-          notified: name == 'navisDiagnosticsCloseProxyNotified',
-        );
+        final player = _player;
+        if (player case LocalNavisPlayer()) {
+          // ignore: invalid_use_of_visible_for_testing_member, reason: bounded fault in an authenticated profile clone only.
+          return player.debugKillProxy(
+            notified: name == 'navisDiagnosticsCloseProxyNotified',
+          );
+        }
+        return Future<void>.value();
       }
       if (name == 'navisDiagnosticsRawSeekBack') {
         // Harness only: a raw player seek that bypasses seek(), so the

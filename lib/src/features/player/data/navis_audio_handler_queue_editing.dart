@@ -150,7 +150,7 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// other mirrored edit so a hung deck cannot hold the queue lane. Returns
   /// whether the deck took it.
   Future<bool> _mirrorInsertOnDeck(
-    AudioPlayer deck,
+    NavisPlayer deck,
     List<_PreparedQueueItem> inserted, {
     required int at,
     required String operation,
@@ -309,9 +309,9 @@ extension _NavisQueueEditing on NavisAudioHandler {
   /// rebuilt players instead of holding the queue lane forever.
   Future<void> _timedQueueEdit(
     String operation,
-    Future<void> Function(AudioPlayer player) action, {
+    Future<void> Function(NavisPlayer player) action, {
     required String songId,
-    bool Function(AudioPlayer deck)? mirror,
+    bool Function(NavisPlayer deck)? mirror,
   }) async {
     try {
       await _runTimedPlayerOperation(

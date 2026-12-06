@@ -6,7 +6,7 @@ const int _crossfadeEndMarginMs = 100;
 const int _crossfadeMinRampMs = 500;
 
 extension _NavisCrossfade on NavisAudioHandler {
-  AudioPlayer _newCrossfadePlayer() =>
+  NavisPlayer _newCrossfadePlayer() =>
       _crossfadePlayerFactory?.call() ?? _buildBaseAudioPlayer();
 
   bool get _isRepeatOneCrossfade =>
@@ -53,7 +53,7 @@ extension _NavisCrossfade on NavisAudioHandler {
 
   /// The index [deck] plays after its current song, by its own loop mode and
   /// play order, or null at the end of its queue.
-  int? _nextEffectiveIndexOf(AudioPlayer deck) {
+  int? _nextEffectiveIndexOf(NavisPlayer deck) {
     final currentIndex = deck.currentIndex;
     if (currentIndex == null) {
       return null;
@@ -258,7 +258,7 @@ extension _NavisCrossfade on NavisAudioHandler {
     });
   }
 
-  bool _incomingDeckMatchesQueue(AudioPlayer player, int nextIndex) {
+  bool _incomingDeckMatchesQueue(NavisPlayer player, int nextIndex) {
     if (!_crossfadeLocalOnlyDeck) return _sequenceMatchesQueue(player);
     return player.sequence.length == 1 &&
         navisNativeSourceSongId(player.sequence.single) ==
@@ -287,7 +287,7 @@ extension _NavisCrossfade on NavisAudioHandler {
   }
 
   void _startCrossfadeFadeLoop({
-    required AudioPlayer cfPlayer,
+    required NavisPlayer cfPlayer,
     required int nextIndex,
     required int sessionToken,
   }) {
@@ -362,7 +362,7 @@ extension _NavisCrossfade on NavisAudioHandler {
         // A user volume or ducking change can land while a native write awaits.
         // Reapply the latest base before advancing to the other deck.
         Future<void> applyVolume(
-          AudioPlayer deck,
+          NavisPlayer deck,
           MediaItem? item,
           double ramp,
         ) async {
@@ -429,7 +429,7 @@ extension _NavisCrossfade on NavisAudioHandler {
   Future<void> _finalizeCrossfadeAfterFade({
     required int nextIndex,
     required int sessionToken,
-    required AudioPlayer cfPlayer,
+    required NavisPlayer cfPlayer,
   }) async {
     if (!_isCrossfadeSessionActive(sessionToken, nextIndex) ||
         !identical(_crossfadePlayer, cfPlayer)) {
@@ -780,7 +780,7 @@ extension _NavisCrossfade on NavisAudioHandler {
   }
 
   Future<void> _prepareInactiveDeckForCrossfade({
-    required AudioPlayer player,
+    required NavisPlayer player,
     required int nextIndex,
   }) async {
     if (nextIndex < 0 || nextIndex >= _queueItems.length) {
@@ -842,7 +842,7 @@ extension _NavisCrossfade on NavisAudioHandler {
   /// deck is loaded once more, and if the queue moves again this throws (the
   /// fade then degrades to a gapless transition).
   Future<void> _syncInactiveDeckQueueFromActive(
-    AudioPlayer player, {
+    NavisPlayer player, {
     required int initialIndex,
   }) async {
     if (_sequenceMatchesQueue(player)) return;
@@ -862,7 +862,7 @@ extension _NavisCrossfade on NavisAudioHandler {
   }
 
   Future<void> _loadInactiveDeck(
-    AudioPlayer player, {
+    NavisPlayer player, {
     int? initialIndex,
   }) async {
     if (_queueItems.isEmpty) {
@@ -939,7 +939,7 @@ extension _NavisCrossfade on NavisAudioHandler {
   /// How many rows of [deck] are lock-cache writers, followers of one, plain
   /// copies of a lock-cached song (the #653 bug state: a second origin
   /// request, no cache) and other sources (local files, direct streams).
-  Map<String, int> _deckSourceCounts(AudioPlayer deck) {
+  Map<String, int> _deckSourceCounts(NavisPlayer deck) {
     var writer = 0, follower = 0, copy = 0, other = 0;
     for (final source in deck.sequence) {
       switch (source) {

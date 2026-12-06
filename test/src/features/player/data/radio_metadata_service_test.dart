@@ -11,11 +11,12 @@ import 'package:navis/src/features/integrations/data/external_dio.dart';
 import 'package:navis/src/features/integrations/data/integration_call_recorder.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/radio_metadata_service.dart';
 
 class _MockHandler extends Mock implements NavisPlaybackHandler;
 
-class _MockPlayer extends Mock implements AudioPlayer;
+class _MockPlayer extends Mock implements NavisPlayer;
 
 class _CountingAdapter implements HttpClientAdapter {
   final requested = <Uri>[];

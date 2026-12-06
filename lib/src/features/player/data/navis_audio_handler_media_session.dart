@@ -853,7 +853,7 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// heard freezes a Smart decision: the idle deck's current song may be
   /// stale, and a freeze there would outlive the prune at the next song start.
   Future<void> _sendReplayGainLevelsTo(
-    AudioPlayer player, {
+    NavisPlayer player, {
     bool live = false,
   }) async {
     if (!replayGainInPipeline) return _sendReplayGainBoostTo(player);
@@ -870,7 +870,7 @@ extension _NavisMediaSession on NavisAudioHandler {
 
   /// The per-file boost map of the iOS tap (and of a backend that boosts per
   /// file without an in-pipeline stage).
-  Future<void> _sendReplayGainBoostTo(AudioPlayer player) async {
+  Future<void> _sendReplayGainBoostTo(NavisPlayer player) async {
     final current = player.currentIndex;
     final bySource = <IndexedAudioSource, double>{};
     final durationMsBySource = <IndexedAudioSource, int>{};
@@ -912,7 +912,7 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// The queue's album ids when [player] mirrors the
   /// queue entry for entry, else null.
   List<String?>? _mirroredAlbumIds(
-    AudioPlayer player,
+    NavisPlayer player,
     List<IndexedAudioSource> sequence,
   ) => sequence.length == _queueItems.length
       ? [for (final item in _queueItems) item.extras?['albumId'] as String?]
@@ -922,7 +922,7 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// freezes here: the heard song freezes at its start from the pair this push
   /// recorded, so native and the display agree.
   Future<void> _pushReplayGainLevels(
-    AudioPlayer player, {
+    NavisPlayer player, {
     required bool live,
   }) async {
     final bySource = <IndexedAudioSource, double>{};
@@ -1226,7 +1226,7 @@ extension _NavisMediaSession on NavisAudioHandler {
   }
 
   Future<T> _applyToStableDecks<T>(
-    Future<T> Function(AudioPlayer player) apply,
+    Future<T> Function(NavisPlayer player) apply,
   ) async {
     while (true) {
       final active = _player;
@@ -1276,7 +1276,7 @@ extension _NavisMediaSession on NavisAudioHandler {
   /// plays at 1x and original pitch; the saved song values stay in
   /// [_appliedAdjustments] and apply again once songs play.
   Future<void> _applyAdjustmentsToPlayer(
-    AudioPlayer player,
+    NavisPlayer player,
     PlaybackAdjustments values,
   ) async {
     final effective = _radioStation != null

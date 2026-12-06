@@ -2605,6 +2605,18 @@ void main() {
       });
     });
 
+    test('the decks stay the factory-built objects across a swap', () async {
+      final (handler, outgoing, _) = await crossfading(2);
+      await handler.replaceQueue(ids(2), expandMatchFlows: false);
+      final incoming = handler.debugInactiveDeck;
+      expect(handler.debugActivePlayer, same(outgoing));
+      expect(incoming, isA<ControllableAudioPlayer>());
+      await handler.debugStartCrossfade();
+      await handler.debugCompleteCrossfade();
+      expect(handler.debugActivePlayer, same(incoming));
+      expect(handler.debugInactiveDeck, same(outgoing));
+    });
+
     test(
       'incoming play preserves outgoing playback and reports both decks',
       () async {
