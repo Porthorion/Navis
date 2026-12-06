@@ -115,8 +115,9 @@ renderer (peer-IP check; every denial is the same empty 404).
 `castRoutedAddress` picks the bind address: Dart cannot read a client socket's
 local address, so it lists the private IPv4 interface addresses (no CGNAT;
 loopback only for a loopback renderer, link-local only for a link-local one),
-ranks physical interfaces before virtual ones (docker, virbr, VPN tunnels),
-then by shared leading bits with the renderer, and probes the first three with
+ranks those whose subnet contains the renderer first, then physical
+interfaces before virtual ones (docker, virbr, VPN tunnels), then by shared
+leading bits with the renderer, and probes the first three with
 a connect from that source address. A source that cannot route tries the next;
 a timeout or refusal stops the search and is rethrown. None private is
 `publicBindAddress`. The probe proves only that the renderer answers us: a host

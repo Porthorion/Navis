@@ -203,7 +203,7 @@ Future<InternetAddress> castRoutedAddress(
             isPrivateLanAddress(a) &&
             (!a.isLoopback || renderer.isLoopback) &&
             (!a.isLinkLocal || renderer.isLinkLocal))
-          (name: i.name, address: a),
+          (name: i.name, address: a, prefix: a.prefixLength),
   ]);
   if (candidates.isEmpty) {
     throw const CastServerException(CastServerFailure.publicBindAddress);
@@ -253,17 +253,17 @@ bool _isTimeoutOrRefused(SocketException e) {
   };
 }
 
-/// [candidates] ordered physical interfaces first, then by the longest
-/// leading-bit prefix shared with [renderer] (the likeliest same subnet
-/// first); ties keep the given order.
+/// [candidates] ordered: those whose subnet contains [renderer] first, then
+/// physical interfaces before virtual ones, then by the longest leading-bit
+/// prefix shared with [renderer]; ties keep the given order.
 ///
-/// ponytail: Dart gives no netmask, so the prefix match approximates the
-/// subnet, and virtual-last breaks casting over a VPN tunnel; upgrade path is
-/// a platform route query.
+/// ponytail: a routed renderer (no on-link candidate) relies on the name
+/// heuristic, so casting to a routed subnet behind a VPN tunnel picks the
+/// physical NIC; upgrade path is a platform route query.
 @visibleForTesting
 List<InternetAddress> rankCastBindCandidates(
   InternetAddress renderer,
-  List<({String name, InternetAddress address})> candidates,
+  List<({String name, InternetAddress address, int prefix})> candidates,
 ) {
   int shared(InternetAddress a) {
     final x = a.rawAddress;
@@ -284,13 +284,18 @@ List<InternetAddress> rankCastBindCandidates(
     for (var i = 0; i < candidates.length; i++)
       (
         index: i,
+        onLink:
+            candidates[i].prefix > 0 &&
+            shared(candidates[i].address) >= candidates[i].prefix,
         virtual: _virtualInterface.hasMatch(candidates[i].name),
         bits: shared(candidates[i].address),
         address: candidates[i].address,
       ),
   ];
   ranked.sort(
-    (a, b) => a.virtual != b.virtual
+    (a, b) => a.onLink != b.onLink
+        ? (a.onLink ? -1 : 1)
+        : a.virtual != b.virtual
         ? (a.virtual ? 1 : -1)
         : b.bits != a.bits
         ? b.bits - a.bits

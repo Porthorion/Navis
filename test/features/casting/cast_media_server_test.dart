@@ -1167,7 +1167,8 @@ void main() {
   group('castRoutedAddress', () {
     List<String> ranked(String renderer, List<String> local) =>
         rankCastBindCandidates(InternetAddress(renderer), [
-          for (final a in local) (name: 'eth0', address: InternetAddress(a)),
+          for (final a in local)
+            (name: 'eth0', address: InternetAddress(a), prefix: 0),
         ]).map((a) => a.address).toList();
 
     Future<InternetAddress> resolve(
@@ -1216,11 +1217,20 @@ void main() {
 
     test('physical interfaces rank before virtual ones', () {
       final order = rankCastBindCandidates(InternetAddress('10.20.0.5'), [
-        (name: 'docker0', address: InternetAddress('172.17.0.1')),
-        (name: 'Tailscale', address: InternetAddress('10.20.0.9')),
-        (name: 'eth0', address: InternetAddress('192.168.1.89')),
+        (name: 'docker0', address: InternetAddress('172.17.0.1'), prefix: 0),
+        (name: 'Tailscale', address: InternetAddress('10.20.0.9'), prefix: 0),
+        (name: 'eth0', address: InternetAddress('192.168.1.89'), prefix: 0),
       ]).map((a) => a.address);
       expect(order, ['192.168.1.89', '10.20.0.9', '172.17.0.1']);
+    });
+
+    test('an on-link candidate ranks first, even a virtual one', () {
+      final order = rankCastBindCandidates(InternetAddress('10.20.0.5'), [
+        (name: 'eth0', address: InternetAddress('192.168.1.89'), prefix: 24),
+        (name: 'tun0', address: InternetAddress('10.20.0.9'), prefix: 24),
+        (name: 'wlan0', address: InternetAddress('10.20.1.7'), prefix: 24),
+      ]).map((a) => a.address);
+      expect(order, ['10.20.0.9', '10.20.1.7', '192.168.1.89']);
     });
 
     test('a routed renderer binds eth0, not docker0', () async {
@@ -1468,6 +1478,8 @@ class _FakeNic implements NetworkInterface {
 class _FakeInterfaceAddress implements InterfaceAddress {
   const new(this._a);
   final InternetAddress _a;
+  @override
+  int get prefixLength => 24;
   @override
   String get address => _a.address;
   @override
