@@ -61,14 +61,24 @@ void main() {
       expect(match.mime, 'audio/x-wav');
     });
 
-    test('wav falls back to L16 when it is the only family member', () {
-      final match = matchFormat(
-        sink(['http-get:*:audio/L16;rate=44100;channels=2:*']),
-        'wav',
-      );
+    test(
+      'wav is a RIFF file, not raw L16 PCM: an L16-only sink transcodes',
+      () {
+        final match = matchFormat(
+          sink(['http-get:*:audio/L16;rate=44100;channels=2:*']),
+          'wav',
+        );
+
+        expect(match.transcode, isTrue);
+        expect(match.mime, 'audio/mpeg');
+      },
+    );
+
+    test('the audio/ filter is case-insensitive', () {
+      final match = matchFormat(sink(['http-get:*:Audio/FLAC:*']), 'flac');
 
       expect(match.transcode, isFalse);
-      expect(match.mime, 'audio/L16;rate=44100;channels=2');
+      expect(match.mime, 'Audio/FLAC');
     });
 
     test('a format the sink lacks is transcoded to its MP3 entry', () {
@@ -115,6 +125,13 @@ void main() {
         expect(flac.mime, 'audio/mpeg');
       });
     }
+
+    test('a sink with no audio entries is treated like an empty one', () {
+      final video = sink(['http-get:*:video/mpeg:*', 'rtsp-rtp-udp:*:a/b:*']);
+
+      expect(matchFormat(video, 'mp3').transcode, isFalse);
+      expect(matchFormat(video, 'flac').transcode, isTrue);
+    });
 
     test('an empty sink list (probe failed) is treated as a wildcard', () {
       expect(matchFormat(const [], 'mp3').transcode, isFalse);

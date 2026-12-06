@@ -25,8 +25,8 @@ const _families = {
   'ogg': 'ogg',
   'vorbis': 'ogg',
   'opus': 'ogg',
+  // L16 is raw PCM, not a RIFF wav file: it is not a family member.
   'wav': 'wav',
-  'l16': 'wav',
 };
 
 /// `audio/x-FLAC; rate=1` and `flac` both give `flac`.
@@ -41,20 +41,25 @@ String? _dlnaProfile(ProtocolInfo entry) =>
 
 /// Picks how to present [source] (a suffix such as `flac` or a MIME type) to
 /// a renderer whose ConnectionManager sink list is [sink]. A direct match
-/// uses the sink's own spelling. A wildcard entry (`*`, `audio/*`) or an empty
-/// list (the probe failed) admits MP3 only; anything else is transcoded to
+/// uses the sink's own spelling. A wildcard entry (`*`, `audio/*`) or a sink
+/// without audio entries (the probe failed) admits MP3 only; anything else is transcoded to
 /// MP3.
 // ponytail: wildcard admits MP3 only (tunable T); widen per device flags.
 FormatMatch matchFormat(List<ProtocolInfo> sink, String source) {
   final entries = sink.where(
     (e) =>
         (e.protocol == 'http-get' || e.protocol == '*') &&
-        (e.contentFormat.startsWith('audio/') || e.contentFormat == '*'),
+        (e.contentFormat.toLowerCase().startsWith('audio/') ||
+            e.contentFormat == '*'),
   );
+  // No usable audio entry at all (probe failed or only other media) is as
+  // good as a wildcard.
   final wildcard =
-      sink.isEmpty ||
+      entries.isEmpty ||
       entries.any(
-        (e) => e.contentFormat == '*' || e.contentFormat == 'audio/*',
+        (e) =>
+            e.contentFormat == '*' ||
+            e.contentFormat.toLowerCase() == 'audio/*',
       );
 
   final subtype = _subtype(source);

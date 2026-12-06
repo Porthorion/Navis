@@ -55,6 +55,14 @@ void main() {
     expect(change.avTransportUri, 'http://192.168.1.89:8765/a.mp3');
   });
 
+  test('a vendor-spelled TransportState is trimmed and case-folded', () {
+    final change = parseAvTransportNotify(
+      notify('<TransportState val=" playing "/>'),
+    );
+
+    expect(change.transportState, TransportState.playing);
+  });
+
   for (final state in [
     TransportState.pausedPlayback,
     TransportState.transitioning,
@@ -130,6 +138,23 @@ void main() {
       expect(parseUpnpTime(null), isNull);
       expect(parseUpnpTime('1:2'), isNull);
       expect(parseUpnpTime('-0:00:05'), isNull);
+    });
+
+    test('absurd hours are null, never a throw or a wrapped Duration', () {
+      expect(parseUpnpTime('99999999999999999999:00:00'), isNull);
+      expect(parseUpnpTime('1000:00:00'), isNull);
+      expect(
+        parseUpnpTime('999:59:59'),
+        const Duration(hours: 999, minutes: 59, seconds: 59),
+      );
+    });
+
+    test('an absurd duration in a NOTIFY does not throw', () {
+      final change = parseAvTransportNotify(
+        notify('<CurrentTrackDuration val="99999999999999999999:00:00"/>'),
+      );
+
+      expect(change.trackDuration, isNull);
     });
   });
 }

@@ -16,8 +16,9 @@ String build({
   String? artist = 'Artist',
   String uri = 'http://192.168.1.2:8000/s/abc?x=1&y=2',
   String? art = 'http://192.168.1.2:8000/a/abc?x=1&y=2',
+  String id = '7',
 }) => buildTrackDidl(
-  id: '7',
+  id: id,
   uri: uri,
   title: title,
   artist: artist,
@@ -128,6 +129,45 @@ void main() {
     expect(
       XmlDocument.parse(didl).findAllElements('dc:title').single.innerText,
       'abc\td',
+    );
+  });
+
+  test('every string is cleaned of XML-illegal characters', () {
+    const bad = 'a\u0000b\uD800c\uDC00d\uFFFEe\uFFFFf\u{1F3B5}';
+    final didl = build(
+      id: bad,
+      title: bad,
+      artist: bad,
+      uri: 'http://h/$bad',
+      art: 'http://h/a$bad',
+    );
+
+    // Raw output: no reference to a char XML 1.0 forbids, and it parses.
+    for (final m in RegExp('&#x([0-9A-F]+);').allMatches(didl)) {
+      final c = int.parse(m[1]!, radix: 16);
+      expect(
+        c == 0x9 ||
+            c == 0xA ||
+            c == 0xD ||
+            (c >= 0x20 && c <= 0xD7FF) ||
+            (c >= 0xE000 && c <= 0xFFFD) ||
+            (c >= 0x10000 && c <= 0x10FFFF),
+        isTrue,
+        reason: 'illegal reference ${m[0]}',
+      );
+    }
+    final doc = XmlDocument.parse(didl);
+    expect(
+      doc.findAllElements('item').single.getAttribute('id'),
+      'abcdef\u{1F3B5}',
+    );
+    expect(
+      doc.findAllElements('res').single.innerText,
+      'http://h/abcdef\u{1F3B5}',
+    );
+    expect(
+      doc.findAllElements('upnp:albumArtURI').single.innerText,
+      'http://h/aabcdef\u{1F3B5}',
     );
   });
 

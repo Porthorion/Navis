@@ -28,6 +28,8 @@ class FakeRenderer {
       '<allowedValueRange><minimum>0</minimum><maximum>60</maximum>'
       '<step>2</step></allowedValueRange>';
   String? rawReply;
+  String avEventSub = '/av/event';
+  bool noServices = false;
 
   Future<void> start() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -55,14 +57,19 @@ class FakeRenderer {
 <root xmlns="urn:schemas-upnp-org:device-1-0"><device>
 <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
 <friendlyName>Fake</friendlyName><UDN>uuid:fake-1</UDN>
+${noServices ? '' : _services()}
+</device></root>''';
+
+  String _services() =>
+      '''
 <serviceList>
 <service><serviceType>$_avt</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
-<SCPDURL>/av/scpd.xml</SCPDURL><controlURL>/av/control</controlURL><eventSubURL>/av/event</eventSubURL></service>
+<SCPDURL>/av/scpd.xml</SCPDURL><controlURL>/av/control</controlURL><eventSubURL>$avEventSub</eventSubURL></service>
 <service><serviceType>$_rc</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
 <SCPDURL>/rc/scpd.xml</SCPDURL><controlURL>/rc/control</controlURL><eventSubURL>/rc/event</eventSubURL></service>
 <service><serviceType>$_cm</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
 <SCPDURL>/cm/scpd.xml</SCPDURL><controlURL>/cm/control</controlURL><eventSubURL>/cm/event</eventSubURL></service>
-</serviceList></device></root>''';
+</serviceList>''';
 
   Future<void> _handle(HttpRequest request) async {
     final path = request.uri.path;
@@ -140,6 +147,53 @@ void main() {
 
   test('resolves eventSubUrl against the description location', () {
     expect(client.eventSubUrl, Uri.parse('${fake.base}/av/event'));
+  });
+
+  group('eventSubUrl is only ever a same-host http URL', () {
+    for (final (name, value, ok) in [
+      ('empty', '', false),
+      ('blank', '   ', false),
+      ('another host', 'http://203.0.113.9/x', false),
+      ('https', 'https://127.0.0.1/x', false),
+      ('another scheme', 'ftp://127.0.0.1/x', false),
+      ('unparsable', 'http://[bad', false),
+      ('absolute same host', 'http://127.0.0.1:9/other', true),
+      ('relative', 'ev', true),
+    ]) {
+      test(name, () {
+        fake.avEventSub = value;
+
+        final url = RendererClient(fake.renderer()).eventSubUrl;
+
+        expect(url == null, !ok);
+      });
+    }
+  });
+
+  test('a renderer without services fails typed as notImplemented', () async {
+    fake.noServices = true;
+    final bare = RendererClient(fake.renderer());
+
+    expect((await failure0(bare.play)).kind, RendererErrorKind.notImplemented);
+    expect(
+      (await failure0(bare.volume)).kind,
+      RendererErrorKind.notImplemented,
+    );
+    expect(bare.eventSubUrl, isNull);
+  });
+
+  test('seek clamps a negative position to zero', () async {
+    await client.seek(const Duration(seconds: -5));
+
+    expect(fake.args['Seek']!['Target'], '0:00:00');
+  });
+
+  test('a long reply body is capped in the exception message', () async {
+    fake.rawReply = 'x' * 5000;
+
+    final error = await failure0(() => client.play());
+
+    expect(error.message!.length, lessThanOrEqualTo(500));
   });
 
   test(
@@ -245,6 +299,17 @@ void main() {
       fake.responses['GetVolume'] = '<CurrentVolume>999</CurrentVolume>';
       expect(await client.volume(), 1);
     });
+
+    test(
+      '1.0 reaches the max when the step does not divide the range',
+      () async {
+        fake.volumeRange =
+            '<allowedValueRange><minimum>0</minimum><maximum>10</maximum>'
+            '<step>3</step></allowedValueRange>';
+        await client.setVolume(1);
+        expect(fake.args['SetVolume']!['DesiredVolume'], '10');
+      },
+    );
 
     test('a non-zero minimum', () async {
       fake.volumeRange =

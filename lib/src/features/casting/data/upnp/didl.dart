@@ -6,8 +6,12 @@ import 'package:upnp_client/didl.dart' show MusicTrack;
 /// servers send). Pinned, gmrender-measured only (tunable T).
 const dlnaAudioFlags = '01700000000000000000000000000000';
 
-// Control characters XML 1.0 cannot carry.
-final _invalidXml = RegExp(r'[\x00-\x08\x0B\x0C\x0E-\x1F]');
+// What XML 1.0 cannot carry: control characters, lone surrogates, U+FFFE/F.
+final _invalidXml = RegExp(
+  r'[\x00-\x08\x0B\x0C\x0E-\x1F\uFFFE\uFFFF]'
+  r'|[\uD800-\uDBFF](?![\uDC00-\uDFFF])'
+  r'|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]',
+);
 
 String _clean(String? s) => s?.replaceAll(_invalidXml, '') ?? '';
 
@@ -27,7 +31,7 @@ String buildTrackDidl({
   required Duration duration,
   required String? artUri,
   required FormatMatch format,
-  bool ranged = true,
+  required bool ranged,
   bool plainProtocolInfo = false,
 }) {
   final info = plainProtocolInfo
@@ -37,14 +41,15 @@ String buildTrackDidl({
           'DLNA.ORG_OP=${ranged ? '01' : '00'}',
           'DLNA.ORG_FLAGS=$dlnaAudioFlags',
         ].join(';');
+  String? optional(String? s) => _clean(s).isEmpty ? null : _clean(s);
   final xml = MusicTrack(
-    id: id,
-    uri: uri,
+    id: _clean(id),
+    uri: _clean(uri),
     title: _clean(title),
-    artist: artist == null || artist.isEmpty ? null : _clean(artist),
+    artist: optional(artist),
     album: _clean(album),
     duration: duration,
-    artUri: artUri,
+    artUri: optional(artUri),
     protocolInfo: 'http-get:*:${format.mime}:$info',
   ).toXml();
   final out = StringBuffer();

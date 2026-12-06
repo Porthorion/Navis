@@ -84,7 +84,7 @@ AvTransportChange parseAvTransportNotify(String body) {
   final state = val('TransportState');
   return AvTransportChange(
     transportState: TransportState.values
-        .where((s) => s.value == state)
+        .where((s) => s.value == state?.trim().toUpperCase())
         .firstOrNull,
     currentTrackUri: val('CurrentTrackURI'),
     nextUri: val('NextAVTransportURI'),
@@ -98,10 +98,10 @@ AvTransportChange parseAvTransportNotify(String body) {
   );
 }
 
-final _time = RegExp(r'^\+?(\d+):(\d{2}):(\d{2})(?:\.(\d+))?(?:/|$)');
+final _time = RegExp(r'^\+?(\d{1,3}):(\d{2}):(\d{2})(?:\.(\d+))?(?:/|$)');
 
-/// `H+:MM:SS[.F+]` (UPnP AV time); null for `NOT_IMPLEMENTED`, negatives and
-/// anything else unusable.
+/// `H+:MM:SS[.F+]` (UPnP AV time, hours capped at three digits); null for
+/// `NOT_IMPLEMENTED`, negatives and anything else unusable.
 Duration? parseUpnpTime(String? value) {
   final m = value == null ? null : _time.firstMatch(value);
   if (m == null) return null;

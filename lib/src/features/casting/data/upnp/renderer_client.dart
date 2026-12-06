@@ -33,6 +33,9 @@ typedef RendererPosition = ({
 });
 typedef RendererMedia = ({String? currentUri, String? nextUri});
 
+/// Renderer replies can echo a whole HTML page; keep the head of it.
+String _capped(String s) => s.length <= 500 ? s : s.substring(0, 500);
+
 typedef _VolumeRange = ({int min, int max, int step});
 const _defaultRange = (min: 0, max: 100, step: 1);
 
@@ -49,11 +52,20 @@ class RendererClient {
   final Duration timeout;
   _VolumeRange? _volumeRange;
 
-  /// The AVTransport `eventSubURL` resolved against the description location.
+  /// The AVTransport `eventSubURL` resolved against the description location;
+  /// null unless it is an http URL on the renderer's own host (the app
+  /// subscribes to it, so a renderer must not point it elsewhere).
   Uri? get eventSubUrl {
-    final path = _renderer.avTransport?.eventSubUrl;
+    final path = _renderer.avTransport?.eventSubUrl?.trim();
     final base = _renderer.urlBase;
-    return path == null || base == null ? null : Uri.parse(base).resolve(path);
+    if (path == null || path.isEmpty || base == null) return null;
+    try {
+      final baseUri = Uri.parse(base);
+      final url = baseUri.resolve(path);
+      return url.scheme == 'http' && url.host == baseUri.host ? url : null;
+    } on FormatException {
+      return null;
+    }
   }
 
   AvTransportService _av(String action) =>
@@ -63,6 +75,8 @@ class RendererClient {
   Future<T> _call<T>(String action, Future<T> Function() call) async {
     try {
       return await call().timeout(timeout);
+    } on RendererException {
+      rethrow;
     } on UPnPException catch (e) {
       throw RendererException(
         switch (e.errorCode) {
@@ -79,7 +93,7 @@ class RendererClient {
       throw RendererException(
         RendererErrorKind.io,
         action,
-        message: redactCredentialQueryParameters(e.toString()),
+        message: _capped(redactCredentialQueryParameters(e.toString())),
       );
     }
   }
@@ -102,7 +116,7 @@ class RendererClient {
   Future<void> stop() => _call('Stop', () => _av('Stop').stop());
 
   Future<void> seek(Duration position) {
-    final s = position.inSeconds;
+    final s = position.isNegative ? 0 : position.inSeconds;
     final target =
         '${s ~/ 3600}:${(s ~/ 60 % 60).toString().padLeft(2, '0')}:'
         '${(s % 60).toString().padLeft(2, '0')}';
@@ -197,11 +211,13 @@ class RendererClient {
   /// snapped to its step.
   Future<void> setVolume(double fraction) async {
     final range = await _range();
+    final f = fraction.clamp(0.0, 1.0);
     final scaled =
-        (fraction.clamp(0.0, 1.0) * (range.max - range.min) / range.step)
-            .round() *
-        range.step;
-    final desired = (range.min + scaled).clamp(range.min, range.max);
+        ((f * (range.max - range.min) / range.step).round()) * range.step;
+    // 1.0 is the range max even when the step does not divide the range.
+    final desired = f >= 1.0
+        ? range.max
+        : (range.min + scaled).clamp(range.min, range.max);
     await _call('SetVolume', () => _rc('SetVolume').setVolume(volume: desired));
   }
 }
