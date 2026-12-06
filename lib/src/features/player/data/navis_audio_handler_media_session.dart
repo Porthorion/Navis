@@ -193,6 +193,9 @@ extension _NavisMediaSession on NavisAudioHandler {
 
   void _wirePlayerListeners() {
     final wiredPlayer = _player;
+    // Streams still fire while disposal awaits, after the provider ref behind
+    // the runtime settings is gone (#963).
+    bool stale() => _disposeHandlerStarted || !identical(_player, wiredPlayer);
     _queueFinished = false;
     _finishObservedProcessingState = null;
     _playerBufferedPosition = Duration.zero;
@@ -203,7 +206,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     );
     ({int? code, String? message, int? index})? lastNativeFailure;
     void fail(Object error, StackTrace stackTrace) {
-      if (!identical(_player, wiredPlayer)) return;
+      if (stale()) return;
       AppLogger.error(
         'Playback event stream error.',
         error.runtimeType,
@@ -227,7 +230,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     }
 
     _playbackEventSubscription = _player.playbackEventStream.listen((event) {
-      if (!identical(_player, wiredPlayer)) return;
+      if (stale()) return;
       _captureTranscodeEndOccurrence();
       _recordAnomalyPlaybackEvent(event);
       if (_transportTrace.enabled) {
@@ -333,7 +336,7 @@ extension _NavisMediaSession on NavisAudioHandler {
 
     _positionDiscontinuitySubscription = _player.positionDiscontinuityStream
         .listen((discontinuity) {
-          if (!identical(_player, wiredPlayer)) return;
+          if (stale()) return;
           _recordAnomalyDiscontinuity(discontinuity);
           _onPositionDiscontinuity(discontinuity);
         });
@@ -344,7 +347,7 @@ extension _NavisMediaSession on NavisAudioHandler {
       // Let a same-turn discontinuity claim a cut before publishing its successor.
       await Future<void>.value();
       if (_prematureTranscodeDeparture != null ||
-          !identical(_player, wiredPlayer) ||
+          stale() ||
           index != wiredPlayer.currentIndex) {
         return;
       }
@@ -453,7 +456,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     _shuffleModeSubscription = _player.shuffleModeEnabledStream
         .distinct()
         .listen((_) {
-          if (!identical(_player, wiredPlayer)) return;
+          if (stale()) return;
           _repushReplayGainLevels();
           _broadcastPlaybackState();
           unawaited(
@@ -465,7 +468,7 @@ extension _NavisMediaSession on NavisAudioHandler {
         });
 
     _loopModeSubscription = _player.loopModeStream.distinct().listen((_) {
-      if (!identical(_player, wiredPlayer)) return;
+      if (stale()) return;
       _repushReplayGainLevels();
       _broadcastPlaybackState();
       unawaited(
@@ -482,7 +485,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           maxPeriod: const Duration(milliseconds: 200),
         )
         .listen((position) {
-          if (!identical(_player, wiredPlayer)) return;
+          if (stale()) return;
           if (!_positionController.isClosed) {
             // The outgoing deck now plays the next song from ~0 mid-hand-over.
             // A premature-EOF reload does the same for ~40 ms: hold the cut
@@ -539,7 +542,7 @@ extension _NavisMediaSession on NavisAudioHandler {
     _bufferedPositionSubscription = _player.bufferedPositionStream.listen((
       bufferedPosition,
     ) {
-      if (!identical(_player, wiredPlayer)) return;
+      if (stale()) return;
       _playerBufferedPosition = bufferedPosition;
       _syncLockCacheDownloadPriority();
       _refreshBufferState(_currentBufferSongId);
@@ -552,7 +555,7 @@ extension _NavisMediaSession on NavisAudioHandler {
           maxPeriod: const Duration(milliseconds: 500),
         )
         .listen((position) {
-          if (!identical(_player, wiredPlayer)) return;
+          if (stale()) return;
           _syncLockCacheDownloadPriority();
           _syncSidecarChain();
           _checkCrossfadeTrigger(position);
