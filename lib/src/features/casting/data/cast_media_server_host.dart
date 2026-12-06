@@ -59,6 +59,8 @@ class CastMediaServerHost {
   }) async {
     final generation = ++_generation;
     await _closeCurrent();
+    // Overtaken while closing the old session: do not bind at all.
+    if (generation != _generation) throw const CastSessionCancelled();
     final session = await _open(
       renderer: renderer,
       rendererPort: rendererPort,

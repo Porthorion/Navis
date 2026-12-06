@@ -75,7 +75,8 @@ void main() {
     expect(await session.ended, CastMediaSessionEnd.closed);
   });
 
-  test('a changed account closes the session, including sign-out', () async {
+  ({ProviderContainer c, NotifierProvider<_Account, String?> account})
+  accountContainer() {
     final account = NotifierProvider<_Account, String?>(_Account.new);
     final c = ProviderContainer(
       overrides: [
@@ -86,9 +87,39 @@ void main() {
       ],
     );
     addTearDown(c.dispose);
+    return (c: c, account: account);
+  }
+
+  test('a switched account closes the session', () async {
+    final (:c, :account) = accountContainer();
+    final session = await open(c.read(castMediaServerProvider));
+    c.read(account.notifier).set('b');
+    // Riverpod rebuilds on the next frame or read; a read flushes it.
+    c.read(integrationAccountScopeProvider);
+    expect(await session.ended, CastMediaSessionEnd.closed);
+  });
+
+  test(
+    'a null scope (config reload) keeps the session for the same account',
+    () async {
+      final (:c, :account) = accountContainer();
+      final host = c.read(castMediaServerProvider);
+      final session = await open(host);
+      c.read(account.notifier).set(null);
+      c.read(integrationAccountScopeProvider);
+      c.read(account.notifier).set('a');
+      c.read(integrationAccountScopeProvider);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(host.session, same(session));
+    },
+  );
+
+  test('a null scope then a different account closes the session', () async {
+    final (:c, :account) = accountContainer();
     final session = await open(c.read(castMediaServerProvider));
     c.read(account.notifier).set(null);
-    // Riverpod rebuilds on the next frame or read; a read flushes it.
+    c.read(integrationAccountScopeProvider);
+    c.read(account.notifier).set('b');
     c.read(integrationAccountScopeProvider);
     expect(await session.ended, CastMediaSessionEnd.closed);
   });
@@ -151,5 +182,29 @@ void main() {
     await result;
     expect(host.session, isNull);
     expect(keepAlive.opened, 0);
+  });
+
+  test('an open cancelled before binding never binds', () async {
+    var binds = 0;
+    final host = CastMediaServerHost(
+      keepAlive: keepAlive,
+      routeTo: (_, _) async => routed,
+      open: ({required renderer, required rendererPort, advertiseHost}) {
+        binds++;
+        return CastMediaServer.openSession(
+          renderer: renderer,
+          rendererPort: rendererPort,
+        );
+      },
+    );
+    final opening = host.open(
+      renderer: InternetAddress.loopbackIPv4,
+      rendererPort: renderer.port,
+    );
+    final result = expectLater(opening, throwsA(isA<CastSessionCancelled>()));
+    await host.close();
+    await result;
+    expect(binds, 0);
+    expect(host.session, isNull);
   });
 }

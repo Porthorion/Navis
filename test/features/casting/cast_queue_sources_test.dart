@@ -137,6 +137,15 @@ void main() {
     },
   );
 
+  test('an offset stream is unsupported, never relayed from byte 0', () async {
+    final result = await session.registerQueueSource(
+      AudioSource.uri(originUri(), positionOffset: const Duration(seconds: 30)),
+    );
+    expect(result, isA<CastSourceUnsupported>());
+    expect((result as CastSourceUnsupported).reason, 'offset stream');
+    expect(session.stats.kindCounts, isEmpty);
+  });
+
   test('a repeat occurrence is served while the leader downloads', () async {
     final cache = File(p.join(tmp.path, 'song.flac'));
     final leader = LockCachingAudioSource(originUri(), cacheFile: cache);

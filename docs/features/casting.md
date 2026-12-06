@@ -120,17 +120,24 @@ to an adapter and never throws for an unservable kind (`CastSourceRegistered(url
 or `CastSourceUnsupported(reason)`): a `file:` `UriAudioSource` (a permanent
 download or a completed rolling-cache file) is served from disk with no network;
 an http(s) `UriAudioSource` is relayed upstream (credentials stay on the device,
-app User-Agent); `LockCachingAudioSource` and `LockCacheFollowerSource` go
-through their writer, so an uncached song is fetched once and fills the rolling
-cache; HLS/DASH, radio and any other kind are `Unsupported`. The source order
+app User-Agent; every cold request is a new upstream fetch); `LockCachingAudioSource`
+and `LockCacheFollowerSource` go through their writer, so only on those (mobile,
+where the resolver builds a lock-cached stream) an uncached song
+is fetched once and fills the rolling cache. On desktop the resolver returns
+`directStream` with a sidecar download: the queue holds a plain http
+`UriAudioSource`, which the proxy relays upstream while the sidecar fetches the
+same song itself, so a cold desktop song is fetched twice. A source with a
+non-zero `positionOffset` (an offset transcode), HLS/DASH, radio and any other
+kind are `Unsupported`. The source order
 (permanent download, rolling cache, stream) is the resolver's, untouched.
 The format comes from the file, cache path or `resolvedFormat` extra.
 
 `castMediaServerProvider` (`casting_providers.dart`, `CastMediaServerHost`) owns
 at most one open session: opening a new one closes the old. It is closed when
-the provider is disposed, when `integrationAccountScopeProvider` changes
-(server switch, or null on sign-out) and by sign-out (`close cast session`, 5 s,
-beside `reset playback`, for `clear()` and `signOutKeepData()`); a `close` that
+the provider is disposed, when `integrationAccountScopeProvider` moves to a
+different non-null account (server switch; a transient null while the server
+config reloads is ignored) and by sign-out (`close cast session`, 5 s, the first
+teardown step, for `clear()` and `signOutKeepData()`); a `close` that
 overtakes an open still binding discards the new session. A connectivity change
 re-resolves the route to the renderer: the same local address keeps the session,
 anything else (or an unreachable renderer) ends it with
@@ -139,8 +146,10 @@ is a no-op hook (`onSessionOpened`/`onSessionClosed`, the latter exactly once
 per session) that the Wi-Fi lock overrides later.
 
 Playback keeps the current, next and previous songs out of rolling-cache
-eviction (`_rollingCacheKeepSongIds`), which covers the current and next entries
-a session serves (tested against `enforceBudget`).
+eviction (`_rollingCacheKeepSongIds`, `rollingCacheProtectedSongIds`). A test
+checks that this set contains the songs behind `castQueueSources()` (current and
+next), and another that a song named in `keepSongIds` survives `enforceBudget`
+while a session serves it.
 
 ### Diagnostics (clone mode only, refused with 403 otherwise)
 

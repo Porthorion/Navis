@@ -13,7 +13,9 @@ import 'package:drift/drift.dart' hide isNotNull, isNull;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' show AudioSource;
 import 'package:mocktail/mocktail.dart';
+import 'package:rxdart/rxdart.dart' show BehaviorSubject;
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/subsonic_api_client.dart';
 import 'package:navis/src/api/subsonic_auth_interceptor.dart';
@@ -4566,6 +4568,37 @@ void main() {
     },
   );
 
+  test(
+    'cast proxy session closes the session when registering throws',
+    () async {
+      final handler = _MockNavisAudioHandler();
+      when(() => handler.loadFailureStream)
+          .thenAnswer((_) => const Stream.empty());
+      when(() => handler.mediaItem).thenAnswer((_) => BehaviorSubject());
+      // A file URI with an authority cannot become a path: registering throws.
+      when(() => handler.castQueueSources()).thenReturn((
+        current: AudioSource.uri(Uri.parse('file://remote/song.mp3')),
+        next: null,
+      ));
+      final clone = await _startFixture(
+        SyncDiagnosticsMode.clone,
+        handler: handler,
+      );
+      addTearDown(clone.close);
+      final listener = await ServerSocket.bind('127.0.0.1', 0);
+      addTearDown(listener.close);
+      final reply = await clone.post('/v1/cast/proxy/session', {
+        'renderer': '127.0.0.1',
+        'port': listener.port,
+      });
+      expect(reply.statusCode, HttpStatus.internalServerError);
+      expect(reply.body['error'], 'cast proxy registration failed');
+      final host = clone.container.read(castMediaServerProvider);
+      expect(host.session, isNull);
+      expect(host.keepAliveHeld, isFalse);
+    },
+  );
+
   test('cast proxy status reports the session and close ends it', () async {
     final clone = await _startFixture(SyncDiagnosticsMode.clone);
     addTearDown(clone.close);
@@ -4718,6 +4751,8 @@ _MockPlaybackHandler _idleHandler() {
   when(() => handler.loadFailureStream).thenAnswer((_) => const Stream.empty());
   return handler;
 }
+
+class _MockNavisAudioHandler extends Mock implements NavisAudioHandler {}
 
 class _MockDownloadService extends Mock implements DownloadService;
 

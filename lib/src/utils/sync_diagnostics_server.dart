@@ -3562,15 +3562,28 @@ class SyncDiagnosticsServer {
           );
           return;
         }
-        await _respond(request, HttpStatus.ok, <String, Object?>{
-          'address': session.address.address,
-          'port': session.port,
-          ...await registerCastProxyQueue(
+        final Map<String, Object?> registered;
+        try {
+          registered = await registerCastProxyQueue(
             session,
             current: sources.current,
             next: sources.next,
             currentItem: handler.mediaItem.value,
-          ),
+          );
+        } on Object {
+          // Never leave a half-registered session serving.
+          await host.close();
+          await _respond(
+            request,
+            HttpStatus.internalServerError,
+            <String, Object?>{'error': 'cast proxy registration failed'},
+          );
+          return;
+        }
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'address': session.address.address,
+          'port': session.port,
+          ...registered,
         });
         return;
       }

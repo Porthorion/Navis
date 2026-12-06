@@ -3447,6 +3447,9 @@ class NavisAudioHandler extends BaseAudioHandler
 
   /// The current queue entry's source and the one after it in play order (null
   /// at the end of the queue unless loop-all wraps), for the cast proxy.
+  // ponytail: reads only the player's window of the queue (diagnostics-only
+  // ceiling); take the logical queue if a production caller needs entries
+  // beyond the window.
   ({IndexedAudioSource current, IndexedAudioSource? next})? castQueueSources() {
     final sequence = _player.sequence;
     final index = _player.currentIndex;

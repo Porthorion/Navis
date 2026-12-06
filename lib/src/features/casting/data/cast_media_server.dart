@@ -424,6 +424,11 @@ class CastMediaSession {
         (item?.id.startsWith('radio:') ?? false)) {
       return const CastSourceUnsupported('radio');
     }
+    // An offset transcode starts mid-song upstream; relaying it as a whole
+    // file would play from the wrong position on the renderer.
+    if (source.positionOffset > Duration.zero) {
+      return const CastSourceUnsupported('offset stream');
+    }
     switch (source) {
       case HlsAudioSource():
       case DashAudioSource():

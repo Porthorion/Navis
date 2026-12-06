@@ -96,18 +96,17 @@ void main() {
       expect(credentials.password, isNull);
     }, skip: !sqliteAvailable);
 
-    test(
-      'the cast session closes first, even after a failing step, wipe=$wipe',
-      () async {
-        var closed = 0;
-        await service(
-          cancelApi: () async => throw StateError('fixture'),
-          closeSession: () async => closed++,
-        ).signOut(wipeLocalData: wipe);
-        expect(closed, 1);
-      },
-      skip: !sqliteAvailable,
-    );
+    test('the cast session closes before any other step, wipe=$wipe', () async {
+      final order = <String>[];
+      await service(
+        cancelApi: () async {
+          order.add('cancelApi');
+          throw StateError('fixture');
+        },
+        closeSession: () async => order.add('closeSession'),
+      ).signOut(wipeLocalData: wipe);
+      expect(order, ['closeSession', 'cancelApi']);
+    }, skip: !sqliteAvailable);
 
     test('a hung session close does not block sign-out, wipe=$wipe', () async {
       var deleted = false;

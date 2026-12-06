@@ -280,6 +280,11 @@ class SessionLifecycleService implements SignOutService {
     }
 
     try {
+      // First: the renderer stops pulling media the moment sign-out starts,
+      // not after the slower steps below.
+      await attempt('close cast session', () async {
+        await _closeCastSession?.call();
+      }, timeout: const Duration(seconds: 5));
       await attempt('cancel API requests', () async {
         await _cancelApiRequests?.call();
       }, timeout: const Duration(seconds: 5));
@@ -324,10 +329,6 @@ class SessionLifecycleService implements SignOutService {
       await attempt('reset playback', () async {
         await _resetPlayback?.call();
       }, timeout: const Duration(seconds: 10));
-      // Before credentials go: no renderer may pull media once signed out.
-      await attempt('close cast session', () async {
-        await _closeCastSession?.call();
-      }, timeout: const Duration(seconds: 5));
       await attempt('reset transient UI', () async {
         await _resetTransientUi?.call();
       }, timeout: const Duration(seconds: 5));

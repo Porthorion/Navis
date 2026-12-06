@@ -94,15 +94,21 @@ final castRouteResolverProvider =
     );
 
 /// The one LAN media server session. Closed when the provider is disposed,
-/// when the account or server changes (null on sign-out) and when a network
-/// change moves the route to the renderer.
+/// when the account or server changes (sign-out closes it explicitly, see
+/// `SessionLifecycleService`) and when a network change moves the route to the
+/// renderer.
 final castMediaServerProvider = Provider<CastMediaServerHost>((ref) {
   final host = CastMediaServerHost(
     keepAlive: ref.watch(castSessionKeepAliveProvider),
     routeTo: ref.watch(castRouteResolverProvider),
   );
-  ref.listen(integrationAccountScopeProvider, (previous, next) {
-    if (previous != next) unawaited(host.close());
+  // Null is also a config reload (AsyncLoading/AsyncError while signed in), so
+  // it is ignored: sign-out closes explicitly, a switch is a new non-null scope.
+  String? lastScope = ref.read(integrationAccountScopeProvider);
+  ref.listen(integrationAccountScopeProvider, (_, next) {
+    if (next == null) return;
+    if (lastScope != null && next != lastScope) unawaited(host.close());
+    lastScope = next;
   });
   ref.listen(connectivityProvider, (_, _) {
     unawaited(host.onConnectivityChanged());
