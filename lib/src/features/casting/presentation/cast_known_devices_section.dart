@@ -30,19 +30,26 @@ class CastKnownDevicesSection extends ConsumerWidget {
           maxLines: null,
           padding: const EdgeInsetsDirectional.only(top: 24, bottom: 8),
         ),
-        for (final device in devices) _KnownDeviceRow(device: device),
+        for (final device in devices)
+          _KnownDeviceRow(
+            key: ValueKey<String>('castKnownDevice-${device.id}'),
+            device: device,
+          ),
       ],
     );
   }
 }
 
 class _KnownDeviceRow extends ConsumerWidget {
-  const new({required this.device});
+  const new({super.key, required this.device});
 
   final CastDevice device;
 
   Future<void> _forget(BuildContext context, WidgetRef ref) async {
     final l10n = AppLocalizations.of(context)!;
+    // Read before the dialog: the row may unmount while it is open (the list
+    // changed), and a confirmed forget must still run.
+    final store = ref.read(castDeviceSettingsStoreProvider);
     final confirmed = await showConfirmDialog(
       context,
       title: l10n.castForgetDeviceTitle,
@@ -50,15 +57,13 @@ class _KnownDeviceRow extends ConsumerWidget {
       confirmLabel: l10n.castForgetDeviceConfirm,
       destructive: true,
     );
-    if (!confirmed || !context.mounted) return;
-    await ref.read(castDeviceSettingsStoreProvider).forget(device.id);
+    if (confirmed) await store.forget(device.id);
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     return ListTile(
-      key: ValueKey<String>('castKnownDevice-${device.id}'),
       contentPadding: EdgeInsets.zero,
       leading: Icon(device.kind == CastDeviceKind.upnp ? Icons.tv : Icons.cast),
       title: Text(device.name, maxLines: 1, overflow: TextOverflow.ellipsis),

@@ -150,6 +150,20 @@ void main() {
     expect(find.text('Cast Devices'), findsNothing);
   });
 
+  testWidgets('a confirmed forget runs even if the list changed meanwhile', (
+    tester,
+  ) async {
+    await pump(tester, devices: [tv, bar]);
+    await tester.tap(find.byTooltip('Forget Soundbar'));
+    await tester.pumpAndSettle();
+    await fake.forget('tv');
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Forget'));
+    await tester.pumpAndSettle();
+    expect(find.text('Soundbar'), findsNothing);
+    expect(find.text('Cast Devices'), findsNothing);
+  });
+
   testWidgets('a device gone while the dialog is open is harmless', (
     tester,
   ) async {
