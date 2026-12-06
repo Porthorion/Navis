@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:rxdart/rxdart.dart';
 
 /// In-memory stand-in for the real cast stack; tests script it through the
 /// public fields and methods. Streams are synchronous broadcasts so providers
@@ -20,6 +21,7 @@ class FakeCastController
   final _keyStreams = <String, StreamController<CastApiKeyState>>{};
   final _keyStates = <String, CastApiKeyState>{};
   final _settings = <String, CastDeviceSettings>{};
+  final _known = BehaviorSubject<List<CastDevice>>.seeded(const []);
 
   CastSessionState _session = const CastSessionState.idle();
   CastDiscoveryState _discovery = const CastDiscoveryState();
@@ -187,6 +189,37 @@ class FakeCastController
       _settings[settings.deviceId] = settings;
 
   @override
+  Stream<List<CastDevice>> watchKnownDevices() => _known.stream;
+
+  @override
+  Future<void> forget(String id) async {
+    _settings.remove(id);
+    _setKnown(_known.value.where((d) => d.id != id).toList());
+  }
+
+  @override
+  Future<void> remember(CastDevice device, {String? location}) async {
+    final name = device.name.isNotEmpty
+        ? device.name
+        : Uri.tryParse(location ?? '')?.host ?? '';
+    final named = CastDevice(
+      id: device.id,
+      name: name.isEmpty ? device.id : name,
+      kind: device.kind,
+      manual: device.manual,
+      lastSeen: device.lastSeen,
+    );
+    _setKnown(
+      [..._known.value.where((d) => d.id != device.id), named]
+        ..sort((a, b) => b.lastSeen.compareTo(a.lastSeen)),
+    );
+  }
+
+  void _setKnown(List<CastDevice> devices) {
+    if (!disposed) _known.add(devices);
+  }
+
+  @override
   CastApiKeyState stateFor(String serverId) =>
       _keyStates[serverId] ?? CastApiKeyState.unsupported;
 
@@ -224,6 +257,7 @@ class FakeCastController
     unawaited(_sessionStream.close());
     unawaited(_discoveryStream.close());
     unawaited(_noticeStream.close());
+    unawaited(_known.close());
     for (final s in _keyStreams.values) {
       unawaited(s.close());
     }

@@ -2423,6 +2423,21 @@ class $AppSettingsTableTable extends AppSettingsTable
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _castDirectTokenNoteShownMeta =
+      const VerificationMeta('castDirectTokenNoteShown');
+  @override
+  late final GeneratedColumn<bool> castDirectTokenNoteShown =
+      GeneratedColumn<bool>(
+        'cast_direct_token_note_shown',
+        aliasedName,
+        false,
+        type: DriftSqlType.bool,
+        requiredDuringInsert: false,
+        defaultConstraints: GeneratedColumn.constraintIsAlways(
+          'CHECK ("cast_direct_token_note_shown" IN (0, 1))',
+        ),
+        defaultValue: const Constant(false),
+      );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2566,6 +2581,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     setupHighlightsSeenRelease,
     setupCardDismissedRelease,
     lastFullSyncAppBuild,
+    castDirectTokenNoteShown,
     updatedAt,
   ];
   @override
@@ -3723,6 +3739,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('cast_direct_token_note_shown')) {
+      context.handle(
+        _castDirectTokenNoteShownMeta,
+        castDirectTokenNoteShown.isAcceptableOrUnknown(
+          data['cast_direct_token_note_shown']!,
+          _castDirectTokenNoteShownMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4260,6 +4285,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}last_full_sync_app_build'],
       ),
+      castDirectTokenNoteShown: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}cast_direct_token_note_shown'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4649,6 +4678,10 @@ class AppSettingsTableData extends DataClass
   /// the last forced full sync was triggered. Null means no version-triggered
   /// full sync has run yet. Used to auto-force a full resync on app updates.
   final String? lastFullSyncAppBuild;
+
+  /// True once the one-time "direct stream carries a token" cast note was
+  /// shown; the cast controller emits it at most once ever.
+  final bool castDirectTokenNoteShown;
   final DateTime updatedAt;
   const AppSettingsTableData({
     required this.id,
@@ -4781,6 +4814,7 @@ class AppSettingsTableData extends DataClass
     this.setupHighlightsSeenRelease,
     this.setupCardDismissedRelease,
     this.lastFullSyncAppBuild,
+    required this.castDirectTokenNoteShown,
     required this.updatedAt,
   });
   @override
@@ -5010,6 +5044,9 @@ class AppSettingsTableData extends DataClass
     if (!nullToAbsent || lastFullSyncAppBuild != null) {
       map['last_full_sync_app_build'] = Variable<String>(lastFullSyncAppBuild);
     }
+    map['cast_direct_token_note_shown'] = Variable<bool>(
+      castDirectTokenNoteShown,
+    );
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -5204,6 +5241,7 @@ class AppSettingsTableData extends DataClass
       lastFullSyncAppBuild: lastFullSyncAppBuild == null && nullToAbsent
           ? const Value.absent()
           : Value(lastFullSyncAppBuild),
+      castDirectTokenNoteShown: Value(castDirectTokenNoteShown),
       updatedAt: Value(updatedAt),
     );
   }
@@ -5462,6 +5500,9 @@ class AppSettingsTableData extends DataClass
       lastFullSyncAppBuild: serializer.fromJson<String?>(
         json['lastFullSyncAppBuild'],
       ),
+      castDirectTokenNoteShown: serializer.fromJson<bool>(
+        json['castDirectTokenNoteShown'],
+      ),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -5655,6 +5696,9 @@ class AppSettingsTableData extends DataClass
         setupCardDismissedRelease,
       ),
       'lastFullSyncAppBuild': serializer.toJson<String?>(lastFullSyncAppBuild),
+      'castDirectTokenNoteShown': serializer.toJson<bool>(
+        castDirectTokenNoteShown,
+      ),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -5790,6 +5834,7 @@ class AppSettingsTableData extends DataClass
     Value<String?> setupHighlightsSeenRelease = const Value.absent(),
     Value<String?> setupCardDismissedRelease = const Value.absent(),
     Value<String?> lastFullSyncAppBuild = const Value.absent(),
+    bool? castDirectTokenNoteShown,
     DateTime? updatedAt,
   }) => AppSettingsTableData(
     id: id ?? this.id,
@@ -5998,6 +6043,8 @@ class AppSettingsTableData extends DataClass
     lastFullSyncAppBuild: lastFullSyncAppBuild.present
         ? lastFullSyncAppBuild.value
         : this.lastFullSyncAppBuild,
+    castDirectTokenNoteShown:
+        castDirectTokenNoteShown ?? this.castDirectTokenNoteShown,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AppSettingsTableData copyWithCompanion(AppSettingsTableCompanion data) {
@@ -6385,6 +6432,9 @@ class AppSettingsTableData extends DataClass
       lastFullSyncAppBuild: data.lastFullSyncAppBuild.present
           ? data.lastFullSyncAppBuild.value
           : this.lastFullSyncAppBuild,
+      castDirectTokenNoteShown: data.castDirectTokenNoteShown.present
+          ? data.castDirectTokenNoteShown.value
+          : this.castDirectTokenNoteShown,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -6532,6 +6582,7 @@ class AppSettingsTableData extends DataClass
           ..write('setupHighlightsSeenRelease: $setupHighlightsSeenRelease, ')
           ..write('setupCardDismissedRelease: $setupCardDismissedRelease, ')
           ..write('lastFullSyncAppBuild: $lastFullSyncAppBuild, ')
+          ..write('castDirectTokenNoteShown: $castDirectTokenNoteShown, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -6669,6 +6720,7 @@ class AppSettingsTableData extends DataClass
     setupHighlightsSeenRelease,
     setupCardDismissedRelease,
     lastFullSyncAppBuild,
+    castDirectTokenNoteShown,
     updatedAt,
   ]);
   @override
@@ -6814,6 +6866,7 @@ class AppSettingsTableData extends DataClass
           other.setupHighlightsSeenRelease == this.setupHighlightsSeenRelease &&
           other.setupCardDismissedRelease == this.setupCardDismissedRelease &&
           other.lastFullSyncAppBuild == this.lastFullSyncAppBuild &&
+          other.castDirectTokenNoteShown == this.castDirectTokenNoteShown &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -6948,6 +7001,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String?> setupHighlightsSeenRelease;
   final Value<String?> setupCardDismissedRelease;
   final Value<String?> lastFullSyncAppBuild;
+  final Value<bool> castDirectTokenNoteShown;
   final Value<DateTime> updatedAt;
   const AppSettingsTableCompanion({
     this.id = const Value.absent(),
@@ -7080,6 +7134,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.setupHighlightsSeenRelease = const Value.absent(),
     this.setupCardDismissedRelease = const Value.absent(),
     this.lastFullSyncAppBuild = const Value.absent(),
+    this.castDirectTokenNoteShown = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   AppSettingsTableCompanion.insert({
@@ -7213,6 +7268,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.setupHighlightsSeenRelease = const Value.absent(),
     this.setupCardDismissedRelease = const Value.absent(),
     this.lastFullSyncAppBuild = const Value.absent(),
+    this.castDirectTokenNoteShown = const Value.absent(),
     required DateTime updatedAt,
   }) : updatedAt = Value(updatedAt);
   static Insertable<AppSettingsTableData> custom({
@@ -7346,6 +7402,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? setupHighlightsSeenRelease,
     Expression<String>? setupCardDismissedRelease,
     Expression<String>? lastFullSyncAppBuild,
+    Expression<bool>? castDirectTokenNoteShown,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -7546,6 +7603,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         'setup_card_dismissed_release': setupCardDismissedRelease,
       if (lastFullSyncAppBuild != null)
         'last_full_sync_app_build': lastFullSyncAppBuild,
+      if (castDirectTokenNoteShown != null)
+        'cast_direct_token_note_shown': castDirectTokenNoteShown,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -7681,6 +7740,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String?>? setupHighlightsSeenRelease,
     Value<String?>? setupCardDismissedRelease,
     Value<String?>? lastFullSyncAppBuild,
+    Value<bool>? castDirectTokenNoteShown,
     Value<DateTime>? updatedAt,
   }) {
     return AppSettingsTableCompanion(
@@ -7850,6 +7910,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       setupCardDismissedRelease:
           setupCardDismissedRelease ?? this.setupCardDismissedRelease,
       lastFullSyncAppBuild: lastFullSyncAppBuild ?? this.lastFullSyncAppBuild,
+      castDirectTokenNoteShown:
+          castDirectTokenNoteShown ?? this.castDirectTokenNoteShown,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -8343,6 +8405,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         lastFullSyncAppBuild.value,
       );
     }
+    if (castDirectTokenNoteShown.present) {
+      map['cast_direct_token_note_shown'] = Variable<bool>(
+        castDirectTokenNoteShown.value,
+      );
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -8492,6 +8559,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('setupHighlightsSeenRelease: $setupHighlightsSeenRelease, ')
           ..write('setupCardDismissedRelease: $setupCardDismissedRelease, ')
           ..write('lastFullSyncAppBuild: $lastFullSyncAppBuild, ')
+          ..write('castDirectTokenNoteShown: $castDirectTokenNoteShown, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -16330,6 +16398,682 @@ class LocalRadioStationsTableCompanion
           ..write('name: $name, ')
           ..write('streamUrl: $streamUrl, ')
           ..write('homePageUrl: $homePageUrl, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
+class $CastDevicesTableTable extends CastDevicesTable
+    with TableInfo<$CastDevicesTableTable, CastDevicesTableData> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $CastDevicesTableTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _kindMeta = const VerificationMeta('kind');
+  @override
+  late final GeneratedColumn<String> kind = GeneratedColumn<String>(
+    'kind',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('upnp'),
+  );
+  static const VerificationMeta _nameMeta = const VerificationMeta('name');
+  @override
+  late final GeneratedColumn<String> name = GeneratedColumn<String>(
+    'name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _locationMeta = const VerificationMeta(
+    'location',
+  );
+  @override
+  late final GeneratedColumn<String> location = GeneratedColumn<String>(
+    'location',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _manualMeta = const VerificationMeta('manual');
+  @override
+  late final GeneratedColumn<bool> manual = GeneratedColumn<bool>(
+    'manual',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("manual" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _lastSeenMeta = const VerificationMeta(
+    'lastSeen',
+  );
+  @override
+  late final GeneratedColumn<int> lastSeen = GeneratedColumn<int>(
+    'last_seen',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _gaplessMeta = const VerificationMeta(
+    'gapless',
+  );
+  @override
+  late final GeneratedColumn<bool> gapless = GeneratedColumn<bool>(
+    'gapless',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("gapless" IN (0, 1))',
+    ),
+    defaultValue: const Constant(true),
+  );
+  @override
+  late final GeneratedColumnWithTypeConverter<List<String>, String>
+  enabledFlags = GeneratedColumn<String>(
+    'enabled_flags',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('[]'),
+  ).withConverter<List<String>>($CastDevicesTableTable.$converterenabledFlags);
+  static const VerificationMeta _volumeStepMeta = const VerificationMeta(
+    'volumeStep',
+  );
+  @override
+  late final GeneratedColumn<int> volumeStep = GeneratedColumn<int>(
+    'volume_step',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(5),
+  );
+  static const VerificationMeta _streamModeMeta = const VerificationMeta(
+    'streamMode',
+  );
+  @override
+  late final GeneratedColumn<String> streamMode = GeneratedColumn<String>(
+    'stream_mode',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('proxy'),
+  );
+  static const VerificationMeta _supportsSetNextMeta = const VerificationMeta(
+    'supportsSetNext',
+  );
+  @override
+  late final GeneratedColumn<bool> supportsSetNext = GeneratedColumn<bool>(
+    'supports_set_next',
+    aliasedName,
+    true,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("supports_set_next" IN (0, 1))',
+    ),
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    id,
+    kind,
+    name,
+    location,
+    manual,
+    lastSeen,
+    gapless,
+    enabledFlags,
+    volumeStep,
+    streamMode,
+    supportsSetNext,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'cast_devices';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<CastDevicesTableData> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('kind')) {
+      context.handle(
+        _kindMeta,
+        kind.isAcceptableOrUnknown(data['kind']!, _kindMeta),
+      );
+    }
+    if (data.containsKey('name')) {
+      context.handle(
+        _nameMeta,
+        name.isAcceptableOrUnknown(data['name']!, _nameMeta),
+      );
+    }
+    if (data.containsKey('location')) {
+      context.handle(
+        _locationMeta,
+        location.isAcceptableOrUnknown(data['location']!, _locationMeta),
+      );
+    }
+    if (data.containsKey('manual')) {
+      context.handle(
+        _manualMeta,
+        manual.isAcceptableOrUnknown(data['manual']!, _manualMeta),
+      );
+    }
+    if (data.containsKey('last_seen')) {
+      context.handle(
+        _lastSeenMeta,
+        lastSeen.isAcceptableOrUnknown(data['last_seen']!, _lastSeenMeta),
+      );
+    }
+    if (data.containsKey('gapless')) {
+      context.handle(
+        _gaplessMeta,
+        gapless.isAcceptableOrUnknown(data['gapless']!, _gaplessMeta),
+      );
+    }
+    if (data.containsKey('volume_step')) {
+      context.handle(
+        _volumeStepMeta,
+        volumeStep.isAcceptableOrUnknown(data['volume_step']!, _volumeStepMeta),
+      );
+    }
+    if (data.containsKey('stream_mode')) {
+      context.handle(
+        _streamModeMeta,
+        streamMode.isAcceptableOrUnknown(data['stream_mode']!, _streamModeMeta),
+      );
+    }
+    if (data.containsKey('supports_set_next')) {
+      context.handle(
+        _supportsSetNextMeta,
+        supportsSetNext.isAcceptableOrUnknown(
+          data['supports_set_next']!,
+          _supportsSetNextMeta,
+        ),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  CastDevicesTableData map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return CastDevicesTableData(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      kind: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}kind'],
+      )!,
+      name: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}name'],
+      ),
+      location: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}location'],
+      ),
+      manual: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}manual'],
+      )!,
+      lastSeen: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}last_seen'],
+      )!,
+      gapless: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}gapless'],
+      )!,
+      enabledFlags: $CastDevicesTableTable.$converterenabledFlags.fromSql(
+        attachedDatabase.typeMapping.read(
+          DriftSqlType.string,
+          data['${effectivePrefix}enabled_flags'],
+        )!,
+      ),
+      volumeStep: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}volume_step'],
+      )!,
+      streamMode: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}stream_mode'],
+      )!,
+      supportsSetNext: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}supports_set_next'],
+      ),
+    );
+  }
+
+  @override
+  $CastDevicesTableTable createAlias(String alias) {
+    return $CastDevicesTableTable(attachedDatabase, alias);
+  }
+
+  static TypeConverter<List<String>, String> $converterenabledFlags =
+      const StringListConverter();
+}
+
+class CastDevicesTableData extends DataClass
+    implements Insertable<CastDevicesTableData> {
+  /// UPnP UDN (Cast device id later).
+  final String id;
+
+  /// `CastDeviceKind.name`.
+  final String kind;
+  final String? name;
+
+  /// Last known device-description URL.
+  final String? location;
+  final bool manual;
+
+  /// Epoch milliseconds.
+  final int lastSeen;
+  final bool gapless;
+
+  /// Enabled compatibility flag ids, in the order the user enabled them.
+  final List<String> enabledFlags;
+  final int volumeStep;
+
+  /// `CastStreamMode.name`; unknown values read as proxy.
+  final String streamMode;
+
+  /// Null until the receiver has been probed.
+  final bool? supportsSetNext;
+  const CastDevicesTableData({
+    required this.id,
+    required this.kind,
+    this.name,
+    this.location,
+    required this.manual,
+    required this.lastSeen,
+    required this.gapless,
+    required this.enabledFlags,
+    required this.volumeStep,
+    required this.streamMode,
+    this.supportsSetNext,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['kind'] = Variable<String>(kind);
+    if (!nullToAbsent || name != null) {
+      map['name'] = Variable<String>(name);
+    }
+    if (!nullToAbsent || location != null) {
+      map['location'] = Variable<String>(location);
+    }
+    map['manual'] = Variable<bool>(manual);
+    map['last_seen'] = Variable<int>(lastSeen);
+    map['gapless'] = Variable<bool>(gapless);
+    {
+      map['enabled_flags'] = Variable<String>(
+        $CastDevicesTableTable.$converterenabledFlags.toSql(enabledFlags),
+      );
+    }
+    map['volume_step'] = Variable<int>(volumeStep);
+    map['stream_mode'] = Variable<String>(streamMode);
+    if (!nullToAbsent || supportsSetNext != null) {
+      map['supports_set_next'] = Variable<bool>(supportsSetNext);
+    }
+    return map;
+  }
+
+  CastDevicesTableCompanion toCompanion(bool nullToAbsent) {
+    return CastDevicesTableCompanion(
+      id: Value(id),
+      kind: Value(kind),
+      name: name == null && nullToAbsent ? const Value.absent() : Value(name),
+      location: location == null && nullToAbsent
+          ? const Value.absent()
+          : Value(location),
+      manual: Value(manual),
+      lastSeen: Value(lastSeen),
+      gapless: Value(gapless),
+      enabledFlags: Value(enabledFlags),
+      volumeStep: Value(volumeStep),
+      streamMode: Value(streamMode),
+      supportsSetNext: supportsSetNext == null && nullToAbsent
+          ? const Value.absent()
+          : Value(supportsSetNext),
+    );
+  }
+
+  factory CastDevicesTableData.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return CastDevicesTableData(
+      id: serializer.fromJson<String>(json['id']),
+      kind: serializer.fromJson<String>(json['kind']),
+      name: serializer.fromJson<String?>(json['name']),
+      location: serializer.fromJson<String?>(json['location']),
+      manual: serializer.fromJson<bool>(json['manual']),
+      lastSeen: serializer.fromJson<int>(json['lastSeen']),
+      gapless: serializer.fromJson<bool>(json['gapless']),
+      enabledFlags: serializer.fromJson<List<String>>(json['enabledFlags']),
+      volumeStep: serializer.fromJson<int>(json['volumeStep']),
+      streamMode: serializer.fromJson<String>(json['streamMode']),
+      supportsSetNext: serializer.fromJson<bool?>(json['supportsSetNext']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'kind': serializer.toJson<String>(kind),
+      'name': serializer.toJson<String?>(name),
+      'location': serializer.toJson<String?>(location),
+      'manual': serializer.toJson<bool>(manual),
+      'lastSeen': serializer.toJson<int>(lastSeen),
+      'gapless': serializer.toJson<bool>(gapless),
+      'enabledFlags': serializer.toJson<List<String>>(enabledFlags),
+      'volumeStep': serializer.toJson<int>(volumeStep),
+      'streamMode': serializer.toJson<String>(streamMode),
+      'supportsSetNext': serializer.toJson<bool?>(supportsSetNext),
+    };
+  }
+
+  CastDevicesTableData copyWith({
+    String? id,
+    String? kind,
+    Value<String?> name = const Value.absent(),
+    Value<String?> location = const Value.absent(),
+    bool? manual,
+    int? lastSeen,
+    bool? gapless,
+    List<String>? enabledFlags,
+    int? volumeStep,
+    String? streamMode,
+    Value<bool?> supportsSetNext = const Value.absent(),
+  }) => CastDevicesTableData(
+    id: id ?? this.id,
+    kind: kind ?? this.kind,
+    name: name.present ? name.value : this.name,
+    location: location.present ? location.value : this.location,
+    manual: manual ?? this.manual,
+    lastSeen: lastSeen ?? this.lastSeen,
+    gapless: gapless ?? this.gapless,
+    enabledFlags: enabledFlags ?? this.enabledFlags,
+    volumeStep: volumeStep ?? this.volumeStep,
+    streamMode: streamMode ?? this.streamMode,
+    supportsSetNext: supportsSetNext.present
+        ? supportsSetNext.value
+        : this.supportsSetNext,
+  );
+  CastDevicesTableData copyWithCompanion(CastDevicesTableCompanion data) {
+    return CastDevicesTableData(
+      id: data.id.present ? data.id.value : this.id,
+      kind: data.kind.present ? data.kind.value : this.kind,
+      name: data.name.present ? data.name.value : this.name,
+      location: data.location.present ? data.location.value : this.location,
+      manual: data.manual.present ? data.manual.value : this.manual,
+      lastSeen: data.lastSeen.present ? data.lastSeen.value : this.lastSeen,
+      gapless: data.gapless.present ? data.gapless.value : this.gapless,
+      enabledFlags: data.enabledFlags.present
+          ? data.enabledFlags.value
+          : this.enabledFlags,
+      volumeStep: data.volumeStep.present
+          ? data.volumeStep.value
+          : this.volumeStep,
+      streamMode: data.streamMode.present
+          ? data.streamMode.value
+          : this.streamMode,
+      supportsSetNext: data.supportsSetNext.present
+          ? data.supportsSetNext.value
+          : this.supportsSetNext,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CastDevicesTableData(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('location: $location, ')
+          ..write('manual: $manual, ')
+          ..write('lastSeen: $lastSeen, ')
+          ..write('gapless: $gapless, ')
+          ..write('enabledFlags: $enabledFlags, ')
+          ..write('volumeStep: $volumeStep, ')
+          ..write('streamMode: $streamMode, ')
+          ..write('supportsSetNext: $supportsSetNext')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    id,
+    kind,
+    name,
+    location,
+    manual,
+    lastSeen,
+    gapless,
+    enabledFlags,
+    volumeStep,
+    streamMode,
+    supportsSetNext,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is CastDevicesTableData &&
+          other.id == this.id &&
+          other.kind == this.kind &&
+          other.name == this.name &&
+          other.location == this.location &&
+          other.manual == this.manual &&
+          other.lastSeen == this.lastSeen &&
+          other.gapless == this.gapless &&
+          other.enabledFlags == this.enabledFlags &&
+          other.volumeStep == this.volumeStep &&
+          other.streamMode == this.streamMode &&
+          other.supportsSetNext == this.supportsSetNext);
+}
+
+class CastDevicesTableCompanion extends UpdateCompanion<CastDevicesTableData> {
+  final Value<String> id;
+  final Value<String> kind;
+  final Value<String?> name;
+  final Value<String?> location;
+  final Value<bool> manual;
+  final Value<int> lastSeen;
+  final Value<bool> gapless;
+  final Value<List<String>> enabledFlags;
+  final Value<int> volumeStep;
+  final Value<String> streamMode;
+  final Value<bool?> supportsSetNext;
+  final Value<int> rowid;
+  const CastDevicesTableCompanion({
+    this.id = const Value.absent(),
+    this.kind = const Value.absent(),
+    this.name = const Value.absent(),
+    this.location = const Value.absent(),
+    this.manual = const Value.absent(),
+    this.lastSeen = const Value.absent(),
+    this.gapless = const Value.absent(),
+    this.enabledFlags = const Value.absent(),
+    this.volumeStep = const Value.absent(),
+    this.streamMode = const Value.absent(),
+    this.supportsSetNext = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  CastDevicesTableCompanion.insert({
+    required String id,
+    this.kind = const Value.absent(),
+    this.name = const Value.absent(),
+    this.location = const Value.absent(),
+    this.manual = const Value.absent(),
+    this.lastSeen = const Value.absent(),
+    this.gapless = const Value.absent(),
+    this.enabledFlags = const Value.absent(),
+    this.volumeStep = const Value.absent(),
+    this.streamMode = const Value.absent(),
+    this.supportsSetNext = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id);
+  static Insertable<CastDevicesTableData> custom({
+    Expression<String>? id,
+    Expression<String>? kind,
+    Expression<String>? name,
+    Expression<String>? location,
+    Expression<bool>? manual,
+    Expression<int>? lastSeen,
+    Expression<bool>? gapless,
+    Expression<String>? enabledFlags,
+    Expression<int>? volumeStep,
+    Expression<String>? streamMode,
+    Expression<bool>? supportsSetNext,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (kind != null) 'kind': kind,
+      if (name != null) 'name': name,
+      if (location != null) 'location': location,
+      if (manual != null) 'manual': manual,
+      if (lastSeen != null) 'last_seen': lastSeen,
+      if (gapless != null) 'gapless': gapless,
+      if (enabledFlags != null) 'enabled_flags': enabledFlags,
+      if (volumeStep != null) 'volume_step': volumeStep,
+      if (streamMode != null) 'stream_mode': streamMode,
+      if (supportsSetNext != null) 'supports_set_next': supportsSetNext,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  CastDevicesTableCompanion copyWith({
+    Value<String>? id,
+    Value<String>? kind,
+    Value<String?>? name,
+    Value<String?>? location,
+    Value<bool>? manual,
+    Value<int>? lastSeen,
+    Value<bool>? gapless,
+    Value<List<String>>? enabledFlags,
+    Value<int>? volumeStep,
+    Value<String>? streamMode,
+    Value<bool?>? supportsSetNext,
+    Value<int>? rowid,
+  }) {
+    return CastDevicesTableCompanion(
+      id: id ?? this.id,
+      kind: kind ?? this.kind,
+      name: name ?? this.name,
+      location: location ?? this.location,
+      manual: manual ?? this.manual,
+      lastSeen: lastSeen ?? this.lastSeen,
+      gapless: gapless ?? this.gapless,
+      enabledFlags: enabledFlags ?? this.enabledFlags,
+      volumeStep: volumeStep ?? this.volumeStep,
+      streamMode: streamMode ?? this.streamMode,
+      supportsSetNext: supportsSetNext ?? this.supportsSetNext,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (kind.present) {
+      map['kind'] = Variable<String>(kind.value);
+    }
+    if (name.present) {
+      map['name'] = Variable<String>(name.value);
+    }
+    if (location.present) {
+      map['location'] = Variable<String>(location.value);
+    }
+    if (manual.present) {
+      map['manual'] = Variable<bool>(manual.value);
+    }
+    if (lastSeen.present) {
+      map['last_seen'] = Variable<int>(lastSeen.value);
+    }
+    if (gapless.present) {
+      map['gapless'] = Variable<bool>(gapless.value);
+    }
+    if (enabledFlags.present) {
+      map['enabled_flags'] = Variable<String>(
+        $CastDevicesTableTable.$converterenabledFlags.toSql(enabledFlags.value),
+      );
+    }
+    if (volumeStep.present) {
+      map['volume_step'] = Variable<int>(volumeStep.value);
+    }
+    if (streamMode.present) {
+      map['stream_mode'] = Variable<String>(streamMode.value);
+    }
+    if (supportsSetNext.present) {
+      map['supports_set_next'] = Variable<bool>(supportsSetNext.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('CastDevicesTableCompanion(')
+          ..write('id: $id, ')
+          ..write('kind: $kind, ')
+          ..write('name: $name, ')
+          ..write('location: $location, ')
+          ..write('manual: $manual, ')
+          ..write('lastSeen: $lastSeen, ')
+          ..write('gapless: $gapless, ')
+          ..write('enabledFlags: $enabledFlags, ')
+          ..write('volumeStep: $volumeStep, ')
+          ..write('streamMode: $streamMode, ')
+          ..write('supportsSetNext: $supportsSetNext, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();
@@ -35965,6 +36709,9 @@ abstract class _$NavisDatabase extends GeneratedDatabase {
   late final $PlaylistsTableTable playlistsTable = $PlaylistsTableTable(this);
   late final $LocalRadioStationsTableTable localRadioStationsTable =
       $LocalRadioStationsTableTable(this);
+  late final $CastDevicesTableTable castDevicesTable = $CastDevicesTableTable(
+    this,
+  );
   late final $PlaylistSongsTableTable playlistSongsTable =
       $PlaylistSongsTableTable(this);
   late final $CachedTracksTableTable cachedTracksTable =
@@ -36084,6 +36831,7 @@ abstract class _$NavisDatabase extends GeneratedDatabase {
     externalLyricsCacheTable,
     playlistsTable,
     localRadioStationsTable,
+    castDevicesTable,
     playlistSongsTable,
     cachedTracksTable,
     cacheSystemStateTable,
@@ -37760,6 +38508,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String?> setupHighlightsSeenRelease,
       Value<String?> setupCardDismissedRelease,
       Value<String?> lastFullSyncAppBuild,
+      Value<bool> castDirectTokenNoteShown,
       required DateTime updatedAt,
     });
 typedef $$AppSettingsTableTableUpdateCompanionBuilder =
@@ -37894,6 +38643,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String?> setupHighlightsSeenRelease,
       Value<String?> setupCardDismissedRelease,
       Value<String?> lastFullSyncAppBuild,
+      Value<bool> castDirectTokenNoteShown,
       Value<DateTime> updatedAt,
     });
 
@@ -38555,6 +39305,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get lastFullSyncAppBuild => $composableBuilder(
     column: $table.lastFullSyncAppBuild,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get castDirectTokenNoteShown => $composableBuilder(
+    column: $table.castDirectTokenNoteShown,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -39226,6 +39981,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get castDirectTokenNoteShown => $composableBuilder(
+    column: $table.castDirectTokenNoteShown,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -39884,6 +40644,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get castDirectTokenNoteShown => $composableBuilder(
+    column: $table.castDirectTokenNoteShown,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -40061,6 +40826,7 @@ class $$AppSettingsTableTableTableManager
                     const Value.absent(),
                 Value<String?> setupCardDismissedRelease = const Value.absent(),
                 Value<String?> lastFullSyncAppBuild = const Value.absent(),
+                Value<bool> castDirectTokenNoteShown = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => AppSettingsTableCompanion(
                 id: id,
@@ -40195,6 +40961,7 @@ class $$AppSettingsTableTableTableManager
                 setupHighlightsSeenRelease: setupHighlightsSeenRelease,
                 setupCardDismissedRelease: setupCardDismissedRelease,
                 lastFullSyncAppBuild: lastFullSyncAppBuild,
+                castDirectTokenNoteShown: castDirectTokenNoteShown,
                 updatedAt: updatedAt,
               ),
           createCompanionCallback:
@@ -40335,6 +41102,7 @@ class $$AppSettingsTableTableTableManager
                     const Value.absent(),
                 Value<String?> setupCardDismissedRelease = const Value.absent(),
                 Value<String?> lastFullSyncAppBuild = const Value.absent(),
+                Value<bool> castDirectTokenNoteShown = const Value.absent(),
                 required DateTime updatedAt,
               }) => AppSettingsTableCompanion.insert(
                 id: id,
@@ -40469,6 +41237,7 @@ class $$AppSettingsTableTableTableManager
                 setupHighlightsSeenRelease: setupHighlightsSeenRelease,
                 setupCardDismissedRelease: setupCardDismissedRelease,
                 lastFullSyncAppBuild: lastFullSyncAppBuild,
+                castDirectTokenNoteShown: castDirectTokenNoteShown,
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0
@@ -45604,6 +46373,351 @@ typedef $$LocalRadioStationsTableTableProcessedTableManager =
         >,
       ),
       LocalRadioStationsTableData,
+      PrefetchHooks Function()
+    >;
+typedef $$CastDevicesTableTableCreateCompanionBuilder =
+    CastDevicesTableCompanion Function({
+      required String id,
+      Value<String> kind,
+      Value<String?> name,
+      Value<String?> location,
+      Value<bool> manual,
+      Value<int> lastSeen,
+      Value<bool> gapless,
+      Value<List<String>> enabledFlags,
+      Value<int> volumeStep,
+      Value<String> streamMode,
+      Value<bool?> supportsSetNext,
+      Value<int> rowid,
+    });
+typedef $$CastDevicesTableTableUpdateCompanionBuilder =
+    CastDevicesTableCompanion Function({
+      Value<String> id,
+      Value<String> kind,
+      Value<String?> name,
+      Value<String?> location,
+      Value<bool> manual,
+      Value<int> lastSeen,
+      Value<bool> gapless,
+      Value<List<String>> enabledFlags,
+      Value<int> volumeStep,
+      Value<String> streamMode,
+      Value<bool?> supportsSetNext,
+      Value<int> rowid,
+    });
+
+class $$CastDevicesTableTableFilterComposer
+    extends Composer<_$NavisDatabase, $CastDevicesTableTable> {
+  $$CastDevicesTableTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get manual => $composableBuilder(
+    column: $table.manual,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get lastSeen => $composableBuilder(
+    column: $table.lastSeen,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get gapless => $composableBuilder(
+    column: $table.gapless,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnWithTypeConverterFilters<List<String>, List<String>, String>
+  get enabledFlags => $composableBuilder(
+    column: $table.enabledFlags,
+    builder: (column) => ColumnWithTypeConverterFilters(column),
+  );
+
+  ColumnFilters<int> get volumeStep => $composableBuilder(
+    column: $table.volumeStep,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get streamMode => $composableBuilder(
+    column: $table.streamMode,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get supportsSetNext => $composableBuilder(
+    column: $table.supportsSetNext,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$CastDevicesTableTableOrderingComposer
+    extends Composer<_$NavisDatabase, $CastDevicesTableTable> {
+  $$CastDevicesTableTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get kind => $composableBuilder(
+    column: $table.kind,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get name => $composableBuilder(
+    column: $table.name,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get location => $composableBuilder(
+    column: $table.location,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get manual => $composableBuilder(
+    column: $table.manual,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get lastSeen => $composableBuilder(
+    column: $table.lastSeen,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get gapless => $composableBuilder(
+    column: $table.gapless,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get enabledFlags => $composableBuilder(
+    column: $table.enabledFlags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get volumeStep => $composableBuilder(
+    column: $table.volumeStep,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get streamMode => $composableBuilder(
+    column: $table.streamMode,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get supportsSetNext => $composableBuilder(
+    column: $table.supportsSetNext,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$CastDevicesTableTableAnnotationComposer
+    extends Composer<_$NavisDatabase, $CastDevicesTableTable> {
+  $$CastDevicesTableTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get kind =>
+      $composableBuilder(column: $table.kind, builder: (column) => column);
+
+  GeneratedColumn<String> get name =>
+      $composableBuilder(column: $table.name, builder: (column) => column);
+
+  GeneratedColumn<String> get location =>
+      $composableBuilder(column: $table.location, builder: (column) => column);
+
+  GeneratedColumn<bool> get manual =>
+      $composableBuilder(column: $table.manual, builder: (column) => column);
+
+  GeneratedColumn<int> get lastSeen =>
+      $composableBuilder(column: $table.lastSeen, builder: (column) => column);
+
+  GeneratedColumn<bool> get gapless =>
+      $composableBuilder(column: $table.gapless, builder: (column) => column);
+
+  GeneratedColumnWithTypeConverter<List<String>, String> get enabledFlags =>
+      $composableBuilder(
+        column: $table.enabledFlags,
+        builder: (column) => column,
+      );
+
+  GeneratedColumn<int> get volumeStep => $composableBuilder(
+    column: $table.volumeStep,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get streamMode => $composableBuilder(
+    column: $table.streamMode,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get supportsSetNext => $composableBuilder(
+    column: $table.supportsSetNext,
+    builder: (column) => column,
+  );
+}
+
+class $$CastDevicesTableTableTableManager
+    extends
+        RootTableManager<
+          _$NavisDatabase,
+          $CastDevicesTableTable,
+          CastDevicesTableData,
+          $$CastDevicesTableTableFilterComposer,
+          $$CastDevicesTableTableOrderingComposer,
+          $$CastDevicesTableTableAnnotationComposer,
+          $$CastDevicesTableTableCreateCompanionBuilder,
+          $$CastDevicesTableTableUpdateCompanionBuilder,
+          (
+            CastDevicesTableData,
+            BaseReferences<
+              _$NavisDatabase,
+              $CastDevicesTableTable,
+              CastDevicesTableData
+            >,
+          ),
+          CastDevicesTableData,
+          PrefetchHooks Function()
+        > {
+  $$CastDevicesTableTableTableManager(
+    _$NavisDatabase db,
+    $CastDevicesTableTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$CastDevicesTableTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$CastDevicesTableTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$CastDevicesTableTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> kind = const Value.absent(),
+                Value<String?> name = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<bool> manual = const Value.absent(),
+                Value<int> lastSeen = const Value.absent(),
+                Value<bool> gapless = const Value.absent(),
+                Value<List<String>> enabledFlags = const Value.absent(),
+                Value<int> volumeStep = const Value.absent(),
+                Value<String> streamMode = const Value.absent(),
+                Value<bool?> supportsSetNext = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CastDevicesTableCompanion(
+                id: id,
+                kind: kind,
+                name: name,
+                location: location,
+                manual: manual,
+                lastSeen: lastSeen,
+                gapless: gapless,
+                enabledFlags: enabledFlags,
+                volumeStep: volumeStep,
+                streamMode: streamMode,
+                supportsSetNext: supportsSetNext,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                Value<String> kind = const Value.absent(),
+                Value<String?> name = const Value.absent(),
+                Value<String?> location = const Value.absent(),
+                Value<bool> manual = const Value.absent(),
+                Value<int> lastSeen = const Value.absent(),
+                Value<bool> gapless = const Value.absent(),
+                Value<List<String>> enabledFlags = const Value.absent(),
+                Value<int> volumeStep = const Value.absent(),
+                Value<String> streamMode = const Value.absent(),
+                Value<bool?> supportsSetNext = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => CastDevicesTableCompanion.insert(
+                id: id,
+                kind: kind,
+                name: name,
+                location: location,
+                manual: manual,
+                lastSeen: lastSeen,
+                gapless: gapless,
+                enabledFlags: enabledFlags,
+                volumeStep: volumeStep,
+                streamMode: streamMode,
+                supportsSetNext: supportsSetNext,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$CastDevicesTableTable, CastDevicesTableData>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$NavisDatabase,
+                    $CastDevicesTableTable,
+                    CastDevicesTableData
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$CastDevicesTableTableProcessedTableManager =
+    ProcessedTableManager<
+      _$NavisDatabase,
+      $CastDevicesTableTable,
+      CastDevicesTableData,
+      $$CastDevicesTableTableFilterComposer,
+      $$CastDevicesTableTableOrderingComposer,
+      $$CastDevicesTableTableAnnotationComposer,
+      $$CastDevicesTableTableCreateCompanionBuilder,
+      $$CastDevicesTableTableUpdateCompanionBuilder,
+      (
+        CastDevicesTableData,
+        BaseReferences<
+          _$NavisDatabase,
+          $CastDevicesTableTable,
+          CastDevicesTableData
+        >,
+      ),
+      CastDevicesTableData,
       PrefetchHooks Function()
     >;
 typedef $$PlaylistSongsTableTableCreateCompanionBuilder =
@@ -58445,6 +59559,8 @@ class $NavisDatabaseManager {
         _db,
         _db.localRadioStationsTable,
       );
+  $$CastDevicesTableTableTableManager get castDevicesTable =>
+      $$CastDevicesTableTableTableManager(_db, _db.castDevicesTable);
   $$PlaylistSongsTableTableTableManager get playlistSongsTable =>
       $$PlaylistSongsTableTableTableManager(_db, _db.playlistSongsTable);
   $$CachedTracksTableTableTableManager get cachedTracksTable =>

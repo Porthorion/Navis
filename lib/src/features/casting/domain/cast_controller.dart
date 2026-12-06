@@ -23,6 +23,19 @@ abstract interface class CastController {
 abstract interface class CastDeviceSettingsStore {
   Future<CastDeviceSettings> read(String deviceId);
   Future<void> write(CastDeviceSettings settings);
+
+  /// Devices that were connected or added by hand, newest [CastDevice.lastSeen]
+  /// first. A device whose settings were written but that was never remembered
+  /// is not listed.
+  Stream<List<CastDevice>> watchKnownDevices();
+
+  /// Drops [id] from the known devices together with its settings.
+  Future<void> forget(String id);
+
+  /// Lists [device] as known and refreshes its name, [location] (kept when
+  /// null) and lastSeen; its settings are untouched. An empty name becomes
+  /// the host of [location], else the id.
+  Future<void> remember(CastDevice device, {String? location});
 }
 
 abstract interface class CastApiKeyController {

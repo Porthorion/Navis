@@ -483,6 +483,11 @@ class AppSettingsTable extends Table {
   /// full sync has run yet. Used to auto-force a full resync on app updates.
   TextColumn get lastFullSyncAppBuild => text().nullable()();
 
+  /// True once the one-time "direct stream carries a token" cast note was
+  /// shown; the cast controller emits it at most once ever.
+  BoolColumn get castDirectTokenNoteShown =>
+      boolean().withDefault(const Constant(false))();
+
   DateTimeColumn get updatedAt => dateTime()();
 
   @override

@@ -215,4 +215,40 @@ void main() {
     addTearDown(fake.dispose);
     expect(fake.canCreateNavisKey('s'), isTrue);
   });
+
+  test(
+    'known devices: remember, newest first, name fallback, forget',
+    () async {
+      final seen = <List<String>>[];
+      final sub = fake.watchKnownDevices().listen(
+        (l) => seen.add([for (final d in l) d.name]),
+      );
+      await fake.remember(
+        CastDevice(
+          id: 'a',
+          name: 'Old',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+      await fake.remember(
+        CastDevice(
+          id: 'b',
+          name: '',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2027),
+        ),
+        location: 'http://10.0.0.4:80/d.xml',
+      );
+      await fake.forget('a');
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(seen, [
+        <String>[],
+        ['Old'],
+        ['10.0.0.4', 'Old'],
+        ['10.0.0.4'],
+      ]);
+    },
+  );
 }

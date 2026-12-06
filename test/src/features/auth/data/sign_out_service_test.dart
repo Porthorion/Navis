@@ -168,7 +168,15 @@ void main() {
         await database.customStatement(
           "INSERT INTO local_radio_stations (id, name, stream_url) VALUES ('local:radio', 'Radio', 'https://example.test/live')",
         );
+        await database.customStatement(
+          "INSERT INTO cast_devices (id, name) VALUES ('uuid:tv', 'TV')",
+        );
         await service.signOut(wipeLocalData: wipe);
+        // Cast devices describe the LAN, not the account: kept by both forms.
+        expect(
+          await database.customSelect('SELECT * FROM cast_devices').get(),
+          hasLength(1),
+        );
         expect(
           await database.select(database.playlistsTable).get(),
           hasLength(wipe ? 0 : 2),

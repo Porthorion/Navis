@@ -1,0 +1,125 @@
+import 'package:drift/drift.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/domain/cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+
+/// The UPnP compatibility flags. Ids are frozen (stored in `cast_devices` and
+/// used as their own label key); a removed id is ignored on read and kept on
+/// write, so downgrades and re-adds lose nothing.
+const kUpnpCompatibilityFlags = [
+  CastCompatibilityFlag(id: 'poll_only', labelKey: 'poll_only'),
+  CastCompatibilityFlag(id: 'stop_before_load', labelKey: 'stop_before_load'),
+  CastCompatibilityFlag(
+    id: 'plain_protocol_info',
+    labelKey: 'plain_protocol_info',
+  ),
+  CastCompatibilityFlag(
+    id: 'always_transcode_mp3',
+    labelKey: 'always_transcode_mp3',
+  ),
+  CastCompatibilityFlag(id: 'no_volume', labelKey: 'no_volume'),
+];
+
+final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};
+
+int _clampStep(int step) => step.clamp(1, 25);
+
+/// Device settings and known devices in the `cast_devices` table. `write`
+/// never touches the identity columns and `remember` never touches the
+/// settings, so each can run first.
+class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
+  const new(this._db);
+
+  final NavisDatabase _db;
+
+  $CastDevicesTableTable get _table => _db.castDevicesTable;
+
+  Future<CastDevicesTableData?> _row(String id) =>
+      (_db.select(_table)..where((t) => t.id.equals(id))).getSingleOrNull();
+
+  @override
+  Future<CastDeviceSettings> read(String deviceId) async {
+    final row = await _row(deviceId);
+    return CastDeviceSettings(
+      deviceId: deviceId,
+      gapless: row?.gapless ?? true,
+      enabledFlagIds: {
+        for (final id in row?.enabledFlags ?? const <String>[])
+          if (_knownFlagIds.contains(id)) id,
+      },
+      volumeStep: _clampStep(row?.volumeStep ?? 5),
+      streamMode:
+          CastStreamMode.values.asNameMap()[row?.streamMode] ??
+          CastStreamMode.proxy,
+      supportsSetNext: row?.supportsSetNext,
+      // ponytail: UPnP only; Cast rows (phase 4) pick their own list.
+      availableFlags: kUpnpCompatibilityFlags,
+    );
+  }
+
+  @override
+  Future<void> write(CastDeviceSettings settings) => _db.transaction(() async {
+    final stored = (await _row(settings.deviceId))?.enabledFlags ?? const [];
+    await _db
+        .into(_table)
+        .insertOnConflictUpdate(
+          CastDevicesTableCompanion.insert(
+            id: settings.deviceId,
+            gapless: Value(settings.gapless),
+            enabledFlags: Value([
+              ...stored.where((id) => !_knownFlagIds.contains(id)),
+              ...settings.enabledFlagIds,
+            ]),
+            volumeStep: Value(_clampStep(settings.volumeStep)),
+            streamMode: Value(settings.streamMode.name),
+            supportsSetNext: Value(settings.supportsSetNext),
+          ),
+        );
+  });
+
+  @override
+  Stream<List<CastDevice>> watchKnownDevices() =>
+      (_db.select(_table)
+            ..where((t) => t.name.isNotNull())
+            ..orderBy([
+              (t) => OrderingTerm.desc(t.lastSeen),
+              (t) => OrderingTerm.asc(t.id),
+            ]))
+          .watch()
+          .map(
+            (rows) => [
+              for (final r in rows)
+                CastDevice(
+                  id: r.id,
+                  name: r.name!,
+                  kind:
+                      CastDeviceKind.values.asNameMap()[r.kind] ??
+                      CastDeviceKind.upnp,
+                  manual: r.manual,
+                  lastSeen: DateTime.fromMillisecondsSinceEpoch(r.lastSeen),
+                ),
+            ],
+          );
+
+  @override
+  Future<void> forget(String id) =>
+      (_db.delete(_table)..where((t) => t.id.equals(id))).go();
+
+  @override
+  Future<void> remember(CastDevice device, {String? location}) {
+    var name = device.name;
+    if (name.isEmpty) name = Uri.tryParse(location ?? '')?.host ?? '';
+    return _db
+        .into(_table)
+        .insertOnConflictUpdate(
+          CastDevicesTableCompanion.insert(
+            id: device.id,
+            kind: Value(device.kind.name),
+            name: Value(name.isEmpty ? device.id : name),
+            location: Value.absentIfNull(location),
+            manual: Value(device.manual),
+            lastSeen: Value(device.lastSeen.millisecondsSinceEpoch),
+          ),
+        );
+  }
+}

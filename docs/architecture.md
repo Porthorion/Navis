@@ -3378,6 +3378,10 @@ the You Might Like auto-advance interval.
 Settings remain installation-local. Targeted updates and full settings drafts
 must preserve both new fields.
 
+Schema 123 adds the `cast_devices` table (cast device settings and known
+devices, see [features/casting.md](features/casting.md)) and
+`app_settings.cast_direct_token_note_shown`; both survive sign-out and resets.
+
 Home's recent-liked source watches the complete existing recent order; preview
 callers filter downloaded content before deriving two screenfuls from pane
 capacity. Liked uses one artist shelf and one album shelf before songs, and
