@@ -5,7 +5,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
+import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
@@ -22,6 +24,7 @@ import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_commands.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
@@ -36,9 +39,145 @@ List<Override> _overrides(NavisDatabase database) => withTestDatabase(
   ],
 );
 
-/// Section headings that are deliberately not searchable, with the reason.
-/// Server and Integrations headings are checked by their own screen tests.
-const _unindexedHeadings = <String, Set<String>>{};
+/// Row titles and headings that are deliberately not searchable, per page,
+/// with the reason. Anything else outside a [SettingsSearchTarget] that is not
+/// an entry's title fails the guard. Server and Integrations are checked by
+/// their own screen tests, which hold the fakes those pages need.
+final _unindexed = <String, Map<String, String>>{
+  'playback': {
+    ..._because('row under the indexed Queue section', [
+      'Album Queue',
+      'Liked Queue',
+    ]),
+    ..._because('row under the indexed Transitions section', [
+      'Enable Gapless Playback',
+      'Enable Cross-Fade',
+    ]),
+    ..._because('ReplayGain option, folded into the ReplayGain entry', [
+      'Quiet',
+      'Normal',
+      'Loud',
+      'Custom',
+      'Automatic (-8 dB)',
+    ]),
+    ..._because('match flow is not indexed (brief)', ['Match Flow']),
+    ..._because("heading of the section in an indexed row's path", [
+      'Lyrics',
+      'Scrobbling',
+    ]),
+  },
+  'sync': _because('sync status or detail, reached through the Sync category', [
+    'Last Checked',
+    'Next Automatic Check',
+    'Last Catalog Update',
+    'Starred and Playlist Headers',
+  ]),
+  'cache': _because('action or option under an indexed cache section', [
+    'Clear Streaming Cache',
+    'No Limit',
+    'Clear Cover Art Cache',
+    'Delete All Presets',
+    'Reset Caches & Rebuild Library',
+  ]),
+  'colors': _because(
+    'colour option reached through the Appearance category or Theme Mode '
+    'keywords (G2 follow-up if it needs its own entry)',
+    [
+      'Dynamic Album Color',
+      'Fine-Tune Colors',
+      'Night Schedule',
+      'Album Art Shade',
+    ],
+  ),
+  'interface': _because(
+    'Home & Library option listed under the indexed Pages section',
+    [
+      'Automatically Advance Recommendations',
+      'You Might Like',
+      'New Releases',
+      'Recently Liked Albums',
+      'Liked Tracks',
+      'Recently Added',
+      'Random Albums',
+      'Recently Played',
+      'Most Played',
+      'Recently Played Tracks',
+      'Frequent Albums',
+      'Albums',
+      'Liked',
+      'Artists',
+      'Playlists',
+      'Radio',
+    ],
+  ),
+  'haptics': _because('heading above the indexed haptics switches', [
+    'Notifications',
+  ]),
+  'about': _because(
+    "About link, usage stat or update row outside the brief's index scope "
+    '(follow-up if wanted)',
+    [
+      'Today',
+      'Last 7 Days',
+      'Last 30 Days',
+      'Last 7 Days by Feature',
+      'Reset Usage Stats',
+      'Check for Updates',
+      'Website',
+      'Source Code',
+      'Contact Support',
+      'Privacy Policy',
+      'License',
+    ],
+  ),
+  'desktop': _because('option or heading under an indexed Desktop row', [
+    'Collapse Sidebar',
+    'Window',
+  ]),
+  'shortcuts': _because(
+    'configurable shortcut, found through the Keyboard shortcuts link row '
+    '(its keywords are checked below)',
+    [
+      for (final action in configurableDesktopShortcutActions)
+        desktopShortcutActionTitle(action, _l10n),
+    ],
+  ),
+};
+
+final _l10n = lookupAppLocalizations(const Locale('en'));
+
+Map<String, String> _because(String reason, List<String> titles) => {
+  for (final title in titles) title: reason,
+};
+
+/// The text a row title widget shows, or null for a non-text title.
+String? _plain(Widget? w) =>
+    w is Text ? (w.data ?? w.textSpan?.toPlainText()) : null;
+
+/// The title or heading of a row-like widget.
+String? _titleOf(Widget w) => switch (w) {
+  ListTile() => _plain(w.title),
+  SwitchListTile() => _plain(w.title),
+  NavisSwitchListTile() => _plain(w.title),
+  DesktopListRow() => w.title,
+  NavisSectionHeader() => w.title,
+  _ => null,
+};
+
+/// Every title or heading text shown below [root].
+Set<String> _shownTexts(Element root) {
+  final texts = <String>{};
+  void visit(Element e) {
+    final w = e.widget;
+    final text = _titleOf(w) ?? _plain(w);
+    if (text != null) texts.add(text);
+    if (w is RichText) texts.add(w.text.toPlainText());
+    e.visitChildren(visit);
+  }
+
+  visit(root);
+  return texts;
+}
 
 /// Guard for the Settings search index: every indexed row of a page mounts a
 /// [SettingsSearchTarget] when the page opens on any of its items, so a
@@ -102,7 +241,7 @@ void main() {
         ),
       ];
 
-  final l10n = lookupAppLocalizations(const Locale('en'));
+  final l10n = _l10n;
   for (final page in pages) {
     final items = SettingsSearchItem.values.where(
       (i) => i.location == _locationOf(page.name),
@@ -137,20 +276,49 @@ void main() {
           findsOneWidget,
           reason: '${item.name} has no target on ${page.name}',
         );
-        for (final heading
-            in tester
-                .widgetList<NavisSectionHeader>(
-                  find.byType(NavisSectionHeader, skipOffstage: false),
-                )
-                .map((h) => h.title)) {
-          final known = items.any((i) {
-            final s = i.strings(l10n);
-            return s.title == heading || s.path.contains(heading);
-          });
-          if (!known &&
-              !(_unindexedHeadings[page.name] ?? {}).contains(heading)) {
-            unindexed.add(heading);
-          }
+        final own = items.map((i) => i.strings(l10n).title).toSet();
+        final target = tester.element(
+          find.byWidgetPredicate(
+            (w) => w is SettingsSearchTarget && w.item == item,
+            skipOffstage: false,
+          ),
+        );
+        // A swapped title is caught here: a target shows its own item's title.
+        final strings = item.strings(l10n);
+        expect(
+          _shownTexts(target),
+          anyOf(
+            contains(strings.title),
+            // Some targets wrap the section the row sits in.
+            contains(strings.path.split(' › ').last),
+          ),
+          reason: '${item.name} target on ${page.name} shows another title',
+        );
+        final rows = <Type>[
+          ListTile,
+          SwitchListTile,
+          NavisSwitchListTile,
+          DesktopListRow,
+          NavisSectionHeader,
+        ];
+        for (final element in rows.expand(
+          (t) => tester.elementList(
+            find.byWidgetPredicate(
+              (w) => w.runtimeType == t,
+              skipOffstage: false,
+            ),
+          ),
+        )) {
+          final title = _titleOf(element.widget);
+          if (title == null) continue;
+          final searchable =
+              element.findAncestorWidgetOfExactType<SettingsSearchTarget>() !=
+                  null ||
+              own.contains(title) ||
+              (_unindexed[page.name] ?? const <String, String>{}).containsKey(
+                title,
+              );
+          if (!searchable) unindexed.add(title);
         }
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 3));
@@ -160,11 +328,20 @@ void main() {
         unindexed,
         isEmpty,
         reason:
-            'headings on ${page.name} that are neither an indexed row, a path '
-            'section, nor allowlisted',
+            'row titles or headings on ${page.name} outside every target that '
+            'are neither an entry title nor allowlisted',
       );
     });
   }
+
+  test('the Keyboard shortcuts row carries every configurable label', () {
+    final keywords = SettingsSearchItem.keyboardShortcuts
+        .strings(_l10n)
+        .keywords;
+    for (final action in configurableDesktopShortcutActions) {
+      expect(keywords, contains(desktopShortcutActionTitle(action, _l10n)));
+    }
+  });
 
   test('every item belongs to a page the guard covers', () {
     // Server and Integrations are covered in their own screen tests, which

@@ -1,5 +1,3 @@
-import 'package:navis/src/features/settings/presentation/settings_search.dart';
-
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +10,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';

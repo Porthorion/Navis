@@ -494,23 +494,27 @@ final desktopShortcutBindingsProvider =
       Map<DesktopCommandAction, DesktopShortcutBinding?>
     >(DesktopShortcutBindingsNotifier.new);
 
-bool desktopCommandBlockedByTextInput() {
-  final focusNode = FocusManager.instance.primaryFocus;
-  if (focusNode == null) {
-    return false;
-  }
-  final focusContext = focusNode.context;
+/// The text field that has primary focus: the focused widget itself or an
+/// [EditableText] hosted inside a composite one (TextField, TextFormField,
+/// CupertinoTextField and custom wrappers).
+EditableTextState? _focusedEditableText() {
+  final focusContext = FocusManager.instance.primaryFocus?.context;
   if (focusContext == null) {
-    return false;
+    return null;
   }
-  // Check if the focused widget itself is an EditableText (covers TextField,
-  // TextFormField, CupertinoTextField, and any custom wrapper).
-  if (focusContext.widget is EditableText) {
-    return true;
+  if (focusContext is StatefulElement &&
+      focusContext.state is EditableTextState) {
+    return focusContext.state as EditableTextState;
   }
-  // Walk up the tree to catch EditableText hosted inside composite widgets.
-  return focusContext.findAncestorStateOfType<EditableTextState>() != null;
+  return focusContext.findAncestorStateOfType<EditableTextState>();
 }
+
+bool desktopCommandBlockedByTextInput() => _focusedEditableText() != null;
+
+/// Whether the focused text field has text, so Escape clears it before the
+/// shell uses the key to dismiss surfaces.
+bool desktopFocusedTextInputHasText() =>
+    _focusedEditableText()?.textEditingValue.text.isNotEmpty ?? false;
 
 bool _isBindingMatchForEvent(
   KeyDownEvent event,

@@ -37,6 +37,8 @@ void main() {
   tearDownAll(database.close);
   final screens = <String, Widget>{
     'Settings': const SettingsScreen(),
+    'Settings searched': const SettingsScreen(),
+    'Settings no results': const SettingsScreen(),
     'Playback settings': const PlaybackSettingsScreen(),
     'Appearance': const AppearanceSettingsScreen(),
     'Colors': const AppearanceSettingsScreen(page: AppearancePage.colors),
@@ -45,6 +47,11 @@ void main() {
     'Interface': const InterfaceSettingsScreen(),
     'Sync': const SyncSettingsScreen(),
     'Privacy': const PrivacyScreen(),
+  };
+  // Screens opened with a query typed into their search field.
+  const queries = <String, String>{
+    'Settings searched': 'loudness',
+    'Settings no results': 'zzqxj',
   };
   for (final entry in screens.entries) {
     for (final scale in [2.0, 3.1]) {
@@ -68,6 +75,10 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        if (queries[entry.key] case final query?) {
+          await tester.enterText(find.byType(TextField), query);
+          await tester.pumpAndSettle();
+        }
         expect(tester.takeException(), isNull);
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
         await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));

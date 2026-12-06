@@ -25,6 +25,32 @@ void main() {
     expect(desktopCommandBlockedByTextInput(), isTrue);
   });
 
+  testWidgets('filled text input is detected only while it has text', (
+    tester,
+  ) async {
+    final focusNode = FocusNode();
+    final controller = TextEditingController();
+    addTearDown(focusNode.dispose);
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TextField(focusNode: focusNode, controller: controller),
+        ),
+      ),
+    );
+    expect(desktopFocusedTextInputHasText(), isFalse);
+
+    focusNode.requestFocus();
+    await tester.pump();
+    expect(desktopFocusedTextInputHasText(), isFalse);
+
+    controller.text = 'query';
+    await tester.pump();
+    expect(desktopFocusedTextInputHasText(), isTrue);
+  });
+
   testWidgets('desktop command guard allows non-text focused widgets', (
     tester,
   ) async {

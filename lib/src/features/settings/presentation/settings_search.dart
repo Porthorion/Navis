@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/utils/search_text.dart';
 
@@ -44,6 +46,7 @@ enum SettingsSearchItem {
   miniPlayer(SettingsPage.desktop),
   keepOnTop(SettingsPage.desktop),
   navbar(SettingsPage.desktop),
+  keyboardShortcuts(SettingsPage.desktop),
   shortcutPlayPause(SettingsPage.shortcuts),
   shortcutPrevious(SettingsPage.shortcuts),
   shortcutNext(SettingsPage.shortcuts),
@@ -239,6 +242,15 @@ enum SettingsSearchItem {
         path: desktop,
         keywords: l.settingsSearchKeywordsNavbar,
       ),
+      // The configurable shortcuts live behind this link row, so their labels
+      // are its keywords.
+      keyboardShortcuts => (
+        title: shortcuts,
+        path: desktop,
+        keywords: configurableDesktopShortcutActions
+            .map((action) => desktopShortcutActionTitle(action, l))
+            .join(' '),
+      ),
       shortcutPlayPause => (
         title: l.desktopShortcutsPlayPauseTitle,
         path: shortcuts,
@@ -297,6 +309,25 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
       SettingsPage.cache => l.settingsSearchKeywordsCache,
       _ => null,
     };
+
+/// [categories] (the index screen's listed rows) plus every row whose
+/// category is among them, so platform gating is shared with the list.
+List<SettingsSearchEntry> settingsSearchEntries(
+  List<SettingsSearchEntry> categories,
+  AppLocalizations l,
+) => <SettingsSearchEntry>[
+  ...categories,
+  for (final item in SettingsSearchItem.values)
+    if (categories.where((c) => c.page == item.category).firstOrNull
+        case final category?)
+      SettingsSearchEntry(
+        title: item.strings(l).title,
+        icon: category.icon,
+        item: item,
+        path: item.strings(l).path,
+        keywords: item.strings(l).keywords,
+      ),
+];
 
 /// A candidate result: a category ([item] null) or one row.
 class SettingsSearchEntry {

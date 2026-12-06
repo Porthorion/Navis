@@ -158,15 +158,18 @@ class DesktopSettingsScreen extends ConsumerWidget {
                   },
                 ),
                 const SizedBox(height: 24),
-                ListTile(
-                  leading: const Icon(Icons.keyboard_command_key_rounded),
-                  title: Text(l10n.settingsDesktopShortcutsTitle),
-                  subtitle: Text(l10n.settingsDesktopShortcutsSubtitle),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => NavService.openSettingsPage(
-                    context,
-                    ref,
-                    SettingsPage.shortcuts,
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.keyboardShortcuts,
+                  child: ListTile(
+                    leading: const Icon(Icons.keyboard_command_key_rounded),
+                    title: Text(l10n.settingsDesktopShortcutsTitle),
+                    subtitle: Text(l10n.settingsDesktopShortcutsSubtitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => NavService.openSettingsPage(
+                      context,
+                      ref,
+                      SettingsPage.shortcuts,
+                    ),
                   ),
                 ),
               ],

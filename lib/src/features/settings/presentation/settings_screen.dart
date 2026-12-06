@@ -30,6 +30,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   // Shared by the phone, tablet and desktop lists; only one is shown.
   final _scrollController = ScrollController();
   final _searchController = TextEditingController();
+  // Keeps the field's focus when a rotation moves it (top <-> bottom).
+  final _fieldKey = GlobalKey();
 
   void _clearSearch() => setState(_searchController.clear);
 
@@ -40,30 +42,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    ref.listen(settingsScrollToTopRequestProvider, (previous, next) {
-      _clearSearch();
-      if (_scrollController.hasClients) {
-        if (MotionPolicy.of(context).reduceMotion) {
-          _scrollController.jumpTo(0);
-        } else {
-          _scrollController.animateTo(
-            0,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-          );
-        }
-      }
-    });
-    final l10n = AppLocalizations.of(context)!;
-    final adaptiveContext = resolveAdaptiveContextFor(context);
-    final adaptiveLayoutClass = adaptiveContext.adaptiveLayoutClass;
-    final compactWideLandscapeMode = adaptiveContext.useCompactWideLandscape;
-    final compactHorizontalInset = compactWideLandscapeMode ? 10.0 : 12.0;
-    final tabletMode =
-        !adaptiveContext.useDesktopShell &&
-        adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
+  /// The index rows, in render order on every layout (About is last). One
+  /// builder for the list and for search, so platform gating is shared.
+  Map<String, List<_SettingsEntry>> _groups(
+    AppLocalizations l10n,
+    AdaptiveContext adaptiveContext,
+  ) {
     final appearanceHasNewOptions = ref.watch(appearanceHasNewOptionsProvider);
     final interfaceHasNewOptions = ref.watch(interfaceHasNewOptionsProvider);
     final playbackHasNewOptions = ref.watch(playbackHasNewOptionsProvider);
@@ -80,8 +64,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ref.watch(eqCapabilitiesProvider).supported && !castEqBlocked;
     final unavailableCount =
         ref.watch(pendingUnavailableCountProvider).asData?.value ?? 0;
-    // Groups render in this order on every layout; About is always last.
-    final groups = <String, List<_SettingsEntry>>{
+    return <String, List<_SettingsEntry>>{
       l10n.settingsGroupServerAccounts: <_SettingsEntry>[
         _SettingsEntry(
           icon: Icons.storage_outlined,
@@ -190,7 +173,33 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ],
     };
+  }
 
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(settingsScrollToTopRequestProvider, (previous, next) {
+      _clearSearch();
+      if (_scrollController.hasClients) {
+        if (MotionPolicy.of(context).reduceMotion) {
+          _scrollController.jumpTo(0);
+        } else {
+          _scrollController.animateTo(
+            0,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
+      }
+    });
+    final l10n = AppLocalizations.of(context)!;
+    final adaptiveContext = resolveAdaptiveContextFor(context);
+    final adaptiveLayoutClass = adaptiveContext.adaptiveLayoutClass;
+    final compactWideLandscapeMode = adaptiveContext.useCompactWideLandscape;
+    final compactHorizontalInset = compactWideLandscapeMode ? 10.0 : 12.0;
+    final tabletMode =
+        !adaptiveContext.useDesktopShell &&
+        adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
+    final groups = _groups(l10n, adaptiveContext);
     final desktopShell = adaptiveContext.useDesktopShell;
     final query = effectiveFilterQuery(_searchController.text);
     final searching = query.isNotEmpty;
@@ -210,19 +219,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     ];
     final hits = !searching
         ? const <SettingsSearchHit>[]
-        : searchSettings(query, <SettingsSearchEntry>[
-            ...categories,
-            for (final item in SettingsSearchItem.values)
-              if (categories.where((c) => c.page == item.category).firstOrNull
-                  case final category?)
-                SettingsSearchEntry(
-                  title: item.strings(l10n).title,
-                  icon: category.icon,
-                  item: item,
-                  path: item.strings(l10n).path,
-                  keywords: item.strings(l10n).keywords,
-                ),
-          ]);
+        : searchSettings(query, settingsSearchEntries(categories, l10n));
     void open(SettingsSearchHit hit) {
       final item = hit.entry.item;
       if (item != null) {
@@ -251,6 +248,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         return KeyEventResult.ignored;
       },
       child: ListFilterField(
+        fieldKey: _fieldKey,
         controller: _searchController,
         hint: l10n.settingsSearchHint,
         onChanged: (_) => setState(() {}),
@@ -258,45 +256,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         alignWithContent: false,
       ),
     );
-    final results = <Widget>[
-      if (hits.isEmpty)
-        SizedBox(
-          height: 360,
-          child: Semantics(
-            liveRegion: true,
-            child: EmptyState(
-              icon: Icons.search,
-              title: l10n.settingsSearchNoResultsTitle(query),
-              subtitle: l10n.settingsSearchNoResultsSubtitle,
-              action: TextButton(
-                onPressed: _clearSearch,
-                child: Text(l10n.settingsSearchShowAll),
-              ),
-            ),
-          ),
-        )
-      else ...<Widget>[
-        Semantics(
-          liveRegion: true,
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
-            child: Text(
-              l10n.settingsSearchResultCount(hits.length),
-              style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ),
-        for (final hit in hits)
-          _ResultRow(
-            hit: hit,
-            query: query,
-            desktop: desktopShell,
-            onOpen: () => open(hit),
-          ),
-      ],
-    ];
+    final results = _SettingsSearchResults(
+      hits: hits,
+      query: query,
+      desktop: desktopShell,
+      onOpen: open,
+      onClear: _clearSearch,
+    );
 
     if (!desktopShell && !tabletMode) {
       final portraitPhone =
@@ -316,7 +282,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     // keyboard up, so it sits at the top there.
                     if (!portraitPhone) field,
                     if (searching)
-                      ...results
+                      results
                     else
                       for (final group in groups.entries) ...<Widget>[
                         Padding(
@@ -379,7 +345,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         children: <Widget>[
           field,
           if (searching)
-            ...results
+            results
           else
             for (final group in groups.entries) ...<Widget>[
               if (compactWideLandscapeMode) ...<Widget>[
@@ -490,7 +456,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ],
             field,
             if (searching)
-              ...results
+              results
             else
               for (final group in groups.entries) ...<Widget>[
                 Padding(
@@ -520,18 +486,76 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 }
 
-/// One search result; the typed run of a substring hit is bold in the
-/// primary colour, fuzzy hits have none.
-class _ResultRow extends StatelessWidget {
+/// The count line, rows and empty state that replace the group list while a
+/// query is typed. Hosts pass [onOpen] to decide what a result does.
+class _SettingsSearchResults extends StatelessWidget {
   const new({
-    required this.hit,
+    required this.hits,
     required this.query,
     required this.desktop,
     required this.onOpen,
+    required this.onClear,
   });
 
-  final SettingsSearchHit hit;
+  final List<SettingsSearchHit> hits;
   final String query;
+  final bool desktop;
+  final ValueChanged<SettingsSearchHit> onOpen;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    if (hits.isEmpty) {
+      return SizedBox(
+        height: 360,
+        child: Semantics(
+          liveRegion: true,
+          child: EmptyState(
+            icon: Icons.search,
+            title: l10n.settingsSearchNoResultsTitle(query),
+            subtitle: l10n.settingsSearchNoResultsSubtitle,
+            action: TextButton(
+              onPressed: onClear,
+              child: Text(l10n.settingsSearchShowAll),
+            ),
+          ),
+        ),
+      );
+    }
+    // One list child, so the rows keep their own semantics nodes.
+    return Semantics(
+      explicitChildNodes: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Semantics(
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(16, 8, 16, 4),
+              child: Text(
+                l10n.settingsSearchResultCount(hits.length),
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+          ),
+          for (final hit in hits)
+            _ResultRow(hit: hit, desktop: desktop, onOpen: () => onOpen(hit)),
+        ],
+      ),
+    );
+  }
+}
+
+/// One search result; the typed run of a substring hit is bold in the
+/// primary colour, fuzzy hits have none.
+class _ResultRow extends StatelessWidget {
+  const new({required this.hit, required this.desktop, required this.onOpen});
+
+  final SettingsSearchHit hit;
   final bool desktop;
   final VoidCallback onOpen;
 

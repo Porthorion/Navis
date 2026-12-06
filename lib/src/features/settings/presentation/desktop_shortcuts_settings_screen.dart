@@ -266,7 +266,7 @@ class _DesktopShortcutsSettingsScreenState
                       in configurableDesktopShortcutActions) ...<Widget>[
                     _ShortcutCaptureTile(
                       action: action,
-                      title: _shortcutActionTitle(action, l10n),
+                      title: desktopShortcutActionTitle(action, l10n),
                       description: _shortcutActionDescription(action, l10n),
                       icon: _shortcutActionIcon(action),
                       isCapturing: _capturingAction == action,
@@ -369,39 +369,6 @@ class _DesktopShortcutsSettingsScreenState
       DesktopCommandAction.speedReset => Icons.speed_rounded,
       DesktopCommandAction.navigateBack => Icons.arrow_back_rounded,
       DesktopCommandAction.navigateForward => Icons.arrow_forward_rounded,
-    };
-  }
-
-  String _shortcutActionTitle(
-    DesktopCommandAction action,
-    AppLocalizations l10n,
-  ) {
-    return switch (action) {
-      DesktopCommandAction.openQuickSearch =>
-        l10n.desktopShortcutsQuickSearchTitle,
-      DesktopCommandAction.focusSearch => l10n.desktopShortcutsFocusSearchTitle,
-      DesktopCommandAction.toggleQueue => l10n.desktopShortcutsToggleQueueTitle,
-      DesktopCommandAction.goHome => l10n.desktopShortcutsGoHomeTitle,
-      DesktopCommandAction.goLibrary => l10n.desktopShortcutsGoLibraryTitle,
-      DesktopCommandAction.goSearch => l10n.desktopShortcutsGoSearchTitle,
-      DesktopCommandAction.goSettings => l10n.desktopShortcutsGoSettingsTitle,
-      DesktopCommandAction.toggleNowPlaying =>
-        l10n.desktopShortcutsToggleNowPlayingTitle,
-      DesktopCommandAction.playPause => l10n.desktopShortcutsPlayPauseTitle,
-      DesktopCommandAction.nextTrack => l10n.desktopShortcutsNextTrackTitle,
-      DesktopCommandAction.previousTrack =>
-        l10n.desktopShortcutsPreviousTrackTitle,
-      DesktopCommandAction.refreshLibrary =>
-        l10n.desktopShortcutsRefreshLibraryTitle,
-      DesktopCommandAction.forceRescanLibrary =>
-        l10n.desktopShortcutsForceRescanTitle,
-      DesktopCommandAction.speedUp => l10n.desktopShortcutsSpeedUpTitle,
-      DesktopCommandAction.speedDown => l10n.desktopShortcutsSpeedDownTitle,
-      DesktopCommandAction.speedReset => l10n.desktopShortcutsSpeedResetTitle,
-      DesktopCommandAction.navigateBack =>
-        l10n.desktopShortcutsNavigateBackTitle,
-      DesktopCommandAction.navigateForward =>
-        l10n.desktopShortcutsNavigateForwardTitle,
     };
   }
 
@@ -627,4 +594,38 @@ class _BuiltInShortcutTile extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The label of a configurable shortcut, shown here and used as search
+/// keywords of the Desktop page's link row.
+String desktopShortcutActionTitle(
+  DesktopCommandAction action,
+  AppLocalizations l10n,
+) {
+  return switch (action) {
+    DesktopCommandAction.openQuickSearch =>
+      l10n.desktopShortcutsQuickSearchTitle,
+    DesktopCommandAction.focusSearch => l10n.desktopShortcutsFocusSearchTitle,
+    DesktopCommandAction.toggleQueue => l10n.desktopShortcutsToggleQueueTitle,
+    DesktopCommandAction.goHome => l10n.desktopShortcutsGoHomeTitle,
+    DesktopCommandAction.goLibrary => l10n.desktopShortcutsGoLibraryTitle,
+    DesktopCommandAction.goSearch => l10n.desktopShortcutsGoSearchTitle,
+    DesktopCommandAction.goSettings => l10n.desktopShortcutsGoSettingsTitle,
+    DesktopCommandAction.toggleNowPlaying =>
+      l10n.desktopShortcutsToggleNowPlayingTitle,
+    DesktopCommandAction.playPause => l10n.desktopShortcutsPlayPauseTitle,
+    DesktopCommandAction.nextTrack => l10n.desktopShortcutsNextTrackTitle,
+    DesktopCommandAction.previousTrack =>
+      l10n.desktopShortcutsPreviousTrackTitle,
+    DesktopCommandAction.refreshLibrary =>
+      l10n.desktopShortcutsRefreshLibraryTitle,
+    DesktopCommandAction.forceRescanLibrary =>
+      l10n.desktopShortcutsForceRescanTitle,
+    DesktopCommandAction.speedUp => l10n.desktopShortcutsSpeedUpTitle,
+    DesktopCommandAction.speedDown => l10n.desktopShortcutsSpeedDownTitle,
+    DesktopCommandAction.speedReset => l10n.desktopShortcutsSpeedResetTitle,
+    DesktopCommandAction.navigateBack => l10n.desktopShortcutsNavigateBackTitle,
+    DesktopCommandAction.navigateForward =>
+      l10n.desktopShortcutsNavigateForwardTitle,
+  };
 }

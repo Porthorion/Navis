@@ -1,15 +1,21 @@
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -31,6 +37,7 @@ Future<GoRouter> _pump(
   WidgetTester tester, {
   Size size = const Size(390, 844),
   bool desktop = false,
+  List<Override> overrides = const <Override>[],
 }) async {
   setAdaptiveTestViewport(tester, size);
   final router = GoRouter(
@@ -47,7 +54,7 @@ Future<GoRouter> _pump(
   );
   await tester.pumpWidget(
     ProviderScope(
-      overrides: _overrides,
+      overrides: [..._overrides, ...overrides],
       child: MaterialApp.router(
         routerConfig: router,
         builder: (context, child) => desktop
@@ -73,6 +80,14 @@ Future<void> _type(WidgetTester tester, String text) async {
   await tester.enterText(find.byType(TextField), text);
   await tester.pumpAndSettle();
 }
+
+const _desktopSize = Size(1280, 800);
+
+/// A result row with this title (the typed query also matches `find.text`).
+Finder _result(String title) => find.descendant(
+  of: find.byWidgetPredicate((w) => w is ListTile || w is DesktopListRow),
+  matching: find.text(title),
+);
 
 void main() {
   testWidgets('typing shows matching rows with a live count', (tester) async {
@@ -205,6 +220,81 @@ void main() {
     expect(tester.takeException(), isNull);
     await _type(tester, 'zzqxj');
     expect(tester.takeException(), isNull);
+  });
+
+  group('platform gating', () {
+    testWidgets('desktop lists Desktop rows and no Haptics rows', (
+      tester,
+    ) async {
+      await _pump(tester, size: _desktopSize, desktop: true);
+      await _type(tester, _l10n.desktopMiniPlayerTitle);
+      expect(_result(_l10n.desktopMiniPlayerTitle), findsWidgets);
+      await _type(tester, _l10n.hapticsPlayerGesturesTitle);
+      expect(_result(_l10n.hapticsPlayerGesturesTitle), findsNothing);
+      await _type(tester, _l10n.settingsDesktopShortcutsTitle);
+      expect(_result(_l10n.settingsDesktopShortcutsTitle), findsWidgets);
+    });
+
+    testWidgets('phone lists Haptics rows and no Desktop or Shortcuts rows', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, _l10n.hapticsPlayerGesturesTitle);
+      expect(_result(_l10n.hapticsPlayerGesturesTitle), findsWidgets);
+      await _type(tester, _l10n.desktopMiniPlayerTitle);
+      expect(_result(_l10n.desktopMiniPlayerTitle), findsNothing);
+      await _type(tester, _l10n.settingsDesktopShortcutsTitle);
+      expect(_result(_l10n.settingsDesktopShortcutsTitle), findsNothing);
+    });
+
+    for (final (supported, capabilities) in <(bool, EqCapabilities)>[
+      (true, EqCapabilities.available),
+      (false, EqCapabilities.unavailable),
+    ]) {
+      testWidgets('Equalizer category is ${supported ? 'listed' : 'absent'} '
+          'when ${supported ? '' : 'un'}supported', (tester) async {
+        await _pump(
+          tester,
+          overrides: [eqCapabilitiesProvider.overrideWithValue(capabilities)],
+        );
+        await _type(tester, _l10n.eqTitle);
+        expect(_result(_l10n.eqTitle), supported ? findsWidgets : findsNothing);
+      });
+    }
+  });
+
+  group('keyboard and tab', () {
+    String query(WidgetTester tester) =>
+        tester.widget<TextField>(find.byType(TextField)).controller!.text;
+
+    testWidgets('desktop Enter opens the first result', (tester) async {
+      await _pump(tester, size: _desktopSize, desktop: true);
+      await _type(tester, 'loudness');
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('focus=replayGain'), findsOneWidget);
+    });
+
+    testWidgets('desktop Esc clears the query', (tester) async {
+      await _pump(tester, size: _desktopSize, desktop: true);
+      await _type(tester, 'loudness');
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(query(tester), isEmpty);
+      expect(find.text(_l10n.settingsServerTitle), findsWidgets);
+    });
+
+    testWidgets('re-selecting the Settings tab clears the query', (
+      tester,
+    ) async {
+      await _pump(tester);
+      await _type(tester, 'loudness');
+      ProviderScope.containerOf(tester.element(find.byType(SettingsScreen)))
+          .read(settingsScrollToTopRequestProvider.notifier)
+          .request();
+      await tester.pumpAndSettle();
+      expect(query(tester), isEmpty);
+    });
   });
 
   group('SettingsSearchTarget', () {

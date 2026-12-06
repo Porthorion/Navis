@@ -1863,9 +1863,14 @@ target-selection rules.
     indexed row in `SettingsSearchTarget`, which on first mount scrolls the row
     in (Reduce Motion aware) and tints it for 2.5 s, once per scope. Phone
     portrait pins the field at the bottom, everything else puts it on top.
-    `settings_search_guard_test.dart` and the audit's `search:` field keep the
-    index, the targets and the page headings in step. Shape rows have no
-    targets yet; casting device settings are not indexed.
+    `settings_search_guard_test.dart` pumps each page on each of its items and
+    checks that the item's target mounts and shows its own title, and that
+    every row title or heading outside a target is an entry's title or is on
+    the test's reasoned allowlist (Server and Integrations are covered in
+    their own screen tests); the audit's `search:` field ties each audited
+    control to an entry. The Desktop page's Keyboard shortcuts row carries
+    every configurable shortcut label as keywords. Shape rows have no targets
+    yet; casting device settings are not indexed.
   - Settings and setup share the option widgets and one `AppearanceOptionSet`
     (`appearance_options.dart`), whose `AppearanceOptionKind` order (OLED,
     Fine-Tune Colors, Night Schedule, Flat Surfaces, Corner Style, Density,

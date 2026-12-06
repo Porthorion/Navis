@@ -1433,6 +1433,24 @@ void main() {
       isNull,
     );
 
+    // An unknown focus value lands on the page top with nothing revealed.
+    router.go('${SettingsPage.playback.location}?focus=bogus');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(
+      tester
+          .widget<PlaybackSettingsScreen>(find.byType(PlaybackSettingsScreen))
+          .focus,
+      isNull,
+    );
+    expect(
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .pixels,
+      0,
+    );
+
     router.go(AppRoutes.playbackReplayGain);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 200));

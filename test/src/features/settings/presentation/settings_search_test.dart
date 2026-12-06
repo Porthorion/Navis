@@ -6,38 +6,26 @@ import 'package:navis/src/routing/app_routes.dart';
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
-/// The index as the Settings screen builds it: one category per page in
-/// [pages], plus every row whose category is listed.
-List<SettingsSearchEntry> _entries(Set<SettingsPage> pages) {
-  final categories = <SettingsSearchEntry>[
-    for (final page in pages)
-      SettingsSearchEntry(
-        title: switch (page) {
-          SettingsPage.playback => _l10n.settingsPlaybackTitle,
-          SettingsPage.appearance => _l10n.settingsAppearanceTitle,
-          SettingsPage.interface => _l10n.settingsInterfaceTitle,
-          SettingsPage.haptics => _l10n.hapticsTitle,
-          SettingsPage.desktop => _l10n.desktopSettingsTitle,
-          _ => page.name,
-        },
-        icon: Icons.circle,
-        page: page,
-        keywords: settingsCategoryKeywords(page, _l10n),
-      ),
-  ];
-  return <SettingsSearchEntry>[
-    ...categories,
-    for (final item in SettingsSearchItem.values)
-      if (pages.contains(item.category))
+/// One category per listed page, as the Settings screen lists them; the rows
+/// come from production [settingsSearchEntries]. Which pages are listed per
+/// platform is tested on the screen itself (settings_search_screen_test).
+List<SettingsSearchEntry> _entries(Set<SettingsPage> pages) =>
+    settingsSearchEntries(<SettingsSearchEntry>[
+      for (final page in pages)
         SettingsSearchEntry(
-          title: item.strings(_l10n).title,
+          title: switch (page) {
+            SettingsPage.playback => _l10n.settingsPlaybackTitle,
+            SettingsPage.appearance => _l10n.settingsAppearanceTitle,
+            SettingsPage.interface => _l10n.settingsInterfaceTitle,
+            SettingsPage.haptics => _l10n.hapticsTitle,
+            SettingsPage.desktop => _l10n.desktopSettingsTitle,
+            _ => page.name,
+          },
           icon: Icons.circle,
-          item: item,
-          path: item.strings(_l10n).path,
-          keywords: item.strings(_l10n).keywords,
+          page: page,
+          keywords: settingsCategoryKeywords(page, _l10n),
         ),
-  ];
-}
+    ], _l10n);
 
 const _phone = <SettingsPage>{
   SettingsPage.server,
@@ -104,9 +92,18 @@ void main() {
     expect(hit.highlight, const TextRange(start: 6, end: 10));
   });
 
-  test('platform rows follow the listed categories', () {
-    final onDesktop = _items('', _desktop);
-    expect(onDesktop, isEmpty);
+  test('quick search and go to library find the Keyboard shortcuts row', () {
+    for (final query in ['quick search', 'go to library', 'shortcut']) {
+      expect(
+        _items(query, _desktop),
+        contains(SettingsSearchItem.keyboardShortcuts),
+        reason: query,
+      );
+    }
+  });
+
+  test('rows follow the listed categories', () {
+    expect(_items('', _desktop), isEmpty);
     bool has(Set<SettingsPage> pages, SettingsPage page) =>
         _entries(pages).any((e) => e.item?.page == page);
     expect(has(_desktop, SettingsPage.haptics), isFalse);
