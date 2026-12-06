@@ -7,12 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/cache/data/rolling_cache_manager.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:just_audio/just_audio.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../helpers/test_database.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null; // the test binding answers 400 to all
   const pathProviderChannel = MethodChannel('plugins.flutter.io/path_provider');
 
   group('RollingCacheManager', () {
@@ -245,6 +248,53 @@ void main() {
         expect(await database.cacheDao.getCachedTrack('song-3'), isNull);
         expect(files[0].existsSync(), isTrue);
         expect(files[2].existsSync(), isFalse);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test(
+      'a cast-served song named in keepSongIds survives enforceBudget',
+      () async {
+        for (final id in ['song-1', 'song-2']) {
+          await _insertSong(database, id);
+        }
+        final served = await _writeFile(tempDir, 'song-1.mp3', 100);
+        final other = await _writeFile(tempDir, 'song-2.mp3', 100);
+        await _seedCachedTrack(
+          database,
+          'song-1',
+          served.path,
+          100,
+          lastAccessedAt: DateTime.now().subtract(const Duration(hours: 5)),
+        );
+        await _seedCachedTrack(database, 'song-2', other.path, 100);
+        final listener = await ServerSocket.bind('127.0.0.1', 0);
+        addTearDown(listener.close);
+        final session = await CastMediaServer.openSession(
+          renderer: InternetAddress.loopbackIPv4,
+          rendererPort: listener.port,
+        );
+        addTearDown(session.close);
+        final url = switch (await session.registerQueueSource(
+          AudioSource.uri(Uri.file(served.path)),
+        )) {
+          CastSourceRegistered(:final url) => url,
+          CastSourceUnsupported() => fail('unsupported'),
+        };
+
+        // The handler computes this set from the playing queue (its own test
+        // links it to the cast session's current and next sources).
+        await manager.enforceBudget(
+          maxBytes: 100,
+          keepSongIds: {'song-1', 'song-2'},
+        );
+
+        expect(served.existsSync(), isTrue);
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        final response = await (await client.getUrl(url)).close();
+        expect(response.statusCode, 200);
+        expect(await response.fold<int>(0, (n, c) => n + c.length), 100);
       },
       skip: !sqliteAvailable,
     );

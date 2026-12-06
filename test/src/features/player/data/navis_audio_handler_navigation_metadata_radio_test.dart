@@ -2600,6 +2600,45 @@ void main() {
       },
     );
 
+    String? songOf(IndexedAudioSource? source) =>
+        (source?.tag as MediaItem?)?.id;
+
+    test('the cast sources are the protected current and next song', () async {
+      final s = await serveQueue(3);
+      await until(() => s.requests.contains('song-1'));
+      final sources = s.handler.castQueueSources()!;
+      expect(
+        {songOf(sources.current), songOf(sources.next)},
+        {'song-0', 'song-1'},
+      );
+      expect(
+        s.handler.rollingCacheProtectedSongIds,
+        containsAll([songOf(sources.current), songOf(sources.next)]),
+      );
+    });
+
+    test('cast sources: a single song has no next', () async {
+      final s = await serveQueue(1);
+      final sources = s.handler.castQueueSources()!;
+      expect(songOf(sources.current), 'song-0');
+      expect(sources.next, isNull);
+    });
+
+    test('cast sources: no next at the end of the queue', () async {
+      final s = await serveQueue(3, startIndex: 2);
+      final sources = s.handler.castQueueSources()!;
+      expect(songOf(sources.current), 'song-2');
+      expect(sources.next, isNull);
+    });
+
+    test('cast sources: loop-all wraps from the last to the first', () async {
+      final s = await serveQueue(3, startIndex: 2);
+      await s.handler.setRepeatMode(AudioServiceRepeatMode.all);
+      final sources = s.handler.castQueueSources()!;
+      expect(songOf(sources.current), 'song-2');
+      expect(songOf(sources.next), 'song-0');
+    });
+
     test('a queue edit cancels a chain that is no longer next', () async {
       final s = await serveQueue(3, hold: {'song-1'});
       await until(() => s.downloader.activeSongId == 'song-1');

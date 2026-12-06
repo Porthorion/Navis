@@ -44,6 +44,12 @@ void main() {
         }
       });
 
+      test('navisAudioHandlerOf unwraps to the delegate', () {
+        expect(navisAudioHandlerOf(wrapper), same(delegate));
+        expect(navisAudioHandlerOf(delegate), same(delegate));
+        expect(navisAudioHandlerOf(null), isNull);
+      });
+
       test('preserves value and stream identity', () {
         const snapshot = PlaybackSnapshot.idle();
         final item = MediaItem(id: 'song', title: 'Song');

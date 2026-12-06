@@ -4,9 +4,11 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/api/http_client_factory.dart';
+import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/lan_http.dart';
 
@@ -57,6 +59,10 @@ class CastServerStats {
     required this.bytes,
     required this.upstreamRequests,
     required this.wrongPeerDrops,
+    this.ranged = 0,
+    this.head = 0,
+    this.revocations = 0,
+    this.kindCounts = const {},
   });
 
   /// Requests from the renderer that reached the HTTP layer.
@@ -73,6 +79,34 @@ class CastServerStats {
 
   /// Connections dropped at accept because the peer was not the renderer.
   final int wrongPeerDrops;
+
+  /// Of the served requests, the ones carrying a `Range` header.
+  final int ranged;
+
+  /// Of the served requests, the `HEAD` ones.
+  final int head;
+
+  /// Entries removed by [CastMediaSession.unregister].
+  final int revocations;
+
+  /// Registrations per kind: `file`, `source`, `upstream`, `art`.
+  final Map<String, int> kindCounts;
+}
+
+/// The outcome of [CastMediaSession.registerQueueSource].
+sealed class CastSourceRegistration {
+  const new();
+}
+
+final class CastSourceRegistered extends CastSourceRegistration {
+  const new(this.url);
+  final Uri url;
+}
+
+/// A queue entry the proxy cannot serve (HLS, radio, an unknown source kind).
+final class CastSourceUnsupported extends CastSourceRegistration {
+  const new(this.reason);
+  final String reason;
 }
 
 class _Entry {
@@ -112,7 +146,10 @@ abstract final class CastMediaServer {
     }
     final InternetAddress local;
     try {
-      local = await (localAddressOf ?? _routedAddress)(renderer, rendererPort);
+      local = await (localAddressOf ?? castRoutedAddress)(
+        renderer,
+        rendererPort,
+      );
     } on Exception {
       throw const CastServerException(CastServerFailure.rendererUnreachable);
     }
@@ -131,7 +168,7 @@ abstract final class CastMediaServer {
 }
 
 /// The local address the OS routes to the renderer (multi-NIC, VPN, cellular).
-Future<InternetAddress> _routedAddress(
+Future<InternetAddress> castRoutedAddress(
   InternetAddress renderer,
   int port,
 ) async {
@@ -199,6 +236,10 @@ class CastMediaSession {
   int _bytes = 0;
   int _upstreamRequests = 0;
   int _wrongPeerDrops = 0;
+  int _ranged = 0;
+  int _head = 0;
+  int _revocations = 0;
+  final _kindCounts = <String, int>{};
 
   /// Runs after a connection is detached, before it is tracked.
   @visibleForTesting
@@ -216,6 +257,10 @@ class CastMediaSession {
     bytes: _bytes,
     upstreamRequests: _upstreamRequests,
     wrongPeerDrops: _wrongPeerDrops,
+    ranged: _ranged,
+    head: _head,
+    revocations: _revocations,
+    kindCounts: Map.unmodifiable(_kindCounts),
   );
 
   /// Closes the listener without [close], as an OS reclaim would.
@@ -287,8 +332,15 @@ class CastMediaSession {
     path: '/c/$_token/$key',
   );
 
-  Uri _register(String name, String format, String mime, _Fetch fetch) {
+  Uri _register(
+    String kind,
+    String name,
+    String format,
+    String mime,
+    _Fetch fetch,
+  ) {
     if (_closed) throw StateError('Cast media session is closed');
+    _kindCounts.update(kind, (n) => n + 1, ifAbsent: () => 1);
     final key = '${_randomId(16)}.${safeFileExtension(format)}';
     final entryKey = name.isEmpty ? key : '$name/$key';
     _entries[entryKey] = _Entry(mime, fetch);
@@ -298,7 +350,7 @@ class CastMediaSession {
   /// Serves [file] (opened per request, closed as soon as the response ends).
   Uri registerFile(File file, {required String format}) {
     final mime = audioMimeTypeFor(format);
-    return _register('', format, mime, (start, endEx, _) async {
+    return _register('file', '', format, mime, (start, endEx, _) async {
       final length = await file.length();
       final from = start ?? 0;
       final to = min(endEx ?? length, length);
@@ -319,6 +371,7 @@ class CastMediaSession {
   /// until [unregister], so a URL handed out earlier keeps working.
   Uri registerSource(StreamAudioSource source, {required String format}) =>
       _register(
+        'source',
         '',
         format,
         audioMimeTypeFor(format),
@@ -336,6 +389,7 @@ class CastMediaSession {
     }
     final mime = audioMimeTypeFor(format);
     return _register(
+      'upstream',
       '',
       format,
       mime,
@@ -345,7 +399,7 @@ class CastMediaSession {
 
   /// Serves a cached cover image.
   Uri registerArt(File file, {String mime = 'image/jpeg'}) =>
-      _register('art', 'jpg', mime, (start, endEx, _) async {
+      _register('art', 'art', 'jpg', mime, (start, endEx, _) async {
         final bytes = await file.readAsBytes();
         return StreamAudioResponse(
           sourceLength: bytes.length,
@@ -356,11 +410,68 @@ class CastMediaSession {
         );
       });
 
+  /// Registers the right adapter for a player queue entry, never throwing for
+  /// a kind the proxy cannot serve (it answers [CastSourceUnsupported]). The
+  /// resolver's own source object is served as-is, so the permanent download →
+  /// rolling cache → stream order is whatever the resolver produced.
+  Future<CastSourceRegistration> registerQueueSource(
+    IndexedAudioSource source, {
+    MediaItem? tag,
+  }) async {
+    final item =
+        tag ?? (source.tag is MediaItem ? source.tag as MediaItem : null);
+    if (item?.extras?['isRadio'] == true ||
+        (item?.id.startsWith('radio:') ?? false)) {
+      return const CastSourceUnsupported('radio');
+    }
+    // An offset transcode starts mid-song upstream; relaying it as a whole
+    // file would play from the wrong position on the renderer.
+    if (source.positionOffset > Duration.zero) {
+      return const CastSourceUnsupported('offset stream');
+    }
+    switch (source) {
+      case HlsAudioSource():
+      case DashAudioSource():
+        return const CastSourceUnsupported('adaptive stream');
+      case UriAudioSource(:final uri):
+        if (uri.scheme == 'file') {
+          final file = File.fromUri(uri);
+          return CastSourceRegistered(
+            registerFile(file, format: _extensionOf(file.path)),
+          );
+        }
+        if (uri.scheme != 'http' && uri.scheme != 'https') {
+          return const CastSourceUnsupported('unsupported uri scheme');
+        }
+        if (uri.path.toLowerCase().endsWith('.m3u8')) {
+          return const CastSourceUnsupported('adaptive stream');
+        }
+        final format =
+            item?.extras?['resolvedFormat'] as String? ??
+            uri.queryParameters['format'] ??
+            _extensionOf(uri.path);
+        return CastSourceRegistered(registerUpstream(uri, format: format));
+      case LockCachingAudioSource(:final cacheFile):
+        return CastSourceRegistered(
+          registerSource(source, format: _extensionOf((await cacheFile).path)),
+        );
+      case LockCacheFollowerSource(:final leader):
+        return CastSourceRegistered(
+          registerSource(
+            source,
+            format: _extensionOf((await leader.cacheFile).path),
+          ),
+        );
+      default:
+        return const CastSourceUnsupported('unsupported source');
+    }
+  }
+
   /// Stops serving [url]; in-flight responses finish.
   void unregister(Uri url) {
     final segments = url.pathSegments;
     if (segments.length > 2 && segments[1] == _token) {
-      _entries.remove(segments.skip(2).join('/'));
+      if (_entries.remove(segments.skip(2).join('/')) != null) _revocations++;
     }
   }
 
@@ -497,8 +608,10 @@ class CastMediaSession {
     ({int start, int? endExclusive})? range;
     int? suffix;
     var unsatisfiable = false;
+    if (request.method == 'HEAD') _head++;
     try {
       final header = request.headers[HttpHeaders.rangeHeader];
+      if (header != null && header.isNotEmpty) _ranged++;
       final first = header == null || header.isEmpty ? '' : header.first;
       final tail = RegExp(r'^bytes=-(\d+)$').firstMatch(first);
       if (tail != null) {
@@ -708,3 +821,10 @@ class CastMediaSession {
 bool castRedirectAllowed(Uri from, Uri to) =>
     (to.scheme == 'https' || to.scheme == 'http') &&
     !(from.scheme == 'https' && to.scheme == 'http');
+
+/// The lower-case extension of [path] without the dot, or `bin`.
+String _extensionOf(String path) {
+  final dot = path.lastIndexOf('.');
+  final slash = path.lastIndexOf(RegExp(r'[/\\]'));
+  return dot > slash && dot < path.length - 1 ? path.substring(dot + 1) : 'bin';
+}

@@ -1,0 +1,53 @@
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart' show MediaItem;
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+
+/// Registers the current and next queue entries (and the cover, when its cache
+/// file exists) on [session] and returns their URLs, or why one is unsupported.
+Future<Map<String, Object?>> registerCastProxyQueue(
+  CastMediaSession session, {
+  required IndexedAudioSource current,
+  IndexedAudioSource? next,
+  MediaItem? currentItem,
+}) async {
+  Future<Map<String, Object?>> entry(IndexedAudioSource source) async =>
+      switch (await session.registerQueueSource(source)) {
+        CastSourceRegistered(:final url) => {'url': url.toString()},
+        CastSourceUnsupported(:final reason) => {'unsupported': reason},
+      };
+  final art = currentItem?.extras?['artCacheFile'];
+  final artFile = art is String && art.isNotEmpty ? File(art) : null;
+  return {
+    'current': await entry(current),
+    'next': next == null ? null : await entry(next),
+    // ignore: avoid_slow_async_io, a diagnostics route, off the UI path.
+    'artUrl': artFile != null && await artFile.exists()
+        ? session.registerArt(artFile).toString()
+        : null,
+  };
+}
+
+/// The `GET /v1/cast/proxy` body.
+Map<String, Object?> castProxyStatusJson(CastMediaServerHost host) {
+  final session = host.session;
+  if (session == null) return {'open': false};
+  final stats = session.stats;
+  return {
+    'open': true,
+    'address': session.address.address,
+    'port': session.port,
+    'kindCounts': stats.kindCounts,
+    'requests': stats.requests,
+    'ranged': stats.ranged,
+    'head': stats.head,
+    'notFound': stats.notFound,
+    'bytes': stats.bytes,
+    'upstreamRequests': stats.upstreamRequests,
+    'wrongPeerDrops': stats.wrongPeerDrops,
+    'revocations': stats.revocations,
+    'keepAlive': host.keepAliveHeld,
+  };
+}

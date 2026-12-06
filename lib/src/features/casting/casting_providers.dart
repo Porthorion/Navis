@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
@@ -77,3 +80,39 @@ final castDiscoveryProvider =
 final castNoticesProvider = StreamProvider<CastNotice>(
   (ref) => ref.watch(castControllerProvider).notices,
 );
+
+/// The keep-alive hook of an open cast session; B4 overrides it with the
+/// Wi-Fi lock.
+final castSessionKeepAliveProvider = Provider<CastSessionKeepAlive>(
+  (ref) => const CastSessionKeepAlive(),
+);
+
+/// The local address the OS routes to a renderer; tests override it.
+final castRouteResolverProvider =
+    Provider<Future<InternetAddress> Function(InternetAddress, int)>(
+      (ref) => castRoutedAddress,
+    );
+
+/// The one LAN media server session. Closed when the provider is disposed,
+/// when the account or server changes (sign-out closes it explicitly, see
+/// `SessionLifecycleService`) and when a network change moves the route to the
+/// renderer.
+final castMediaServerProvider = Provider<CastMediaServerHost>((ref) {
+  final host = CastMediaServerHost(
+    keepAlive: ref.watch(castSessionKeepAliveProvider),
+    routeTo: ref.watch(castRouteResolverProvider),
+  );
+  // Null is also a config reload (AsyncLoading/AsyncError while signed in), so
+  // it is ignored: sign-out closes explicitly, a switch is a new non-null scope.
+  String? lastScope = ref.read(integrationAccountScopeProvider);
+  ref.listen(integrationAccountScopeProvider, (_, next) {
+    if (next == null) return;
+    if (lastScope != null && next != lastScope) unawaited(host.close());
+    lastScope = next;
+  });
+  ref.listen(connectivityProvider, (_, _) {
+    unawaited(host.onConnectivityChanged());
+  });
+  ref.onDispose(() => unawaited(host.close()));
+  return host;
+});

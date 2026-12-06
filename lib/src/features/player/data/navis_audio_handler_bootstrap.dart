@@ -648,13 +648,18 @@ class LinuxNavisPlaybackHandler extends _DelegatingNavisPlaybackHandler {
 /// operations.  Call [checkCancelled] at async checkpoints to bail out
 /// early when a newer command has superseded this one.
 
+/// The [NavisAudioHandler] behind [handler]: itself, or the delegate of the
+/// desktop MPRIS/SMTC wrappers. Null for any other handler.
+NavisAudioHandler? navisAudioHandlerOf(NavisPlaybackHandler? handler) =>
+    switch (handler) {
+      final NavisAudioHandler inner => inner,
+      final _DelegatingNavisPlaybackHandler wrapper => wrapper._delegate,
+      _ => null,
+    };
+
 /// Harness only (clone-mode diagnostics): see `navisDiagnosticsRawSeekBack`.
 Future<bool> navisDiagnosticsRawSeekBack(NavisPlaybackHandler handler) async {
-  final inner = handler is NavisAudioHandler
-      ? handler
-      : handler is _DelegatingNavisPlaybackHandler
-      ? handler._delegate
-      : null;
+  final inner = navisAudioHandlerOf(handler);
   if (inner == null) return false;
   await inner.customAction('navisDiagnosticsRawSeekBack');
   return true;
