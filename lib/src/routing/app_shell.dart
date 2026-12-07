@@ -5,6 +5,8 @@ import 'dart:ui';
 
 import 'package:audio_service/audio_service.dart' show AudioServiceShuffleMode;
 import 'package:flutter/gestures.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
@@ -37,6 +39,7 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/common_widgets/cover_art_viewer.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/initial_server_sync_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -1205,6 +1208,31 @@ class _AppShellState extends ConsumerState<AppShell> {
         !isPhoneFormFactor;
     final allowScrollableRail = !isPhoneFormFactor && !useCompactWideLandscape;
     final useWideMiniPlayerStyle = screenWidth >= 960;
+    // Only the phone bottom-sheet strip takes a dock style; every other strip
+    // stays the docked bar.
+    final dockStyle =
+        isPhoneFormFactor && !useDesktopShell && !useRailNavigation
+        ? MiniDockStyle.fromKey(
+            ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+              ),
+            ),
+          )
+        : MiniDockStyle.docked;
+    // A floating card clears the system gesture area where no navigation bar
+    // sits under it (the side strip); bottom tabs carry that area themselves.
+    final dockFloor = useSideStripNav
+        ? math.max<double>(
+            0,
+            math.max<double>(
+                  MediaQuery.systemGestureInsetsOf(context).bottom,
+                  defaultTargetPlatform == TargetPlatform.android ? 24 : 0,
+                ) -
+                mediaPadding.bottom,
+          )
+        : 0.0;
+    final dockGeometry = miniDockGeometry(dockStyle, gestureFloor: dockFloor);
     // The compact wide strip also grows by the real bottom inset (a home
     // indicator, a Duo status strip) so its content stays above it.
     final compactMiniPlayerBottomInset = useCompactWideLandscape
@@ -2378,8 +2406,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           : const Duration(milliseconds: 260),
                                       curve: Curves.easeOutCubic,
                                       height: showPlayer
-                                          ? ExpandablePlayerSheet
-                                                .miniPlayerHeight
+                                          ? dockGeometry.slotHeight
                                           : 0.0,
                                     ),
                                   ],
@@ -2398,6 +2425,22 @@ class _AppShellState extends ConsumerState<AppShell> {
                                         bottomInset: _BottomNavInset.of(
                                           sheetContext,
                                         ),
+                                        collapsedInsets: EdgeInsets.fromLTRB(
+                                          dockGeometry.side,
+                                          dockGeometry.top,
+                                          dockGeometry.side +
+                                              rightSystemInsetFor(context),
+                                          0,
+                                        ),
+                                        collapsedRadius:
+                                            dockStyle == MiniDockStyle.docked
+                                            ? 0
+                                            : miniDockCardRadius(
+                                                ref.watch(
+                                                  nowPlayingArtShapeProvider,
+                                                ),
+                                                dockGeometry.coverExtent,
+                                              ),
                                         // Dismiss the keyboard before the sheet starts
                                         // to move, so the page does not resize mid-drag.
                                         onDragStart: () =>
@@ -2442,6 +2485,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                 radioArtUrl: playback
                                                     .radioStation
                                                     ?.nowPlayingArtUrl,
+                                                dockStyle: dockStyle,
+                                                gestureFloor: dockFloor,
                                                 onTap: () {
                                                   // Dismiss keyboard before expanding.
                                                   NavService.dismissKeyboard(
@@ -2498,8 +2543,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                   final free =
                                       constraints.maxHeight -
                                       (showPlayer
-                                          ? ExpandablePlayerSheet
-                                                .miniPlayerHeight
+                                          ? dockGeometry.slotHeight
                                           : 0);
                                   if (pillTop + kSideStripPillHeight > free) {
                                     return const SizedBox.shrink();

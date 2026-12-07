@@ -1015,8 +1015,8 @@ void main() {
 
       final like = tester.getRect(find.byIcon(Icons.favorite_border));
       expect(like.right, lessThanOrEqualTo(stripLeft));
-      // The strip itself runs edge to edge.
-      expect(tester.getRect(_miniPlayerStrip()).right, 466);
+      // The floating card keeps its 12 px margin clear of the strip too.
+      expect(tester.getRect(_miniPlayerStrip()).right, stripLeft - 12);
     });
 
     _testApp('Playlists FAB stays left of the strip', (tester) async {
@@ -2179,8 +2179,25 @@ void main() {
     ) async {
       await _pumpApp(tester, _duoFolded);
 
-      expect(tester.getRect(_miniPlayerStrip()).bottom, 678 - 34);
-      expect(pageRect(tester).bottom, lessThanOrEqualTo(678 - 34 - 64));
+      // Floating card: 8 px above the home indicator, slot 76 tall.
+      expect(tester.getRect(_miniPlayerStrip()).bottom, 678 - 34 - 8);
+      expect(pageRect(tester).bottom, lessThanOrEqualTo(678 - 34 - 76));
+    });
+
+    _testApp('floating card clears the Android gesture area without an inset', (
+      tester,
+    ) async {
+      await _pumpApp(tester, (
+        size: const Size(466, 678),
+        padding: const EdgeInsets.fromLTRB(0, 0, 84, 0),
+      ));
+
+      // No home-indicator inset and no bar under the card: 24 px floor.
+      expect(
+        tester.getRect(_miniPlayerStrip()).bottom,
+        lessThanOrEqualTo(678 - 24),
+      );
+      expect(pageRect(tester).bottom, lessThanOrEqualTo(678 - 24 - 68));
     });
 
     _testApp('geometry without playback: the page runs to the inset', (

@@ -26,6 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
@@ -3613,6 +3614,250 @@ void main() {
       );
       expect(find.byTooltip('Stop Radio'), findsOneWidget);
       handle.dispose();
+    });
+  });
+
+  group('phone dock card (S2a)', () {
+    Future<(ProviderContainer, _TransportRecordingHandler)> pumpDock(
+      WidgetTester tester, {
+      String style = 'floating',
+      String shape = 'rounded',
+      bool radio = false,
+      Size size = const Size(390, 844),
+      double textScale = 1,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      final handler = _TransportRecordingHandler();
+      final playback = radio
+          ? const PlaybackSnapshot(
+              queueSongIds: <String>[],
+              currentSongId: null,
+              currentIndex: null,
+              playing: true,
+              processingState: AudioProcessingState.ready,
+              position: Duration.zero,
+              duration: Duration.zero,
+              bufferedPosition: Duration.zero,
+              shuffleMode: AudioServiceShuffleMode.none,
+              repeatMode: AudioServiceRepeatMode.none,
+              radioStation: RadioStationMetadata(
+                stationId: 'radio-1',
+                stationName: 'Test Radio',
+                streamUrl: 'https://example.com/radio',
+              ),
+            )
+          : _activePlayback;
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(playback: playback),
+          audioHandlerProvider.overrideWithValue(handler),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: style,
+                nowPlayingArtShape: shape,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return (container, handler);
+    }
+
+    Finder strip() => find
+        .byWidgetPredicate(
+          (w) => w is GestureDetector && w.onHorizontalDragEnd != null,
+        )
+        .first;
+    Finder radioStrip() =>
+        find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics'));
+    Finder reserve() =>
+        find.byKey(const ValueKey<String>('bottomNavPlayerReserve'));
+    bool expanded(ProviderContainer c) =>
+        c.read(playerOverlayStackProvider).isNotEmpty;
+
+    // style: (card left, card width, height, gap above the bar, slot)
+    const table = <String, (double, double, double, double, double)>{
+      'floating': (12, 366, 64, 8, 76),
+      'docked': (0, 390, 64, 0, 64),
+      'compact': (12, 366, 56, 8, 68),
+    };
+    for (final MapEntry(key: style, value: t) in table.entries) {
+      testWidgets('$style: card rect, bar gap and page reserve', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: style);
+        final card = tester.getRect(radioStrip());
+        expect(card.left, t.$1);
+        expect(card.width, t.$2);
+        expect(card.height, t.$3);
+        expect(
+          tester.getTopLeft(find.byType(NavigationBar)).dy - card.bottom,
+          t.$4,
+        );
+        expect(tester.getSize(reserve()).height, t.$5);
+      });
+
+      testWidgets('$style: tap and fling up expand; vertical never skips', (
+        tester,
+      ) async {
+        final (container, handler) = await pumpDock(tester, style: style);
+        await tester.tap(strip());
+        await tester.pumpAndSettle();
+        expect(expanded(container), isTrue);
+        container.read(playerOverlayStackProvider.notifier).collapse();
+        await tester.pumpAndSettle();
+
+        await tester.flingFrom(
+          tester.getCenter(radioStrip()),
+          const Offset(0, -120),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(expanded(container), isTrue);
+        expect(handler.calls, isEmpty);
+      });
+
+      testWidgets('$style: fling left skips next, right previous', (
+        tester,
+      ) async {
+        final (_, handler) = await pumpDock(tester, style: style);
+        await tester.fling(strip(), const Offset(-200, 0), 1500);
+        await tester.pump();
+        await tester.fling(strip(), const Offset(200, 0), 1500);
+        await tester.pump();
+        expect(handler.calls, <String>['next', 'previous']);
+      });
+    }
+
+    for (final style in ['floating', 'compact']) {
+      testWidgets('$style: a fling from the side gap expands, a tap there '
+          'does nothing', (tester) async {
+        final (container, _) = await pumpDock(tester, style: style);
+        final card = tester.getRect(radioStrip());
+        final gap = Offset(card.left - 6, card.center.dy);
+        await tester.tapAt(gap);
+        await tester.pumpAndSettle();
+        expect(expanded(container), isFalse);
+        await tester.flingFrom(gap, const Offset(0, -120), 1500);
+        await tester.pumpAndSettle();
+        expect(expanded(container), isTrue);
+      });
+    }
+
+    for (final (shape, radius) in [
+      ('square', 8.0),
+      ('rounded', 16.0),
+      ('circle', 32.0),
+    ]) {
+      testWidgets('floating card radius follows Cover Shape $shape', (
+        tester,
+      ) async {
+        await pumpDock(tester, shape: shape);
+        final card = tester.widget<MiniDockCard>(find.byType(MiniDockCard));
+        expect(card.radius, radius);
+      });
+    }
+
+    testWidgets('compact circle card radius is half its height', (
+      tester,
+    ) async {
+      await pumpDock(tester, style: 'compact', shape: 'circle');
+      expect(tester.widget<MiniDockCard>(find.byType(MiniDockCard)).radius, 28);
+    });
+
+    testWidgets('docked has no card', (tester) async {
+      await pumpDock(tester, style: 'docked');
+      expect(find.byType(MiniDockCard), findsNothing);
+    });
+
+    for (final style in ['floating', 'docked', 'compact']) {
+      testWidgets('$style radio: Stop, no heart, no swipe', (tester) async {
+        final (_, handler) = await pumpDock(tester, style: style, radio: true);
+        expect(find.byTooltip('Stop Radio'), findsOneWidget);
+        expect(find.byIcon(Icons.favorite_border), findsNothing);
+        expect(
+          find.descendant(of: radioStrip(), matching: find.byType(IconButton)),
+          findsNWidgets(2),
+        );
+        await tester.fling(radioStrip(), const Offset(-200, 0), 1500);
+        await tester.pump();
+        expect(handler.calls, isEmpty);
+      });
+    }
+
+    testWidgets('compact: one title line, no heart and no artist', (
+      tester,
+    ) async {
+      await pumpDock(tester, style: 'compact');
+      expect(find.byIcon(Icons.favorite_border), findsNothing);
+      expect(find.byIcon(Icons.favorite), findsNothing);
+      expect(
+        find.descendant(of: radioStrip(), matching: find.byType(MarqueeText)),
+        findsOneWidget,
+      );
+    });
+
+    for (final style in ['floating', 'compact']) {
+      testWidgets('$style at 360x780: no overflow, title keeps 120 px', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: style, size: const Size(360, 780));
+        expect(tester.takeException(), isNull);
+        final title = find.descendant(
+          of: radioStrip(),
+          matching: find.byType(MarqueeText),
+        );
+        expect(tester.getSize(title.first).width, greaterThanOrEqualTo(120));
+      });
+    }
+
+    for (final scale in [1.3, 1.6]) {
+      testWidgets('floating at text $scale: no overflow, card grows', (
+        tester,
+      ) async {
+        await pumpDock(tester, textScale: scale);
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(radioStrip()).height, greaterThanOrEqualTo(64));
+      });
+    }
+
+    for (final style in ['docked', 'compact']) {
+      testWidgets('phone $style dock golden', (tester) async {
+        await pumpDock(tester, style: style);
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/phone_dock_${style}_390x844.png'),
+        );
+      });
+    }
+
+    testWidgets('floating drag up never remounts Now Playing', (tester) async {
+      final (container, _) = await pumpDock(tester);
+      final before = tester.element(
+        find.byType(NowPlayingScreen, skipOffstage: false),
+      );
+      await tester.flingFrom(
+        tester.getCenter(radioStrip()),
+        const Offset(0, -120),
+        1500,
+      );
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      expect(
+        tester.element(find.byType(NowPlayingScreen, skipOffstage: false)),
+        same(before),
+      );
     });
   });
 
