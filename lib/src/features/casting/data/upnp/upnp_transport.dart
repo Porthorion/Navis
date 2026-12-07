@@ -263,6 +263,17 @@ class UpnpTransport implements RemoteTransport {
     }
   }
 
+  /// SetURI, then an empty SetNext before any Play: renderers like gmrender
+  /// keep their NextURI across SetURI and controller sessions, and a stale one
+  /// from an earlier session would take over at the end. Skipped when we never
+  /// queue a Next (gapless off, SetNext unsupported): a hung SetNext would cost
+  /// the call timeout per load. The clear is best effort and never touches
+  /// the SetNext support flags (`_pushNext` classifies those).
+  Future<void> _setUri(_Held h) async {
+    await _c(_client.setUri(h.url.toString(), h.didl));
+    if (_canSetNext && !_disposed) await _quiet(_client.setNext('', ''));
+  }
+
   void _fail() {
     if (_failed) return;
     _failed = true;
@@ -356,7 +367,7 @@ class UpnpTransport implements RemoteTransport {
       _startGena();
       if (flags.contains('stop_before_load')) await _quiet(_client.stop());
       if (_disposed) return;
-      await _c(_client.setUri(cur.url.toString(), cur.didl));
+      await _setUri(cur);
       if (_disposed) return;
       if (start > Duration.zero) {
         // Seeking needs a playing renderer: Play, wait, Seek, then Pause.
@@ -617,8 +628,8 @@ class UpnpTransport implements RemoteTransport {
     _bg(() async {
       if (loads != _loads || !_active) return;
       try {
-        await _c(_client.setUri(next.url.toString(), next.didl));
-        // A load, stop or dispose during SetURI owns the renderer now.
+        await _setUri(next);
+        // A load, stop or dispose during SetURI or the clear owns the renderer now.
         if (loads != _loads || !_active) return;
         await _c(_client.play());
         _playingDueSince = _now();
@@ -910,8 +921,8 @@ class UpnpTransport implements RemoteTransport {
     final cur = _cur;
     if (cur == null) return true;
     final at = _lastPos;
-    // SetURI wipes the renderer's NextURI: the reducer and the SetNext path
-    // start over, and our own STOPPED is not a takeover.
+    // The reload clears the renderer's NextURI (_setUri): the reducer and the
+    // SetNext path start over, and our own STOPPED is not a takeover.
     _reducer.load(cur.entry, _nxt?.entry, position: at);
     _loads++;
     _readbackTimer?.cancel();
@@ -922,7 +933,7 @@ class UpnpTransport implements RemoteTransport {
     try {
       await _quiet(_client.stop());
       if (_disposed) return true;
-      await _c(_client.setUri(cur.url.toString(), cur.didl));
+      await _setUri(cur);
       if (_disposed) return true;
       await _c(_client.play());
       if (!await _waitPlaying()) return _disposed;

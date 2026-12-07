@@ -37,6 +37,10 @@ class ScriptedRenderer implements RendererClient {
   /// The renderer keeps a SetNext (false: it answers 200 and forgets it).
   var acceptNext = true;
 
+  /// SetAVTransportURI keeps the queued NextURI (gmrender; the spec leaves it
+  /// open). Default false: the renderer wipes it.
+  var keepNextOnSetUri = false;
+
   /// While true the position does not move even when PLAYING.
   var stalled = false;
 
@@ -91,7 +95,7 @@ class ScriptedRenderer implements RendererClient {
   Future<void> setUri(String uri, String didl) async {
     await _act('setUri', uri);
     trackUri = currentUri = uri;
-    nextUri = '';
+    if (!keepNextOnSetUri) nextUri = '';
     state = TransportState.stopped;
     position = Duration.zero;
   }
@@ -354,14 +358,19 @@ void main() {
       rig,
     ) {
       rig.r.faults['setNext'] = [
-        _fault('SetNextAVTransportURI', RendererErrorKind.notImplemented, 401),
+        for (var i = 0; i < 2; i++) // the clear, then the real SetNext
+          _fault(
+            'SetNextAVTransportURI',
+            RendererErrorKind.notImplemented,
+            401,
+          ),
       ];
       rig.load(1);
       rig.seconds(3);
       rig.endTrack();
       rig.seconds(3);
       expect(rig.persisted, [false]);
-      expect(rig.count('setNext'), 1);
+      expect(rig.count('setNext'), 2);
       expect(rig.cmds.skip(rig.cmds.indexOf('setNext:${rig.u(2)}')), [
         'setNext:${rig.u(2)}',
         'setUri:${rig.u(2)}',
@@ -372,14 +381,15 @@ void main() {
 
     rigTest('501 on SetNext: manual advance, not persisted', (rig) {
       rig.r.faults['setNext'] = [
-        _fault('SetNextAVTransportURI', RendererErrorKind.transient, 501),
+        for (var i = 0; i < 2; i++) // the clear, then the real SetNext
+          _fault('SetNextAVTransportURI', RendererErrorKind.transient, 501),
       ];
       rig.load(1);
       rig.seconds(3);
       rig.endTrack();
       rig.seconds(3);
       expect(rig.persisted, isEmpty);
-      expect(rig.count('setNext'), 1);
+      expect(rig.count('setNext'), 2);
       expect(rig.count('setUri'), 2);
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
     });
@@ -404,7 +414,7 @@ void main() {
       rig.seconds(1);
       unawaited(rig.t.setNext(rig.entry(2)));
       rig.seconds(2);
-      expect(rig.count('setNext'), 1);
+      expect(rig.count('setNext'), 2); // the load's clear + the real one
       rig.endTrack();
       rig.seconds(3);
       expect(rig.persisted, isEmpty);
@@ -446,20 +456,156 @@ void main() {
       rig.r.playResults.add(TransportState.stopped);
       rig.load(1);
       rig.seconds(3);
-      expect(rig.cmds, ['stop', 'setUri:${rig.u(1)}', 'play']);
-      expect(rig.count('setNext'), 0);
+      expect(rig.cmds, ['stop', 'setUri:${rig.u(1)}', 'setNext:', 'play']);
       rig.r.state = TransportState.playing;
       rig.seconds(2);
-      expect(rig.count('setNext'), 1);
+      expect(rig.cmds.last, 'setNext:${rig.u(2)}');
     }, flags: {'stop_before_load'});
 
     rigTest('paused load: SetNext waits for the first play', (rig) {
       rig.load(1, play: false);
       rig.seconds(3);
-      expect(rig.cmds, ['setUri:${rig.u(1)}']);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'setNext:']);
       unawaited(rig.t.play());
       rig.seconds(3);
-      expect(rig.count('setNext'), 1);
+      expect(rig.cmds.last, 'setNext:${rig.u(2)}');
+    });
+  });
+
+  group('stale NextURI clear', () {
+    const stale = 'http://lan/dead/1';
+    List<String> clears(Rig rig) =>
+        rig.cmds.where((c) => c == 'setNext:').toList();
+
+    rigTest('load clears a stale renderer Next before Play', (rig) {
+      rig.r.keepNextOnSetUri = true;
+      rig.r.nextUri = stale;
+      rig.load(1, next: null);
+      rig.seconds(3);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'setNext:', 'play']);
+      expect(rig.r.nextUri, isEmpty, reason: 'nothing stale left to flip to');
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    rigTest(
+      'load with a next: clear precedes Play, real SetNext after PLAYING',
+      (rig) {
+        rig.r.keepNextOnSetUri = true;
+        rig.r.nextUri = stale;
+        rig.load(1);
+        rig.seconds(3);
+        expect(rig.cmds, [
+          'setUri:${rig.u(1)}',
+          'setNext:',
+          'play',
+          'setNext:${rig.u(2)}',
+        ]);
+        expect(rig.r.nextUri, rig.u(2));
+      },
+    );
+
+    rigTest('load at 1:30: clear precedes the first Play', (rig) {
+      rig.r.keepNextOnSetUri = true;
+      rig.r.nextUri = stale;
+      rig.load(1, next: null, position: const Duration(seconds: 90));
+      rig.seconds(3);
+      expect(rig.cmds.take(4), [
+        'setUri:${rig.u(1)}',
+        'setNext:',
+        'play',
+        'seek:90',
+      ]);
+      expect(rig.r.nextUri, isEmpty);
+    });
+
+    rigTest('manual advance clears before Play', (rig) {
+      rig.r.keepNextOnSetUri = true;
+      rig.load(1, next: null);
+      rig.r.position = const Duration(seconds: 176);
+      rig.seconds(1);
+      unawaited(rig.t.setNext(rig.entry(2)));
+      rig.seconds(2);
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.cmds.skip(rig.cmds.indexOf('setNext:${rig.u(2)}')), [
+        'setNext:${rig.u(2)}',
+        'setUri:${rig.u(2)}',
+        'setNext:',
+        'play',
+      ]);
+      expect(rig.r.nextUri, isEmpty);
+    });
+
+    rigTest('recovery reload clears before Play', (rig) {
+      rig.r.keepNextOnSetUri = true;
+      rig.r.playResults.add(TransportState.transitioning);
+      rig.load(1, next: null);
+      rig.seconds(17);
+      final stop = rig.cmds.indexOf('stop');
+      expect(rig.cmds.skip(stop).take(4), [
+        'stop',
+        'setUri:${rig.u(1)}',
+        'setNext:',
+        'play',
+      ]);
+    });
+
+    rigTest('gapless off: no SetNext call at all', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      expect(rig.count('setNext'), 0);
+    }, gapless: false);
+
+    rigTest('supportsSetNext false: no SetNext call at all', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(3);
+      expect(rig.count('setNext'), 0);
+    }, supportsSetNext: false);
+
+    rigTest(
+      'a failing clear: load still plays, flags untouched, real SetNext follows',
+      (rig) {
+        rig.r.faults['setNext'] = [
+          _fault(
+            'SetNextAVTransportURI',
+            RendererErrorKind.notImplemented,
+            401,
+          ),
+        ];
+        rig.load(1);
+        rig.seconds(3);
+        expect(rig.cmds, [
+          'setUri:${rig.u(1)}',
+          'setNext:',
+          'play',
+          'setNext:${rig.u(2)}',
+        ]);
+        expect(rig.persisted, isEmpty);
+        expect(rig.t.setNextSupported, isTrue);
+        expect(clears(rig), hasLength(1));
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      },
+    );
+
+    rigTest('a timing-out clear: load still plays, real SetNext follows', (
+      rig,
+    ) {
+      rig.r.faults['setNext'] = [
+        _fault('SetNextAVTransportURI', RendererErrorKind.timeout),
+      ];
+      rig.load(1);
+      rig.seconds(3);
+      expect(rig.cmds, [
+        'setUri:${rig.u(1)}',
+        'setNext:',
+        'play',
+        'setNext:${rig.u(2)}',
+      ]);
+      expect(rig.persisted, isEmpty);
+      expect(rig.t.setNextSupported, isTrue);
     });
   });
 
@@ -468,7 +614,7 @@ void main() {
       rig.r.playingAfter = const Duration(seconds: 2);
       rig.load(1, next: null, position: const Duration(seconds: 90));
       rig.seconds(5);
-      expect(rig.cmds, ['setUri:${rig.u(1)}', 'play', 'seek:90']);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'setNext:', 'play', 'seek:90']);
       final play = rig.r.callTimes['play']!.first;
       expect(
         rig.r.callTimes['seek']!.first - play >= const Duration(seconds: 2),
@@ -480,10 +626,11 @@ void main() {
       rig.load(1, next: null, play: false);
       unawaited(rig.t.setNext(rig.entry(3)));
       rig.seconds(3);
-      expect(rig.count('setNext'), 0);
+      expect(rig.cmds.where((c) => c.startsWith('setNext')), ['setNext:']);
       unawaited(rig.t.play());
       rig.seconds(3);
       expect(rig.cmds.where((c) => c.startsWith('setNext')), [
+        'setNext:',
         'setNext:${rig.u(3)}',
       ]);
     });
@@ -496,14 +643,20 @@ void main() {
         play: false,
       );
       rig.seconds(1);
-      expect(rig.cmds, ['setUri:${rig.u(1)}', 'play', 'seek:90', 'pause']);
+      expect(rig.cmds, [
+        'setUri:${rig.u(1)}',
+        'setNext:',
+        'play',
+        'seek:90',
+        'pause',
+      ]);
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     });
 
     rigTest('position 0 and paused: SetURI only', (rig) {
       rig.load(1, next: null, play: false);
       rig.seconds(6);
-      expect(rig.cmds, ['setUri:${rig.u(1)}']);
+      expect(rig.cmds, ['setUri:${rig.u(1)}', 'setNext:']);
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     });
 
@@ -634,6 +787,7 @@ void main() {
       rig.seconds(3);
       expect(rig.cmds, [
         'setUri:${rig.u(1)}',
+        'setNext:',
         'play',
         'seek:30',
         'seek:30',
@@ -873,12 +1027,12 @@ void main() {
       rig.seconds(4);
       unawaited(rig.t.setNext(rig.entry(3)));
       rig.seconds(2);
-      expect(rig.count('setNext'), 2);
+      expect(rig.count('setNext'), 3); // clear, next 2, replaced by next 3
       rig.gena.controller.add(
         GenaEvent(GenaEventKind.change, AvTransportChange(nextUri: rig.u(2))),
       );
       rig.seconds(2);
-      expect(rig.count('setNext'), 3);
+      expect(rig.count('setNext'), 4);
       expect(rig.cmds.last, 'setNext:${rig.u(3)}');
     }, withGena: true);
 
@@ -1027,7 +1181,7 @@ void main() {
       rig.pump();
       rig.r.gates.remove('transportInfo')!.complete();
       rig.pump();
-      expect(rig.count('setNext'), 0);
+      expect(rig.cmds.where((c) => c.startsWith('setNext:http')), isEmpty);
       expect(rig.persisted, isEmpty);
     });
 
@@ -1090,7 +1244,7 @@ void main() {
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
       unawaited(rig.t.setNext(rig.entry(3)));
       rig.seconds(4);
-      expect(rig.count('setNext'), 2);
+      expect(rig.count('setNext'), 4); // two clears, two real
       expect(rig.persisted, isEmpty);
     });
 
@@ -1632,6 +1786,7 @@ void main() {
       expect(rig.count('setUri'), 2);
       expect(rig.cmds.skipWhile((c) => c != 'setUri:${rig.u(2)}'), [
         'setUri:${rig.u(2)}',
+        'setNext:',
         'play',
       ]);
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
@@ -1641,7 +1796,8 @@ void main() {
     rigTest('load(play: true) pushes SetNext once PLAYING was seen', (rig) {
       rig.load(1, position: const Duration(seconds: 30));
       rig.pump(const Duration(milliseconds: 900));
-      expect(rig.count('setNext'), 1);
+      expect(rig.count('setNext'), 2); // the load's clear + the real one
+      expect(rig.cmds.last, 'setNext:${rig.u(2)}');
     });
 
     rigTest('a stall in the last 5 s advances instead of replaying', (rig) {
