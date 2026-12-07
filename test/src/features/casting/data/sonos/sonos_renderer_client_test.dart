@@ -1042,6 +1042,34 @@ void main() {
       });
     }
 
+    test('a stop refused on a coordinator not proven ours is not a stop we '
+        'asked for', () async {
+      rig.household = [
+        _grp(_e, [_e, _c]),
+      ];
+      rig.e
+        ..queue.add('x-sonos-spotify:z')
+        ..track = 1
+        ..state = 'STOPPED'
+        ..avUri = 'x-rincon-queue:$_e#0';
+      rig.c
+        ..pointTo(_e)
+        ..faults['Seek'] = [701];
+      final client = clientOn(_c);
+      await expectLater(
+        client.seek(const Duration(seconds: 5)),
+        _kind(RendererErrorKind.transient),
+      );
+      await expectLater(client.stop(), _kind(RendererErrorKind.io));
+      final reads = rig.topologyReads;
+      await client.transportInfo();
+      expect(
+        rig.topologyReads,
+        greaterThan(reads),
+        reason: 'not a stop of ours',
+      );
+    });
+
     test('writes resume once a poll proves the new coordinator ours', () async {
       rig.household = [
         _grp(_d, [_d, _c]),
@@ -1057,6 +1085,35 @@ void main() {
       await client.positionInfo(); // the poll proves it ours
       await client.play();
       expect(rig.d.calls('Play'), hasLength(1));
+    });
+
+    test('a setNext read answered by the old coordinator never proves a '
+        'move to a foreign one ours', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      rig.household = [
+        _grp(_e, [_e, _c]),
+      ];
+      rig.e
+        ..queue.add('x-sonos-spotify:z')
+        ..track = 1
+        ..state = 'PLAYING'
+        ..avUri = 'x-rincon-queue:$_e#0';
+      rig.c
+        ..faults['Play'] = [701]
+        // A delay, not a hold: the reply reflects the state before the move.
+        ..delays['GetPositionInfo'] = const Duration(milliseconds: 400);
+      final edit = expectLater(
+        client.setNext('http://lan/b', 'didl'),
+        _kind(RendererErrorKind.io),
+      );
+      await expectLater(client.play(), _kind(RendererErrorKind.transient));
+      expect(client.coordinator, _e, reason: 'followed, not proven ours');
+      await edit;
+      await expectLater(client.play(), _kind(RendererErrorKind.io));
+      expect(rig.e.calls('Play'), isEmpty);
+      await settle(rig.all);
     });
 
     test('a timeout is never retried on another coordinator', () async {

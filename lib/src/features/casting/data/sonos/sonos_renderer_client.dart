@@ -390,6 +390,7 @@ class SonosRendererClient implements RendererClient {
   /// topology (our queue may play on another coordinator now). The reducer
   /// then sees the report of the speaker that really plays.
   Future<_View> _view() async {
+    var gen = _gen; // the coordinator `at` was read from
     var at = await _on(_where, safe: true);
     final target = await _pointerOf(_coord, at);
     if (target != null && target != coordinator) {
@@ -405,11 +406,13 @@ class SonosRendererClient implements RendererClient {
         (at.uri.isEmpty || !_isOurs(at.uri)) &&
         _probeDue('uri', at.uri) &&
         await _refresh()) {
+      gen = _gen;
       at = await _where(_coord);
     }
     if (_isOurs(at.uri)) {
       _probes.remove('uri');
-      _unverified = false;
+      // Proven only if no move committed while `at` was being read.
+      if (_gen == gen) _unverified = false;
     }
     return (c: _coord, at: at, gen: _gen);
   }
@@ -555,7 +558,9 @@ class SonosRendererClient implements RendererClient {
       );
     }
     if (_unverified) {
-      if (!_isOurs(at.uri)) {
+      // `at` is the old coordinator's answer: a move that committed while the
+      // read was out is not proven by it.
+      if (_gen != gen || !_isOurs(at.uri)) {
         throw const RendererException(
           RendererErrorKind.io,
           'SetNext',
@@ -729,7 +734,8 @@ class SonosRendererClient implements RendererClient {
 
   @override
   Future<void> stop() {
-    _wantStopped = true;
+    // Only a stop that will be sent: `_on` refuses on an unverified one.
+    if (!_unverified) _wantStopped = true;
     return _on((c) => c.stop());
   }
 
