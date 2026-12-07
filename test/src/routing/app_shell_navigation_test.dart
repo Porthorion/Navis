@@ -3665,6 +3665,12 @@ void main() {
       final container = _createContainerWithDatabase(
         overrides: _authenticatedShellOverrides(playback: playback),
       );
+      // These tests describe the Docked strip; the Floating card has its own
+      // group below (S2c phase 2).
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateMiniPlayerStyle('docked');
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
@@ -3876,6 +3882,230 @@ void main() {
         pageRect.bottom,
         lessThanOrEqualTo(tester.getRect(find.byKey(strip)).top),
       );
+    });
+  });
+
+  group('rail dock card (S2c phase 2)', () {
+    const fade = ValueKey<String>('railBottomMiniPlayerFade');
+    const veil = ValueKey<String>('dockScrollUnderVeil');
+    final card = find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics'));
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      String style = 'floating',
+      PlaybackSnapshot playback = _activePlayback,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainerWithDatabase(
+        overrides: _authenticatedShellOverrides(playback: playback),
+      );
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateMiniPlayerStyle(style);
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    for (final size in const <Size>[
+      Size(1194, 834),
+      Size(1376, 1032),
+      Size(1024, 768),
+      Size(1032, 1376),
+    ]) {
+      final tag = '${size.width.toInt()}x${size.height.toInt()}';
+      testWidgets('$tag: card centred in its pane, at most 760, 16 above '
+          'the bottom; page reads the slot; veil is the slot tall', (
+        tester,
+      ) async {
+        await pump(tester, size);
+        expect(tester.takeException(), isNull);
+        final pane = tester.getRect(find.byKey(fade));
+        final rect = tester.getRect(card);
+        expect(rect.width, closeTo(math.min(pane.width - 48, 760.0), 0.01));
+        expect(rect.width, lessThanOrEqualTo(760));
+        expect(rect.center.dx, closeTo(pane.center.dx, 0.01));
+        expect(rect.height, 72);
+        expect(size.height - rect.bottom, 16);
+        expect(pane.left, greaterThan(0), reason: 'the rail owns the left');
+        expect(_pageInset(tester), 92);
+        expect(tester.getSize(find.byKey(veil)).height, 92);
+        expect(tester.getRect(find.byKey(veil)).bottom, size.height);
+      });
+    }
+
+    testWidgets('docked 1194x834: the flat strip, no veil, no page inset', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1194, 834), style: 'docked');
+      expect(find.byType(MiniDockCard), findsNothing);
+      expect(find.byKey(veil), findsNothing);
+      expect(_pageInset(tester), 0);
+      expect(tester.getSize(find.byKey(fade)).height, 64);
+    });
+
+    testWidgets('no playback: no card, no veil, no inset', (tester) async {
+      await pump(
+        tester,
+        const Size(1194, 834),
+        playback: const PlaybackSnapshot.idle(),
+      );
+      expect(card, findsNothing);
+      expect(find.byKey(veil), findsNothing);
+      expect(_pageInset(tester), 0);
+    });
+
+    testWidgets('Now Playing open: the card is invisible, inert and out of '
+        'semantics and focus', (tester) async {
+      final container = await pump(tester, const Size(1194, 834));
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      expect(tester.widget<AnimatedOpacity>(find.byKey(fade)).opacity, 0);
+      Finder above<T extends Widget>() =>
+          find.ancestor(of: card, matching: find.byType(T));
+      expect(
+        tester
+            .widgetList<IgnorePointer>(above<IgnorePointer>())
+            .any((w) => w.ignoring),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<ExcludeFocus>(above<ExcludeFocus>())
+            .any((w) => w.excluding),
+        isTrue,
+      );
+      expect(
+        tester
+            .widgetList<ExcludeSemantics>(above<ExcludeSemantics>())
+            .any((w) => w.excluding),
+        isTrue,
+      );
+      // The veil fades with the card (the page needs no dock under Now Playing).
+      expect(
+        tester
+            .widgetList<AnimatedOpacity>(
+              find.ancestor(
+                of: find.byKey(veil),
+                matching: find.byType(AnimatedOpacity),
+              ),
+            )
+            .first
+            .opacity,
+        0,
+      );
+    });
+
+    for (final reduce in [true, false]) {
+      testWidgets('fade follows the 200 ms rail fade (reduce motion $reduce)', (
+        tester,
+      ) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduce);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await pump(tester, const Size(1194, 834));
+        final w = tester.widget<AnimatedOpacity>(find.byKey(fade));
+        expect(
+          w.duration,
+          reduce ? Duration.zero : const Duration(milliseconds: 200),
+        );
+      });
+    }
+
+    testWidgets('tap and swipe up on the card open Now Playing', (
+      tester,
+    ) async {
+      final container = await pump(tester, const Size(1194, 834));
+      final rect = tester.getRect(card);
+      await tester.tapAt(rect.centerLeft + const Offset(120, 0));
+      await tester.pumpAndSettle();
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      await tester.dragFrom(
+        rect.centerLeft + const Offset(120, 0),
+        const Offset(0, -90),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+    });
+
+    testWidgets('the side gaps beside the card are dead: taps and drags '
+        'neither expand nor reach the page', (tester) async {
+      final container = await pump(tester, const Size(1194, 834));
+      final rect = tester.getRect(card);
+      final gap = Offset(rect.left - 12, rect.center.dy);
+      await tester.tapAt(gap);
+      await tester.pumpAndSettle();
+      await tester.dragFrom(gap, const Offset(0, -120));
+      await tester.pumpAndSettle();
+      expect(container.read(playerSheetExpandedProvider), isFalse);
+      for (final state in tester.stateList<ScrollableState>(
+        find.byType(Scrollable),
+      )) {
+        if (state.position.axis == Axis.vertical) {
+          expect(state.position.pixels, 0);
+        }
+      }
+    });
+
+    testWidgets('Floating -> Docked -> Floating keeps the pushed route and '
+        'the scroll offset', (tester) async {
+      final container = await pump(tester, const Size(1194, 834));
+      final router = container.read(appRouterProvider);
+      await tester.tap(find.byKey(const ValueKey('railNavTile-3')));
+      await tester.pumpAndSettle();
+      ScrollableState? page;
+      for (final state in tester.stateList<ScrollableState>(
+        find.byType(Scrollable),
+      )) {
+        if (state.position.axis == Axis.vertical &&
+            (page == null ||
+                state.position.maxScrollExtent >
+                    page.position.maxScrollExtent)) {
+          page = state;
+        }
+      }
+      page!.position.jumpTo(page.position.maxScrollExtent / 2);
+      await tester.pump(const Duration(milliseconds: 500));
+      final offset = page.position.pixels;
+      expect(offset, greaterThan(0));
+      final location = router.routerDelegate.currentConfiguration.uri;
+      final dao = container.read(navisDatabaseProvider).appSettingsDao;
+      for (final style in const ['docked', 'floating']) {
+        await dao.updateMiniPlayerStyle(style);
+        await tester.pumpAndSettle();
+        expect(page.mounted, isTrue, reason: 'page state survives $style');
+        expect(page.position.pixels, offset);
+        expect(router.routerDelegate.currentConfiguration.uri, location);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Floating -> Docked keeps a pushed detail route', (
+      tester,
+    ) async {
+      final container = await pump(tester, const Size(1194, 834));
+      final router = container.read(appRouterProvider);
+      router.go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      unawaited(router.push('/settings/cache'));
+      await tester.pumpAndSettle();
+      final location = router.routerDelegate.currentConfiguration.uri;
+      expect(router.canPop(), isTrue);
+      final dao = container.read(navisDatabaseProvider).appSettingsDao;
+      for (final style in const ['docked', 'floating']) {
+        await dao.updateMiniPlayerStyle(style);
+        await tester.pumpAndSettle();
+        expect(router.routerDelegate.currentConfiguration.uri, location);
+        expect(router.canPop(), isTrue, reason: style);
+      }
     });
   });
 
