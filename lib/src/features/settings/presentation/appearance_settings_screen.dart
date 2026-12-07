@@ -151,6 +151,58 @@ class _AppearanceRoot extends ConsumerWidget {
   }
 }
 
+/// Mini Player Style: Floating, Docked or Compact phone dock.
+class _MiniPlayerStyleOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final sub = switch (value) {
+      'docked' => l10n.appearanceMiniPlayerStyleDockedSub,
+      'compact' => l10n.appearanceMiniPlayerStyleCompactSub,
+      _ => l10n.appearanceMiniPlayerStyleFloatingSub,
+    };
+    ButtonSegment<String> segment(String key, String text, IconData icon) =>
+        ButtonSegment<String>(
+          value: key,
+          icon: Icon(icon),
+          label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+    return AppearanceChoiceSection(
+      title: l10n.appearanceMiniPlayerStyleLabel,
+      description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('miniPlayerStyleSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          segment(
+            'floating',
+            l10n.appearanceMiniPlayerStyleFloating,
+            Icons.web_asset_outlined,
+          ),
+          segment(
+            'docked',
+            l10n.appearanceMiniPlayerStyleDocked,
+            Icons.call_to_action_outlined,
+          ),
+          segment(
+            'compact',
+            l10n.appearanceMiniPlayerStyleCompact,
+            Icons.horizontal_rule,
+          ),
+        ],
+        selected: <String>{value},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
+  }
+}
+
 /// One Appearance page's controls, in the order of its board.
 class _AppearancePageBody extends ConsumerWidget {
   const new({required this.page, required this.isDesktop, this.focus});
@@ -401,6 +453,23 @@ class _AppearancePageBody extends ConsumerWidget {
       ),
       ...options.buildAll(const <AppearanceOptionKind>[
         AppearanceOptionKind.nowPlayingBackground,
+      ]),
+      if (showsMiniPlayerStyleRow(context))
+        SettingsSearchTarget(
+          item: SettingsSearchItem.miniPlayerStyle,
+          child: _MiniPlayerStyleOption(
+            value: ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+              ),
+            ),
+            onChanged: ref
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateMiniPlayerStyle,
+          ),
+        ),
+      ...options.buildAll(const <AppearanceOptionKind>[
         AppearanceOptionKind.density,
       ]),
       SettingsSearchTarget(

@@ -4,6 +4,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -197,7 +198,9 @@ class ArtGridPreviewStage extends ConsumerWidget {
   }
 }
 
-/// The Now Playing cover. Interim: the mini player joins it later.
+/// The Cover Shape stage: the Now Playing cover and the mini player card
+/// that follows it (a square strip with a top hairline when the style is
+/// Docked, which has no card).
 class NowPlayingArtPreviewStage extends ConsumerWidget {
   const new({super.key});
 
@@ -213,7 +216,82 @@ class NowPlayingArtPreviewStage extends ConsumerWidget {
             child: _cover(120, ArtworkShapeRole.nowPlaying),
           ),
         ),
+        _Captioned(
+          caption: l10n.appearanceMiniPlayerCaption,
+          child: _ShapeSwitcher(
+            shape: ref.watch(nowPlayingArtShapeProvider),
+            child: _MiniPlayerSample(
+              shape: ref.watch(nowPlayingArtShapeProvider),
+              docked:
+                  ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.miniPlayerStyle,
+                    ),
+                  ) ==
+                  'docked',
+            ),
+          ),
+        ),
       ],
+    );
+  }
+}
+
+/// The phone mini player drawn at 200 px: cover, two text bars, play.
+class _MiniPlayerSample extends StatelessWidget {
+  const new({required this.shape, required this.docked});
+
+  final String shape;
+  final bool docked;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget bar(double width) => Container(
+      width: width,
+      height: 6,
+      decoration: BoxDecoration(
+        color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
+        borderRadius: NavisRadius.xsAll,
+      ),
+    );
+    final row = Padding(
+      padding: const EdgeInsets.all(kMiniDockInset),
+      child: Row(
+        spacing: NavisSpace.xs,
+        children: <Widget>[
+          _cover(48, ArtworkShapeRole.nowPlaying),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: NavisSpace.xxs,
+              children: <Widget>[bar(80), bar(52)],
+            ),
+          ),
+          Container(
+            width: 32,
+            height: 32,
+            decoration: BoxDecoration(
+              color: scheme.primary,
+              shape: BoxShape.circle,
+            ),
+            child: Icon(Icons.play_arrow, size: 20, color: scheme.onPrimary),
+          ),
+        ],
+      ),
+    );
+    return SizedBox(
+      width: 200,
+      child: docked
+          ? DecoratedBox(
+              decoration: BoxDecoration(
+                color: scheme.surfaceContainerHigh,
+                border: Border(top: BorderSide(color: scheme.outlineVariant)),
+              ),
+              child: row,
+            )
+          : MiniDockCard(radius: miniDockCardRadius(shape, 48), child: row),
     );
   }
 }

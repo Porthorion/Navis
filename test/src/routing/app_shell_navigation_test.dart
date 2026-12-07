@@ -26,6 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
@@ -87,6 +88,7 @@ import 'package:navis/src/features/player/presentation/scrobble_dispatch_provide
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
@@ -3358,6 +3360,7 @@ void main() {
       WidgetTester tester, {
       bool radio = false,
       Size? size,
+      AppSettingsModel? settings,
     }) async {
       if (size != null) {
         tester.view.devicePixelRatio = 1;
@@ -3392,6 +3395,8 @@ void main() {
           ..._authenticatedShellOverrides(playback: playback),
           songByIdProvider.overrideWith((ref, id) => Stream.value(remoteSong)),
           audioHandlerProvider.overrideWithValue(handler),
+          if (settings != null)
+            appSettingsProvider.overrideWithValue(AsyncData(settings)),
         ],
       );
       await tester.pumpWidget(
@@ -3406,6 +3411,33 @@ void main() {
           (w) => w is GestureDetector && w.onHorizontalDragEnd != null,
         )
         .first;
+
+    for (final radio in [false, true]) {
+      testWidgets(
+        'the strip ${radio ? 'radio' : 'remote'} cover follows Cover Shape, '
+        'not the library art shape (S2a)',
+        (tester) async {
+          await pumpMini(
+            tester,
+            radio: radio,
+            settings: const AppSettingsModel.defaults().copyWith(
+              coverArtShape: 'square',
+              nowPlayingArtShape: 'circle',
+            ),
+          );
+          final circle = find.byWidgetPredicate(
+            (w) => w is ClipRRect && w.borderRadius == NavisRadius.pillAll,
+          );
+          // The radio strip has no swipe, so find its art by the station icon.
+          expect(
+            radio
+                ? find.ancestor(of: find.byIcon(Icons.radio), matching: circle)
+                : find.descendant(of: strip(), matching: circle),
+            findsOneWidget,
+          );
+        },
+      );
+    }
 
     testWidgets('a remote song shows no Remote tag and no skip buttons', (
       tester,
@@ -3582,6 +3614,429 @@ void main() {
       );
       expect(find.byTooltip('Stop Radio'), findsOneWidget);
       handle.dispose();
+    });
+  });
+
+  group('phone dock card (S2a)', () {
+    Future<(ProviderContainer, _TransportRecordingHandler)> pumpDock(
+      WidgetTester tester, {
+      String style = 'floating',
+      String shape = 'rounded',
+      bool radio = false,
+      Size size = const Size(390, 844),
+      double textScale = 1,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(() {
+        tester.view.reset();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      final handler = _TransportRecordingHandler();
+      final playback = radio
+          ? const PlaybackSnapshot(
+              queueSongIds: <String>[],
+              currentSongId: null,
+              currentIndex: null,
+              playing: true,
+              processingState: AudioProcessingState.ready,
+              position: Duration.zero,
+              duration: Duration.zero,
+              bufferedPosition: Duration.zero,
+              shuffleMode: AudioServiceShuffleMode.none,
+              repeatMode: AudioServiceRepeatMode.none,
+              radioStation: RadioStationMetadata(
+                stationId: 'radio-1',
+                stationName: 'Test Radio',
+                streamUrl: 'https://example.com/radio',
+              ),
+            )
+          : _activePlayback;
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(playback: playback),
+          audioHandlerProvider.overrideWithValue(handler),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: style,
+                nowPlayingArtShape: shape,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return (container, handler);
+    }
+
+    Finder strip() => find
+        .byWidgetPredicate(
+          (w) => w is GestureDetector && w.onHorizontalDragEnd != null,
+        )
+        .first;
+    Finder radioStrip() =>
+        find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics'));
+    Finder reserve() =>
+        find.byKey(const ValueKey<String>('bottomNavPlayerReserve'));
+    bool expanded(ProviderContainer c) =>
+        c.read(playerOverlayStackProvider).isNotEmpty;
+
+    // style: (card left, card width, height, gap above the bar, slot)
+    const table = <String, (double, double, double, double, double)>{
+      'floating': (12, 366, 64, 8, 76),
+      'docked': (0, 390, 64, 0, 64),
+      'compact': (12, 366, 56, 8, 68),
+    };
+    for (final MapEntry(key: style, value: t) in table.entries) {
+      testWidgets('$style: card rect, bar gap and page reserve', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: style);
+        final card = tester.getRect(radioStrip());
+        expect(card.left, t.$1);
+        expect(card.width, t.$2);
+        expect(card.height, t.$3);
+        expect(
+          tester.getTopLeft(find.byType(NavigationBar)).dy - card.bottom,
+          t.$4,
+        );
+        expect(tester.getSize(reserve()).height, t.$5);
+      });
+
+      testWidgets('$style: tap and fling up expand; vertical never skips', (
+        tester,
+      ) async {
+        final (container, handler) = await pumpDock(tester, style: style);
+        await tester.tap(strip());
+        await tester.pumpAndSettle();
+        expect(expanded(container), isTrue);
+        container.read(playerOverlayStackProvider.notifier).collapse();
+        await tester.pumpAndSettle();
+
+        await tester.flingFrom(
+          tester.getCenter(radioStrip()),
+          const Offset(0, -120),
+          1500,
+        );
+        await tester.pumpAndSettle();
+        expect(expanded(container), isTrue);
+        expect(handler.calls, isEmpty);
+      });
+
+      testWidgets('$style: fling left skips next, right previous', (
+        tester,
+      ) async {
+        final (_, handler) = await pumpDock(tester, style: style);
+        await tester.fling(strip(), const Offset(-200, 0), 1500);
+        await tester.pump();
+        await tester.fling(strip(), const Offset(200, 0), 1500);
+        await tester.pump();
+        expect(handler.calls, <String>['next', 'previous']);
+      });
+    }
+
+    for (final style in ['floating', 'compact']) {
+      testWidgets('$style: a fling from the side gap expands, a tap there '
+          'does nothing', (tester) async {
+        final (container, _) = await pumpDock(tester, style: style);
+        final card = tester.getRect(radioStrip());
+        final gap = Offset(card.left - 6, card.center.dy);
+        await tester.tapAt(gap);
+        await tester.pumpAndSettle();
+        expect(expanded(container), isFalse);
+        await tester.flingFrom(gap, const Offset(0, -120), 1500);
+        await tester.pumpAndSettle();
+        expect(expanded(container), isTrue);
+      });
+    }
+
+    for (final (shape, radius) in [
+      ('square', 8.0),
+      ('rounded', 16.0),
+      ('circle', 32.0),
+    ]) {
+      testWidgets('floating card radius follows Cover Shape $shape', (
+        tester,
+      ) async {
+        await pumpDock(tester, shape: shape);
+        final card = tester.widget<MiniDockCard>(find.byType(MiniDockCard));
+        expect(card.radius, radius);
+      });
+    }
+
+    testWidgets('compact circle card radius is half its height', (
+      tester,
+    ) async {
+      await pumpDock(tester, style: 'compact', shape: 'circle');
+      expect(tester.widget<MiniDockCard>(find.byType(MiniDockCard)).radius, 28);
+    });
+
+    testWidgets('docked has no card', (tester) async {
+      await pumpDock(tester, style: 'docked');
+      expect(find.byType(MiniDockCard), findsNothing);
+    });
+
+    for (final style in ['floating', 'docked', 'compact']) {
+      testWidgets('$style radio: Stop, no heart, no swipe', (tester) async {
+        final (_, handler) = await pumpDock(tester, style: style, radio: true);
+        expect(find.byTooltip('Stop Radio'), findsOneWidget);
+        expect(find.byIcon(Icons.favorite_border), findsNothing);
+        expect(
+          find.descendant(of: radioStrip(), matching: find.byType(IconButton)),
+          findsNWidgets(2),
+        );
+        await tester.fling(radioStrip(), const Offset(-200, 0), 1500);
+        await tester.pump();
+        expect(handler.calls, isEmpty);
+      });
+    }
+
+    testWidgets('compact: one title line, no heart and no artist', (
+      tester,
+    ) async {
+      await pumpDock(tester, style: 'compact');
+      expect(find.byIcon(Icons.favorite_border), findsNothing);
+      expect(find.byIcon(Icons.favorite), findsNothing);
+      expect(
+        find.descendant(of: radioStrip(), matching: find.byType(MarqueeText)),
+        findsOneWidget,
+      );
+    });
+
+    for (final style in ['floating', 'compact']) {
+      testWidgets('$style at 360x780: no overflow, title keeps 120 px', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: style, size: const Size(360, 780));
+        expect(tester.takeException(), isNull);
+        final title = find.descendant(
+          of: radioStrip(),
+          matching: find.byType(MarqueeText),
+        );
+        expect(tester.getSize(title.first).width, greaterThanOrEqualTo(120));
+      });
+    }
+
+    for (final width in [390.0, 360.0]) {
+      for (final radio in [false, true]) {
+        testWidgets(
+          'compact ${radio ? 'radio ' : ''}controls keep 48 px hit targets at '
+          '${width}px',
+          (tester) async {
+            await pumpDock(
+              tester,
+              style: 'compact',
+              size: Size(width, 780),
+              radio: radio,
+            );
+            expect(tester.takeException(), isNull);
+            final buttons = find.descendant(
+              of: radioStrip(),
+              matching: find.byType(IconButton),
+            );
+            // The phone strip skips by swipe: Play, plus Stop on radio.
+            expect(buttons, findsNWidgets(radio ? 2 : 1));
+            for (final b in buttons.evaluate()) {
+              final size = tester.getSize(find.byWidget(b.widget));
+              expect(size.width, greaterThanOrEqualTo(48), reason: '$size');
+              expect(size.height, greaterThanOrEqualTo(48), reason: '$size');
+            }
+            // The 56 px card is unchanged.
+            expect(tester.getRect(radioStrip()).height, 56);
+          },
+        );
+      }
+    }
+
+    for (final scale in [1.3, 1.6]) {
+      testWidgets('floating at text $scale: no overflow, card grows', (
+        tester,
+      ) async {
+        await pumpDock(tester, textScale: scale);
+        expect(tester.takeException(), isNull);
+        expect(tester.getRect(radioStrip()).height, greaterThanOrEqualTo(64));
+      });
+    }
+
+    for (final style in ['docked', 'compact']) {
+      testWidgets('phone $style dock golden', (tester) async {
+        await pumpDock(tester, style: style);
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/phone_dock_${style}_390x844.png'),
+        );
+      });
+    }
+
+    testWidgets('floating drag up never remounts Now Playing', (tester) async {
+      final (container, _) = await pumpDock(tester);
+      final before = tester.element(
+        find.byType(NowPlayingScreen, skipOffstage: false),
+      );
+      await tester.flingFrom(
+        tester.getCenter(radioStrip()),
+        const Offset(0, -120),
+        1500,
+      );
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      expect(
+        tester.element(find.byType(NowPlayingScreen, skipOffstage: false)),
+        same(before),
+      );
+    });
+
+    testWidgets('floating with reduced motion: the card and slot are still, '
+        'open and close land without travel', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final (container, _) = await pumpDock(tester);
+      expect(tester.getRect(radioStrip()).left, 12);
+      expect(tester.getSize(reserve()).height, 76);
+      expect(
+        tester.widget<AnimatedContainer>(reserve()).duration,
+        Duration.zero,
+      );
+
+      await tester.tap(strip());
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      expect(_navBarOpacity(tester), 0);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+      _expectNavBarShown(tester);
+      expect(tester.getRect(radioStrip()).left, 12);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final style in ['floating', 'docked', 'compact']) {
+      testWidgets('$style: card and nav bar are fully faded once the drag '
+          'passes the edge fade, half way before', (tester) async {
+        await pumpDock(tester, style: style);
+        Finder opacityOf(Finder f) =>
+            find.ancestor(of: f, matching: find.byType(Opacity)).first;
+        // The card (docked: the strip) rides inside the sheet's mini Opacity.
+        final strip = style == 'docked'
+            ? find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics'))
+            : find.byType(MiniDockCard);
+        double cardOpacity() =>
+            tester.widget<Opacity>(opacityOf(strip)).opacity;
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(radioStrip()),
+        );
+        await gesture.moveBy(const Offset(0, -24));
+        await tester.pump();
+        expect(cardOpacity(), allOf(greaterThan(0), lessThan(1)));
+        expect(_navBarOpacity(tester), allOf(greaterThan(0), lessThan(1)));
+
+        // ~200 px of a ~700 px travel: past the 15% edge fade.
+        await gesture.moveBy(const Offset(0, -180));
+        await tester.pump();
+        expect(cardOpacity(), 0);
+        expect(_navBarOpacity(tester), 0);
+        await gesture.up();
+        await tester.pumpAndSettle();
+      });
+    }
+
+    // The shell-level swipe-down, queue-guard and back-press tests above run
+    // at the Floating default; these pin the same behaviour on Docked.
+    testWidgets('docked: F2 a swipe-down release continues the queue sheet '
+        'without a stall', (tester) async {
+      final (container, _) = await pumpDock(
+        tester,
+        style: 'docked',
+        size: const Size(400, 860),
+      );
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+
+      final translation = find.byKey(
+        const ValueKey<String>('queueOverlayTranslation'),
+      );
+      double travel() =>
+          tester.widget<FractionalTranslation>(translation).translation.dy;
+      final start = tester.getCenter(
+        find.descendant(
+          of: find.byType(QueueSheet),
+          matching: find.text('Queue'),
+        ),
+      );
+      final gesture = await tester.startGesture(start);
+      var y = start.dy;
+      final dragTravel = <double>[];
+      for (var i = 1; i <= 10; i++) {
+        y += 24;
+        await gesture.moveTo(
+          Offset(start.dx, y),
+          timeStamp: Duration(milliseconds: 16 * i),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        dragTravel.add(travel());
+      }
+      await gesture.up(timeStamp: const Duration(milliseconds: 176));
+      final afterTravel = <double>[];
+      for (var ms = 16; ms <= 320; ms += 16) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (translation.evaluate().isEmpty) {
+          break;
+        }
+        afterTravel.add(travel());
+      }
+      final dragSpeed = dragTravel.last - dragTravel[dragTravel.length - 2];
+      final releaseSpeed = (afterTravel[3] - afterTravel[0]) / 3;
+      expect(releaseSpeed, greaterThan(dragSpeed * 0.5));
+    });
+
+    for (final (fromBottom, opens) in [(60.0, false), (300.0, true)]) {
+      testWidgets('docked: a swipe up from ${fromBottom.toInt()} px above the '
+          'bottom ${opens ? 'opens' : 'does not open'} the queue', (
+        tester,
+      ) async {
+        final (container, _) = await pumpDock(tester, style: 'docked');
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+        await tester.flingFrom(
+          Offset(195, 844 - fromBottom),
+          const Offset(0, -150),
+          2000,
+        );
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), opens);
+        expect(expanded(container), isTrue);
+      });
+    }
+
+    testWidgets('docked: back dismisses the queue, then Now Playing, and '
+        'brings the nav bar back', (tester) async {
+      final (container, _) = await pumpDock(tester, style: 'docked');
+      await tester.tap(strip());
+      await _settleAtFrameRate(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(expanded(container), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await _settleAtFrameRate(tester);
+      expect(expanded(container), isFalse);
+      _expectNavBarShown(tester);
     });
   });
 
@@ -4794,8 +5249,9 @@ void main() {
       List<String> layouts,
       void Function() expectChromeUntouched,
     )
-    body,
-  ) async {
+    body, {
+    AppSettingsModel? settings,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(() {
@@ -4804,7 +5260,11 @@ void main() {
     });
 
     final container = _createContainerWithDatabase(
-      overrides: _authenticatedShellOverrides(),
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(),
+        if (settings != null)
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+      ],
     );
 
     await tester.pumpWidget(
@@ -4918,6 +5378,37 @@ void main() {
       await drag(const Offset(195, 300), 500, opens: false);
     }),
   );
+
+  testWidgets('a Floating drag never re-lays out the page or the nav bar', (
+    tester,
+  ) {
+    return withLayoutProbe(
+      tester,
+      (container, layouts, expectChromeUntouched) async {
+        final card = tester.getCenter(
+          find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics')),
+        );
+        layouts.clear();
+        final gesture = await tester.startGesture(card);
+        for (var i = 0; i < 20; i++) {
+          await gesture.moveBy(const Offset(0, -25));
+          await tester.pump(const Duration(milliseconds: 16));
+          expectChromeUntouched();
+        }
+        expect(layouts, isNotEmpty);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(
+          container.read(playerOverlayStackProvider),
+          contains(PlayerOverlayRoute.nowPlaying),
+        );
+        expectChromeUntouched();
+      },
+      settings: const AppSettingsModel.defaults().copyWith(
+        miniPlayerStyle: 'floating',
+      ),
+    );
+  });
 
   testWidgets('expanded phone player covers the whole screen and the nav bar '
       'is hidden, unreachable and keeps its size', (tester) async {
@@ -8133,6 +8624,106 @@ void main() {
         },
       );
     }
+
+    for (final style in <String>['floating', 'docked', 'compact']) {
+      testWidgets('phone $style dock shows a tappable cast button', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+            appSettingsProvider.overrideWithValue(
+              AsyncData(
+                const AppSettingsModel.defaults().copyWith(
+                  miniPlayerStyle: style,
+                ),
+              ),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        fake.forceSession(casting());
+        await tester.pumpAndSettle();
+        final cast = find.byTooltip('Casting to Living Room TV');
+        expect(cast, findsOneWidget);
+        final strip = find.byKey(
+          const ValueKey<String>('miniPlayerSwipeSemantics'),
+        );
+        expect(tester.getRect(strip).contains(tester.getCenter(cast)), isTrue);
+        await tester.tap(cast); // fails when another widget covers it
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('compact radio with an active cast at 360 px: no overflow, '
+        'title keeps 100 px', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.reset);
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            playback: const PlaybackSnapshot(
+              queueSongIds: <String>[],
+              currentSongId: null,
+              currentIndex: null,
+              playing: true,
+              processingState: AudioProcessingState.ready,
+              position: Duration.zero,
+              duration: Duration.zero,
+              bufferedPosition: Duration.zero,
+              shuffleMode: AudioServiceShuffleMode.none,
+              repeatMode: AudioServiceRepeatMode.none,
+              radioStation: RadioStationMetadata(
+                stationId: 'radio-1',
+                stationName: 'Test Radio',
+                streamUrl: 'https://example.com/radio',
+              ),
+            ),
+          ),
+          castingEnabledProvider.overrideWithValue(true),
+          castControllerProvider.overrideWithValue(fake),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: 'compact',
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      fake.forceSession(casting());
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      expect(find.byTooltip('Stop Radio'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final title = find.descendant(
+        of: find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics')),
+        matching: find.byType(MarqueeText),
+      );
+      final width = tester.getSize(title.first).width;
+      // Measured 116 px: just under the 120 px floor of the plain compact
+      // card (cast + stop take the room). Reported, not redesigned.
+      expect(width, greaterThanOrEqualTo(100));
+    });
 
     testWidgets(
       'desktop bar volume drives the receiver, not the local player',

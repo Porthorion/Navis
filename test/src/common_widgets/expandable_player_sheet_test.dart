@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/routing/desktop_layout.dart' show kMiniPlayerHeight;
 
 import '../../helpers/haptics_spy.dart';
 import '../../helpers/test_theme.dart';
@@ -18,8 +19,12 @@ class _SheetHarness extends StatefulWidget {
     this.onSwipeUp,
     this.removeBottomPadding = false,
     this.pageTaps,
+    this.collapsedInsets = EdgeInsets.zero,
+    this.collapsedRadius = 0,
   });
 
+  final EdgeInsets collapsedInsets;
+  final double collapsedRadius;
   final VoidCallback? onDragStart;
   final VoidCallback? onSwipeUp;
 
@@ -70,6 +75,8 @@ class _SheetHarnessState extends State<_SheetHarness> {
                       ExpandablePlayerSheet(
                         isExpanded: _expanded,
                         bottomInset: widget.bottomInset,
+                        collapsedInsets: widget.collapsedInsets,
+                        collapsedRadius: widget.collapsedRadius,
                         onDragStart: widget.onDragStart,
                         onSwipeUp: widget.onSwipeUp,
                         // Like the shell, mirror the reported state back in.
@@ -86,7 +93,7 @@ class _SheetHarnessState extends State<_SheetHarness> {
                         },
                         miniPlayer: const SizedBox(
                           key: Key('mini-player'),
-                          height: ExpandablePlayerSheet.miniPlayerHeight,
+                          height: kMiniPlayerHeight,
                           child: Text('Mini Player'),
                         ),
                         fullPlayer: const SizedBox(
@@ -765,6 +772,100 @@ void main() {
       });
     });
   });
+  group('panel clip continuity', () {
+    // The panel's own clip: the ClipRRect directly above the full player.
+    ClipRRect panelClip(WidgetTester tester) => tester.widget<ClipRRect>(
+      find
+          .ancestor(
+            of: find.byKey(const Key('full-player'), skipOffstage: false),
+            matching: find.byType(ClipRRect, skipOffstage: false),
+          )
+          .first,
+    );
+
+    Future<void> dragTo(WidgetTester tester, _Rig rig, double progress) async {
+      final miniTop = tester
+          .getTopLeft(find.byKey(const Key('mini-player')))
+          .dy;
+      final gesture = await tester.startGesture(
+        tester.getCenter(find.byKey(const Key('mini-player'))),
+      );
+      await gesture.moveBy(Offset(0, -progress * miniTop));
+      await tester.pump();
+      expect(rig.progress.value, closeTo(progress, 0.05)); // touch slop
+      addTearDown(gesture.up);
+    }
+
+    Future<_Rig> pumpRig(
+      WidgetTester tester, {
+      EdgeInsets insets = EdgeInsets.zero,
+      double radius = 0,
+    }) async {
+      final rig = _Rig();
+      await tester.pumpWidget(
+        _SheetHarness(
+          expandCalls: rig.expandCalls,
+          collapseCalls: rig.collapseCalls,
+          progress: rig.progress,
+          bottomInset: 80,
+          collapsedInsets: insets,
+          collapsedRadius: radius,
+        ),
+      );
+      await tester.pumpAndSettle();
+      return rig;
+    }
+
+    testWidgets('zero insets and radius never clip the panel', (tester) async {
+      final rig = await pumpRig(tester);
+      expect(panelClip(tester).clipBehavior, Clip.none);
+      await dragTo(tester, rig, 0.05);
+      expect(panelClip(tester).clipBehavior, Clip.none);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('expand'));
+      await tester.pumpAndSettle();
+      expect(panelClip(tester).clipBehavior, Clip.none);
+    });
+
+    testWidgets('insets clip the panel only over the first 15% of travel', (
+      tester,
+    ) async {
+      final rig = await pumpRig(
+        tester,
+        insets: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+        radius: 16,
+      );
+      expect(panelClip(tester).clipBehavior, Clip.antiAlias);
+      await dragTo(tester, rig, 0.05);
+      final early = panelClip(tester);
+      expect(early.clipBehavior, Clip.antiAlias);
+      expect(early.clipper, isNotNull);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('expand'));
+      await tester.pumpAndSettle();
+      expect(panelClip(tester).clipBehavior, Clip.none);
+    });
+
+    testWidgets('the panel stays mounted across the clip change', (
+      tester,
+    ) async {
+      final rig = await pumpRig(
+        tester,
+        insets: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+        radius: 16,
+      );
+      final before = tester.element(
+        find.byKey(const Key('full-player'), skipOffstage: false),
+      );
+      await dragTo(tester, rig, 0.2);
+      expect(
+        tester.element(find.byKey(const Key('full-player'))),
+        same(before),
+      );
+      expect(panelClip(tester).clipBehavior, Clip.none);
+    });
+  });
+
   testWidgets('mounting already expanded reports progress outside of build', (
     tester,
   ) async {
@@ -795,9 +896,7 @@ void main() {
                         onExpand: () {},
                         onCollapse: () {},
                         onProgressChanged: (value) => progress.value = value,
-                        miniPlayer: const SizedBox(
-                          height: ExpandablePlayerSheet.miniPlayerHeight,
-                        ),
+                        miniPlayer: const SizedBox(height: kMiniPlayerHeight),
                         fullPlayer: const SizedBox(),
                       )
                     : const SizedBox.shrink(),

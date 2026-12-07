@@ -34,6 +34,7 @@ Widget _miniPlayerArtwork({
   required double size,
   required ColorScheme colorScheme,
   double? placeholderSize,
+  ArtworkShapeRole shape = ArtworkShapeRole.cover,
 }) {
   // The compact-wide strip draws a 64 px cover but keeps 48 px radio/remote
   // art, so the placeholder extent is separate.
@@ -43,6 +44,7 @@ Widget _miniPlayerArtwork({
       artUrl: radioArtUrl,
       colorScheme: colorScheme,
       size: fallbackSize,
+      shape: shape,
     );
   }
   if (coverArtId == null || coverArtId.trim().isEmpty) {
@@ -50,6 +52,7 @@ Widget _miniPlayerArtwork({
       artUrl: coverArtUrl,
       colorScheme: colorScheme,
       size: fallbackSize,
+      shape: shape,
     );
   }
   return CoverArtImage(
@@ -57,7 +60,7 @@ Widget _miniPlayerArtwork({
     size: kCoverArtStandardSize,
     width: size,
     height: size,
-    shape: ArtworkShapeRole.cover,
+    shape: shape,
     loadPriority: CoverArtLoadPriority.critical,
     isExternalSource: isExternalSource,
     remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
@@ -71,10 +74,23 @@ Widget _miniPlayerTrackText(
   required String? title,
   required String? artist,
   required bool large,
+  bool titleOnly = false,
 }) {
   final l10n = AppLocalizations.of(context)!;
   final textTheme = Theme.of(context).textTheme;
   final cs = Theme.of(context).colorScheme;
+  final titleLine = MarqueeText(
+    (title == null || title.trim().isEmpty)
+        ? l10n.miniPlayerUnknownTrack
+        : title,
+    passes: 2,
+    style: (large ? textTheme.bodyLarge : textTheme.bodyMedium)!.copyWith(
+      fontWeight: FontWeight.w600,
+    ),
+  );
+  if (titleOnly) {
+    return titleLine;
+  }
   return Column(
     mainAxisAlignment: large
         ? MainAxisAlignment.center
@@ -82,15 +98,7 @@ Widget _miniPlayerTrackText(
     crossAxisAlignment: CrossAxisAlignment.start,
     mainAxisSize: large ? MainAxisSize.max : MainAxisSize.min,
     children: <Widget>[
-      MarqueeText(
-        (title == null || title.trim().isEmpty)
-            ? l10n.miniPlayerUnknownTrack
-            : title,
-        passes: 2,
-        style: (large ? textTheme.bodyLarge : textTheme.bodyMedium)!.copyWith(
-          fontWeight: FontWeight.w600,
-        ),
-      ),
+      titleLine,
       SizedBox(height: large ? 3 : 2),
       MarqueeText(
         (artist == null || artist.trim().isEmpty)
@@ -175,6 +183,8 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
     this.isExternalSource = false,
     this.isRadio = false,
     this.radioArtUrl,
+    this.dockStyle = MiniDockStyle.docked,
+    this.gestureFloor = 0,
   });
 
   final PlaybackSnapshot playback;
@@ -200,6 +210,12 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
   final bool isExternalSource;
   final bool isRadio;
   final String? radioArtUrl;
+
+  /// Phone bottom-sheet strip only; every other strip stays [MiniDockStyle.docked].
+  final MiniDockStyle dockStyle;
+
+  /// Extra bottom clearance of a floating card (see [miniDockGeometry]).
+  final double gestureFloor;
 
   @override
   ConsumerState<_MiniPlayerStrip> createState() => _MiniPlayerStripState();
@@ -298,13 +314,15 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final playFill = colorStyle.playButtonFill(cs);
     final onPlayFill = colorStyle.onPlayButtonFill(cs);
     final miniPlayerColor = oled ? cs.surface : cs.surfaceContainerHigh;
-    final viewportWidth = MediaQuery.sizeOf(context).width;
-    final compactControls = viewportWidth < 380;
     final isPlaying = playback.playing;
     // Without Previous before it, Play sits right against the text.
     final playFollowsText = !widget.showSkipButtons || isRadio;
 
-    return Semantics(
+    final card =
+        !compactWideLandscapeMode &&
+        !flattenWideStyle &&
+        widget.dockStyle != MiniDockStyle.docked;
+    final strip = Semantics(
       key: const ValueKey<String>('miniPlayerSwipeSemantics'),
       // Previous/Next stay reachable for screen readers, buttons or not.
       customSemanticsActions: isRadio
@@ -338,345 +356,407 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         onVerticalDragCancel: enableVerticalExpandGesture
             ? _resetVerticalDragState
             : null,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            border: (flattenWideStyle && !compactWideLandscapeMode && !oled)
-                ? null
-                : Border(
-                    top: BorderSide(
-                      color: cs.outlineVariant.withValues(alpha: 0.5),
-                      width: 1,
-                    ),
-                  ),
-          ),
-          child: Material(
-            color: compactWideLandscapeMode
-                ? miniPlayerColor
-                : (flattenWideStyle ? Colors.transparent : miniPlayerColor),
-            child: InkWell(
-              onTap: onTap,
-              child: compactWideLandscapeMode
-                  ? Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        16,
-                        widget.shortHeight ? 4 : 10,
-                        10,
-                        (widget.shortHeight ? 4 : 10) + widget.bottomInset,
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          _miniPlayerArtwork(
-                            isRadio: isRadio,
-                            radioArtUrl: radioArtUrl,
-                            coverArtId: coverArtId,
-                            coverArtUrl: coverArtUrl,
-                            isExternalSource: widget.isExternalSource,
-                            size: widget.shortHeight ? 48 : 64,
-                            placeholderSize: widget.shortHeight ? 36 : 48,
-                            colorScheme: cs,
+        child: card
+            ? _dockCard(context)
+            : DecoratedBox(
+                decoration: BoxDecoration(
+                  border:
+                      (flattenWideStyle && !compactWideLandscapeMode && !oled)
+                      ? null
+                      : Border(
+                          top: BorderSide(
+                            color: cs.outlineVariant.withValues(alpha: 0.5),
+                            width: 1,
                           ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            // ponytail: the strip holds two lines up to about
-                            // 1.5x text; above that they overflow.
-                            child: MediaQuery.withClampedTextScaling(
-                              maxScaleFactor: 1.5,
-                              child: _miniPlayerTrackText(
-                                context,
-                                title: songTitle,
-                                artist: songArtist,
-                                large: !widget.shortHeight,
-                              ),
+                        ),
+                ),
+                child: Material(
+                  color: compactWideLandscapeMode
+                      ? miniPlayerColor
+                      : (flattenWideStyle
+                            ? Colors.transparent
+                            : miniPlayerColor),
+                  child: InkWell(
+                    onTap: onTap,
+                    child: compactWideLandscapeMode
+                        ? Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              16,
+                              widget.shortHeight ? 4 : 10,
+                              10,
+                              (widget.shortHeight ? 4 : 10) +
+                                  widget.bottomInset,
                             ),
-                          ),
-                          if (playFollowsText) const SizedBox(width: 12),
-                          if (widget.showSkipButtons && !isRadio)
-                            IconButton(
-                              tooltip: l10n.nowPlayingPrevious,
-                              onPressed: () => _miniSkipPrevious(ref),
-                              icon: const Icon(
-                                Icons.skip_previous_rounded,
-                                size: 28,
-                              ),
-                            ),
-                          IconButton(
-                            tooltip: isPlaying
-                                ? l10n.miniPlayerPause
-                                : l10n.miniPlayerPlay,
-                            style: IconButton.styleFrom(
-                              backgroundColor: playFill,
-                              foregroundColor: onPlayFill,
-                              side: colorStyle.controlEdgeSide,
-                              shape: const CircleBorder(),
-                              minimumSize: const Size(52, 52),
-                              padding: const EdgeInsets.all(8),
-                            ),
-                            onPressed: () =>
-                                togglePlayPause(ref, isPlaying: isPlaying),
-                            icon: _remoteLoadingPlayPauseIcon(
-                              isExternalSource: widget.isExternalSource,
-                              playback: playback,
-                              isPlaying: isPlaying,
-                              loadingColor: onPlayFill,
-                              size: 28,
-                            ),
-                          ),
-                          if (widget.showSkipButtons && !isRadio)
-                            IconButton(
-                              tooltip: l10n.miniPlayerSkipNext,
-                              onPressed: () => _miniSkipNext(ref),
-                              icon: const Icon(
-                                Icons.skip_next_rounded,
-                                size: 28,
-                              ),
-                            ),
-                          if (isRadio)
-                            IconButton(
-                              tooltip: l10n.radioStopStation,
-                              onPressed: () => _miniStopRadio(ref),
-                              icon: const Icon(Icons.stop_rounded, size: 28),
-                            ),
-                          CastButton(
-                            onlyWhileActive: true,
-                            builder:
-                                (
-                                  context, {
-                                  required tooltip,
-                                  required icon,
-                                  required onPressed,
-                                }) => IconButton(
-                                  tooltip: tooltip,
-                                  onPressed: onPressed,
-                                  icon: icon,
-                                ),
-                          ),
-                          if (!isRadio)
-                            _remoteLikeSemantics(
-                              playback.currentSongId,
-                              widget.isExternalSource,
-                              IconButton(
-                                tooltip:
-                                    _isRemoteSong(
-                                      playback.currentSongId,
-                                      widget.isExternalSource,
-                                    )
-                                    ? l10n.actionLikeUnavailableRemote
-                                    : playback.isCurrentSongLiked
-                                    ? l10n.actionLiked
-                                    : l10n.actionLike,
-                                onPressed: () => _miniToggleLike(
-                                  context,
-                                  ref,
-                                  playback.currentSongId,
-                                  widget.isExternalSource,
-                                ),
-                                icon: Icon(
-                                  playback.isCurrentSongLiked
-                                      ? Icons.favorite
-                                      : Icons.favorite_border,
-                                  size: 26,
-                                  color:
-                                      _isRemoteSong(
-                                        playback.currentSongId,
-                                        widget.isExternalSource,
-                                      )
-                                      ? cs.onSurface.withValues(alpha: 0.38)
-                                      : playback.isCurrentSongLiked
-                                      ? cs.primary
-                                      : cs.onSurfaceVariant,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        Padding(
-                          padding: EdgeInsets.only(
-                            left: 12,
-                            // The strip's background runs edge to edge; its
-                            // buttons stay clear of a right system strip.
-                            right: 4 + rightSystemInsetFor(context),
-                            top: 7,
-                            bottom: 6,
-                          ),
-                          child: Row(
-                            children: <Widget>[
-                              _miniPlayerArtwork(
-                                isRadio: isRadio,
-                                radioArtUrl: radioArtUrl,
-                                coverArtId: coverArtId,
-                                coverArtUrl: coverArtUrl,
-                                isExternalSource: widget.isExternalSource,
-                                size: 48,
-                                colorScheme: cs,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                // ponytail: this strip is two fixed lines; at 3x text one
-                                // ellipsis-only word fits, so cap at 1.6x. Wider
-                                // layouts and Now Playing keep full scaling.
-                                child: MediaQuery.withClampedTextScaling(
-                                  maxScaleFactor: 1.6,
-                                  child: _miniPlayerTrackText(
-                                    context,
-                                    title: songTitle,
-                                    artist: songArtist,
-                                    large: false,
-                                  ),
-                                ),
-                              ),
-                              if (playFollowsText) const SizedBox(width: 12),
-                              if (widget.showSkipButtons && !isRadio)
-                                IconButton(
-                                  tooltip: l10n.nowPlayingPrevious,
-                                  constraints: const BoxConstraints(
-                                    minWidth: _miniTapTarget,
-                                    minHeight: _miniTapTarget,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  onPressed: () => _miniSkipPrevious(ref),
-                                  icon: const Icon(
-                                    Icons.skip_previous_rounded,
-                                    size: 19,
-                                  ),
-                                ),
-                              IconButton(
-                                tooltip: isPlaying
-                                    ? l10n.miniPlayerPause
-                                    : l10n.miniPlayerPlay,
-                                style: IconButton.styleFrom(
-                                  backgroundColor: playFill,
-                                  foregroundColor: onPlayFill,
-                                  side: colorStyle.controlEdgeSide,
-                                  shape: const CircleBorder(),
-                                  minimumSize: Size(
-                                    compactControls ? _miniTapTarget : 46,
-                                    compactControls ? _miniTapTarget : 46,
-                                  ),
-                                  padding: const EdgeInsets.all(6),
-                                ),
-                                onPressed: () =>
-                                    togglePlayPause(ref, isPlaying: isPlaying),
-                                icon: _remoteLoadingPlayPauseIcon(
+                            child: Row(
+                              children: <Widget>[
+                                _miniPlayerArtwork(
+                                  isRadio: isRadio,
+                                  radioArtUrl: radioArtUrl,
+                                  coverArtId: coverArtId,
+                                  coverArtUrl: coverArtUrl,
                                   isExternalSource: widget.isExternalSource,
-                                  playback: playback,
-                                  isPlaying: isPlaying,
-                                  loadingColor: onPlayFill,
-                                  size: 22,
+                                  size: widget.shortHeight ? 48 : 64,
+                                  placeholderSize: widget.shortHeight ? 36 : 48,
+                                  colorScheme: cs,
+                                  shape: ArtworkShapeRole.nowPlaying,
                                 ),
-                              ),
-                              if (widget.showSkipButtons && !isRadio)
-                                IconButton(
-                                  tooltip: l10n.miniPlayerSkipNext,
-                                  constraints: const BoxConstraints(
-                                    minWidth: _miniTapTarget,
-                                    minHeight: _miniTapTarget,
-                                  ),
-                                  padding: EdgeInsets.zero,
-                                  onPressed: () => _miniSkipNext(ref),
-                                  icon: const Icon(
-                                    Icons.skip_next_rounded,
-                                    size: 19,
-                                  ),
-                                ),
-                              if (isRadio)
-                                IconButton(
-                                  tooltip: l10n.radioStopStation,
-                                  constraints: const BoxConstraints(
-                                    minWidth: _miniTapTarget,
-                                    minHeight: _miniTapTarget,
-                                  ),
-                                  padding: const EdgeInsets.fromLTRB(
-                                    4,
-                                    6,
-                                    6,
-                                    6,
-                                  ),
-                                  onPressed: () => _miniStopRadio(ref),
-                                  icon: const Icon(
-                                    Icons.stop_rounded,
-                                    size: 20,
-                                  ),
-                                ),
-                              CastButton(
-                                onlyWhileActive: true,
-                                builder:
-                                    (
-                                      context, {
-                                      required tooltip,
-                                      required icon,
-                                      required onPressed,
-                                    }) => IconButton(
-                                      tooltip: tooltip,
-                                      constraints: const BoxConstraints(
-                                        minWidth: _miniTapTarget,
-                                        minHeight: _miniTapTarget,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      onPressed: onPressed,
-                                      icon: icon,
-                                    ),
-                              ),
-                              if (!isRadio)
-                                _remoteLikeSemantics(
-                                  playback.currentSongId,
-                                  widget.isExternalSource,
-                                  IconButton(
-                                    tooltip:
-                                        _isRemoteSong(
-                                          playback.currentSongId,
-                                          widget.isExternalSource,
-                                        )
-                                        ? l10n.actionLikeUnavailableRemote
-                                        : playback.isCurrentSongLiked
-                                        ? l10n.actionLiked
-                                        : l10n.actionLike,
-                                    constraints: const BoxConstraints(
-                                      minWidth: _miniTapTarget,
-                                      minHeight: _miniTapTarget,
-                                    ),
-                                    padding: EdgeInsets.zero,
-                                    onPressed: () => _miniToggleLike(
+                                const SizedBox(width: 14),
+                                Expanded(
+                                  // ponytail: the strip holds two lines up to about
+                                  // 1.5x text; above that they overflow.
+                                  child: MediaQuery.withClampedTextScaling(
+                                    maxScaleFactor: 1.5,
+                                    child: _miniPlayerTrackText(
                                       context,
-                                      ref,
-                                      playback.currentSongId,
-                                      widget.isExternalSource,
+                                      title: songTitle,
+                                      artist: songArtist,
+                                      large: !widget.shortHeight,
                                     ),
-                                    icon: Icon(
-                                      playback.isCurrentSongLiked
-                                          ? Icons.favorite
-                                          : Icons.favorite_border,
-                                      size: 19,
-                                      color:
+                                  ),
+                                ),
+                                if (playFollowsText) const SizedBox(width: 12),
+                                if (widget.showSkipButtons && !isRadio)
+                                  IconButton(
+                                    tooltip: l10n.nowPlayingPrevious,
+                                    onPressed: () => _miniSkipPrevious(ref),
+                                    icon: const Icon(
+                                      Icons.skip_previous_rounded,
+                                      size: 28,
+                                    ),
+                                  ),
+                                IconButton(
+                                  tooltip: isPlaying
+                                      ? l10n.miniPlayerPause
+                                      : l10n.miniPlayerPlay,
+                                  style: IconButton.styleFrom(
+                                    backgroundColor: playFill,
+                                    foregroundColor: onPlayFill,
+                                    side: colorStyle.controlEdgeSide,
+                                    shape: const CircleBorder(),
+                                    minimumSize: const Size(52, 52),
+                                    padding: const EdgeInsets.all(8),
+                                  ),
+                                  onPressed: () => togglePlayPause(
+                                    ref,
+                                    isPlaying: isPlaying,
+                                  ),
+                                  icon: _remoteLoadingPlayPauseIcon(
+                                    isExternalSource: widget.isExternalSource,
+                                    playback: playback,
+                                    isPlaying: isPlaying,
+                                    loadingColor: onPlayFill,
+                                    size: 28,
+                                  ),
+                                ),
+                                if (widget.showSkipButtons && !isRadio)
+                                  IconButton(
+                                    tooltip: l10n.miniPlayerSkipNext,
+                                    onPressed: () => _miniSkipNext(ref),
+                                    icon: const Icon(
+                                      Icons.skip_next_rounded,
+                                      size: 28,
+                                    ),
+                                  ),
+                                if (isRadio)
+                                  IconButton(
+                                    tooltip: l10n.radioStopStation,
+                                    onPressed: () => _miniStopRadio(ref),
+                                    icon: const Icon(
+                                      Icons.stop_rounded,
+                                      size: 28,
+                                    ),
+                                  ),
+                                CastButton(
+                                  onlyWhileActive: true,
+                                  builder:
+                                      (
+                                        context, {
+                                        required tooltip,
+                                        required icon,
+                                        required onPressed,
+                                      }) => IconButton(
+                                        tooltip: tooltip,
+                                        onPressed: onPressed,
+                                        icon: icon,
+                                      ),
+                                ),
+                                if (!isRadio)
+                                  _remoteLikeSemantics(
+                                    playback.currentSongId,
+                                    widget.isExternalSource,
+                                    IconButton(
+                                      tooltip:
                                           _isRemoteSong(
                                             playback.currentSongId,
                                             widget.isExternalSource,
                                           )
-                                          ? cs.onSurface.withValues(alpha: 0.38)
+                                          ? l10n.actionLikeUnavailableRemote
                                           : playback.isCurrentSongLiked
-                                          ? cs.primary
-                                          : cs.onSurfaceVariant,
+                                          ? l10n.actionLiked
+                                          : l10n.actionLike,
+                                      onPressed: () => _miniToggleLike(
+                                        context,
+                                        ref,
+                                        playback.currentSongId,
+                                        widget.isExternalSource,
+                                      ),
+                                      icon: Icon(
+                                        playback.isCurrentSongLiked
+                                            ? Icons.favorite
+                                            : Icons.favorite_border,
+                                        size: 26,
+                                        color:
+                                            _isRemoteSong(
+                                              playback.currentSongId,
+                                              widget.isExternalSource,
+                                            )
+                                            ? cs.onSurface.withValues(
+                                                alpha: 0.38,
+                                              )
+                                            : playback.isCurrentSongLiked
+                                            ? cs.primary
+                                            : cs.onSurfaceVariant,
+                                      ),
                                     ),
                                   ),
+                              ],
+                            ),
+                          )
+                        : Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Padding(
+                                padding: EdgeInsets.only(
+                                  left: 12,
+                                  // The strip's background runs edge to edge; its
+                                  // buttons stay clear of a right system strip.
+                                  right: 4 + rightSystemInsetFor(context),
+                                  top: 7,
+                                  bottom: 6,
                                 ),
-                              SizedBox(width: compactControls ? 0 : 4),
+                                child: _portraitRow(context, compact: false),
+                              ),
+                              if (!flattenWideStyle)
+                                _LivePlaybackProgressBar(
+                                  playback: playback,
+                                  isRadio: isRadio,
+                                ),
                             ],
                           ),
-                        ),
-                        if (!flattenWideStyle)
-                          _LivePlaybackProgressBar(
-                            playback: playback,
-                            isRadio: isRadio,
-                          ),
-                      ],
-                    ),
-            ),
+                  ),
+                ),
+              ),
+      ),
+    );
+    if (!card) {
+      return strip;
+    }
+    final g = miniDockGeometry(
+      widget.dockStyle,
+      gestureFloor: widget.gestureFloor,
+    );
+    // The margins sit outside the gestures: only the card taps and skips; the
+    // sheet's drag surface still covers the whole slot.
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+        g.side,
+        g.top,
+        g.side + rightSystemInsetFor(context),
+        g.bottom,
+      ),
+      child: strip,
+    );
+  }
+
+  /// The floating and compact card around the control row.
+  Widget _dockCard(BuildContext context) {
+    final compact = widget.dockStyle == MiniDockStyle.compact;
+    final g = miniDockGeometry(widget.dockStyle);
+    return ConstrainedBox(
+      constraints: BoxConstraints(minHeight: g.cardHeight),
+      child: MiniDockCard(
+        radius: miniDockCardRadius(
+          ref.watch(nowPlayingArtShapeProvider),
+          g.coverExtent,
+        ),
+        child: InkWell(
+          onTap: widget.onTap,
+          child: Stack(
+            children: <Widget>[
+              Padding(
+                // Compact: 4 px above and below a 48 px row, so the 40 px
+                // cover still sits 8 px from the edges and every button
+                // keeps a 48 px hit target.
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(kMiniDockInset, 4, 4, 4)
+                    : const EdgeInsets.all(kMiniDockInset).copyWith(right: 4),
+                child: _portraitRow(context, compact: compact),
+              ),
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: _LivePlaybackProgressBar(
+                  playback: widget.playback,
+                  isRadio: widget.isRadio,
+                ),
+              ),
+            ],
           ),
         ),
       ),
+    );
+  }
+
+  /// The phone strip's control row. [compact] is the Compact dock style: a
+  /// 40 px cover, one title line and no heart.
+  Widget _portraitRow(BuildContext context, {required bool compact}) {
+    final playback = widget.playback;
+    final l10n = AppLocalizations.of(context)!;
+    final cs = Theme.of(context).colorScheme;
+    final colorStyle = NavisColorStyleData.of(context);
+    final playFill = colorStyle.playButtonFill(cs);
+    final onPlayFill = colorStyle.onPlayButtonFill(cs);
+    final compactControls = MediaQuery.sizeOf(context).width < 380;
+    // Compact keeps 40 px visuals but 48 px hit targets (Material minimum).
+    final tap = compact ? 48.0 : _miniTapTarget;
+    final isPlaying = playback.playing;
+    final isRadio = widget.isRadio;
+    final playFollowsText = !widget.showSkipButtons || isRadio;
+    final songTitle = widget.songTitle;
+    final songArtist = widget.songArtist;
+    final coverArtId = widget.coverArtId;
+    final coverArtUrl = widget.coverArtUrl;
+    final radioArtUrl = widget.radioArtUrl;
+    return Row(
+      children: <Widget>[
+        _miniPlayerArtwork(
+          isRadio: isRadio,
+          radioArtUrl: radioArtUrl,
+          coverArtId: coverArtId,
+          coverArtUrl: coverArtUrl,
+          isExternalSource: widget.isExternalSource,
+          size: compact ? 40 : 48,
+          colorScheme: cs,
+          shape: ArtworkShapeRole.nowPlaying,
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          // ponytail: this strip is two fixed lines; at 3x text one
+          // ellipsis-only word fits, so cap at 1.6x. Wider
+          // layouts and Now Playing keep full scaling.
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.6,
+            child: _miniPlayerTrackText(
+              context,
+              title: songTitle,
+              artist: songArtist,
+              large: false,
+              titleOnly: compact,
+            ),
+          ),
+        ),
+        if (playFollowsText) const SizedBox(width: 12),
+        if (widget.showSkipButtons && !isRadio)
+          IconButton(
+            tooltip: l10n.nowPlayingPrevious,
+            constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+            padding: EdgeInsets.zero,
+            onPressed: () => _miniSkipPrevious(ref),
+            icon: const Icon(Icons.skip_previous_rounded, size: 19),
+          ),
+        IconButton(
+          tooltip: isPlaying ? l10n.miniPlayerPause : l10n.miniPlayerPlay,
+          style: IconButton.styleFrom(
+            backgroundColor: playFill,
+            foregroundColor: onPlayFill,
+            side: colorStyle.controlEdgeSide,
+            shape: const CircleBorder(),
+            minimumSize: Size(
+              compact ? 40.0 : (compactControls ? tap : 46.0),
+              compact ? 40.0 : (compactControls ? tap : 46.0),
+            ),
+            padding: const EdgeInsets.all(6),
+          ),
+          onPressed: () => togglePlayPause(ref, isPlaying: isPlaying),
+          icon: _remoteLoadingPlayPauseIcon(
+            isExternalSource: widget.isExternalSource,
+            playback: playback,
+            isPlaying: isPlaying,
+            loadingColor: onPlayFill,
+            size: 22,
+          ),
+        ),
+        if (widget.showSkipButtons && !isRadio)
+          IconButton(
+            tooltip: l10n.miniPlayerSkipNext,
+            constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+            padding: EdgeInsets.zero,
+            onPressed: () => _miniSkipNext(ref),
+            icon: const Icon(Icons.skip_next_rounded, size: 19),
+          ),
+        if (isRadio)
+          IconButton(
+            tooltip: l10n.radioStopStation,
+            constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+            padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
+            onPressed: () => _miniStopRadio(ref),
+            icon: const Icon(Icons.stop_rounded, size: 20),
+          ),
+        CastButton(
+          onlyWhileActive: true,
+          builder:
+              (
+                context, {
+                required tooltip,
+                required icon,
+                required onPressed,
+              }) => IconButton(
+                tooltip: tooltip,
+                constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+                padding: EdgeInsets.zero,
+                onPressed: onPressed,
+                icon: icon,
+              ),
+        ),
+        if (!isRadio && !compact)
+          _remoteLikeSemantics(
+            playback.currentSongId,
+            widget.isExternalSource,
+            IconButton(
+              tooltip:
+                  _isRemoteSong(playback.currentSongId, widget.isExternalSource)
+                  ? l10n.actionLikeUnavailableRemote
+                  : playback.isCurrentSongLiked
+                  ? l10n.actionLiked
+                  : l10n.actionLike,
+              constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+              padding: EdgeInsets.zero,
+              onPressed: () => _miniToggleLike(
+                context,
+                ref,
+                playback.currentSongId,
+                widget.isExternalSource,
+              ),
+              icon: Icon(
+                playback.isCurrentSongLiked
+                    ? Icons.favorite
+                    : Icons.favorite_border,
+                size: 19,
+                color:
+                    _isRemoteSong(
+                      playback.currentSongId,
+                      widget.isExternalSource,
+                    )
+                    ? cs.onSurface.withValues(alpha: 0.38)
+                    : playback.isCurrentSongLiked
+                    ? cs.primary
+                    : cs.onSurfaceVariant,
+              ),
+            ),
+          ),
+        SizedBox(width: compactControls ? 0 : 4),
+      ],
     );
   }
 }
@@ -721,18 +801,24 @@ class _LivePlaybackProgressBar extends ConsumerWidget {
 
 /// Small square cover art for a radio station in the mini player.
 class _MiniRadioArt extends ConsumerWidget {
-  const new({required this.artUrl, required this.colorScheme, this.size = 48});
+  const new({
+    required this.artUrl,
+    required this.colorScheme,
+    this.size = 48,
+    this.shape = ArtworkShapeRole.cover,
+  });
 
   final String? artUrl;
   final ColorScheme colorScheme;
   final double size;
+  final ArtworkShapeRole shape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = artUrl;
     return ClipRRect(
       borderRadius: artworkBorderRadius(
-        ref.watch(coverArtShapeProvider),
+        ref.watch(artworkShapeProvider(shape)),
         extent: size,
       ),
       child: url != null && url.isNotEmpty
@@ -765,18 +851,24 @@ class _MiniRadioArt extends ConsumerWidget {
 
 /// Remote/non-library fallback cover art in the mini player.
 class _MiniRemoteArt extends ConsumerWidget {
-  const new({required this.artUrl, required this.colorScheme, this.size = 48});
+  const new({
+    required this.artUrl,
+    required this.colorScheme,
+    this.size = 48,
+    this.shape = ArtworkShapeRole.cover,
+  });
 
   final String? artUrl;
   final ColorScheme colorScheme;
   final double size;
+  final ArtworkShapeRole shape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = artUrl;
     return ClipRRect(
       borderRadius: artworkBorderRadius(
-        ref.watch(coverArtShapeProvider),
+        ref.watch(artworkShapeProvider(shape)),
         extent: size,
       ),
       child: url != null && url.isNotEmpty

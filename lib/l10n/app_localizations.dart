@@ -1006,6 +1006,12 @@ abstract class AppLocalizations {
   /// **'grid covers density'**
   String get settingsSearchKeywordsArtworkSize;
 
+  /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'dock floating docked compact mini player'**
+  String get settingsSearchKeywordsMiniPlayerStyle;
+
   /// No description provided for @settingsSearchKeywordsLibraryPages.
   ///
   /// In en, this message translates to:
@@ -8340,7 +8346,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNpArtShapeSub.
   ///
   /// In en, this message translates to:
-  /// **'The shape of the cover on Now Playing.'**
+  /// **'Changes the cover on Now Playing and in the mini player, and the mini player’s card follows it.'**
   String get appearanceNpArtShapeSub;
 
   /// No description provided for @appearanceCoverArtShapeSub.
@@ -8364,8 +8370,62 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNpArtShapeLabel.
   ///
   /// In en, this message translates to:
-  /// **'Now Playing Art'**
+  /// **'Cover Shape'**
   String get appearanceNpArtShapeLabel;
+
+  /// No description provided for @appearanceMiniPlayerStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini Player Style'**
+  String get appearanceMiniPlayerStyleLabel;
+
+  /// No description provided for @appearanceMiniPlayerStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The player above the navigation bar. Its card always fits around the cover.'**
+  String get appearanceMiniPlayerStyleSub;
+
+  /// No description provided for @appearanceMiniPlayerStyleFloating.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating'**
+  String get appearanceMiniPlayerStyleFloating;
+
+  /// No description provided for @appearanceMiniPlayerStyleFloatingSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A rounded card that floats above the navigation bar.'**
+  String get appearanceMiniPlayerStyleFloatingSub;
+
+  /// No description provided for @appearanceMiniPlayerStyleDocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Docked'**
+  String get appearanceMiniPlayerStyleDocked;
+
+  /// No description provided for @appearanceMiniPlayerStyleDockedSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A full-width strip, sitting on the navigation bar.'**
+  String get appearanceMiniPlayerStyleDockedSub;
+
+  /// No description provided for @appearanceMiniPlayerStyleCompact.
+  ///
+  /// In en, this message translates to:
+  /// **'Compact'**
+  String get appearanceMiniPlayerStyleCompact;
+
+  /// No description provided for @appearanceMiniPlayerStyleCompactSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A slimmer card with the cover, title and play.'**
+  String get appearanceMiniPlayerStyleCompactSub;
+
+  /// No description provided for @appearanceMiniPlayerCaption.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini Player'**
+  String get appearanceMiniPlayerCaption;
 
   /// No description provided for @appearanceArtistCardShapeLabel.
   ///

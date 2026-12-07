@@ -218,6 +218,18 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'On phones the mini player is now a card that floats above the '
+        'navigation bar and fits around the cover. Choose Floating, Docked or '
+        'Compact in Settings › Appearance › Layout.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Now Playing Art is now Cover Shape, and the mini player cover '
+        'follows it on every device, including the tablet and landscape '
+        'strips.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On tablets in landscape and on desktop, Settings shows its '
         'categories beside the open page. Long pages such as Playback and '
         'Sync use two columns on wide windows',

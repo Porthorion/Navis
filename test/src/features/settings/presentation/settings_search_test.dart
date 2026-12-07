@@ -9,23 +9,29 @@ final _l10n = lookupAppLocalizations(const Locale('en'));
 /// One category per listed page, as the Settings screen lists them; the rows
 /// come from production [settingsSearchEntries]. Which pages are listed per
 /// platform is tested on the screen itself (settings_search_screen_test).
-List<SettingsSearchEntry> _entries(Set<SettingsPage> pages) =>
-    settingsSearchEntries(<SettingsSearchEntry>[
-      for (final page in pages)
-        SettingsSearchEntry(
-          title: switch (page) {
-            SettingsPage.playback => _l10n.settingsPlaybackTitle,
-            SettingsPage.appearance => _l10n.settingsAppearanceTitle,
-            SettingsPage.interface => _l10n.settingsInterfaceTitle,
-            SettingsPage.haptics => _l10n.hapticsTitle,
-            SettingsPage.desktop => _l10n.desktopSettingsTitle,
-            _ => page.name,
-          },
-          icon: Icons.circle,
-          page: page,
-          keywords: settingsCategoryKeywords(page, _l10n),
-        ),
-    ], _l10n);
+List<SettingsSearchEntry> _entries(
+  Set<SettingsPage> pages, {
+  bool phoneDock = true,
+}) => settingsSearchEntries(
+  <SettingsSearchEntry>[
+    for (final page in pages)
+      SettingsSearchEntry(
+        title: switch (page) {
+          SettingsPage.playback => _l10n.settingsPlaybackTitle,
+          SettingsPage.appearance => _l10n.settingsAppearanceTitle,
+          SettingsPage.interface => _l10n.settingsInterfaceTitle,
+          SettingsPage.haptics => _l10n.hapticsTitle,
+          SettingsPage.desktop => _l10n.desktopSettingsTitle,
+          _ => page.name,
+        },
+        icon: Icons.circle,
+        page: page,
+        keywords: settingsCategoryKeywords(page, _l10n),
+      ),
+  ],
+  _l10n,
+  phoneDock: phoneDock,
+);
 
 const _phone = <SettingsPage>{
   SettingsPage.server,
@@ -48,6 +54,16 @@ List<SettingsSearchItem?> _items(String query, Set<SettingsPage> pages) => [
 ];
 
 void main() {
+  test('floating finds Mini Player Style on phones only', () {
+    final hit = searchSettings('floating', _entries(_phone)).first;
+    expect(hit.entry.item, SettingsSearchItem.miniPlayerStyle);
+    expect(hit.entry.title, 'Mini Player Style');
+    expect(
+      searchSettings('floating', _entries(_phone, phoneDock: false)),
+      isEmpty,
+    );
+  });
+
   test('rep finds the ReplayGain row first', () {
     expect(_items('rep', _phone).first, SettingsSearchItem.replayGain);
   });

@@ -1272,9 +1272,10 @@ target-selection rules.
   OLED cards, dialogs and sheets
   take their colours from the scheme's container roles, whose chroma styled
   schemes cap at 2 so they read black-ish. OLED chrome is true black: the
-  phone mini player, desktop sidebar and desktop player bar are `surface`
-  (`#000000`) with a hairline `outlineVariant` separator like the navigation
-  bar, never a tinted container.
+  phone mini player (the Docked strip; the Floating and Compact card is
+  `surface` with a hairline ring), desktop sidebar and desktop player bar are
+  `surface` (`#000000`) with a hairline `outlineVariant` separator like the
+  navigation bar, never a tinted container.
 - Colour styles (`navis_color_style.dart`, `navis_style_schemes.dart`,
   `navis_color_style_data.dart`) are a second axis next to the theme mode:
   Neutral, Pastel, Immersive and Night each work with Light, Dark, OLED and
@@ -1955,7 +1956,7 @@ target-selection rules.
     `artworkBorderRadius`: rounded is 4 below 40 px, 8 below 96 px and 12
     otherwise, so row thumbnails and cards share one look. `ArtworkShapeRole`
     names the setting a surface follows (Artwork Shape for album, song and
-    playlist art, Now Playing Art Shape, Artist Card Shape), and
+    playlist art, Cover Shape (`nowPlayingArtShape`, also the mini player's cover), Artist Card Shape), and
     `artworkShapeProvider(role)` reads it. `CoverArtImage(shape: role)`
     shapes itself from its width and height; surfaces that clip or decorate
     the artwork themselves (cards, Hero covers, playlist mosaics, the mini
@@ -2300,6 +2301,8 @@ Reusable UI components used across features:
 
 - **Player UI**
   - `expandable_player_sheet.dart` - Mini player ↔ now playing transition
+  - `mini_dock_card.dart` - Phone mini player card styles (geometry, radius,
+    `MiniDockCard` surface)
   - `lyrics_display_widget.dart` - Synced/unsynced lyrics display
 
 - **State Widgets**
@@ -2489,6 +2492,24 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `DragStartBehavior.down`, so the edge stays under the finger. The panel is an
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
+- **Phone dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings >
+  Appearance > Layout > Mini Player Style, phone form factor only; S2c widens
+  it to tablets) picks the portrait phone strip's look; every other strip
+  stays as before. `common_widgets/mini_dock_card.dart` holds the pure
+  geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
+  px above the navigation bar, Compact a 56 px card (40 px cover, title line,
+  no heart, 48 px hit targets), Docked today's full-width strip. The card
+  radius is the cover's own radius plus the 8 px inset, so it follows Cover
+  Shape and stays concentric. Floating and Compact reserve a slot (76 / 68 px)
+  instead of 64; with no navigation bar below (Android side-strip layouts) the
+  card also clears the system gesture area (`gestureFloor`, at least 24 px,
+  less the view padding so the keyboard never changes the slot).
+  The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
+  card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
+  removed, so Now Playing is not remounted) lerps to full screen over the
+  `edgeFade` travel and drops to `Clip.none` once open. Tap and swipe belong
+  to the card only; a vertical drag from the gaps around it still expands.
+  The 3 px progress bar stays inside the card's clip until S2b replaces it.
 - **Soft ends.** The mini player is painted above the panel and the layout
   delegate puts it on the panel's top edge, so it rides the edge. Over the first
   15% of the travel (`ExpandablePlayerSheet.edgeFade`) `_miniOpacity` fades it

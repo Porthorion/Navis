@@ -51,6 +51,8 @@ void main() {
       density: NavisDensity.compact,
       artistViewMode: 'list',
       nowPlayingBackground: NowPlayingBackground.artwork,
+      miniPlayerStyle: 'compact',
+      miniPlayerProgress: 'fill',
       keepTitleVersionVisible: false,
       appLocale: 'en',
       homeRecommendationsAutoAdvance: true,
@@ -63,7 +65,7 @@ void main() {
     final original = AppearanceSnapshot.capture(await repository.getSettings());
     expect(
       original.toJson().length,
-      27,
+      29,
     ); // Every Look setting; tuning is Custom.
     await dao.applyAppearanceSnapshot(
       AppearanceSnapshot.capture(const AppSettingsModel.defaults()),
@@ -97,38 +99,69 @@ void main() {
     expect(restored.scrobbleEnabled, isTrue);
   }, skip: !sqliteAvailable);
 
-  test('applying a Look leaves the redesign layout settings alone', () async {
-    final database = createTestDatabase();
-    addTearDown(database.close);
+  AppearanceLook plainLook(Map<String, Object?> snapshot) => AppearanceLook(
+    id: 'plain',
+    name: 'Plain',
+    snapshot: AppearanceSnapshot.fromJson({...snapshot, 'themeMode': 'light'}),
+  );
+
+  Future<AppSettingsModel> applyLook(
+    NavisDatabase database,
+    Map<String, Object?> snapshot,
+  ) async {
     final dao = database.appSettingsDao;
     final repository = SettingsRepository(dao);
     await dao.getSettings();
-    final before = await repository.getSettings();
-    final look = AppearanceSnapshot.capture(before).toJson();
     await dao.updateAppearanceLooks(
       selectedLookId: 'plain',
-      looksJson: jsonEncode([
-        {
-          'id': 'plain',
-          'name': 'Plain',
-          'version': 1,
-          'snapshot': {...look, 'themeMode': 'light'},
-        },
-      ]),
+      looksJson: jsonEncode([plainLook(snapshot).toJson()]),
     );
     await dao.updateMiniPlayerStyle('docked');
     await dao.updateNowPlayingLayout('coverFirst');
     await dao.updateMiniPlayerProgress('fill');
     await dao.updateDesktopSidePanel(open: true, tab: 'info');
     final saved = (await repository.getSettings()).appearanceLooks.single;
+    expect(saved.version, 1);
     await dao.applyAppearanceSnapshot(saved.snapshot);
     final after = await repository.getSettings();
+    return after;
+  }
+
+  test('applying a Look writes its mini player style and progress, leaves '
+      'now playing layout and the side panel alone', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final before = await SettingsRepository(database.appSettingsDao)
+        .getSettings();
+    final captured = AppearanceSnapshot.capture(before).toJson();
+    final after = await applyLook(database, {
+      ...captured,
+      'miniPlayerStyle': 'compact',
+      'miniPlayerProgress': 'edgeLine',
+    });
     expect(after.themeMode, 'light');
-    expect(after.miniPlayerStyle, 'docked');
+    expect(after.miniPlayerStyle, 'compact');
+    expect(after.miniPlayerProgress, 'edgeLine');
     expect(after.nowPlayingLayout, 'coverFirst');
-    expect(after.miniPlayerProgress, 'fill');
     expect(after.desktopSidePanelOpen, isTrue);
     expect(after.desktopSidePanelTab, 'info');
+    expect(matchingAppearanceLookId(after), 'plain');
+  }, skip: !sqliteAvailable);
+
+  test('applying a Look without the mini player keys keeps the stored '
+      'style and progress', () async {
+    final database = createTestDatabase();
+    addTearDown(database.close);
+    final before = await SettingsRepository(database.appSettingsDao)
+        .getSettings();
+    final captured = AppearanceSnapshot.capture(before).toJson()
+      ..remove('miniPlayerStyle')
+      ..remove('miniPlayerProgress');
+    final after = await applyLook(database, captured);
+    expect(after.themeMode, 'light');
+    expect(after.miniPlayerStyle, 'docked');
+    expect(after.miniPlayerProgress, 'fill');
+    expect(after.nowPlayingLayout, 'coverFirst');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
 

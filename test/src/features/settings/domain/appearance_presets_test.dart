@@ -157,6 +157,12 @@ void main() {
     'albumGridDensity': const AppSettingsModel.defaults().copyWith(
       albumGridDensity: 6,
     ),
+    'miniPlayerStyle': const AppSettingsModel.defaults().copyWith(
+      miniPlayerStyle: 'compact',
+    ),
+    'miniPlayerProgress': const AppSettingsModel.defaults().copyWith(
+      miniPlayerProgress: 'fill',
+    ),
   };
   final layoutJson = <String, Object?>{
     'coverArtShape': 'circle',
@@ -166,6 +172,8 @@ void main() {
     'density': 'compact',
     'artistViewMode': 'list',
     'albumGridDensity': 6,
+    'miniPlayerStyle': 'compact',
+    'miniPlayerProgress': 'fill',
   };
   for (final entry in layoutEdits.entries) {
     test('${entry.key} is captured, round-trips and makes the Look Custom', () {
@@ -211,6 +219,43 @@ void main() {
       },
     );
   }
+
+  test(
+    'mini player keys decode leniently, stay optional and keep version 1',
+    () {
+      for (final raw in <Object?>['Floating', 1, 'bar', null]) {
+        expect(
+          AppearanceSnapshot.fromJson({
+            'miniPlayerStyle': raw,
+            'miniPlayerProgress': raw,
+          }).toJson(),
+          isEmpty,
+          reason: '$raw',
+        );
+      }
+      final old = AppearanceSnapshot.fromJson(const {'themeMode': 'dark'});
+      expect(old.miniPlayerStyle, isNull);
+      expect(old.miniPlayerProgress, isNull);
+      expect(old.toJson(), {'themeMode': 'dark'});
+      // An old Look (no keys) still matches after the style changes.
+      final look = AppearanceLook(id: 'old', name: 'Old', snapshot: old);
+      final settings = const AppSettingsModel.defaults().copyWith(
+        themeMode: 'dark',
+        miniPlayerStyle: 'compact',
+        appearanceLooks: [look],
+        selectedAppearanceLookId: look.id,
+      );
+      expect(matchingAppearanceLookId(settings), look.id);
+      expect(
+        AppearanceLook(
+          id: 'new',
+          name: 'New',
+          snapshot: AppearanceSnapshot.capture(settings),
+        ).toJson()['version'],
+        1,
+      );
+    },
+  );
 
   test('version-1 Looks read layout keys again', () {
     final look = AppearanceLook.fromJson({
