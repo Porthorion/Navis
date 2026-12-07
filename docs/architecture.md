@@ -1273,9 +1273,9 @@ target-selection rules.
   take their colours from the scheme's container roles, whose chroma styled
   schemes cap at 2 so they read black-ish. OLED chrome is true black: the
   phone mini player (the Docked strip; the Floating and Compact card is
-`surface` with a hairline ring), desktop sidebar and desktop player bar are `surface`
-  (`#000000`) with a hairline `outlineVariant` separator like the navigation
-  bar, never a tinted container.
+  `surface` with a hairline ring), desktop sidebar and desktop player bar are
+  `surface` (`#000000`) with a hairline `outlineVariant` separator like the
+  navigation bar, never a tinted container.
 - Colour styles (`navis_color_style.dart`, `navis_style_schemes.dart`,
   `navis_color_style_data.dart`) are a second axis next to the theme mode:
   Neutral, Pastel, Immersive and Night each work with Light, Dark, OLED and
@@ -2502,9 +2502,10 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   radius is the cover's own radius plus the 8 px inset, so it follows Cover
   Shape and stays concentric. Floating and Compact reserve a slot (76 / 68 px)
   instead of 64; with no navigation bar below (Android side-strip layouts) the
-  card also clears the system gesture area (`gestureFloor`, at least 24 px).
+  card also clears the system gesture area (`gestureFloor`, at least 24 px,
+  less the view padding so the keyboard never changes the slot).
   The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
-  card-shaped window while collapsed; one stable `ClipRRect` (never inserted or
+  card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
   removed, so Now Playing is not remounted) lerps to full screen over the
   `edgeFade` travel and drops to `Clip.none` once open. Tap and swipe belong
   to the card only; a vertical drag from the gaps around it still expands.

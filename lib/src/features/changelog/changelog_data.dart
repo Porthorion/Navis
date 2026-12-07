@@ -220,8 +220,13 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'On phones the mini player is now a card that floats above the '
         'navigation bar and fits around the cover. Choose Floating, Docked or '
-        'Compact in Settings › Appearance › Layout. Now Playing Art is now '
-        'Cover Shape and also shapes the mini player',
+        'Compact in Settings › Appearance › Layout.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Now Playing Art is now Cover Shape, and the mini player cover '
+        'follows it on every device, including the tablet and landscape '
+        'strips.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

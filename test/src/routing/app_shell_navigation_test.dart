@@ -3890,6 +3890,154 @@ void main() {
         same(before),
       );
     });
+
+    testWidgets('floating with reduced motion: the card and slot are still, '
+        'open and close land without travel', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      final (container, _) = await pumpDock(tester);
+      expect(tester.getRect(radioStrip()).left, 12);
+      expect(tester.getSize(reserve()).height, 76);
+      expect(
+        tester.widget<AnimatedContainer>(reserve()).duration,
+        Duration.zero,
+      );
+
+      await tester.tap(strip());
+      await tester.pumpAndSettle();
+      expect(expanded(container), isTrue);
+      expect(_navBarOpacity(tester), 0);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      expect(expanded(container), isFalse);
+      _expectNavBarShown(tester);
+      expect(tester.getRect(radioStrip()).left, 12);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final style in ['floating', 'docked', 'compact']) {
+      testWidgets('$style: card and nav bar are fully faded once the drag '
+          'passes the edge fade, half way before', (tester) async {
+        await pumpDock(tester, style: style);
+        Finder opacityOf(Finder f) =>
+            find.ancestor(of: f, matching: find.byType(Opacity)).first;
+        // The card (docked: the strip) rides inside the sheet's mini Opacity.
+        final strip = style == 'docked'
+            ? find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics'))
+            : find.byType(MiniDockCard);
+        double cardOpacity() =>
+            tester.widget<Opacity>(opacityOf(strip)).opacity;
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(radioStrip()),
+        );
+        await gesture.moveBy(const Offset(0, -24));
+        await tester.pump();
+        expect(cardOpacity(), allOf(greaterThan(0), lessThan(1)));
+        expect(_navBarOpacity(tester), allOf(greaterThan(0), lessThan(1)));
+
+        // ~200 px of a ~700 px travel: past the 15% edge fade.
+        await gesture.moveBy(const Offset(0, -180));
+        await tester.pump();
+        expect(cardOpacity(), 0);
+        expect(_navBarOpacity(tester), 0);
+        await gesture.up();
+        await tester.pumpAndSettle();
+      });
+    }
+
+    // The shell-level swipe-down, queue-guard and back-press tests above run
+    // at the Floating default; these pin the same behaviour on Docked.
+    testWidgets('docked: F2 a swipe-down release continues the queue sheet '
+        'without a stall', (tester) async {
+      final (container, _) = await pumpDock(
+        tester,
+        style: 'docked',
+        size: const Size(400, 860),
+      );
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+
+      final translation = find.byKey(
+        const ValueKey<String>('queueOverlayTranslation'),
+      );
+      double travel() =>
+          tester.widget<FractionalTranslation>(translation).translation.dy;
+      final start = tester.getCenter(
+        find.descendant(
+          of: find.byType(QueueSheet),
+          matching: find.text('Queue'),
+        ),
+      );
+      final gesture = await tester.startGesture(start);
+      var y = start.dy;
+      final dragTravel = <double>[];
+      for (var i = 1; i <= 10; i++) {
+        y += 24;
+        await gesture.moveTo(
+          Offset(start.dx, y),
+          timeStamp: Duration(milliseconds: 16 * i),
+        );
+        await tester.pump(const Duration(milliseconds: 16));
+        dragTravel.add(travel());
+      }
+      await gesture.up(timeStamp: const Duration(milliseconds: 176));
+      final afterTravel = <double>[];
+      for (var ms = 16; ms <= 320; ms += 16) {
+        await tester.pump(const Duration(milliseconds: 16));
+        if (translation.evaluate().isEmpty) {
+          break;
+        }
+        afterTravel.add(travel());
+      }
+      final dragSpeed = dragTravel.last - dragTravel[dragTravel.length - 2];
+      final releaseSpeed = (afterTravel[3] - afterTravel[0]) / 3;
+      expect(releaseSpeed, greaterThan(dragSpeed * 0.5));
+    });
+
+    for (final (fromBottom, opens) in [(60.0, false), (300.0, true)]) {
+      testWidgets('docked: a swipe up from ${fromBottom.toInt()} px above the '
+          'bottom ${opens ? 'opens' : 'does not open'} the queue', (
+        tester,
+      ) async {
+        final (container, _) = await pumpDock(tester, style: 'docked');
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+        await tester.flingFrom(
+          Offset(195, 844 - fromBottom),
+          const Offset(0, -150),
+          2000,
+        );
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), opens);
+        expect(expanded(container), isTrue);
+      });
+    }
+
+    testWidgets('docked: back dismisses the queue, then Now Playing, and '
+        'brings the nav bar back', (tester) async {
+      final (container, _) = await pumpDock(tester, style: 'docked');
+      await tester.tap(strip());
+      await _settleAtFrameRate(tester);
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(expanded(container), isTrue);
+
+      await tester.binding.handlePopRoute();
+      await _settleAtFrameRate(tester);
+      expect(expanded(container), isFalse);
+      _expectNavBarShown(tester);
+    });
   });
 
   testWidgets('mobile mini player like on a flagged external song is refused', (
@@ -5101,8 +5249,9 @@ void main() {
       List<String> layouts,
       void Function() expectChromeUntouched,
     )
-    body,
-  ) async {
+    body, {
+    AppSettingsModel? settings,
+  }) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 844);
     addTearDown(() {
@@ -5111,7 +5260,11 @@ void main() {
     });
 
     final container = _createContainerWithDatabase(
-      overrides: _authenticatedShellOverrides(),
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(),
+        if (settings != null)
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+      ],
     );
 
     await tester.pumpWidget(
@@ -5225,6 +5378,37 @@ void main() {
       await drag(const Offset(195, 300), 500, opens: false);
     }),
   );
+
+  testWidgets('a Floating drag never re-lays out the page or the nav bar', (
+    tester,
+  ) {
+    return withLayoutProbe(
+      tester,
+      (container, layouts, expectChromeUntouched) async {
+        final card = tester.getCenter(
+          find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics')),
+        );
+        layouts.clear();
+        final gesture = await tester.startGesture(card);
+        for (var i = 0; i < 20; i++) {
+          await gesture.moveBy(const Offset(0, -25));
+          await tester.pump(const Duration(milliseconds: 16));
+          expectChromeUntouched();
+        }
+        expect(layouts, isNotEmpty);
+        await gesture.up();
+        await tester.pumpAndSettle();
+        expect(
+          container.read(playerOverlayStackProvider),
+          contains(PlayerOverlayRoute.nowPlaying),
+        );
+        expectChromeUntouched();
+      },
+      settings: const AppSettingsModel.defaults().copyWith(
+        miniPlayerStyle: 'floating',
+      ),
+    );
+  });
 
   testWidgets('expanded phone player covers the whole screen and the nav bar '
       'is hidden, unreachable and keeps its size', (tester) async {
@@ -8481,6 +8665,65 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('compact radio with an active cast at 360 px: no overflow, '
+        'title keeps 100 px', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(360, 780);
+      addTearDown(tester.view.reset);
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            playback: const PlaybackSnapshot(
+              queueSongIds: <String>[],
+              currentSongId: null,
+              currentIndex: null,
+              playing: true,
+              processingState: AudioProcessingState.ready,
+              position: Duration.zero,
+              duration: Duration.zero,
+              bufferedPosition: Duration.zero,
+              shuffleMode: AudioServiceShuffleMode.none,
+              repeatMode: AudioServiceRepeatMode.none,
+              radioStation: RadioStationMetadata(
+                stationId: 'radio-1',
+                stationName: 'Test Radio',
+                streamUrl: 'https://example.com/radio',
+              ),
+            ),
+          ),
+          castingEnabledProvider.overrideWithValue(true),
+          castControllerProvider.overrideWithValue(fake),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                miniPlayerStyle: 'compact',
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      fake.forceSession(casting());
+      await tester.pumpAndSettle();
+
+      expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+      expect(find.byTooltip('Stop Radio'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final title = find.descendant(
+        of: find.byKey(const ValueKey<String>('miniPlayerSwipeSemantics')),
+        matching: find.byType(MarqueeText),
+      );
+      final width = tester.getSize(title.first).width;
+      // Measured 116 px: just under the 120 px floor of the plain compact
+      // card (cast + stop take the room). Reported, not redesigned.
+      expect(width, greaterThanOrEqualTo(100));
+    });
 
     testWidgets(
       'desktop bar volume drives the receiver, not the local player',

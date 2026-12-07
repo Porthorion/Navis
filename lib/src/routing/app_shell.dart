@@ -1229,7 +1229,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                   MediaQuery.systemGestureInsetsOf(context).bottom,
                   defaultTargetPlatform == TargetPlatform.android ? 24 : 0,
                 ) -
-                mediaPadding.bottom,
+                // viewPadding, not padding: the keyboard zeroes padding.bottom
+                // and the slot must not grow when it opens.
+                mediaViewPadding.bottom,
           )
         : 0.0;
     final dockGeometry = miniDockGeometry(dockStyle, gestureFloor: dockFloor);
@@ -2425,13 +2427,18 @@ class _AppShellState extends ConsumerState<AppShell> {
                                         bottomInset: _BottomNavInset.of(
                                           sheetContext,
                                         ),
-                                        collapsedInsets: EdgeInsets.fromLTRB(
-                                          dockGeometry.side,
-                                          dockGeometry.top,
-                                          dockGeometry.side +
-                                              rightSystemInsetFor(context),
-                                          0,
-                                        ),
+                                        collapsedInsets:
+                                            dockStyle == MiniDockStyle.docked
+                                            ? EdgeInsets.zero
+                                            : EdgeInsets.fromLTRB(
+                                                dockGeometry.side,
+                                                dockGeometry.top,
+                                                dockGeometry.side +
+                                                    rightSystemInsetFor(
+                                                      context,
+                                                    ),
+                                                0,
+                                              ),
                                         collapsedRadius:
                                             dockStyle == MiniDockStyle.docked
                                             ? 0

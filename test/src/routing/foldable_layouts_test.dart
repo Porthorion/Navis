@@ -2200,6 +2200,82 @@ void main() {
       expect(pageRect(tester).bottom, lessThanOrEqualTo(678 - 24 - 68));
     });
 
+    _testApp('floating card and slot keep their size with the keyboard open', (
+      tester,
+    ) async {
+      await _pumpApp(tester, _duoFolded);
+      final card = tester.getRect(_miniPlayerStrip());
+      // The keyboard zeroes padding.bottom; viewPadding stays (r84, b34).
+      tester.view.padding = const FakeViewPadding(right: 84 * 3);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 250 * 3);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pump();
+      await _settle(tester, 10);
+
+      expect(tester.takeException(), isNull);
+      final open = tester.getRect(_miniPlayerStrip());
+      expect(open.size, card.size);
+      // The slot is the same 76 px: the card rides 8 px above the keyboard
+      // (the Android gesture floor must not kick in once padding.bottom is 0).
+      expect(open.bottom, 678 - 250 - 8);
+      expect(pageRect(tester).bottom, lessThanOrEqualTo(open.bottom - 68));
+    });
+
+    Finder panelClip() => find
+        .ancestor(
+          of: find.byType(NowPlayingScreen, skipOffstage: false),
+          matching: find.byType(ClipRRect, skipOffstage: false),
+        )
+        .first;
+
+    Future<TestGesture> dragCardUp(WidgetTester tester, double dy) async {
+      final gesture = await tester.startGesture(
+        tester.getCenter(_miniPlayerStrip()),
+      );
+      await gesture.moveBy(Offset(0, -dy));
+      await tester.pump();
+      addTearDown(gesture.up);
+      return gesture;
+    }
+
+    _testApp('docked: the panel is never clipped by the right system inset', (
+      tester,
+    ) async {
+      final container = await _pumpApp(tester, _duoFolded);
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateMiniPlayerStyle('docked');
+      await _settle(tester, 10);
+
+      await dragCardUp(tester, 24);
+      final clip = tester.widget<ClipRRect>(panelClip());
+      expect(clip.clipBehavior, Clip.none);
+      expect(tester.getSize(panelClip()).width, 466);
+    });
+
+    _testApp('floating: the panel window shrinks from the card and is gone at '
+        'the edge fade', (tester) async {
+      await _pumpApp(tester, _duoFolded);
+      final gesture = await dragCardUp(tester, 24);
+
+      final clip = tester.widget<ClipRRect>(panelClip());
+      expect(clip.clipBehavior, Clip.antiAlias);
+      final size = tester.getSize(panelClip());
+      final window = clip.clipper!.getClip(size);
+      // One factor scales every inset and the radius, from the card's own.
+      final f = window.left / 12;
+      expect(f, inInclusiveRange(0.3, 1));
+      expect(window.top, closeTo(4 * f, 0.01));
+      expect(size.width - window.right, closeTo((12 + 84) * f, 0.01));
+      expect(window.tlRadiusX, closeTo(16 * f, 0.01));
+
+      // Past the 15% edge fade the window is gone: no clip at all.
+      await gesture.moveBy(const Offset(0, -200));
+      await tester.pump();
+      expect(tester.widget<ClipRRect>(panelClip()).clipBehavior, Clip.none);
+    });
+
     _testApp('geometry without playback: the page runs to the inset', (
       tester,
     ) async {
