@@ -33,7 +33,9 @@ abstract interface class CastController {
 }
 
 abstract interface class CastDeviceSettingsStore {
-  Future<CastDeviceSettings> read(String deviceId);
+  /// [kind] only matters when the stored row has none (or there is no row):
+  /// it then decides [CastDeviceSettings.availableFlags].
+  Future<CastDeviceSettings> read(String deviceId, {CastDeviceKind? kind});
   Future<void> write(CastDeviceSettings settings);
 
   /// Devices that were connected or added by hand, newest [CastDevice.lastSeen]

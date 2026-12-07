@@ -266,6 +266,53 @@ void main() {
       },
     );
 
+    group('read(kind:) fallback', () {
+      const sonosIds = ['always_transcode_mp3', 'no_volume'];
+      List<String> ids(CastDeviceSettings s) => [
+        for (final f in s.availableFlags) f.id,
+      ];
+
+      test('no row: the kind picks the flag list', () async {
+        expect(
+          ids(await store.read('uuid:new', kind: CastDeviceKind.sonos)),
+          sonosIds,
+        );
+        expect(
+          ids(await store.read('uuid:new', kind: CastDeviceKind.upnp)),
+          ids(await store.read('uuid:new')),
+        );
+      });
+
+      test('a row without a kind: the kind picks the flag list', () async {
+        await store.write(const CastDeviceSettings(deviceId: 'uuid:bare'));
+        expect(
+          ids(await store.read('uuid:bare', kind: CastDeviceKind.sonos)),
+          sonosIds,
+        );
+        expect(ids(await store.read('uuid:bare')), isNot(sonosIds));
+      });
+
+      test('a stored row kind wins over the argument', () async {
+        await store.remember(_device('uuid:up'));
+        await store.remember(
+          CastDevice(
+            id: 'uuid:so',
+            name: 'Room',
+            kind: CastDeviceKind.sonos,
+            lastSeen: DateTime.fromMillisecondsSinceEpoch(1),
+          ),
+        );
+        expect(
+          ids(await store.read('uuid:up', kind: CastDeviceKind.sonos)),
+          isNot(sonosIds),
+        );
+        expect(
+          ids(await store.read('uuid:so', kind: CastDeviceKind.upnp)),
+          sonosIds,
+        );
+      });
+    });
+
     test('the stream follows remember and forget', () async {
       final emissions = <List<String>>[];
       final sub = store.watchKnownDevices().listen(

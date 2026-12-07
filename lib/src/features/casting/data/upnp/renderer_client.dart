@@ -36,6 +36,40 @@ typedef RendererMedia = ({String? currentUri, String? nextUri});
 /// Renderer replies can echo a whole HTML page; keep the head of it.
 String _capped(String s) => s.length <= 500 ? s : s.substring(0, 500);
 
+/// Runs [call] for [action] under [timeout] and fails only as a
+/// [RendererException]: SOAP faults by UPnP error code, a stall as
+/// [RendererErrorKind.timeout], anything else as io. Shared by every renderer
+/// client.
+Future<T> cappedRendererCall<T>(
+  String action,
+  Duration timeout,
+  Future<T> Function() call,
+) async {
+  try {
+    return await call().timeout(timeout);
+  } on RendererException {
+    rethrow;
+  } on UPnPException catch (e) {
+    throw RendererException(
+      switch (e.errorCode) {
+        401 || 602 => RendererErrorKind.notImplemented,
+        501 || 701 => RendererErrorKind.transient,
+        _ => RendererErrorKind.rejected,
+      },
+      action,
+      code: e.errorCode,
+    );
+  } on TimeoutException {
+    throw RendererException(RendererErrorKind.timeout, action);
+  } on Exception catch (e) {
+    throw RendererException(
+      RendererErrorKind.io,
+      action,
+      message: _capped(redactCredentialQueryParameters(e.toString())),
+    );
+  }
+}
+
 typedef _VolumeRange = ({int min, int max, int step});
 const _defaultRange = (min: 0, max: 100, step: 1);
 
@@ -53,53 +87,57 @@ class RendererClient {
   _VolumeRange? _volumeRange;
 
   /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
-  /// is an http URL on the host the description was fetched from (the app
-  /// subscribes to it, so neither `URLBase` nor the URL may point elsewhere).
+  /// is an http URL on the scheme, host and port the description was fetched
+  /// from (the app subscribes to it, so neither `URLBase` nor the URL may
+  /// point elsewhere).
   Uri? get eventSubUrl {
     final path = _renderer.avTransport?.eventSubUrl?.trim();
-    final base = _renderer.urlBase ?? _renderer.url;
-    final description = _renderer.url;
-    if (path == null || path.isEmpty || base == null || description == null) {
-      return null;
-    }
+    if (path == null || path.isEmpty) return null;
+    final url = _onOrigin(_renderer.urlBase ?? _renderer.url, path);
+    return url?.scheme == 'http' ? url : null;
+  }
+
+  /// [path] resolved against [base] (the way the package resolves service
+  /// URLs), or null when it leaves the description's scheme, host and port:
+  /// the renderer is the one party that must not pick where the app's
+  /// requests go.
+  Uri? _onOrigin(String? base, String path) {
+    final location = _renderer.url;
+    if (location == null || base == null) return null;
     try {
+      final at = Uri.parse(location);
       final url = Uri.parse(base).resolve(path);
-      final host = Uri.parse(description).host;
-      return url.scheme == 'http' && url.host == host ? url : null;
+      return url.scheme == at.scheme &&
+              url.host == at.host &&
+              url.port == at.port
+          ? url
+          : null;
     } on FormatException {
       return null;
     }
   }
 
-  AvTransportService _av(String action) =>
-      _renderer.avTransport ??
-      (throw RendererException(RendererErrorKind.notImplemented, action));
-
-  Future<T> _call<T>(String action, Future<T> Function() call) async {
-    try {
-      return await call().timeout(timeout);
-    } on RendererException {
-      rethrow;
-    } on UPnPException catch (e) {
-      throw RendererException(
-        switch (e.errorCode) {
-          401 || 602 => RendererErrorKind.notImplemented,
-          501 || 701 => RendererErrorKind.transient,
-          _ => RendererErrorKind.rejected,
-        },
-        action,
-        code: e.errorCode,
-      );
-    } on TimeoutException {
-      throw RendererException(RendererErrorKind.timeout, action);
-    } on Exception catch (e) {
-      throw RendererException(
-        RendererErrorKind.io,
-        action,
-        message: _capped(redactCredentialQueryParameters(e.toString())),
-      );
+  /// [service] for [action], or a [RendererException]: notImplemented when
+  /// absent, io when its controlURL leaves the description's origin.
+  T _service<T extends Service>(T? service, String action) {
+    if (service == null) {
+      throw RendererException(RendererErrorKind.notImplemented, action);
     }
+    if (_onOrigin(service.device.urlBase, service.controlUrl ?? '') != null) {
+      return service;
+    }
+    throw RendererException(
+      RendererErrorKind.io,
+      action,
+      message: 'controlURL names another host',
+    );
   }
+
+  AvTransportService _av(String action) =>
+      _service(_renderer.avTransport, action);
+
+  Future<T> _call<T>(String action, Future<T> Function() call) =>
+      cappedRendererCall(action, timeout, call);
 
   Future<void> setUri(String uri, String didl) => _call(
     'SetAVTransportURI',
@@ -154,13 +192,7 @@ class RendererClient {
   /// The ConnectionManager sink list (empty when none parse).
   Future<List<ProtocolInfo>> sinkProtocols() =>
       _call('GetProtocolInfo', () async {
-        final cm = _renderer.connectionManager;
-        if (cm == null) {
-          throw const RendererException(
-            RendererErrorKind.notImplemented,
-            'GetProtocolInfo',
-          );
-        }
+        final cm = _service(_renderer.connectionManager, 'GetProtocolInfo');
         return (await cm.getProtocolInfo()).sink;
       });
 
@@ -168,10 +200,13 @@ class RendererClient {
   /// failed or range-less SCPD gives 0..100 for this call only.
   Future<_VolumeRange> _range() async {
     if (_volumeRange case final cached?) return cached;
-    final rc = _renderer.renderingControl;
-    if (rc == null) return _defaultRange;
     final ServiceDescription desc;
     try {
+      final rc = _rc('GetServiceDescription');
+      // The SCPD GET goes where SCPDURL points: same origin rule as control.
+      if (_onOrigin(rc.device.urlBase, rc.url ?? '') == null) {
+        return _defaultRange;
+      }
       desc = await _call('GetServiceDescription', rc.getDescription);
     } on RendererException {
       return _defaultRange;
@@ -193,8 +228,7 @@ class RendererClient {
   }
 
   RenderingControlService _rc(String action) =>
-      _renderer.renderingControl ??
-      (throw RendererException(RendererErrorKind.notImplemented, action));
+      _service(_renderer.renderingControl, action);
 
   /// Receiver volume as 0..1 of the renderer's own range.
   Future<double> volume() async {
