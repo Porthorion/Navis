@@ -827,6 +827,17 @@ void main() {
     });
 
     testWidgets(
+      'a discovered Sonos room with no stored row shows the Sonos flags',
+      (tester) async {
+        await pump(tester, discovered: true, kind: CastDeviceKind.sonos);
+        expect(flagSwitches(), findsNWidgets(2));
+        expect(key('castFlag-always_transcode_mp3'), findsOneWidget);
+        expect(key('castFlag-no_volume'), findsOneWidget);
+        expect(key('castFlag-poll_only'), findsNothing);
+      },
+    );
+
+    testWidgets(
       'a stale token mode on Sonos shows the proxy it falls back to',
       (tester) async {
         await pump(
