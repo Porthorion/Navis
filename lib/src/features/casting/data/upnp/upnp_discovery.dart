@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -46,8 +47,56 @@ CastDiscoveryBlock? classifyDiscoveryError(
   return null;
 }
 
+/// A device as discovery lists it, before it gets its `lastSeen`.
+class _Room {
+  const new({
+    required this.id,
+    required this.name,
+    required this.location,
+    this.sonos = false,
+    this.group,
+    this.issue,
+  });
+
+  final String id;
+  final String name;
+  final Uri location;
+  final bool sonos;
+  final CastGroupInfo? group;
+  final CastDeviceIssue? issue;
+
+  _Room inGroup(CastGroupInfo info) => _Room(
+    id: id,
+    name: name,
+    location: location,
+    sonos: sonos,
+    group: info,
+    issue: issue,
+  );
+}
+
+_Room _roomOf(FoundRenderer r) => _Room(
+  id: r.udn,
+  name: r.name,
+  location: r.location,
+  sonos: r.sonos != null,
+);
+
+/// A Sonos speaker also answers NOTIFY and M-SEARCH for its embedded devices
+/// as `<root>_MR` / `<root>_MS`; the room's id is the root UDN.
+String _rootUdn(String udn) =>
+    RegExp(r'^(uuid:RINCON_.+)_M[RS]$').firstMatch(udn)?.group(1) ?? udn;
+
+/// A household never has more rooms than this; a payload with more is capped.
+const _maxRooms = 32;
+
+/// Topology calls that may fail in one scan before the remaining speakers are
+/// listed alone (large households answer 501 for every speaker).
+const _maxTopologyFailures = 4;
+
 /// UPnP renderer discovery: periodic multicast M-SEARCH, alive/byebye
-/// listening and manual add. Not wired into the controller yet (B7a).
+/// listening and manual add. A Sonos speaker also lists the other visible
+/// rooms of its household (`GetZoneGroupState`).
 class UpnpDiscovery {
   new({
     required this._io,
@@ -190,12 +239,16 @@ class UpnpDiscovery {
       AppLogger.debug('SSDP search failed: $e');
     }
     if (run != _run) return;
+    final rooms = found == null
+        ? null
+        : await _rooms(found.where(_localLocation));
+    if (run != _run) return;
     _scanning = false;
-    if (found != null) {
+    if (rooms != null) {
       _block = CastDiscoveryBlock.none;
       final seen = <String>{};
-      for (final r in found.where(_localLocation)) {
-        seen.add(r.udn);
+      for (final r in rooms) {
+        seen.add(r.id);
         _upsert(r);
       }
       for (final id in _devices.keys.toList()) {
@@ -222,17 +275,143 @@ class UpnpDiscovery {
     return host != null && isLocalAddress(host);
   }
 
-  void _upsert(FoundRenderer r, {bool manual = false}) {
-    final old = _devices[r.udn];
-    _devices[r.udn] = CastDevice(
-      id: r.udn,
+  void _upsert(_Room r, {bool manual = false}) {
+    final old = _devices[r.id];
+    _devices[r.id] = CastDevice(
+      id: r.id,
       name: r.name,
-      kind: CastDeviceKind.upnp,
+      kind: r.sonos ? CastDeviceKind.sonos : CastDeviceKind.upnp,
       lastSeen: _now(),
       manual: manual || (old?.manual ?? false),
+      group: r.group,
+      issue: r.issue,
     );
-    _locations[r.udn] = r.location;
-    _missed.remove(r.udn);
+    _locations[r.id] = r.location;
+    _missed.remove(r.id);
+  }
+
+  /// Every find as a room, deduped by UDN (a speaker answers for its root,
+  /// renderer and server). A Sonos find asks its speaker for the topology once
+  /// and adds every visible room, so a household is one `GetZoneGroupState`
+  /// per scan; the speakers a topology already covered are not asked again,
+  /// which keeps two households apart. A failed topology (501 on large
+  /// households, a timeout, junk) leaves that speaker a single room. Never
+  /// throws.
+  Future<List<_Room>> _rooms(Iterable<FoundRenderer> found) async {
+    final byUdn = {for (final r in found) r.udn: r};
+    final out = <_Room>[];
+    final covered = <String>{};
+    var failures = 0;
+    for (final r in byUdn.values) {
+      if (r.sonos == null) {
+        out.add(_roomOf(r));
+        continue;
+      }
+      if (covered.contains(r.udn)) continue;
+      SonosTopology? topology;
+      if (failures < _maxTopologyFailures) {
+        try {
+          topology = parseZoneGroupState(
+            await _io
+                .zoneGroupState(r, timeout: unicastTimeout)
+                .timeout(unicastTimeout),
+          );
+        } on Object catch (e) {
+          failures++;
+          AppLogger.debug('Sonos topology failed: $e');
+        }
+      }
+      if (topology != null) {
+        out.addAll(await _household(topology, byUdn, covered));
+      }
+      if (covered.add(r.udn)) out.add(_roomOf(r));
+    }
+    return out;
+  }
+
+  /// The visible rooms of [topology], grouped. A room found by search is used
+  /// as found; any other is listed only after its own description, fetched at
+  /// the member's private IPv4 Location, answers the same UDN.
+  Future<List<_Room>> _household(
+    SonosTopology topology,
+    Map<String, FoundRenderer> byUdn,
+    Set<String> covered,
+  ) async {
+    final pending = <(SonosGroup, SonosMember)>[
+      for (final g in topology.groups)
+        for (final m in g.rooms) (g, m),
+    ].take(_maxRooms).toList();
+    for (final g in topology.groups) {
+      covered.addAll(g.members.map((m) => 'uuid:${m.uuid}'));
+    }
+    final resolved = await Future.wait([
+      for (final (_, m) in pending) _member(m, byUdn),
+    ]);
+    final out = <_Room>[];
+    for (final g in topology.groups) {
+      final rooms = [
+        for (final (i, (group, _)) in pending.indexed)
+          if (group == g && resolved[i] != null) resolved[i]!,
+      ];
+      if (rooms.isEmpty) continue;
+      final info = CastGroupInfo(
+        id: g.id,
+        coordinatorId: 'uuid:${g.coordinatorUuid}',
+        memberIds: [for (final r in rooms) r.id],
+      );
+      out.addAll(rooms.map((r) => r.inGroup(info)));
+    }
+    return out;
+  }
+
+  Future<_Room?> _member(
+    SonosMember m,
+    Map<String, FoundRenderer> byUdn,
+  ) async {
+    final id = 'uuid:${m.uuid}';
+    final seen = byUdn[id];
+    if (seen != null) {
+      return _Room(
+        id: id,
+        name: m.name.isEmpty ? seen.name : m.name,
+        location: seen.location,
+        sonos: true,
+      );
+    }
+    final location = m.location;
+    final address = location == null
+        ? null
+        : InternetAddress.tryParse(location.host);
+    if (location == null ||
+        location.scheme != 'http' ||
+        address == null ||
+        address.type != InternetAddressType.IPv4 ||
+        !isLocalAddress(address)) {
+      return null;
+    }
+    try {
+      final r = await _io
+          .fetchRenderer(location, pinTo: address, timeout: unicastTimeout * 2)
+          .timeout(unicastTimeout * 2);
+      if (r == null || r.udn != id || r.sonos == null) return null;
+      return _Room(
+        id: id,
+        name: m.name.isEmpty ? r.name : m.name,
+        location: location,
+        sonos: true,
+      );
+    } on DescriptionForbiddenException {
+      return _Room(
+        id: id,
+        name: m.name.isEmpty ? location.host : m.name,
+        location: location,
+        sonos: true,
+        issue: CastDeviceIssue.upnpDisabled,
+      );
+    } on Object catch (e) {
+      AppLogger.debug('Sonos member description failed: $e');
+      return null;
+    }
   }
 
   void _remove(String id) {
@@ -243,45 +422,54 @@ class UpnpDiscovery {
 
   Future<void> _onNotify(SsdpNotify n) async {
     final location = n.location;
-    final stored = _locations[n.udn];
+    final udn = _rootUdn(n.udn);
+    final stored = _locations[udn];
     switch (n.nts) {
       case 'ssdp:byebye':
         // A byebye never ends a session; it only leaves the list, and only
         // when the device's own host says so (any LAN host can send one).
-        final known = _devices[n.udn];
+        final known = _devices[udn];
         if (known != null &&
             !known.manual &&
             stored?.host == n.source.address) {
-          _remove(n.udn);
+          _remove(udn);
           _emit();
         }
       case 'ssdp:alive' || 'ssdp:update':
         // Renderers only; the announced host must be the sender and local.
-        if (!n.nt.contains(':device:MediaRenderer:') ||
+        if (!(n.nt.contains(':device:MediaRenderer:') ||
+                n.nt.contains(':device:ZonePlayer:')) ||
             location == null ||
             (location.scheme != 'http' && location.scheme != 'https') ||
             location.host != n.source.address ||
             !isLocalAddress(n.source)) {
           return;
         }
-        final known = _devices[n.udn];
-        // Same sender as the stored host: a refresh. Anyone else needs the
-        // new description to confirm the same UDN.
-        if (known != null && stored?.host == n.source.address) {
+        final known = _devices[udn];
+        // Same sender as the stored host: a refresh (not for a room with an
+        // issue: it is looked at again). Anyone else needs the new
+        // description to confirm the same UDN.
+        if (known != null &&
+            known.issue == null &&
+            stored?.host == n.source.address) {
           _touch(known, location);
           _emit();
           return;
         }
         // A hand-added address is the user's choice: never repoint it.
         if (known != null && known.manual) return;
-        final r = await _fetchNotified(location, n.udn, n.source);
+        final r = await _fetchNotified(location, udn, n.source);
         if (r == null || !_running) return;
         if (known == null) {
           _upsert(r);
         } else {
-          final current = _devices[n.udn];
-          if (current == null || r.udn != n.udn) return;
-          _touch(current, r.location);
+          final current = _devices[udn];
+          if (current == null || r.id != udn) return;
+          if (current.issue != r.issue) {
+            _upsert(r);
+          } else {
+            _touch(current, r.location);
+          }
         }
         _emit();
     }
@@ -295,13 +483,16 @@ class UpnpDiscovery {
       kind: known.kind,
       lastSeen: _now(),
       manual: known.manual,
+      group: known.group,
+      issue: known.issue,
     );
     _missed.remove(known.id);
   }
 
   /// Fetches a NOTIFY's description under the in-flight, concurrency and
-  /// failure limits; null when skipped, failed or not a renderer.
-  Future<FoundRenderer?> _fetchNotified(
+  /// failure limits; null when skipped, failed or not a renderer. A Sonos 403
+  /// is a room with [CastDeviceIssue.upnpDisabled].
+  Future<_Room?> _fetchNotified(
     Uri location,
     String udn,
     InternetAddress from,
@@ -324,7 +515,17 @@ class UpnpDiscovery {
           .fetchRenderer(location, pinTo: from, timeout: unicastTimeout * 2)
           .timeout(unicastTimeout * 2);
       if (r == null) _failedFetches[key] = _now();
-      return run == _run ? r : null;
+      return run == _run && r != null ? _roomOf(r) : null;
+    } on DescriptionForbiddenException {
+      _failedFetches[key] = _now();
+      if (run != _run || !isSonosLocation(location)) return null;
+      return _Room(
+        id: udn,
+        name: location.host,
+        location: location,
+        sonos: true,
+        issue: CastDeviceIssue.upnpDisabled,
+      );
     } on Object catch (e) {
       _failedFetches[key] = _now();
       AppLogger.debug('SSDP alive description failed: $e');
@@ -409,9 +610,25 @@ class UpnpDiscovery {
           InternetAddress.tryParse(r.location.host) != null || pinned == null
           ? r.location
           : r.location.replace(host: pinned.address);
-      _upsert((udn: r.udn, name: r.name, location: stored), manual: true);
+      // A Sonos speaker brings its household: all of it was added by hand, so
+      // none of it expires when multicast cannot see it.
+      final rooms = await _rooms([
+        FoundRenderer(
+          udn: r.udn,
+          name: r.name,
+          location: stored,
+          sonos: r.sonos,
+        ),
+      ]);
+      for (final room in rooms) {
+        _upsert(room, manual: true);
+      }
       _emit();
       return ManualDeviceResult.ok;
+    } on DescriptionForbiddenException {
+      return isSonosLocation(location)
+          ? ManualDeviceResult.upnpDisabled
+          : ManualDeviceResult.unreachable;
     } on Object catch (_) {
       return ManualDeviceResult.unreachable;
     }

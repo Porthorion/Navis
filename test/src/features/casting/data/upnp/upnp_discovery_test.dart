@@ -8,6 +8,9 @@ import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/settings/data/battery_optimization_service.dart';
+import 'package:upnp_client/upnp_client.dart' show UPnPException;
+
+import 'sonos_test_support.dart';
 
 class FakeSsdpIo implements SsdpIo {
   /// One entry per scan; the last one repeats.
@@ -21,6 +24,13 @@ class FakeSsdpIo implements SsdpIo {
   final unicastCalls = <(InternetAddress, int)>[];
   final fetched = <Uri>[];
   Map<String, FoundRenderer?> descriptions = {};
+
+  /// Description fetches that throw, by location.
+  Map<String, Object> descriptionErrors = {};
+
+  /// `GetZoneGroupState` answers by speaker UDN: a payload or an error.
+  Map<String, Object> zgs = {};
+  final zgsCalls = <String>[];
   Object? fetchError;
   Map<String, List<InternetAddress>> dns = {};
   Future<List<FoundRenderer>> Function()? searchHook;
@@ -77,18 +87,32 @@ class FakeSsdpIo implements SsdpIo {
     fetched.add(location);
     fetchPins.add(pinTo);
     await fetchGate?.future;
+    final failure = descriptionErrors[location.toString()];
+    if (failure != null) throw failure;
     if (fetchError != null) {
       Error.throwWithStackTrace(fetchError!, StackTrace.current);
     }
     return descriptions[location.toString()];
   }
+
+  @override
+  Future<String> zoneGroupState(
+    FoundRenderer renderer, {
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    zgsCalls.add(renderer.udn);
+    final answer = zgs[renderer.udn];
+    if (answer is String) return answer;
+    throw answer ?? StateError('no topology scripted');
+  }
 }
 
-FoundRenderer tv(String udn, {String ip = '192.168.1.20', String? name}) => (
-  udn: udn,
-  name: name ?? 'TV $udn',
-  location: Uri.parse('http://$ip:49152/desc.xml'),
-);
+FoundRenderer tv(String udn, {String ip = '192.168.1.20', String? name}) =>
+    FoundRenderer(
+      udn: udn,
+      name: name ?? 'TV $udn',
+      location: Uri.parse('http://$ip:49152/desc.xml'),
+    );
 
 SsdpNotify notifyOf(
   String nts,
@@ -578,6 +602,343 @@ void main() {
         async.flushMicrotasks();
         expect(out, ManualDeviceResult.invalidAddress);
         expect(io.unicastCalls, isEmpty);
+      });
+    });
+  });
+
+  group('Sonos', () {
+    const a = 'RINCON_A01400';
+    const b = 'RINCON_B01400';
+    const c = 'RINCON_C01400';
+    String loc(String ip) => 'http://$ip:1400/xml/device_description.xml';
+    FoundRenderer room(String rincon, String ip, [String name = 'Room']) =>
+        sonosFound(rincon, ip, room: name);
+
+    /// One household: a + b grouped under a, c alone, an invisible sub.
+    String household() => zgsPayload([
+      (
+        coordinator: a,
+        members: [
+          (a, 'Living', '192.168.1.11'),
+          (b, 'Kitchen', '192.168.1.12'),
+          ('RINCON_S01400', '~Sub', '192.168.1.13'),
+        ],
+      ),
+      (coordinator: c, members: [(c, 'Office', '192.168.1.14')]),
+    ]);
+
+    void scan(void Function(FakeAsync async, UpnpDiscovery d) body) =>
+        run((async, d) {
+          unawaited(d.start());
+          async.elapse(const Duration(seconds: 1));
+          body(async, d);
+        });
+
+    test('one speaker found lists every visible room with its group', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11', 'Living')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12', 'Kitchen')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14', 'Office');
+      scan((async, d) {
+        final devices = {for (final e in d.state.devices) e.id: e};
+        expect(devices.keys, ['uuid:$a', 'uuid:$b', 'uuid:$c']);
+        expect(
+          devices.values.map((e) => e.kind),
+          everyElement(CastDeviceKind.sonos),
+        );
+        expect(devices['uuid:$b']!.name, 'Kitchen');
+        expect(devices['uuid:$a']!.group, devices['uuid:$b']!.group);
+        expect(devices['uuid:$a']!.group!.coordinatorId, 'uuid:$a');
+        expect(devices['uuid:$a']!.group!.memberIds, ['uuid:$a', 'uuid:$b']);
+        expect(devices['uuid:$c']!.group!.memberIds, ['uuid:$c']);
+        // Its own description was already fetched by the search.
+        expect(io.fetched.map((u) => u.host), ['192.168.1.12', '192.168.1.14']);
+        expect(d.locationOf('uuid:$b').toString(), loc('192.168.1.12'));
+      });
+    });
+
+    test('root, renderer and server answers make one topology call', () {
+      io
+        ..scans = [
+          [
+            room(a, '192.168.1.11', 'Living'),
+            room(a, '192.168.1.11', 'Living'),
+            room(b, '192.168.1.12', 'Kitchen'),
+          ],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        expect(io.zgsCalls, ['uuid:$a']);
+        expect(d.state.devices, hasLength(3));
+        // b was found by search: no second fetch for it.
+        expect(io.fetched.map((u) => u.host), ['192.168.1.14']);
+      });
+    });
+
+    test('the topology is asked once per scan', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        async.elapse(d.scanInterval);
+        expect(io.zgsCalls, ['uuid:$a', 'uuid:$a']);
+      });
+    });
+
+    test('manual add of one speaker lists all its rooms', () {
+      io
+        ..unicastBehavior = (() async => Uri.parse(loc('192.168.1.11')))
+        ..descriptions[loc('192.168.1.11')] = room(a, '192.168.1.11', 'Living')
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12', 'Kitchen')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14', 'Office');
+      run((async, d) {
+        var out = ManualDeviceResult.invalidAddress;
+        unawaited(d.addManual('192.168.1.11').then((r) => out = r));
+        async.flushMicrotasks();
+        expect(out, ManualDeviceResult.ok);
+        expect(d.state.devices.map((e) => e.name), [
+          'Living',
+          'Kitchen',
+          'Office',
+        ]);
+        // Hand-added rooms must outlive scans that cannot see them.
+        expect(d.state.devices.every((e) => e.manual), isTrue);
+      });
+    });
+
+    test('a member whose Location answers another UDN is dropped', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(c, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        expect(d.state.devices.map((e) => e.id), ['uuid:$a', 'uuid:$c']);
+        expect(d.state.devices.first.group!.memberIds, ['uuid:$a']);
+      });
+    });
+
+    test(
+      'a member with a public, hostname or IPv6 Location is never fetched',
+      () {
+        io
+          ..scans = [
+            [room(a, '192.168.1.11')],
+          ]
+          ..zgs['uuid:$a'] = zgsPayload([
+            (
+              coordinator: a,
+              members: [
+                (a, 'Living', '192.168.1.11'),
+                (b, 'Public', '8.8.8.8'),
+                (c, 'Host', 'sonos.example.com'),
+                ('RINCON_D01400', 'V6', '[fe80::1]'),
+              ],
+            ),
+          ]);
+        scan((async, d) {
+          expect(io.fetched, isEmpty);
+          expect(d.state.devices.map((e) => e.id), ['uuid:$a']);
+        });
+      },
+    );
+
+    test('501 or any topology failure keeps the speaker as a single room', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11', 'Living')],
+        ]
+        ..zgs['uuid:$a'] = UPnPException(errorCode: 501);
+      scan((async, d) {
+        final only = d.state.devices.single;
+        expect(only.id, 'uuid:$a');
+        expect(only.kind, CastDeviceKind.sonos);
+        expect(only.group, isNull);
+        expect(only.issue, isNull);
+      });
+    });
+
+    test('a malformed topology keeps the speaker as a single room', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = '<nothing/>';
+      scan((async, d) => expect(d.state.devices.single.group, isNull));
+    });
+
+    test('two households stay apart', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11'), room('RINCON_X01400', '192.168.1.21')],
+        ]
+        ..zgs['uuid:$a'] = zgsPayload([
+          (coordinator: a, members: [(a, 'Mine', '192.168.1.11')]),
+        ])
+        ..zgs['uuid:RINCON_X01400'] = zgsPayload([
+          (
+            coordinator: 'RINCON_X01400',
+            members: [('RINCON_X01400', 'Theirs', '192.168.1.21')],
+          ),
+        ]);
+      scan((async, d) {
+        expect(io.zgsCalls, ['uuid:$a', 'uuid:RINCON_X01400']);
+        final groups = d.state.devices.map((e) => e.group!.memberIds).toList();
+        expect(groups, [
+          ['uuid:$a'],
+          ['uuid:RINCON_X01400'],
+        ]);
+      });
+    });
+
+    test('a member description 403 lists the room with upnpDisabled', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11', 'Living')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14')
+        ..descriptionErrors[loc('192.168.1.12')] =
+            DescriptionForbiddenException(Uri.parse(loc('192.168.1.12')));
+      scan((async, d) {
+        final k = d.state.devices.singleWhere((e) => e.id == 'uuid:$b');
+        expect(k.issue, CastDeviceIssue.upnpDisabled);
+        expect(k.kind, CastDeviceKind.sonos);
+        expect(k.name, 'Kitchen');
+        expect(
+          d.state.devices.where((e) => e.id != 'uuid:$b').map((e) => e.issue),
+          everyElement(isNull),
+        );
+      });
+    });
+
+    test('NOTIFY: a renderer USN with _MR joins the root UDN', () {
+      io.descriptions[loc('192.168.1.11')] = room(a, '192.168.1.11', 'Living');
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(
+          SsdpNotify(
+            nt: 'urn:schemas-upnp-org:device:MediaRenderer:1',
+            nts: 'ssdp:alive',
+            udn: 'uuid:${a}_MR',
+            location: Uri.parse(loc('192.168.1.11')),
+            source: InternetAddress('192.168.1.11'),
+          ),
+        );
+        async.flushMicrotasks();
+        expect(d.state.devices.single.id, 'uuid:$a');
+        expect(d.state.devices.single.kind, CastDeviceKind.sonos);
+        io.notify.add(
+          SsdpNotify(
+            nt: 'urn:schemas-upnp-org:device:MediaRenderer:1',
+            nts: 'ssdp:byebye',
+            udn: 'uuid:${a}_MR',
+            location: null,
+            source: InternetAddress('192.168.1.11'),
+          ),
+        );
+        async.flushMicrotasks();
+        expect(d.state.devices, isEmpty);
+      });
+    });
+
+    test('NOTIFY: a refresh keeps the room group', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        io.notify.add(
+          SsdpNotify(
+            nt: 'urn:schemas-upnp-org:device:ZonePlayer:1',
+            nts: 'ssdp:alive',
+            udn: 'uuid:$a',
+            location: Uri.parse(loc('192.168.1.11')),
+            source: InternetAddress('192.168.1.11'),
+          ),
+        );
+        async.flushMicrotasks();
+        expect(
+          d.state.devices.singleWhere((e) => e.id == 'uuid:$a').group,
+          isNotNull,
+        );
+        expect(io.fetched.where((u) => u.host == '192.168.1.11'), isEmpty);
+      });
+    });
+
+    test('NOTIFY: a 403 description lists the speaker as upnpDisabled', () {
+      io
+        ..scans = [
+          [],
+          [room(a, '192.168.1.11', 'Living')],
+        ]
+        ..descriptionErrors[loc('192.168.1.11')] =
+            DescriptionForbiddenException(Uri.parse(loc('192.168.1.11')));
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify.add(
+          SsdpNotify(
+            nt: 'urn:schemas-upnp-org:device:MediaRenderer:1',
+            nts: 'ssdp:alive',
+            udn: 'uuid:${a}_MR',
+            location: Uri.parse(loc('192.168.1.11')),
+            source: InternetAddress('192.168.1.11'),
+          ),
+        );
+        async.flushMicrotasks();
+        final only = d.state.devices.single;
+        expect(only.id, 'uuid:$a');
+        expect(only.kind, CastDeviceKind.sonos);
+        expect(only.issue, CastDeviceIssue.upnpDisabled);
+        // Once UPnP is on again the next scan finds it and clears the issue.
+        async.elapse(d.scanInterval);
+        expect(d.state.devices.single.issue, isNull);
+      });
+    });
+
+    test('manual add: a 403 on a Sonos description is upnpDisabled', () {
+      io
+        ..unicastBehavior = (() async => Uri.parse(loc('192.168.1.11')))
+        ..descriptionErrors[loc('192.168.1.11')] =
+            DescriptionForbiddenException(Uri.parse(loc('192.168.1.11')));
+      run((async, d) {
+        var out = ManualDeviceResult.ok;
+        unawaited(d.addManual('192.168.1.11').then((r) => out = r));
+        async.flushMicrotasks();
+        expect(out, ManualDeviceResult.upnpDisabled);
+      });
+    });
+
+    test('manual add: a 403 elsewhere stays unreachable', () {
+      io
+        ..unicastBehavior = (() async =>
+            Uri.parse('http://192.168.1.20:49152/desc.xml'))
+        ..descriptionErrors['http://192.168.1.20:49152/desc.xml'] =
+            DescriptionForbiddenException(
+              Uri.parse('http://192.168.1.20:49152/desc.xml'),
+            );
+      run((async, d) {
+        var out = ManualDeviceResult.ok;
+        unawaited(d.addManual('192.168.1.20').then((r) => out = r));
+        async.flushMicrotasks();
+        expect(out, ManualDeviceResult.unreachable);
       });
     });
   });

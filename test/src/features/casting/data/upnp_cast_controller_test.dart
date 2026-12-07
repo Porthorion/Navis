@@ -27,7 +27,7 @@ import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
-final _tv = (
+final _tv = FoundRenderer(
   udn: 'uuid:tv',
   name: 'TV',
   location: Uri.parse('http://192.168.1.50:8080/desc.xml'),
@@ -64,7 +64,7 @@ class FakeSsdpIo implements SsdpIo {
     Duration timeout = const Duration(seconds: 6),
   }) async {
     pinnedTo = pinTo;
-    return (udn: 'uuid:named', name: 'Named', location: location);
+    return FoundRenderer(udn: 'uuid:named', name: 'Named', location: location);
   }
 
   @override
