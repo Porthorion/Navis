@@ -244,6 +244,22 @@ class SonosRendererClient implements RendererClient {
   /// [prepare] ran: a coordinator we move to is normalised too.
   var _prepared = false;
 
+  /// Queue loads, queue edits and [handOver] run one at a time on this chain
+  /// (the transport lane already serialises the first two; a hand-over comes
+  /// from the controller). The tail never carries an error.
+  Future<void> _exclusive = Future<void>.value();
+
+  /// A [handOver] is between its `Delegate` and the end of its follow: every
+  /// command waits for it (and goes to wherever the queue ended up).
+  Future<void>? _handing;
+
+  /// The whole of a hand-over (`Delegate` and the follow) is bounded by this
+  /// and releases the chain.
+  static const _handOverCap = Duration(seconds: 4);
+
+  /// The coordinator is not proven to hold our queue: no group operation.
+  bool get unverified => _unverified;
+
   RendererClient get _coord => _speaker(coordinator);
 
   bool _isOurs(String uri) => _ours.contains(uri) || _radio.containsKey(uri);
@@ -268,6 +284,7 @@ class SonosRendererClient implements RendererClient {
     Future<T> Function(RendererClient c) op, {
     bool safe = false,
   }) async {
+    await _handing; // never throws: a command goes where the queue went
     if (_unverified && !safe) {
       throw const RendererException(
         RendererErrorKind.io,
@@ -427,8 +444,17 @@ class SonosRendererClient implements RendererClient {
 
   // ---- loading -------------------------------------------------------------
 
+  Future<T> _exclusively<T>(Future<T> Function() op) {
+    final run = _exclusive.then((_) => op());
+    _exclusive = run.then<void>((_) {}, onError: (Object _) {});
+    return run;
+  }
+
   @override
-  Future<void> setUri(String uri, String didl) async {
+  Future<void> setUri(String uri, String didl) =>
+      _exclusively(() => _setUri(uri, didl));
+
+  Future<void> _setUri(String uri, String didl) async {
     // A poll's head trim runs off the transport lane: it must land before
     // the queue is rebuilt, or it removes the new item.
     await _trim;
@@ -520,6 +546,11 @@ class SonosRendererClient implements RendererClient {
       );
     }
     if (uri.isEmpty && _onlyCurrent) return;
+    await _exclusively(() => _setNextNow(uri, didl));
+  }
+
+  Future<void> _setNextNow(String uri, String didl) async {
+    await _handing;
     await _trim;
     _editing = true;
     _onlyCurrent = false;
@@ -548,6 +579,79 @@ class SonosRendererClient implements RendererClient {
       );
     } finally {
       _editing = false;
+    }
+  }
+
+  /// Hands the group to [to] (a bare or `uuid:` id of a verified room): the
+  /// current coordinator delegates and leaves the group, and the client follows
+  /// the queue to wherever it went. Waits for an in-flight load or edit and
+  /// blocks the next until done; every command meanwhile waits for the
+  /// follow. Not retried on another speaker ([_on] would send the delegate to
+  /// the wrong room); a fault is rethrown after the topology was re-read.
+  // ponytail: bounded by [_handOverCap]; a speaker slower than that leaves the
+  // outcome unknown (the controller re-reads the topology and decides).
+  Future<void> handOver(String to) async {
+    final gen = _gen;
+    _refuseHandOver(gen);
+    await _exclusively(() async {
+      await _trim;
+      _refuseHandOver(gen);
+      final done = Completer<void>();
+      _handing = done.future;
+      try {
+        await _delegate(_bare(to)).timeout(
+          _handOverCap,
+          onTimeout: () => throw const RendererException(
+            RendererErrorKind.timeout,
+            'DelegateGroupCoordinationTo',
+          ),
+        );
+      } finally {
+        if (identical(_handing, done.future)) _handing = null;
+        done.complete();
+      }
+    });
+  }
+
+  /// Nothing is sent after [restore], by a client that moved since the
+  /// operation was asked, or to a coordinator that is not proven ours.
+  void _refuseHandOver(int gen) {
+    if (_closed || _unverified || _gen != gen) {
+      throw RendererException(
+        RendererErrorKind.rejected,
+        'DelegateGroupCoordinationTo',
+        message: _closed
+            ? 'the client is closed'
+            : _unverified
+            ? 'the coordinator is not proven ours'
+            : 'the coordinator moved',
+      );
+    }
+  }
+
+  Future<void> _delegate(String to) async {
+    Object? fault;
+    StackTrace? trace;
+    try {
+      await _coord.avAction('DelegateGroupCoordinationTo', {
+        'NewCoordinator': to,
+        'RejoinGroup': '0',
+      });
+    } on Object catch (e, st) {
+      fault = e;
+      trace = st;
+    }
+    final moved = topology != null && await _refresh();
+    if (fault != null) Error.throwWithStackTrace(fault, trace!);
+    // The topology may lag the reply: look where the queue is (and only move
+    // when it plays there; "stays" leaves it, a later read follows it).
+    if (!moved && coordinator != to) {
+      try {
+        final at = await _where(_speaker(to));
+        if (_isOurs(at.uri)) await _moveTo(to, at: at);
+      } on RendererException {
+        // unreachable: the poll that sees the queue elsewhere follows it
+      }
     }
   }
 

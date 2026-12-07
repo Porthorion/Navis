@@ -370,6 +370,26 @@ void main() {
       },
     );
 
+    test(
+      'leaving the session room moves the session to the coordinator '
+      'that is left; rooms outside the group and unknown ids do nothing',
+      () async {
+        await fake.connect(FakeCastController.sonosLiving);
+        await fake.leaveGroup(FakeCastController.sonosBedroom);
+        await fake.joinGroup('uuid:RINCON_NOPE');
+        expect(fake.session.members, hasLength(2));
+        await fake.leaveGroup(FakeCastController.sonosLiving);
+        expect(fake.session.device?.id, FakeCastController.sonosKitchen);
+        expect(
+          fake.session.device?.group?.coordinatorId,
+          FakeCastController.sonosKitchen,
+        );
+        expect(fake.session.members.map((m) => m.deviceId), [
+          FakeCastController.sonosKitchen,
+        ]);
+      },
+    );
+
     test('member volume clamps to 0..1 and skips fixed-volume rooms', () async {
       fake.fixedVolumeRooms.add(FakeCastController.sonosKitchen);
       await fake.connect(FakeCastController.sonosLiving);

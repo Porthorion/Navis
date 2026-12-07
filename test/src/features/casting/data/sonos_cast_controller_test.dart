@@ -13,6 +13,8 @@ import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart'
     show StationNotCastable;
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart'
+    show RendererErrorKind, RendererException;
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
@@ -57,6 +59,9 @@ class HouseIo extends FakeSsdpIo {
   /// Holds topology replies (computed first, delivered when it completes).
   Completer<void>? zgsGate;
 
+  /// Answers topology reads instead of [zgs] while set.
+  Object? Function()? zgsHook;
+
   /// Holds description fetches (of [gated] rooms only, all when empty).
   Completer<void>? gate;
   final gated = <String>{};
@@ -89,7 +94,7 @@ class HouseIo extends FakeSsdpIo {
     Duration timeout = const Duration(seconds: 3),
   }) async {
     zgsCalls.add(renderer.udn);
-    final answer = zgs[renderer.udn];
+    final answer = zgsHook?.call() ?? zgs[renderer.udn];
     await zgsGate?.future;
     if (answer is String) return answer;
     if (answer is Error) throw answer;
@@ -146,6 +151,7 @@ class SonosRig {
     Set<String> unlisted = const {},
     bool seedKitchen = false,
     Duration poll = const Duration(hours: 1),
+    Duration groupSettle = const Duration(milliseconds: 20),
   }) {
     speakers = [living, kitchen, bath];
     io = HouseIo(speakers, seedKitchen ? kitchen : living)
@@ -187,6 +193,7 @@ class SonosRig {
       settleCap: settleCap,
       sonosIo: io,
       sonosPoll: poll,
+      groupSettle: groupSettle,
       direct: CastDirectAccess(
         serverId: () => 'acct',
         apiKey: () async => 'nds_key',
@@ -244,6 +251,23 @@ class SonosRig {
   Set<String>? factoryFlags;
   Object? factoryGena;
 
+  /// Rooms that answer the first Sonos generation.
+  final s1 = <String>{};
+
+  /// The household as [groups] (coordinator first), answered by every room.
+  void topo(List<List<Speaker>> groups) {
+    final payload = zgsPayload([
+      for (final g in groups)
+        (
+          coordinator: g.first.rincon,
+          members: [for (final x in g) (x.rincon, x.room, x.ip)],
+        ),
+    ], s1: s1);
+    for (final x in speakers) {
+      io.zgs[x.id] = payload;
+    }
+  }
+
   /// Living coordinates Living + Kitchen; Bath is alone (or joins them).
   void house({String? coordinator, bool bathJoins = false}) {
     final c = coordinator ?? living.rincon;
@@ -259,7 +283,7 @@ class SonosRig {
       ),
       if (!bathJoins)
         (coordinator: bath.rincon, members: [(bath.rincon, 'Bath', bath.ip)]),
-    ]);
+    ], s1: s1);
     for (final s in speakers) {
       io.zgs[s.id] = payload;
     }
@@ -354,8 +378,7 @@ void main() {
     );
     expect(s.volume, 0.3);
     expect(s.capabilities.volume, isTrue);
-    // Groups are S5b; per-room volume is advertised with its setter.
-    expect(s.capabilities.groups, isFalse);
+    expect(s.capabilities.groups, isTrue);
     expect(s.capabilities.memberVolume, isTrue);
     expect(
       s.device?.group,
@@ -963,6 +986,458 @@ void main() {
       final seen = await record(r);
       await write;
       expect(seen, isEmpty);
+    });
+  });
+
+  group('group operations', () {
+    const delegate = 'DelegateGroupCoordinationTo';
+    const become = 'BecomeCoordinatorOfStandaloneGroup';
+    final queueOps = RegExp(
+      '^(SetAVTransportURI|AddURIToQueue|RemoveAllTracksFromQueue|'
+      'RemoveTrackRangeFromQueue|Seek|Play|Pause|Stop)',
+    );
+
+    List<String> ids(CastSessionState s) => [
+      for (final m in s.members) m.deviceId,
+    ];
+    int soap(SonosRig r) => r.speakers.fold(0, (a, s) => a + s.t.log.length);
+
+    Future<SonosRig> connected(
+      Speaker Function(SonosRig) room, {
+      bool bathJoins = false,
+    }) async {
+      final r = await make();
+      if (bathJoins) r.house(bathJoins: true);
+      await r.controller.connect(room(r).id);
+      expect(r.controller.session.status, CastStatus.casting);
+      return r;
+    }
+
+    /// The speaker moves its queue to [to] when the delegate lands.
+    void takesOver(
+      SonosRig r,
+      Speaker from,
+      Speaker to,
+      List<List<Speaker>> after,
+    ) {
+      from.t.after[delegate] = () {
+        to.t.takeOver(from.t);
+        from.t.leaveEmpty();
+        r.topo(after);
+      };
+    }
+
+    test('1: a join sends one x-rincon pointer to the joiner only', () async {
+      final r = await connected((r) => r.living);
+      r.bath.t.after['SetAVTransportURI'] = () => r.house(bathJoins: true);
+      await r.controller.joinGroup(r.bath.id);
+      expect(r.bath.t.calls('SetAVTransportURI'), [
+        'SetAVTransportURI:x-rincon:${r.living.rincon}',
+      ]);
+      final s = r.controller.session;
+      expect(ids(s), contains(r.bath.id));
+      expect(s.device?.group?.memberIds, contains(r.bath.id));
+      expect(r.peers, contains('127.0.0.13'));
+      expect(r.bath.t.log.where(queueOps.hasMatch).length, 1);
+      expect(s.capabilities.groups, isTrue);
+    });
+
+    test(
+      '1: a join with the topology one read late still shows the room',
+      () async {
+        final r = await connected((r) => r.living);
+        final stale = r.io.zgs[r.living.id]!;
+        r.bath.t.after['SetAVTransportURI'] = () {
+          r.house(bathJoins: true);
+          var reads = 0;
+          r.io.zgsHook = () => ++reads <= 1 ? stale : null;
+        };
+        await r.controller.joinGroup(r.bath.id);
+        expect(ids(r.controller.session), contains(r.bath.id));
+      },
+    );
+
+    test('2: a member leaves; the coordinator is untouched', () async {
+      final r = await connected((r) => r.kitchen);
+      await r.load();
+      final before = r.living.t.log.length;
+      r.kitchen.t.after[become] = () => r.topo([
+        [r.living],
+        [r.kitchen],
+        [r.bath],
+      ]);
+      await r.controller.leaveGroup(r.kitchen.id);
+      expect(r.kitchen.t.calls(become), [become]);
+      expect(r.living.t.log.skip(before).where(queueOps.hasMatch), isEmpty);
+      final s = r.controller.session;
+      expect(s.status, CastStatus.casting);
+      expect(ids(s), [r.living.id]);
+      expect(s.device?.id, r.living.id, reason: 'the connected room left');
+    });
+
+    test('3: the coordinator leaves; the session follows the queue', () async {
+      final r = await connected((r) => r.living);
+      await r.load();
+      takesOver(r, r.living, r.kitchen, [
+        [r.kitchen],
+        [r.living],
+        [r.bath],
+      ]);
+      await r.controller.leaveGroup(r.living.id);
+      expect(
+        r.living.t.bodies[delegate],
+        containsPair('NewCoordinator', r.kitchen.rincon),
+      );
+      expect(r.living.t.bodies[delegate], containsPair('RejoinGroup', '0'));
+      final s = r.controller.session;
+      expect(s.device?.id, r.kitchen.id);
+      expect(s.device?.group?.coordinatorId, r.kitchen.id);
+      expect(ids(s), [r.kitchen.id]);
+      await r.transport.pause();
+      expect(r.kitchen.t.calls('Pause'), hasLength(1));
+      expect(r.living.t.calls('Pause'), isEmpty);
+      expect(r.notices, isEmpty);
+      expect(
+        r.switches.where((x) => !x.remote),
+        isEmpty,
+        reason: 'no hand-back',
+      );
+      // A9: the moved session device still takes member volume and ends.
+      await r.controller.setMemberVolume(r.kitchen.id, 0.4);
+      expect(r.kitchen.t.calls('SetVolume'), ['SetVolume:40']);
+      await r.controller.disconnect();
+      expect(r.controller.session.status, CastStatus.idle);
+    });
+
+    test('3: where the queue stays the session stays', () async {
+      final r = await connected((r) => r.living);
+      await r.load();
+      r.living.t.after[delegate] = () => r.topo([
+        [r.living],
+        [r.kitchen],
+        [r.bath],
+      ]);
+      await r.controller.leaveGroup(r.living.id);
+      final s = r.controller.session;
+      expect(s.status, CastStatus.casting);
+      expect(s.device?.id, r.living.id);
+      expect(ids(s), [r.living.id]);
+    });
+
+    test('3: the topology one read late still follows the queue', () async {
+      final r = await connected((r) => r.living);
+      await r.load();
+      var reads = 0;
+      final stale = r.io.zgs[r.living.id]!;
+      final fresh = zgsPayload([
+        (
+          coordinator: r.kitchen.rincon,
+          members: [(r.kitchen.rincon, 'Kitchen', r.kitchen.ip)],
+        ),
+        (
+          coordinator: r.living.rincon,
+          members: [(r.living.rincon, 'Living', r.living.ip)],
+        ),
+        (
+          coordinator: r.bath.rincon,
+          members: [(r.bath.rincon, 'Bath', r.bath.ip)],
+        ),
+      ]);
+      // The first read after the delegate still shows the old household.
+      r.living.t.after[delegate] = () {
+        r.kitchen.t.takeOver(r.living.t);
+        r.living.t.leaveEmpty();
+        r.io.zgsHook = () => ++reads <= 2 ? stale : fresh;
+      };
+      await r.controller.leaveGroup(r.living.id);
+      await r.transport.pause();
+      expect(r.kitchen.t.calls('Pause'), hasLength(1));
+      expect(r.controller.session.device?.id, r.kitchen.id);
+    });
+
+    test('3: a leave with no room to take the group is refused', () async {
+      final r = await make(unlisted: {'RINCON_KITCHEN01400'}, rooms: 2);
+      await r.controller.connect(r.living.id);
+      final asked = soap(r);
+      await expectLater(
+        r.controller.leaveGroup(r.living.id),
+        throwsA(isA<RendererException>()),
+      );
+      expect(soap(r), asked);
+    });
+
+    test(
+      '4: a join does not wait for a pending load; the load completes',
+      () async {
+        final r = await connected((r) => r.living);
+        r.living.t.holds['AddURIToQueue'] = const Duration(milliseconds: 700);
+        r.bath.t.after['SetAVTransportURI'] = () => r.house(bathJoins: true);
+        var loaded = false;
+        final load = r.load().whenComplete(() => loaded = true);
+        await until(
+          () => r.living.t.log.any((c) => c.startsWith('AddURIToQueue')),
+        );
+        await r.controller.joinGroup(r.bath.id);
+        expect(loaded, isFalse);
+        expect(r.bath.t.calls('SetAVTransportURI'), hasLength(1));
+        await load;
+        expect(r.living.t.queue, hasLength(1));
+      },
+    );
+
+    test('4: a coordinator leave waits for a pending load', () async {
+      final r = await connected((r) => r.living);
+      r.living.t.holds['AddURIToQueue'] = const Duration(milliseconds: 500);
+      takesOver(r, r.living, r.kitchen, [
+        [r.kitchen],
+        [r.living],
+        [r.bath],
+      ]);
+      final load = r.load();
+      await until(
+        () => r.living.t.log.any((c) => c.startsWith('AddURIToQueue')),
+      );
+      final leave = r.controller.leaveGroup(r.living.id);
+      await Future.wait([load, leave]);
+      final log = r.living.t.log;
+      expect(
+        log.indexWhere((c) => c.startsWith(delegate)),
+        greaterThan(log.indexOf('Seek:TRACK_NR 1')),
+      );
+      expect(r.kitchen.t.queue, hasLength(1));
+    });
+
+    test(
+      'A8: two queued leaves: the second reads the topology after the first',
+      () async {
+        final r = await connected((r) => r.living, bathJoins: true);
+        await r.load();
+        takesOver(r, r.living, r.kitchen, [
+          [r.kitchen, r.bath],
+          [r.living],
+        ]);
+        takesOver(r, r.kitchen, r.bath, [
+          [r.bath],
+          [r.kitchen],
+          [r.living],
+        ]);
+        final a = r.controller.leaveGroup(r.living.id);
+        final b = r.controller.leaveGroup(r.kitchen.id);
+        await Future.wait([a, b]);
+        expect(
+          r.kitchen.t.bodies[delegate],
+          containsPair('NewCoordinator', r.bath.rincon),
+        );
+        expect(r.controller.session.device?.id, r.bath.id);
+      },
+    );
+
+    test(
+      'A1: a disconnect during the delegate stops the room that plays',
+      () async {
+        final r = await connected((r) => r.living);
+        await r.load();
+        takesOver(r, r.living, r.kitchen, [
+          [r.kitchen],
+          [r.living],
+          [r.bath],
+        ]);
+        r.living.t.delays[delegate] = const Duration(milliseconds: 300);
+        final leave = r.controller.leaveGroup(r.living.id);
+        await until(() => r.living.t.calls(delegate).isNotEmpty);
+        await r.controller.disconnect();
+        await leave;
+        expect(r.kitchen.t.calls('Stop'), isNotEmpty);
+        expect(r.living.t.calls('Stop'), isEmpty);
+      },
+    );
+
+    test('5: S1 into an S2 group is refused with no SOAP at all', () async {
+      final r = await connected((r) => r.living);
+      r.s1.add(r.bath.rincon);
+      r.house();
+      final asked = soap(r);
+      await expectLater(
+        r.controller.joinGroup(r.bath.id),
+        throwsA(
+          isA<RendererException>().having(
+            (e) => e.kind,
+            'kind',
+            RendererErrorKind.rejected,
+          ),
+        ),
+      );
+      expect(r.bath.t.log, isEmpty);
+      expect(soap(r), asked);
+    });
+
+    test('6: a member volume after a join is the room alone', () async {
+      final r = await connected((r) => r.living);
+      r.bath.t.after['SetAVTransportURI'] = () => r.house(bathJoins: true);
+      await r.controller.joinGroup(r.bath.id);
+      await r.controller.setMemberVolume(r.bath.id, 0.5);
+      expect(r.bath.t.calls('SetVolume'), ['SetVolume:50']);
+      for (final s in r.speakers) {
+        expect(s.t.calls('SetGroupVolume'), isEmpty);
+        expect(s.t.calls('SnapshotGroupVolume'), isEmpty);
+      }
+    });
+
+    for (final dispose in [false, true]) {
+      test(
+        '7a: a ${dispose ? 'dispose' : 'disconnect'} while the topology is read sends and emits nothing',
+        () async {
+          final r = await connected((r) => r.living);
+          final seen = <CastSessionState>[];
+          final gate = r.io.zgsGate = Completer<void>();
+          final op = r.controller.joinGroup(r.bath.id);
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+          if (dispose) {
+            r.controller.dispose();
+          } else {
+            await r.controller.disconnect();
+            r.controller.sessionChanges.listen(seen.add);
+          }
+          gate.complete();
+          await op;
+          expect(r.bath.t.log, isEmpty);
+          expect(seen, isEmpty);
+        },
+      );
+    }
+
+    test(
+      '7b: a disconnect during the join SOAP: no refresh, no emit',
+      () async {
+        final r = await connected((r) => r.living);
+        r.bath.t.delays['SetAVTransportURI'] = const Duration(
+          milliseconds: 300,
+        );
+        final op = r.controller.joinGroup(r.bath.id);
+        await until(() => r.bath.t.calls('SetAVTransportURI').isNotEmpty);
+        await r.controller.disconnect();
+        final reads = r.io.zgsCalls.length;
+        final seen = <CastSessionState>[];
+        r.controller.sessionChanges.listen(seen.add);
+        await op;
+        expect(r.io.zgsCalls.length, reads);
+        expect(seen, isEmpty);
+      },
+    );
+
+    test('7c: a tick that read before the join is dropped', () async {
+      final r = await make(poll: const Duration(milliseconds: 200));
+      await r.controller.connect(r.living.id);
+      final reads = r.io.zgsCalls.length;
+      final gate = r.io.zgsGate = Completer<void>();
+      await until(() => r.io.zgsCalls.length > reads);
+      r.io.zgsGate = null;
+      r.bath.t.after['SetAVTransportURI'] = () => r.house(bathJoins: true);
+      final op = r.controller.joinGroup(r.bath.id);
+      await until(() => r.bath.t.calls('SetAVTransportURI').isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      // The stale tick would differ from the session (a changed volume), so
+      // it would emit the pre-join members.
+      r.kitchen.t.volume = 77;
+      final seen = <CastSessionState>[];
+      r.controller.sessionChanges.listen(seen.add);
+      gate.complete();
+      await op;
+      final s = r.controller.session;
+      expect(ids(s), contains(r.bath.id));
+      expect(s.device?.group?.memberIds, contains(r.bath.id));
+      expect(seen, isNotEmpty);
+      for (final x in seen) {
+        expect(ids(x), contains(r.bath.id));
+        expect(x.device?.group?.memberIds, contains(r.bath.id));
+      }
+    });
+
+    test('8: joining a room already in the group sends nothing', () async {
+      final r = await connected((r) => r.living);
+      final asked = soap(r);
+      for (final id in [r.living.id, r.kitchen.id]) {
+        await r.controller.joinGroup(id);
+      }
+      expect(soap(r), asked);
+    });
+
+    test('8: unknown, invisible and unverified rooms are refused', () async {
+      final r = await make(unlisted: {'RINCON_BATH01400'}, rooms: 2);
+      final payload = zgsPayload([
+        (
+          coordinator: r.living.rincon,
+          members: [
+            (r.living.rincon, 'Living', r.living.ip),
+            (r.kitchen.rincon, 'Kitchen', r.kitchen.ip),
+            ('RINCON_SUB01400', '~Sub', '127.0.0.14'),
+          ],
+        ),
+        (
+          coordinator: r.bath.rincon,
+          members: [(r.bath.rincon, 'Bath', r.bath.ip)],
+        ),
+      ]);
+      for (final x in r.speakers) {
+        r.io.zgs[x.id] = payload;
+      }
+      await r.controller.connect(r.living.id);
+      final asked = soap(r);
+      for (final id in [
+        'uuid:RINCON_NOPE',
+        'uuid:RINCON_SUB01400',
+        r.bath.id,
+      ]) {
+        await expectLater(
+          r.controller.joinGroup(id),
+          throwsA(isA<RendererException>()),
+          reason: id,
+        );
+      }
+      expect(soap(r), asked);
+    });
+
+    for (final code in [800, 712, 701]) {
+      test('8: a joiner fault $code is rethrown after one re-read', () async {
+        final r = await connected((r) => r.living);
+        r.bath.t.faults['SetAVTransportURI'] = [code];
+        final before = r.controller.session.members;
+        final reads = r.io.zgsCalls.length;
+        await expectLater(
+          r.controller.joinGroup(r.bath.id),
+          throwsA(isA<RendererException>().having((e) => e.code, 'code', code)),
+        );
+        expect(
+          r.io.zgsCalls.length - reads,
+          2,
+          reason: 'the op and one re-read',
+        );
+        expect(r.controller.session.members, before);
+      });
+    }
+
+    test(
+      '8: the last room of a group cannot leave; no session, no-op',
+      () async {
+        final r = await make();
+        await r.controller.joinGroup(r.bath.id);
+        await r.controller.leaveGroup(r.bath.id);
+        await r.controller.connect(r.bath.id);
+        await r.controller.leaveGroup(r.bath.id);
+        expect(r.bath.t.calls(become), isEmpty);
+        expect(r.living.t.log, isEmpty);
+      },
+    );
+
+    test('9: a 501 topology: groups false, group ops do nothing', () async {
+      final r = await make();
+      r.io.zgs.updateAll((_, _) => StateError('501'));
+      await r.controller.connect(r.kitchen.id);
+      expect(r.controller.session.capabilities.groups, isFalse);
+      final asked = soap(r);
+      await r.controller.joinGroup(r.bath.id);
+      await r.controller.leaveGroup(r.kitchen.id);
+      expect(soap(r), asked);
     });
   });
 

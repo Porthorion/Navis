@@ -21,10 +21,16 @@ abstract interface class CastController {
   Future<void> stepVolume(int direction);
 
   /// Sonos: adds the room [deviceId] to the casting group. No-op elsewhere
-  /// ([CastCapabilities.groups] false).
+  /// ([CastCapabilities.groups] false). Throws a `RendererException` when the
+  /// speaker refuses or the room cannot join (the other Sonos generation, not
+  /// verified). A room that coordinates another group takes only itself: that
+  /// group is broken up.
   Future<void> joinGroup(String deviceId);
 
-  /// Sonos: takes the room [deviceId] out of its group.
+  /// Sonos: takes the room [deviceId] out of its group; throws when the
+  /// speaker refuses. Leaving the coordinator hands the group to another room
+  /// and the session follows the music (the session device becomes the new
+  /// coordinator).
   Future<void> leaveGroup(String deviceId);
 
   /// Sonos: sets one room's volume, 0..1 (clamped).

@@ -365,8 +365,21 @@ class FakeCastController
 
   @override
   Future<void> leaveGroup(String deviceId) async {
-    if (_room(deviceId)?.group?.memberIds.length case final n? when n > 1) {
-      _regroup(deviceId, null);
+    // Only a room of the session's group, and never the last one.
+    final device = _session.device;
+    final group = device == null ? null : _room(device.id)?.group;
+    if (group == null || !group.memberIds.contains(deviceId)) return;
+    if (group.memberIds.length < 2) return;
+    final left = group.memberIds.where((m) => m != deviceId);
+    _regroup(deviceId, null);
+    // The session follows the music: the room it was on left, so it moves to
+    // what is left of the group (as the real controller does).
+    if (device!.id == deviceId) {
+      final next = group.coordinatorId == deviceId
+          ? left.first
+          : group.coordinatorId;
+      _setSession(_with(device: _room(next)));
+      _syncSessionGroup();
     }
   }
 
