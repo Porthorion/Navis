@@ -470,6 +470,59 @@ void main() {
     },
   );
 
+  for (final reduce in [true, false]) {
+    testWidgets(
+      'the startup overlay ${reduce ? "exits at once under Reduce "
+                "Motion" : "plays the ring and exit animation"}',
+      (tester) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduce);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        var dismissed = 0;
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: _noDbOverrides(
+              extras: [
+                serverConfigStateProvider.overrideWithValue(
+                  const AsyncData(null),
+                ),
+                audioBootstrapControllerProvider.overrideWith(
+                  () => _StaticAudioBootstrapController(
+                    state: const AudioBootstrapState(
+                      status: AudioBootstrapStatus.ready,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            child: NavisApp(
+              requirePlaybackBootstrap: true,
+              splashFactory: NoSplash.splashFactory,
+              onBootstrapOverlayDismissed: () => dismissed++,
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump();
+        await tester.pump();
+        if (reduce) {
+          expect(dismissed, 1);
+        } else {
+          expect(dismissed, 0);
+          await tester.pump(const Duration(milliseconds: 500));
+          expect(dismissed, 0);
+          // The 260 ms hold is a timer, so frames stop in between.
+          for (var i = 0; i < 20; i++) {
+            await tester.pump(const Duration(milliseconds: 100));
+          }
+          expect(dismissed, 1);
+        }
+      },
+    );
+  }
+
   testWidgets('shows playback bootstrap loading gate when required', (
     tester,
   ) async {

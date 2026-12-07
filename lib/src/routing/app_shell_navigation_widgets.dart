@@ -81,6 +81,121 @@ class _CompactIconRail extends StatelessWidget {
   }
 }
 
+/// Width of the touch rail (tablets from 840 dp, board TD1Nav).
+const double _kTouchRailWidth = 80;
+
+/// The 80 px touch rail: icon over label in a 56x32 pill, Settings pinned to
+/// the bottom. Tab switches are instant (no indicator animation).
+class _TouchRail extends StatelessWidget {
+  const new({
+    required this.destinations,
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+  });
+
+  final List<_ShellDestination> destinations;
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  Widget _tile(BuildContext context, int i) {
+    final scheme = Theme.of(context).colorScheme;
+    final colorStyle = NavisColorStyleData.of(context);
+    final selected = i == selectedIndex;
+    final destination = destinations[i];
+    final ink = selected
+        ? colorStyle.onTonalControlFill(scheme)
+        : scheme.onSurfaceVariant;
+    final shape = NavisShapeData.of(context).controlShape;
+    return Semantics(
+      key: ValueKey<String>('railNavTile-$i'),
+      container: true,
+      button: true,
+      selected: selected,
+      label: destination.label,
+      onTap: () => onDestinationSelected(i),
+      child: ExcludeSemantics(
+        child: InkWell(
+          onTap: () => onDestinationSelected(i),
+          child: SizedBox(
+            width: _kTouchRailWidth,
+            child: Padding(
+              padding: const EdgeInsets.only(top: 4, bottom: 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Container(
+                    width: 56,
+                    height: 32,
+                    decoration: ShapeDecoration(
+                      shape: shape,
+                      color: selected
+                          ? colorStyle.tonalControlFill(scheme)
+                          : Colors.transparent,
+                    ),
+                    child: Icon(
+                      selected ? destination.selectedIcon : destination.icon,
+                      size: 24,
+                      color: ink,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: SizedBox(
+                      // The line box grows with text scale; FittedBox only
+                      // shrinks the glyphs to the 72 px label width.
+                      height: MediaQuery.textScalerOf(context).scale(16),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Text(
+                          destination.label,
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                height: 16 / 12,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.2,
+                                color: ink,
+                              ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final last = destinations.length - 1;
+    return CustomScrollView(
+      slivers: <Widget>[
+        SliverFillRemaining(
+          hasScrollBody: false,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 28),
+            child: Column(
+              children: <Widget>[
+                for (var i = 0; i < last; i++) ...<Widget>[
+                  if (i > 0) const SizedBox(height: 8),
+                  _tile(context, i),
+                ],
+                const Spacer(),
+                _tile(context, last),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _RailSidebar extends ConsumerWidget {
   const new({
     required this.destinations,

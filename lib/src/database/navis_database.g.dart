@@ -4728,8 +4728,8 @@ class AppSettingsTableData extends DataClass
   /// When true on desktop, the navigation sidebar hides automatically. Default false.
   final bool desktopNavbarAutohide;
 
-  /// When true, a touch tablet whose window is 600-839 wide uses the sidebar
-  /// rail instead of the phone bottom tabs. Default false.
+  /// Retired in 1.6 (S1a): nothing reads or writes it; never reuse. Kept as a
+  /// compatibility column so upgraded databases keep their schema.
   final bool tabletMediumSidebar;
 
   /// "When the queue ends": true starts every new queue on Repeat All (start

@@ -375,91 +375,121 @@ void main() {
     });
   });
 
-  test('resolveAdaptiveShellMode keeps medium tablet on bottom nav', () {
-    expect(
-      resolveAdaptiveShellMode(
-        desktopRuntime: false,
-        viewportSize: const Size(700, 1000),
-        safePadding: EdgeInsets.zero,
-      ),
-      AdaptiveShellMode.phoneBottomNav,
-    );
-  });
-
-  group('P3.3 sidebar on medium screens', () {
+  group('S1a touch navigation matrix', () {
     const rail = AdaptiveShellMode.standardRail;
     const bottomNav = AdaptiveShellMode.phoneBottomNav;
+    const strip = EdgeInsets.fromLTRB(0, 0, 84, 34);
 
-    AdaptiveShellMode resolve(
-      Size size, {
-      required bool mediumSidebar,
-      EdgeInsets padding = EdgeInsets.zero,
-      bool desktop = false,
-    }) => resolveAdaptiveShellMode(
-      desktopRuntime: desktop,
-      viewportSize: size,
-      safePadding: padding,
-      mediumSidebar: mediumSidebar,
-    );
+    // size, padding, desktop, mode, isPhoneFormFactor
+    final rows = <(String, Size, EdgeInsets, bool, AdaptiveShellMode, bool)>[
+      ('ipadL', const Size(1376, 1032), EdgeInsets.zero, false, rail, false),
+      ('ipadP', const Size(1032, 1376), EdgeInsets.zero, false, rail, false),
+      (
+        'ipad11P',
+        const Size(834, 1194),
+        EdgeInsets.zero,
+        false,
+        bottomNav,
+        false,
+      ),
+      ('ipad11L', const Size(1194, 834), EdgeInsets.zero, false, rail, false),
+      ('tabL', const Size(1280, 800), EdgeInsets.zero, false, rail, false),
+      ('fold', const Size(852, 883), EdgeInsets.zero, false, rail, false),
+      ('tablet841', const Size(841, 701), EdgeInsets.zero, false, rail, false),
+      (
+        'split678',
+        const Size(678, 1032),
+        EdgeInsets.zero,
+        false,
+        bottomNav,
+        false,
+      ),
+      (
+        'split507',
+        const Size(507, 1032),
+        EdgeInsets.zero,
+        false,
+        bottomNav,
+        true,
+      ),
+      ('phone', const Size(390, 844), EdgeInsets.zero, false, bottomNav, true),
+      (
+        'phoneL short',
+        const Size(844, 390),
+        EdgeInsets.zero,
+        false,
+        AdaptiveShellMode.compactWideLandscape,
+        true,
+      ),
+      (
+        'phoneL tall',
+        const Size(1000, 560),
+        EdgeInsets.zero,
+        false,
+        rail,
+        true,
+      ),
+      (
+        'Duo strip',
+        const Size(466, 678),
+        strip,
+        false,
+        AdaptiveShellMode.sideStripNav,
+        true,
+      ),
+      ('desktop 960', const Size(960, 720), EdgeInsets.zero, true, rail, false),
+      (
+        'desktop 1920',
+        const Size(1920, 1080),
+        EdgeInsets.zero,
+        true,
+        rail,
+        false,
+      ),
+    ];
 
-    test(
-      'a 600-839 touch tablet gets the rail only when the setting is on',
-      () {
-        for (final size in const [
-          Size(834, 1194),
-          Size(700, 1000),
-          Size(756, 1158),
-          Size(600, 960),
-        ]) {
-          expect(
-            resolve(size, mediumSidebar: false),
-            bottomNav,
-            reason: '$size',
-          );
-          expect(resolve(size, mediumSidebar: true), rail, reason: '$size');
-        }
-      },
-    );
-
-    test('phones, side strips, wide panes and desktop ignore the setting', () {
-      const strip = EdgeInsets.fromLTRB(0, 0, 84, 34);
-      for (final on in [false, true]) {
-        expect(resolve(const Size(390, 844), mediumSidebar: on), bottomNav);
+    test('mode and context flags per size', () {
+      for (final (name, size, padding, desktop, mode, phone) in rows) {
+        final context = resolveAdaptiveContext(
+          desktopRuntime: desktop,
+          viewportSize: size,
+          safePadding: padding,
+        );
+        expect(context.adaptiveShellMode, mode, reason: name);
+        expect(context.isPhoneFormFactor, phone, reason: name);
+        // The desktop shell has its own flags; touch rail flags follow mode.
         expect(
-          resolve(const Size(844, 390), mediumSidebar: on),
-          resolve(const Size(844, 390), mediumSidebar: false),
+          context.useStandardRailNavigation,
+          !desktop && mode == rail,
+          reason: name,
         );
         expect(
-          resolve(const Size(466, 678), mediumSidebar: on, padding: strip),
-          AdaptiveShellMode.sideStripNav,
-        );
-        expect(resolve(const Size(1032, 1376), mediumSidebar: on), rail);
-        expect(
-          resolve(const Size(700, 1000), mediumSidebar: on, desktop: true),
-          rail,
+          context.useRailNavigation,
+          !desktop &&
+              (mode == rail || mode == AdaptiveShellMode.compactWideLandscape),
+          reason: name,
         );
       }
     });
 
-    test('the context follows the mode and only tablets read the setting', () {
-      AdaptiveContext context(Size size, {bool on = true}) =>
-          resolveAdaptiveContext(
-            desktopRuntime: false,
-            viewportSize: size,
-            safePadding: EdgeInsets.zero,
-            mediumSidebar: on,
-          );
-      final tablet = context(const Size(834, 1194));
-      expect(tablet.useStandardRailNavigation, isTrue);
-      expect(tablet.useRailNavigation, isTrue);
-      expect(tablet.isPhoneFormFactor, isFalse);
-      expect(
-        context(const Size(834, 1194), on: false).useRailNavigation,
-        isFalse,
+    testWidgets('unscoped 834x1194 resolves to the bottom nav', (tester) async {
+      AdaptiveContext? resolved;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(size: Size(834, 1194)),
+          child: Builder(
+            builder: (context) {
+              resolved = resolveAdaptiveContextFor(
+                context,
+                desktopRuntimeOverride: false,
+              );
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
       );
-      final phone = context(const Size(390, 844));
-      expect(phone.useRailNavigation, isFalse);
-      expect(phone.isPhoneFormFactor, isTrue);
+      expect(resolved!.adaptiveShellMode, bottomNav);
+      expect(resolved!.useRailNavigation, isFalse);
     });
   });
 

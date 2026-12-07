@@ -355,6 +355,33 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  testWidgets(
+    'a desktop split pane above 920 px keeps the transport on screen at 800 px',
+    (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1100, 800));
+      final container = _createContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: true,
+        desktopRuntime: true,
+      );
+
+      expect(tester.takeException(), isNull);
+      final pause = find.byTooltip('Pause');
+      expect(pause, findsOneWidget);
+      expect(tester.getRect(pause).bottom, lessThanOrEqualTo(800));
+    },
+    skip: !sqliteAvailable,
+  );
+
   testWidgets('the desktop info grid has a ReplayGain cell', (tester) async {
     setAdaptiveTestViewport(tester, const Size(1000, 900));
     final container = _createContainer(
@@ -382,7 +409,8 @@ void main() {
   for (final (name, size, desktopHeight, tabletHeight)
       in <(String, Size, double, double)>[
         ('compact', Size(700, 640), 345, 286),
-        ('standard', Size(800, 700), 354, 352),
+        // 346: a short standard tablet pane now keeps compact spacing (S1a).
+        ('standard', Size(800, 700), 354, 346),
         ('focus player', Size(840, 400), 210, 130),
       ]) {
     for (final desktop in <bool>[true, false]) {
@@ -2016,9 +2044,10 @@ void main() {
             TargetPlatform.linux,
           ),
           (
+            // 340 = splitCoverArtMaxSize cap (the cover used to ignore it, S1a).
             '13" landscape split 1032x1032',
             Size(1032, 1032),
-            411.8,
+            340,
             true,
             false,
             false,

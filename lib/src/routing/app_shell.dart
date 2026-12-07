@@ -1084,7 +1084,6 @@ class _AppShellState extends ConsumerState<AppShell> {
       desktopRuntime: desktopRuntime,
       viewportSize: mediaSize,
       safePadding: mediaViewPadding,
-      mediumSidebar: ref.watch(tabletMediumSidebarProvider),
     );
     final adaptiveHeightClass = resolveDesktopHeightClass(mediaSize.height);
     final adaptiveInputPolicy = resolveAdaptiveInputPolicy(
@@ -1137,11 +1136,11 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (useDesktopShell && !isMiniPlayerMode) {
       _lastDesktopViewSize = mediaSize;
     }
-    // The tablet rail (touch, standard rail, not a phone form factor) follows
-    // the same navbar style setting as the desktop sidebar. Phone-form-factor
-    // and compact-wide rails keep their own fixed widths and tiles.
+    // The touch rail (touch, standard rail, not a phone form factor) is the
+    // fixed 80 px _TouchRail; it ignores the desktop navbar style. Phone-form-
+    // factor and compact-wide rails keep their own fixed widths and tiles.
     final useTabletRailStyle = useStandardRailNavigation && !isPhoneFormFactor;
-    final configuredNavbarStyle = (desktopRuntime || useTabletRailStyle)
+    final configuredNavbarStyle = desktopRuntime
         ? ref.watch(desktopNavbarStyleProvider)
         : 'comfortable';
     // The narrow-window icons rail is a desktop-window rule: a tablet in Split
@@ -1194,11 +1193,14 @@ class _AppShellState extends ConsumerState<AppShell> {
         ? ((((safeHorizontalWidth / 18) * 1.2) + compactWideRailInsetBonus) *
                   1.3)
               .clamp(57.2, 75.4)
+        : useTabletRailStyle
+        ? _kTouchRailWidth
         : (isPhoneFormFactor
               ? (screenWidth * 0.22).clamp(188.0, 236.0)
               : desktopSidebarWidth);
+    // Touch layouts have no sidebar sub-links: Library shows its own TabBar.
     final showLibrarySubNavigation =
-        (useDesktopShell || useStandardRailNavigation) &&
+        useDesktopShell &&
         screenWidth >= kAdaptiveExpandedWidth &&
         !isPhoneFormFactor;
     final allowScrollableRail = !isPhoneFormFactor && !useCompactWideLandscape;
@@ -1623,9 +1625,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     // The sidebar shows Library sections only in these layouts; auto-hide
     // counts as hidden so the Library page does not reflow on hover.
     final sidebarAllowsLibrarySections =
-        showLibrarySubNavigation &&
-        navbarStyle != 'icons' &&
-        (useDesktopShell ? !navbarAutohide : !useCompactWideLandscape);
+        showLibrarySubNavigation && navbarStyle != 'icons' && !navbarAutohide;
     final hasBottomNav = !useDesktopShell && !useRailNavigation;
     final shell = LibrarySectionNavigationScope(
       sidebarAllowsSections: sidebarAllowsLibrarySections,
@@ -1854,19 +1854,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                       8,
                                                     )
                                                   : useTabletRailStyle
-                                                  ? (navbarStyle == 'icons'
-                                                        ? const EdgeInsets.fromLTRB(
-                                                            4,
-                                                            12,
-                                                            4,
-                                                            12,
-                                                          )
-                                                        : const EdgeInsets.fromLTRB(
-                                                            14,
-                                                            12,
-                                                            14,
-                                                            12,
-                                                          ))
+                                                  ? EdgeInsets.zero
                                                   : const EdgeInsets.fromLTRB(
                                                       18,
                                                       14,
@@ -1882,12 +1870,17 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                       onDestinationSelected:
                                                           onDestinationSelected,
                                                     )
+                                                  : useTabletRailStyle
+                                                  ? _TouchRail(
+                                                      destinations:
+                                                          railDestinations,
+                                                      selectedIndex:
+                                                          selectedIndex,
+                                                      onDestinationSelected:
+                                                          onDestinationSelected,
+                                                    )
                                                   : _RailSidebar(
                                                       navbarStyle: navbarStyle,
-                                                      largeTiles:
-                                                          useTabletRailStyle &&
-                                                          navbarStyle ==
-                                                              'comfortable',
                                                       selectedIndex:
                                                           selectedIndex,
                                                       onDestinationSelected:
@@ -1957,11 +1950,21 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                           // bottom so the mini player strip
                                                           // never covers page content.
                                                           AnimatedPositioned(
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      280,
+                                                            key:
+                                                                const ValueKey<
+                                                                  String
+                                                                >(
+                                                                  'compactWideContentInset',
                                                                 ),
+                                                            duration:
+                                                                MotionPolicy.of(
+                                                                  context,
+                                                                ).reduceMotion
+                                                                ? Duration.zero
+                                                                : const Duration(
+                                                                    milliseconds:
+                                                                        280,
+                                                                  ),
                                                             curve:
                                                                 Curves.easeOut,
                                                             top: 0,
@@ -2145,10 +2148,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                         'railBottomMiniPlayerFade',
                                                                       ),
                                                                   duration:
-                                                                      const Duration(
-                                                                        milliseconds:
-                                                                            200,
-                                                                      ),
+                                                                      MotionPolicy.of(
+                                                                        context,
+                                                                      ).reduceMotion
+                                                                      ? Duration
+                                                                            .zero
+                                                                      : const Duration(
+                                                                          milliseconds:
+                                                                              200,
+                                                                        ),
                                                                   opacity:
                                                                       isExpanded
                                                                       ? 0
@@ -2223,11 +2231,22 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                 ignoring:
                                                                     !isExpanded,
                                                                 child: AnimatedSlide(
-                                                                  duration:
-                                                                      const Duration(
-                                                                        milliseconds:
-                                                                            280,
+                                                                  key:
+                                                                      const ValueKey<
+                                                                        String
+                                                                      >(
+                                                                        'railNowPlayingSlide',
                                                                       ),
+                                                                  duration:
+                                                                      MotionPolicy.of(
+                                                                        context,
+                                                                      ).reduceMotion
+                                                                      ? Duration
+                                                                            .zero
+                                                                      : const Duration(
+                                                                          milliseconds:
+                                                                              280,
+                                                                        ),
                                                                   curve: Curves
                                                                       .easeOut,
                                                                   offset:
@@ -2350,9 +2369,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                                       ),
                                     ),
                                     AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 260,
+                                      key: const ValueKey<String>(
+                                        'bottomNavPlayerReserve',
                                       ),
+                                      duration:
+                                          MotionPolicy.of(context).reduceMotion
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 260),
                                       curve: Curves.easeOutCubic,
                                       height: showPlayer
                                           ? ExpandablePlayerSheet
@@ -2592,6 +2615,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
                           child: NavigationBar(
+                            // null keeps Flutter's default indicator motion.
+                            animationDuration:
+                                MotionPolicy.of(context).reduceMotion
+                                ? Duration.zero
+                                : null,
                             // A native iPhone tab bar is 49 pt; the Material
                             // 80 pt default looks oversized there. The widget
                             // still adds the home-indicator inset itself.

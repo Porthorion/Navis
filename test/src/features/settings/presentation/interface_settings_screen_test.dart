@@ -188,106 +188,35 @@ void main() {
     );
   });
 
-  testWidgets('a tablet gets the sidebar style selector but no auto-hide', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(1032, 1376));
-    final container = await pumpInterface(
-      tester,
-      adaptiveContext: resolveAdaptiveContext(
-        desktopRuntime: false,
-        viewportSize: const Size(1032, 1376),
-        safePadding: EdgeInsets.zero,
-      ),
-    );
-
-    await tester.scrollUntilVisible(
-      find.text(l10n.desktopNavbarStyleLarge),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text(l10n.tabletNavbarSectionLabel), findsOneWidget);
-    expect(find.text(l10n.desktopNavbarSectionLabel), findsNothing);
-    expect(find.text(l10n.desktopNavbarAutohideLabel), findsNothing);
-    await tester.tap(find.text(l10n.desktopNavbarStyleLarge));
-    await tester.pump();
-    final saved = await tester.runAsync(
-      () => container.read(navisDatabaseProvider).appSettingsDao.getSettings(),
-    );
-    expect(saved!.desktopNavbarStyle, 'comfortable');
-  });
-
-  testWidgets('a tablet can turn on the sidebar for medium screens', (
-    tester,
-  ) async {
-    setAdaptiveTestViewport(tester, const Size(834, 1194));
-    final container = await pumpInterface(
-      tester,
-      adaptiveContext: resolveAdaptiveContext(
-        desktopRuntime: false,
-        viewportSize: const Size(834, 1194),
-        safePadding: EdgeInsets.zero,
-      ),
-    );
-    await tester.scrollUntilVisible(
-      find.text(l10n.tabletMediumSidebarLabel),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
-    expect(find.text(l10n.tabletMediumSidebarSub), findsOneWidget);
-    expect(
-      l10n.tabletMediumSidebarSub,
-      'Use the sidebar instead of bottom tabs when the window is 600 to 839 '
-      'points wide',
-    );
-    await tester.tap(find.text(l10n.tabletMediumSidebarLabel));
-    await tester.pump();
-    final saved = await tester.runAsync(
-      () => container.read(navisDatabaseProvider).appSettingsDao.getSettings(),
-    );
-    expect(saved!.tabletMediumSidebar, isTrue);
-  });
-
   // One test per form factor: each pumpInterface opens its own database.
-  testWidgets('a phone has no medium-screen sidebar switch', (tester) async {
-    setAdaptiveTestViewport(tester, const Size(412, 915));
-    await pumpInterface(
-      tester,
-      adaptiveContext: resolveAdaptiveContext(
-        desktopRuntime: false,
-        viewportSize: const Size(412, 915),
-        safePadding: EdgeInsets.zero,
-      ),
-    );
-    expect(find.text(l10n.tabletMediumSidebarLabel), findsNothing);
-  });
-
-  testWidgets('a desktop has no medium-screen sidebar switch', (tester) async {
-    tallView(tester);
-    await pumpInterface(
-      tester,
-      adaptiveContext: resolveAdaptiveContext(
-        desktopRuntime: true,
-        viewportSize: const Size(800, 3200),
-        safePadding: EdgeInsets.zero,
-      ),
-    );
-    expect(find.text(l10n.tabletMediumSidebarLabel), findsNothing);
-  });
-
-  testWidgets('a phone has no sidebar section', (tester) async {
-    setAdaptiveTestViewport(tester, const Size(412, 915));
-    await pumpInterface(
-      tester,
-      adaptiveContext: resolveAdaptiveContext(
-        desktopRuntime: false,
-        viewportSize: const Size(412, 915),
-        safePadding: EdgeInsets.zero,
-      ),
-    );
-    expect(find.text(l10n.desktopNavbarSectionLabel), findsNothing);
-    expect(find.text(l10n.tabletNavbarSectionLabel), findsNothing);
-  });
+  for (final (name, size) in const [
+    ('tablet', Size(1032, 1376)),
+    ('phone', Size(412, 915)),
+  ]) {
+    testWidgets('a $name shows no Sidebar section, style picker or medium '
+        'screen toggle (S1a)', (tester) async {
+      setAdaptiveTestViewport(tester, size);
+      await pumpInterface(
+        tester,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: false,
+          viewportSize: size,
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      // The page is a long lazy list: look at several screens of it.
+      for (var i = 0; i < 12; i++) {
+        expect(find.text('Sidebar'), findsNothing);
+        expect(find.text(l10n.desktopNavbarStyleLarge), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('tabletMediumSidebarToggle')),
+          findsNothing,
+        );
+        await tester.drag(find.byType(Scrollable).first, const Offset(0, -700));
+        await tester.pump();
+      }
+    });
+  }
 
   testWidgets('desktop no longer shows the style selector or auto-hide', (
     tester,

@@ -88,7 +88,6 @@ import 'package:navis/src/features/search/presentation/search_controller_provide
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
-import 'package:navis/src/theme/navis_theme.dart' show navisFontFamily;
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
@@ -2668,7 +2667,7 @@ void main() {
     await tester.pump();
   });
 
-  group('tablet rail follows the navbar style (P1.2)', () {
+  group('touch rail is 80 px and ignores the navbar style (S1a)', () {
     final region = find.byKey(const ValueKey<String>('touchRailRegion'));
     final allSections = <Override>[
       showLikedPageProvider.overrideWithValue(true),
@@ -2700,142 +2699,130 @@ void main() {
       return container;
     }
 
-    for (final size in const <Size>[
+    const railSizes = <Size>[
       Size(1032, 1376),
       Size(1376, 1032),
       Size(1194, 834),
       Size(981, 1032),
       Size(841, 701),
-    ]) {
-      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the default '
-          'style is a 220 px labelled rail', (tester) async {
+    ];
+    for (final size in railSizes) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: an 80 px '
+          'labelled rail with Settings pinned to the bottom', (tester) async {
         await pump(tester, size);
-        expect(tester.getSize(region).width, 220);
+        expect(tester.getSize(region).width, 80);
+        final regionRect = tester.getRect(region);
+        for (var i = 0; i < 4; i++) {
+          final tile = find.byKey(ValueKey('railNavTile-$i'));
+          expect(tile, findsOneWidget);
+          expect(tester.getSize(tile), const Size(80, 64));
+        }
+        for (final label in const <String>[
+          'Home',
+          'Library',
+          'Search',
+          'Settings',
+        ]) {
+          expect(
+            find.descendant(of: region, matching: find.text(label)),
+            findsOneWidget,
+            reason: label,
+          );
+        }
         expect(
-          tester.getRect(find.byKey(const ValueKey('railNavTile-0'))).right,
-          lessThanOrEqualTo(220),
+          tester.getRect(find.byKey(const ValueKey('railNavTile-0'))).top,
+          closeTo(regionRect.top + 28, 0.5),
         );
-        // Labelled, never forced to icons by the narrow-window desktop rule.
-        expect(find.text('Home'), findsWidgets);
+        expect(
+          tester.getRect(find.byKey(const ValueKey('railNavTile-3'))).bottom,
+          closeTo(regionRect.bottom - 28, 0.5),
+        );
         expect(tester.takeException(), isNull);
       });
     }
 
-    testWidgets('Large is 260 px with bigger labels', (tester) async {
-      await pump(tester, const Size(1032, 1376), style: 'comfortable');
-      expect(tester.getSize(region).width, 260);
-      final home = find.descendant(of: region, matching: find.text('Home'));
-      expect(tester.widget<Text>(home).style?.fontSize, 18);
-    });
-
-    testWidgets('Icons is a 64 px rail without labels', (tester) async {
-      await pump(tester, const Size(1032, 1376), style: 'icons');
-      expect(tester.getSize(region).width, 64);
-      expect(
-        find.descendant(of: region, matching: find.text('Home')),
-        findsNothing,
-      );
-      expect(find.byKey(const ValueKey('railNavTile-0')), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('Icons: every nav tile has a label, a tooltip and a '
-        'long-press bubble', (tester) async {
-      final handle = tester.ensureSemantics();
-      await pump(tester, const Size(1032, 1376), style: 'icons');
-      for (final label in const <String>['Home', 'Library']) {
-        expect(find.bySemanticsLabel(label), findsOneWidget, reason: label);
-        final tip = find.descendant(
-          of: region,
-          matching: find.byWidgetPredicate(
-            (w) => w is NavisTooltip && w.message == label,
-          ),
-        );
-        expect(tip, findsOneWidget, reason: label);
+    testWidgets('selecting each tile switches the branch', (tester) async {
+      await pump(tester, const Size(1032, 1376));
+      for (final i in const <int>[1, 2, 3, 0]) {
+        await tester.tap(find.byKey(ValueKey('railNavTile-$i')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
       }
-      await tester.longPress(find.byKey(const ValueKey('railNavTile-0')));
-      await tester.pump();
-      expect(find.byKey(NavisTooltip.defaultBubbleKey), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byKey(NavisTooltip.defaultBubbleKey),
-          matching: find.text('Home'),
-        ),
-        findsOneWidget,
-      );
-      await tester.pumpAndSettle(const Duration(seconds: 3));
-      handle.dispose();
-    });
-
-    testWidgets('the labelled styles add no tooltip to the nav tiles', (
-      tester,
-    ) async {
-      await pump(tester, const Size(1032, 1376));
-      expect(
-        find.descendant(of: region, matching: find.byType(NavisTooltip)),
-        findsNothing,
-      );
-    });
-
-    testWidgets('desktop icons sidebar: nav tiles carry the same tooltip', (
-      tester,
-    ) async {
       final handle = tester.ensureSemantics();
-      await pump(
-        tester,
-        const Size(1280, 1000),
-        style: 'icons',
-        desktopRuntime: true,
-      );
-      expect(find.bySemanticsLabel('Home'), findsOneWidget);
       expect(
-        find.byWidgetPredicate((w) => w is NavisTooltip && w.message == 'Home'),
-        findsOneWidget,
+        tester.getSemantics(find.byKey(const ValueKey('railNavTile-0'))),
+        matchesSemantics(
+          label: 'Home',
+          isButton: true,
+          isSelected: true,
+          hasTapAction: true,
+          hasSelectedState: true,
+          hasEnabledState: false,
+        ),
       );
       handle.dispose();
     });
 
-    testWidgets('a stored icons style is honoured below 1008 px too', (
-      tester,
-    ) async {
-      await pump(tester, const Size(981, 1032), style: 'icons');
-      expect(tester.getSize(region).width, 64);
-    });
+    for (final size in const <Size>[Size(841, 701), Size(1032, 1376)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: 2.0x text '
+          'does not overflow the 80 px rail', (tester) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pump(tester, size);
+        expect(tester.getSize(region).width, 80);
+        expect(tester.takeException(), isNull);
+        await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
+    }
 
-    testWidgets('the default rail lists the Library sections inline', (
-      tester,
-    ) async {
-      await pump(tester, const Size(1032, 1376));
-      expect(
-        find.byKey(const ValueKey('railLibrarySection-liked')),
-        findsOneWidget,
-      );
-    });
+    for (final style in <String?>['icons', 'comfortable', 'compact']) {
+      testWidgets('a stored $style desktop style changes nothing on touch', (
+        tester,
+      ) async {
+        await pump(tester, const Size(1032, 1376), style: style);
+        expect(tester.getSize(region).width, 80);
+        expect(
+          find.descendant(of: region, matching: find.text('Home')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: region, matching: find.byType(NavisTooltip)),
+          findsNothing,
+        );
+      });
+    }
 
-    testWidgets(
-      'Icons: no inline Library sections, the page has its own tabs',
-      (tester) async {
-        await pump(tester, const Size(1032, 1376), style: 'icons');
+    for (final size in const <Size>[Size(1032, 1376), Size(1376, 1032)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: Library '
+          'sections are page tabs, not rail sub-links', (tester) async {
+        final container = await pump(tester, size);
         await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('railLibrarySection-liked')),
+          find.byWidgetPredicate(
+            (w) =>
+                w.key is ValueKey<String> &&
+                (w.key! as ValueKey<String>).value.startsWith(
+                  'railLibrarySection-',
+                ),
+          ),
           findsNothing,
         );
         expect(find.byType(TabBar), findsOneWidget);
-      },
-    );
-
-    testWidgets('220 px rail at 2.0x text does not overflow', (tester) async {
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await pump(tester, const Size(1032, 1376));
-      expect(tester.getSize(region).width, 220);
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    });
+        final before = container.read(librarySectionProvider);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(TabBar),
+            matching: find.text('Liked'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(container.read(librarySectionProvider), isNot(before));
+        expect(container.read(librarySectionProvider), LibrarySection.liked);
+      });
+    }
 
     testWidgets('phone portrait keeps the bottom navigation', (tester) async {
       await pump(tester, const Size(412, 915), style: 'icons');
@@ -3221,22 +3208,12 @@ void main() {
       expect(tester.getRect(find.byKey(panelKey)).width, 834);
     });
 
-    testWidgets('a rail pane under 600 keeps the fullscreen queue', (
+    testWidgets('the narrowest rail pane (761 beside the 80 rail) floats', (
       tester,
     ) async {
-      // The Large rail is 260 wide, leaving a 581 pane.
-      await openQueue(
-        tester,
-        const Size(841, 701),
-        extra: <Override>[
-          desktopNavbarStyleProvider.overrideWithValue('comfortable'),
-        ],
-      );
+      await openQueue(tester, const Size(841, 701));
       expect(find.byKey(const ValueKey('railNavTile-0')), findsOneWidget);
-      final sheet = tester.getRect(find.byKey(panelKey));
-      expect(sheet.width, lessThan(600), reason: 'the whole narrow pane');
-      expect(sheet.top, 0);
-      expect(sheet.bottom, 701, reason: 'fullscreen, not a floating panel');
+      expectFloatingPanel(tester, const Size(841, 701));
     });
 
     testWidgets('tapping the scrim outside the panel closes the queue', (
@@ -5664,69 +5641,67 @@ void main() {
     expect(container.read(queueOverlayVisibleProvider), isFalse);
   });
 
-  testWidgets(
-    'wide rail library button and subsections navigate consistently',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1024, 1000);
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
+  testWidgets('touch rail library button and page tabs navigate consistently', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1024, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
 
-      final container = _createContainerWithDatabase(
-        overrides: <Override>[
-          ..._authenticatedShellOverrides(),
-          showLikedPageProvider.overrideWithValue(true),
-          showArtistsPageProvider.overrideWithValue(true),
-          showPlaylistsPageProvider.overrideWithValue(true),
-          showRadioPageProvider.overrideWithValue(true),
-        ],
-      );
+    final container = _createContainerWithDatabase(
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(),
+        showLikedPageProvider.overrideWithValue(true),
+        showArtistsPageProvider.overrideWithValue(true),
+        showPlaylistsPageProvider.overrideWithValue(true),
+        showRadioPageProvider.overrideWithValue(true),
+      ],
+    );
 
-      await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: testNavisApp),
-      );
-      await tester.pumpAndSettle();
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
 
-      final libraryMain = find.byKey(const ValueKey('railNavTile-1'));
-      expect(libraryMain, findsOneWidget);
+    final libraryMain = find.byKey(const ValueKey('railNavTile-1'));
+    expect(libraryMain, findsOneWidget);
 
-      await tester.tap(libraryMain);
-      await tester.pumpAndSettle();
+    await tester.tap(libraryMain);
+    await tester.pumpAndSettle();
 
-      expect(find.text('Library - Albums'), findsOneWidget);
-      expect(container.read(librarySectionProvider), LibrarySection.albums);
+    // Touch layouts have no rail sub-links: the page owns its TabBar.
+    expect(find.byType(TabBar), findsOneWidget);
+    expect(container.read(librarySectionProvider), LibrarySection.albums);
 
-      await tester.tap(find.byKey(const ValueKey('railLibrarySection-liked')));
-      await tester.pumpAndSettle();
+    await tester.tap(
+      find.descendant(of: find.byType(TabBar), matching: find.text('Liked')),
+    );
+    await tester.pumpAndSettle();
 
-      expect(find.text('Library - Liked'), findsOneWidget);
-      expect(container.read(librarySectionProvider), LibrarySection.liked);
+    expect(container.read(librarySectionProvider), LibrarySection.liked);
 
-      // Re-selecting Library keeps the section it was showing.
-      await tester.tap(libraryMain);
-      await tester.pumpAndSettle();
-      expect(find.text('Library - Liked'), findsOneWidget);
-      expect(container.read(librarySectionProvider), LibrarySection.liked);
-      final router = container.read(appRouterProvider);
-      expect(router.state.uri.toString(), AppRoutes.librarySection('liked'));
+    // Re-selecting Library keeps the section it was showing.
+    await tester.tap(libraryMain);
+    await tester.pumpAndSettle();
+    expect(container.read(librarySectionProvider), LibrarySection.liked);
+    final router = container.read(appRouterProvider);
+    expect(router.state.uri.toString(), AppRoutes.librarySection('liked'));
 
-      // So does returning from another tab.
-      await tester.tap(find.byKey(const ValueKey('railNavTile-0')));
-      await tester.pumpAndSettle();
-      await tester.tap(libraryMain);
-      await tester.pumpAndSettle();
-      expect(find.text('Library - Liked'), findsOneWidget);
-      expect(container.read(librarySectionProvider), LibrarySection.liked);
+    // So does returning from another tab.
+    await tester.tap(find.byKey(const ValueKey('railNavTile-0')));
+    await tester.pumpAndSettle();
+    await tester.tap(libraryMain);
+    await tester.pumpAndSettle();
+    expect(container.read(librarySectionProvider), LibrarySection.liked);
 
-      // A Library location names its section.
-      router.go(AppRoutes.librarySection('albums'));
-      await tester.pumpAndSettle();
-      expect(find.text('Library - Albums'), findsOneWidget);
-      expect(container.read(librarySectionProvider), LibrarySection.albums);
-    },
-  );
+    // A Library location names its section.
+    router.go(AppRoutes.librarySection('albums'));
+    await tester.pumpAndSettle();
+    expect(container.read(librarySectionProvider), LibrarySection.albums);
+  });
 
   testWidgets(
     'desktop-wide sidebar keeps library subsection navigation visible',
@@ -7311,6 +7286,11 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      // The 80 px rail tile at x 0 is a directional-focus candidate, so the
+      // first arrow focuses it (S1a); the next arrow needs the bare shell.
+      // Known behaviour (ops S1a-phase2b-plan.md): desktop rail tiles behave the same.
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
       await tester.pump();
 
@@ -8055,24 +8035,13 @@ void main() {
     }
   });
 
-  group('sidebar on medium screens (P3.3)', () {
-    const strip = ValueKey<String>('railBottomMiniPlayer');
+  group('600-839 is bottom tabs (S1a)', () {
     final region = find.byKey(const ValueKey<String>('touchRailRegion'));
 
-    Future<ProviderContainer> pump(
-      WidgetTester tester,
-      Size size, {
-      bool sidebar = true,
-      String? style,
-    }) async {
+    Future<ProviderContainer> pump(WidgetTester tester, Size size) async {
       setAdaptiveTestViewport(tester, size);
       final container = _createContainerWithDatabase(
-        overrides: <Override>[
-          ..._authenticatedShellOverrides(),
-          tabletMediumSidebarProvider.overrideWithValue(sidebar),
-          if (style != null)
-            desktopNavbarStyleProvider.overrideWithValue(style),
-        ],
+        overrides: <Override>[..._authenticatedShellOverrides()],
       );
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
@@ -8081,99 +8050,31 @@ void main() {
       return container;
     }
 
-    testWidgets('834x1194 with the setting on: rail and strip, no bottom bar', (
-      tester,
-    ) async {
-      await pump(tester, const Size(834, 1194));
+    for (final size in const [Size(834, 1194), Size(678, 1032)]) {
+      testWidgets('$size shows the bottom bar and no rail', (tester) async {
+        await pump(tester, size);
+        expect(region, findsNothing);
+        expect(find.byType(NavigationBar), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('resizing across 840 keeps the selected tab', (tester) async {
+      await pump(tester, const Size(1032, 1376));
       expect(region, findsOneWidget);
-      expect(tester.getSize(region).width, 220);
-      expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byKey(strip), findsOneWidget);
-      final rect = tester.getRect(find.byKey(strip));
-      expect(rect.left, greaterThanOrEqualTo(220));
-      expect(rect.right, 834);
-      expect(rect.bottom, 1194);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('the rail follows the navbar style at 700x1000', (
-      tester,
-    ) async {
-      await pump(tester, const Size(700, 1000), style: 'icons');
-      expect(tester.getSize(region).width, 64);
-      expect(find.byType(NavigationBar), findsNothing);
-      expect(find.byKey(strip), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('834x1194 with the setting off keeps the bottom bar', (
-      tester,
-    ) async {
-      await pump(tester, const Size(834, 1194), sidebar: false);
-      expect(region, findsNothing);
-      expect(find.byType(NavigationBar), findsOneWidget);
-    });
-
-    testWidgets('a phone ignores the setting', (tester) async {
-      await pump(tester, const Size(390, 844));
-      expect(region, findsNothing);
-      expect(find.byType(NavigationBar), findsOneWidget);
-    });
-
-    testWidgets('resizing to a phone keeps the selected tab and the bar', (
-      tester,
-    ) async {
-      await pump(tester, const Size(834, 1194));
       await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
       await tester.pumpAndSettle();
-      tester.view.physicalSize = const Size(390, 844);
+      tester.view.physicalSize = const Size(834, 1194);
       await tester.pumpAndSettle();
       expect(region, findsNothing);
       expect(
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         1,
       );
-      tester.view.physicalSize = const Size(834, 1194);
+      tester.view.physicalSize = const Size(1032, 1376);
       await tester.pumpAndSettle();
       expect(region, findsOneWidget);
       expect(find.byType(NavigationBar), findsNothing);
-      expect(tester.takeException(), isNull);
-    });
-
-    for (final (size, style) in const <(Size, String?)>[
-      (Size(600, 960), null),
-      (Size(700, 1000), 'comfortable'),
-      (Size(834, 1194), 'icons'),
-    ]) {
-      testWidgets(
-        'Now Playing opens and closes in the pane at $size ($style)',
-        (tester) async {
-          final container = await pump(tester, size, style: style);
-          container.read(playerOverlayStackProvider.notifier).expand();
-          await tester.pumpAndSettle();
-          expect(container.read(playerSheetExpandedProvider), isTrue);
-          expect(tester.takeException(), isNull);
-          container.read(playerOverlayStackProvider.notifier).collapse();
-          await tester.pumpAndSettle();
-          expect(container.read(playerSheetExpandedProvider), isFalse);
-          expect(find.byKey(strip), findsOneWidget);
-          expect(tester.takeException(), isNull);
-        },
-      );
-    }
-
-    testWidgets('600x960 at 2.0x text does not overflow', (tester) async {
-      // Ahem is wider than Inter; load the real font.
-      final inter = FontLoader(navisFontFamily)
-        ..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'));
-      await inter.load();
-      tester.platformDispatcher.textScaleFactorTestValue = 2;
-      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-      await pump(tester, const Size(600, 960));
-      expect(region, findsOneWidget);
-      expect(tester.takeException(), isNull);
-      await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
-      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     });
   });
@@ -9689,6 +9590,257 @@ void main() {
         await tester.pumpAndSettle();
         // The library's title is shown by the side panel and by the sheet.
         expect(find.text(en.eqPresets), findsOneWidget);
+      });
+    }
+  });
+
+  group('shell Reduce Motion (S1a)', () {
+    const idlePlayback = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: false,
+      processingState: AudioProcessingState.idle,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+    const ms140 = Duration(milliseconds: 140);
+
+    Future<ProviderContainer> pumpShell(
+      WidgetTester tester,
+      Size size, {
+      required bool reduce,
+      ValueNotifier<PlaybackSnapshot>? playing,
+      bool desktop = false,
+      List<Override> extra = const <Override>[],
+    }) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            playing: playing,
+            desktopRuntime: desktop,
+          ),
+          ...extra,
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    Future<void> startPlayback(
+      WidgetTester tester,
+      ValueNotifier<PlaybackSnapshot> playing,
+    ) async {
+      playing.value = _activePlayback;
+      await tester.pump();
+      await tester.pump();
+    }
+
+    double slideDy(WidgetTester tester, Finder host) => tester
+        .widget<SlideTransition>(
+          find
+              .descendant(of: host, matching: find.byType(SlideTransition))
+              .first,
+        )
+        .position
+        .value
+        .dy;
+
+    for (final reduce in [true, false]) {
+      final tag = reduce ? 'reduced' : 'normal';
+
+      testWidgets('rail Now Playing slide and strip fade ($tag)', (
+        tester,
+      ) async {
+        final container = await pumpShell(
+          tester,
+          const Size(1032, 1376),
+          reduce: reduce,
+        );
+        final slide = find.byKey(const ValueKey('railNowPlayingSlide'));
+        final fade = find.byKey(const ValueKey('railBottomMiniPlayerFade'));
+        expect(slideDy(tester, slide), 1);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pump();
+        if (reduce) {
+          expect(slideDy(tester, slide), 0);
+          final fadeWidget = tester.widget<AnimatedOpacity>(fade);
+          expect(fadeWidget.duration, Duration.zero);
+          expect(fadeWidget.opacity, 0);
+          expect(
+            tester
+                .widget<FadeTransition>(
+                  find
+                      .descendant(
+                        of: fade,
+                        matching: find.byType(FadeTransition),
+                      )
+                      .first,
+                )
+                .opacity
+                .value,
+            0,
+          );
+        } else {
+          await tester.pump(ms140);
+          expect(slideDy(tester, slide), inExclusiveRange(0, 1));
+        }
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('compact-wide content inset ($tag)', (tester) async {
+        final container = await pumpShell(
+          tester,
+          const Size(844, 390),
+          reduce: reduce,
+        );
+        final inset = find.byKey(const ValueKey('compactWideContentInset'));
+        double bottom() => tester
+            .widget<Positioned>(
+              find
+                  .descendant(of: inset, matching: find.byType(Positioned))
+                  .first,
+            )
+            .bottom!;
+        final resting = bottom();
+        expect(resting, greaterThan(0));
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pump();
+        if (reduce) {
+          expect(bottom(), 0);
+        } else {
+          await tester.pump(ms140);
+          expect(bottom(), inExclusiveRange(0, resting));
+        }
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('bottom-nav reserve and player slide ($tag)', (tester) async {
+        final playing = ValueNotifier<PlaybackSnapshot>(idlePlayback);
+        await pumpShell(
+          tester,
+          const Size(390, 844),
+          reduce: reduce,
+          playing: playing,
+        );
+        final reserve = find.byKey(const ValueKey('bottomNavPlayerReserve'));
+        final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
+        expect(tester.getSize(reserve).height, 0);
+        expect(host, findsNothing);
+
+        await startPlayback(tester, playing);
+        if (reduce) {
+          expect(tester.getSize(reserve).height, greaterThan(0));
+          expect(slideDy(tester, host), 0);
+        } else {
+          await tester.pump(const Duration(milliseconds: 130));
+          expect(tester.getSize(reserve).height, greaterThan(0));
+          expect(slideDy(tester, host), inExclusiveRange(0, 1));
+        }
+        await tester.pumpAndSettle();
+        final settled = tester.getSize(reserve).height;
+        expect(settled, greaterThan(0));
+        expect(slideDy(tester, host), 0);
+
+        playing.value = idlePlayback;
+        await tester.pump();
+        await tester.pump();
+        if (reduce) {
+          expect(host, findsNothing);
+          expect(tester.getSize(reserve).height, 0);
+        } else {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(host, findsOneWidget);
+        }
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('NavigationBar indicator duration ($tag)', (tester) async {
+        await pumpShell(tester, const Size(390, 844), reduce: reduce);
+        expect(
+          tester
+              .widget<NavigationBar>(find.byType(NavigationBar))
+              .animationDuration,
+          reduce ? Duration.zero : isNull,
+        );
+      });
+
+      testWidgets('desktop sidebar autohide opens ($tag)', (tester) async {
+        final settings = const AppSettingsModel.defaults().copyWith(
+          desktopNavbarAutohide: true,
+        );
+        await pumpShell(
+          tester,
+          const Size(1280, 1000),
+          reduce: reduce,
+          desktop: true,
+          extra: <Override>[
+            appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          ],
+        );
+        final rail = find.byKey(const ValueKey('desktopAutohideRail'));
+        expect(tester.getSize(rail).width, 64);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(900, 300));
+        await mouse.moveTo(const Offset(30, 300));
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump();
+        final afterOpen = tester.getSize(rail).width;
+        if (reduce) {
+          await tester.pumpAndSettle();
+          expect(afterOpen, tester.getSize(rail).width);
+          expect(afterOpen, greaterThan(64));
+        } else {
+          await tester.pump(const Duration(milliseconds: 60));
+          final mid = tester.getSize(rail).width;
+          await tester.pumpAndSettle();
+          expect(mid, inExclusiveRange(64, tester.getSize(rail).width));
+        }
+      });
+
+      testWidgets('desktop sidebar style switch ($tag)', (tester) async {
+        final styles = StreamController<AppSettingsModel>();
+        addTearDown(styles.close);
+        const base = AppSettingsModel.defaults();
+        styles.add(base.copyWith(desktopNavbarStyle: 'compact'));
+        await pumpShell(
+          tester,
+          const Size(1280, 1000),
+          reduce: reduce,
+          desktop: true,
+          extra: <Override>[
+            appSettingsProvider.overrideWith((ref) => styles.stream),
+          ],
+        );
+        final region = find.byKey(const ValueKey('desktopSidebarRegion'));
+        final before = tester.getSize(region).width;
+        styles.add(base.copyWith(desktopNavbarStyle: 'comfortable'));
+        await tester.pump();
+        await tester.pump();
+        final afterSwitch = tester.getSize(region).width;
+        if (reduce) {
+          await tester.pumpAndSettle();
+          expect(afterSwitch, tester.getSize(region).width);
+          expect(afterSwitch, greaterThan(before));
+        } else {
+          await tester.pump(const Duration(milliseconds: 100));
+          final mid = tester.getSize(region).width;
+          await tester.pumpAndSettle();
+          expect(mid, inExclusiveRange(before, tester.getSize(region).width));
+        }
       });
     }
   });

@@ -16,7 +16,6 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
-import 'package:navis/src/features/settings/presentation/desktop_navbar_settings.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -77,10 +76,6 @@ class _InterfaceSettingsScreenState
     final libraryPageOrder = ref.watch(libraryPageOrderProvider);
     final adaptiveContext = resolveAdaptiveContextFor(context);
     final isDesktop = adaptiveContext.useDesktopShell;
-    // Devices that can show the tablet rail (not a phone form factor) get the
-    // style selector here; the desktop sidebar settings live on Desktop.
-    final showTabletRailStyle =
-        !isDesktop && !adaptiveContext.isPhoneFormFactor;
     // Quick Actions are now always-visible below the home logo; remove from
     // the section reorder list on all platforms.
     final displayOrder = sanitizedOrder
@@ -298,31 +293,6 @@ class _InterfaceSettingsScreenState
                     }
                   },
                 ),
-                if (showTabletRailStyle) ...[
-                  AppearanceHeading(
-                    title: l10n.tabletNavbarSectionLabel,
-                    level: AppearanceHeadingLevel.section,
-                  ),
-                  DesktopNavbarSettings(
-                    currentStyle: ref.watch(desktopNavbarStyleProvider),
-                    onStyleChanged: (style) async {
-                      final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateDesktopNavbarStyle(style);
-                    },
-                  ),
-                  NavisSwitchListTile(
-                    key: const ValueKey<String>('tabletMediumSidebarToggle'),
-                    title: Text(l10n.tabletMediumSidebarLabel),
-                    subtitle: Text(l10n.tabletMediumSidebarSub),
-                    value: ref.watch(tabletMediumSidebarProvider),
-                    onChanged: (enabled) async {
-                      final db = ref.read(navisDatabaseProvider);
-                      await db.appSettingsDao.updateTabletMediumSidebar(
-                        enabled,
-                      );
-                    },
-                  ),
-                ],
                 if (languageControlVisible) ...[
                   AppearanceHeading(title: l10n.appearanceLanguageLabel),
                   _LanguageSelector(

@@ -249,6 +249,19 @@ const List<ChangelogVersion> changelogs = [
         'to jump to it.',
         type: ChangelogEntryType.newFeature,
       ),
+      ChangelogEntry(
+        'On tablets, navigation is now a slim rail with Home, Library, Search '
+        'and Settings; Library\'s sections are tabs at the top of the Library '
+        'page. Windows narrower than 840 points use the bottom tabs, and the '
+        'Sidebar on medium screens setting is gone',
+        type: ChangelogEntryType.improvement,
+        platforms: {ChangelogPlatform.android, ChangelogPlatform.ios},
+      ),
+      ChangelogEntry(
+        'Reduce Motion now also stops the player strip slides, the tab bar '
+        'highlight, the desktop sidebar animation and the startup animation',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

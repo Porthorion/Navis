@@ -1320,10 +1320,9 @@ target-selection rules.
     clearing the queue keep the mode; radio starts on Repeat Off. Changing the
     setting never touches the queue that is playing.
   - Schema 117 (`from116To117`, guarded by `_columnExists`) adds
-    `app_settings.tablet_medium_sidebar` (boolean, default false): Settings >
-    Interface > Sidebar > Sidebar on medium screens
-    (`updateTabletMediumSidebar`, `tabletMediumSidebarProvider`). It is not an
-    appearance preset field.
+    `app_settings.tablet_medium_sidebar` (boolean, default false), once the
+    Sidebar on medium screens setting. Retired in 1.6 (S1a): column kept,
+    unread; 600-839 dp is always bottom tabs.
   - Schema 115 (`from114To115`, guarded by `_columnExists`) adds
     `app_settings.keep_title_version_visible` (boolean, default true): Settings >
     Interface > Song Titles > Keep Song Versions Visible
@@ -1838,9 +1837,9 @@ target-selection rules.
     the scheduled style when the app resumes.
   - Settings › Home & Library (`interface_settings_screen.dart`) holds everything
     else: Song Titles (Keep
-    Song Versions Visible), Home Sections, Page Visibility and the navigation
-    style: Sidebar on tablets (style only; phones have none; desktop Navigation
-    lives on the Desktop page), then Language last. Each is an always-open section under an
+    Song Versions Visible), Home Sections and Page Visibility, then Language
+    last (no navigation style: touch tablets use the fixed 80 px rail; desktop
+    Navigation lives on the Desktop page). Each is an always-open section under an
     `AppearanceHeading`; the page has no dropdowns
     (`SettingsCollapsibleGroup` remains for setup only).
     Page rule: Appearance = `AppearanceSnapshot` fields + Looks + Auto
@@ -3001,7 +3000,7 @@ The app uses `StatefulShellRoute.indexedStack` for persistent navigation. On
 non-desktop platforms, shell composition is selected by `resolveAdaptiveShellMode`.
 Desktop runtime has only Desktop View and the dedicated same-window Mini Player;
 it never renders the phone bottom navigation, expandable player sheet, or tablet
-bottom player strip. In the touch `standardRail` shell the rail is navigation only:
+bottom player strip. In the touch `standardRail` shell the 80 px touch rail is navigation only:
 the player is the phone `_MiniPlayerStrip` (key `railBottomMiniPlayer`, 64 px,
 skip buttons, swipe up expands) pinned at the bottom of the content pane. Now
 Playing slides over the whole pane, strip included, and the strip fades out and
@@ -3187,11 +3186,10 @@ the tracks. Phone and tablet layouts ignore the height band.
   tickers off, focus excluded, laid out at the last Desktop View size) once
   Desktop View has been shown, so returning restores every tab's pages. Page
   shortcuts (tab switches, search, queue, history) are ignored in Mini Player.
-- **Tablets (shortest side ≥ 600 dp), ≥ 840 dp wide** → standard rail,
-  whatever the aspect ratio
-- **Tablets, 600–839 dp wide, with Sidebar on medium screens on** → standard
-  rail (`resolveAdaptiveShellMode(mediumSidebar:)`, read only for non-phone
-  form factors; the setting is off by default, so bottom tabs stay the default)
+- **Tablets (shortest side ≥ 600 dp), ≥ 840 dp wide** → standard rail (the
+  fixed 80 px touch rail), whatever the aspect ratio
+- **Tablets, 600–839 dp wide** → bottom navigation bar (the Sidebar on medium
+  screens setting is retired)
 - **Phones in landscape, ≥ 840 dp wide** → standard rail when the rail fits the
   height, otherwise the compact icon rail (compact-wide)
 - **Phones in landscape, 600–839 dp wide** → the compact icon rail when the
@@ -3327,8 +3325,8 @@ its progress after the frame instead of during build.
 
 Selected destinations use filled icons on the bar and rails. When the sidebar
 or rail cannot show the Library section links (phone bottom navigation, the
-compact rail, icon-only or auto-hiding desktop sidebars, or a rail too short
-for them), the Library page shows its own section bar;
+compact rail, the touch rail, icon-only or auto-hiding desktop sidebars, or a
+rail too short for them), the Library page shows its own section bar;
 `LibrarySectionNavigationScope` carries the sidebar's decision, which the
 sidebar reports after layout.
 
@@ -3339,15 +3337,18 @@ as Default, 220 px, the default), `comfortable` (Large, a fixed 260 px with
 18 sp labels and 52 px tiles) and `icons`; schema 109 moved profiles still on
 the old `comfortable` default to `compact` once.
 
-The tablet rail (touch, standard rail, shortest side >= 600 dp) uses the same
-style setting, tiles and widths (220 / 260 / 64 px, default 220) instead of a
-width proportional to the window, so a stored style from a desktop install is
-honoured. The narrow-window icons rule is desktop-only: a tablet in Split View
-below 1008 px keeps its chosen style. Icons style hides the inline Library
-sections as on desktop. Tablets get no auto-hide, peek strip or history
-controls, and the Home & Library settings "Sidebar" section shows the style
-selector on them (auto-hide stays desktop-only, on the Desktop settings page). Phone-form-factor and
-compact-wide rails keep their own widths.
+The tablet rail (touch, standard rail, shortest side >= 600 dp, from 840 dp
+wide) is `_TouchRail`, a fixed 80 px column: four destinations (Home, Library,
+Search, Settings) as a 56x32 pill with the label under the icon, Home from the
+top at 28 px and Settings pinned to the bottom. It ignores the sidebar style
+setting (a stored `desktopNavbarStyle` is not read on touch), shows no inline
+Library section links (the Library page's own tab bar carries them) and has no
+auto-hide, peek strip, history controls or indicator animation: a tab switch
+is instant. Phone-form-factor and compact-wide rails keep their own widths.
+Under Reduce Motion the shell's own transitions are instant: rail and
+bottom-nav player slides and fades, the compact-wide inset, the bottom-nav
+reserve, the NavigationBar indicator, the desktop sidebar width/autohide and
+the startup ring and exit.
 
 With auto-hide the layout always reserves the 64 px icon strip and
 `DesktopNavigationPresentationScope.iconsOnly` stays true. The rail is laid out
