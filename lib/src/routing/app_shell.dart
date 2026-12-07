@@ -1209,10 +1209,11 @@ class _AppShellState extends ConsumerState<AppShell> {
         !isPhoneFormFactor;
     final allowScrollableRail = !isPhoneFormFactor && !useCompactWideLandscape;
     final useWideMiniPlayerStyle = screenWidth >= 960;
-    // Only the phone bottom-sheet strip takes a dock style; every other strip
-    // stays the docked bar.
-    final dockStyle =
-        isPhoneFormFactor && !useDesktopShell && !useRailNavigation
+    // Only the phone bottom-sheet strip takes a dock style and a progress
+    // variant; every other strip stays the docked bar with its Edge Line.
+    final phoneDock =
+        isPhoneFormFactor && !useDesktopShell && !useRailNavigation;
+    final dockStyle = phoneDock
         ? MiniDockStyle.fromKey(
             ref.watch(
               appSettingsProvider.select(
@@ -1221,6 +1222,15 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           )
         : MiniDockStyle.docked;
+    final dockProgress = phoneDock
+        ? MiniProgressStyle.fromKey(
+            ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.miniPlayerProgress ?? 'ring',
+              ),
+            ),
+          )
+        : MiniProgressStyle.edgeLine;
     // A floating card clears the system gesture area where no navigation bar
     // sits under it (the side strip); bottom tabs carry that area themselves.
     final dockFloor = useSideStripNav
@@ -2494,6 +2504,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                     .radioStation
                                                     ?.nowPlayingArtUrl,
                                                 dockStyle: dockStyle,
+                                                progressStyle: dockProgress,
                                                 gestureFloor: dockFloor,
                                                 onTap: () {
                                                   // Dismiss keyboard before expanding.

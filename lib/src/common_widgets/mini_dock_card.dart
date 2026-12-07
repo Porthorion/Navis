@@ -66,14 +66,20 @@ MiniDockGeometry miniDockGeometry(
   );
 }
 
+double _coverRadius(String coverShape, double extent) => coverShape == 'circle'
+    ? extent / 2
+    : artworkBorderRadius(coverShape, extent: extent).topLeft.x;
+
 /// Corner radius of the card around a [coverExtent] px cover drawn in
 /// [coverShape]: the cover's own radius plus [kMiniDockInset], so the corners
 /// stay concentric.
 double miniDockCardRadius(String coverShape, double coverExtent) =>
-    (coverShape == 'circle'
-        ? coverExtent / 2
-        : artworkBorderRadius(coverShape, extent: coverExtent).topLeft.x) +
-    kMiniDockInset;
+    _coverRadius(coverShape, coverExtent) + kMiniDockInset;
+
+/// Centreline radius of the Cover Ring around an [art] px cover: the cover's
+/// own radius plus a 2.5 px gap and half the stroke.
+double miniCoverRingRadius(String coverShape, double art) =>
+    _coverRadius(coverShape, art) + 2.5 + kMiniRingStroke / 2;
 
 /// The surface of the floating and compact mini player: raised on the page
 /// colour, a hairline ring on OLED, no shadow on OLED or Flat Surfaces. It
@@ -103,4 +109,144 @@ class MiniDockCard extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Where the phone mini player shows the song position. The stored key is one
+/// of `AppSettingsModel.miniPlayerProgressStyles`.
+enum MiniProgressStyle {
+  /// A thin ring around the play button.
+  ring,
+
+  /// A line along the bottom edge of the card (the bar of every other strip).
+  edgeLine,
+
+  /// The card fills with the accent from the start edge.
+  fill,
+
+  /// A ring around the cover.
+  coverRing,
+
+  /// No progress.
+  off;
+
+  /// The style stored under [key]; an unknown key reads as [ring].
+  static MiniProgressStyle fromKey(String key) =>
+      values.asNameMap()[key] ?? ring;
+}
+
+/// The played share of a song, 0..1; an unknown or zero [dur] reads as 0.
+double miniProgressFraction(Duration pos, Duration dur) => dur <= Duration.zero
+    ? 0
+    : (pos.inMicroseconds / dur.inMicroseconds).clamp(0.0, 1.0);
+
+/// Stroke of the progress rings.
+const double kMiniRingStroke = 2.5;
+
+/// The rounded-rectangle outline of [r] with corner [radius], starting at the
+/// top centre and running clockwise. A circle box with `radius` = half its
+/// side is a circle.
+Path miniProgressRingPath(Rect r, double radius) {
+  final k = math.min(radius, math.min(r.width, r.height) / 2);
+  const quarter = math.pi / 2;
+  Rect corner(double l, double t) => Rect.fromLTWH(l, t, 2 * k, 2 * k);
+  return Path()
+    ..moveTo(r.center.dx, r.top)
+    ..lineTo(r.right - k, r.top)
+    ..arcTo(corner(r.right - 2 * k, r.top), -quarter, quarter, false)
+    ..lineTo(r.right, r.bottom - k)
+    ..arcTo(corner(r.right - 2 * k, r.bottom - 2 * k), 0, quarter, false)
+    ..lineTo(r.left + k, r.bottom)
+    ..arcTo(corner(r.left, r.bottom - 2 * k), quarter, quarter, false)
+    ..lineTo(r.left, r.top + k)
+    ..arcTo(corner(r.left, r.top), math.pi, quarter, false)
+    ..close();
+}
+
+/// A progress ring filling its box clockwise from the top: the full [track],
+/// then [color] up to [value]. The stroke centreline sits half a stroke inside
+/// the box; [cornerRadius] is that centreline's radius. The value is drawn
+/// as given (a skip must jump, not sweep back).
+class MiniProgressRingPainter extends CustomPainter {
+  const new({
+    required this.value,
+    required this.cornerRadius,
+    required this.track,
+    required this.color,
+  });
+
+  final double value;
+  final double cornerRadius;
+  final Color track;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = miniProgressRingPath(
+      (Offset.zero & size).deflate(kMiniRingStroke / 2),
+      cornerRadius,
+    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = kMiniRingStroke
+      ..strokeCap = StrokeCap.round;
+    canvas.drawPath(path, paint..color = track);
+    if (value <= 0) return;
+    final metric = path.computeMetrics().first;
+    canvas.drawPath(
+      metric.extractPath(0, metric.length * value.clamp(0.0, 1.0)),
+      paint..color = color,
+    );
+  }
+
+  @override
+  bool shouldRepaint(MiniProgressRingPainter old) =>
+      old.value != value ||
+      old.cornerRadius != cornerRadius ||
+      old.track != track ||
+      old.color != color;
+}
+
+/// Alpha of the Fill variant's tint: dark and OLED cards take less so the
+/// secondary text keeps its contrast over the filled part.
+double miniProgressFillAlpha(Brightness brightness) =>
+    brightness == Brightness.light ? 0.18 : 0.08;
+
+/// The Fill variant: [color] from the start edge to [value] of the width,
+/// with a 2 px [edge] at the leading end.
+class MiniProgressFillPainter extends CustomPainter {
+  const new({
+    required this.value,
+    required this.color,
+    required this.edge,
+    required this.textDirection,
+  });
+
+  final double value;
+  final Color color;
+  final Color edge;
+  final TextDirection textDirection;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (value <= 0) return;
+    final w = size.width * value.clamp(0.0, 1.0);
+    final rtl = textDirection == TextDirection.rtl;
+    final left = rtl ? size.width - w : 0.0;
+    canvas.drawRect(
+      Rect.fromLTWH(left, 0, w, size.height),
+      Paint()..color = color,
+    );
+    final edgeLeft = rtl ? left : left + w - 2;
+    canvas.drawRect(
+      Rect.fromLTWH(edgeLeft, 0, 2, size.height),
+      Paint()..color = edge,
+    );
+  }
+
+  @override
+  bool shouldRepaint(MiniProgressFillPainter old) =>
+      old.value != value ||
+      old.color != color ||
+      old.edge != edge ||
+      old.textDirection != textDirection;
 }

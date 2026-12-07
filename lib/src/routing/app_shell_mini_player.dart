@@ -184,6 +184,7 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
     this.isRadio = false,
     this.radioArtUrl,
     this.dockStyle = MiniDockStyle.docked,
+    this.progressStyle = MiniProgressStyle.edgeLine,
     this.gestureFloor = 0,
   });
 
@@ -213,6 +214,9 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
 
   /// Phone bottom-sheet strip only; every other strip stays [MiniDockStyle.docked].
   final MiniDockStyle dockStyle;
+
+  /// Phone bottom-sheet strip only; every other strip keeps the Edge Line.
+  final MiniProgressStyle progressStyle;
 
   /// Extra bottom clearance of a floating card (see [miniDockGeometry]).
   final double gestureFloor;
@@ -522,26 +526,36 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                               ],
                             ),
                           )
-                        : Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Padding(
-                                padding: EdgeInsets.only(
-                                  left: 12,
-                                  // The strip's background runs edge to edge; its
-                                  // buttons stay clear of a right system strip.
-                                  right: 4 + rightSystemInsetFor(context),
-                                  top: 7,
-                                  bottom: 6,
+                        : _fillBehind(
+                            context,
+                            Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: <Widget>[
+                                Padding(
+                                  padding: EdgeInsets.only(
+                                    left: 12,
+                                    // The strip's background runs edge to edge; its
+                                    // buttons stay clear of a right system strip.
+                                    right: 4 + rightSystemInsetFor(context),
+                                    top: 7,
+                                    bottom: 6,
+                                  ),
+                                  child: _portraitRow(context, compact: false),
                                 ),
-                                child: _portraitRow(context, compact: false),
-                              ),
-                              if (!flattenWideStyle)
-                                _LivePlaybackProgressBar(
-                                  playback: playback,
-                                  isRadio: isRadio,
-                                ),
-                            ],
+                                if (!flattenWideStyle &&
+                                    widget.progressStyle ==
+                                        MiniProgressStyle.edgeLine)
+                                  _LivePlaybackProgressBar(
+                                    playback: playback,
+                                    isRadio: isRadio,
+                                  ),
+                                // Keeps the strip 64 tall without a bar.
+                                if (!flattenWideStyle &&
+                                    widget.progressStyle !=
+                                        MiniProgressStyle.edgeLine)
+                                  const SizedBox(height: 3),
+                              ],
+                            ),
                           ),
                   ),
                 ),
@@ -568,6 +582,66 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     );
   }
 
+  /// Fill and the rings draw nothing for radio (no position).
+  bool get _showsFill =>
+      widget.progressStyle == MiniProgressStyle.fill && !widget.isRadio;
+
+  /// The Fill variant behind [child] (the docked strip's content).
+  Widget _fillBehind(BuildContext context, Widget child) => _showsFill
+      ? Stack(
+          children: <Widget>[
+            Positioned.fill(child: _fillPaint(context)),
+            child,
+          ],
+        )
+      : child;
+
+  Widget _fillPaint(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final alpha = miniProgressFillAlpha(Theme.of(context).brightness);
+    final direction = Directionality.of(context);
+    return _MiniProgressPaint(
+      playback: widget.playback,
+      painterFor: (value) => MiniProgressFillPainter(
+        value: value,
+        color: cs.primary.withValues(alpha: alpha),
+        edge: cs.primary.withValues(alpha: 0.7),
+        textDirection: direction,
+      ),
+    );
+  }
+
+  /// A progress ring painted in a [box] px square centred on its parent and
+  /// overflowing it; it never takes part in layout or hit testing.
+  Widget _ringOverlay(
+    BuildContext context, {
+    required double box,
+    required double cornerRadius,
+    required Color color,
+  }) {
+    final track = Theme.of(context).colorScheme.onSurfaceVariant
+        .withValues(alpha: 0.3);
+    return Positioned.fill(
+      child: IgnorePointer(
+        child: OverflowBox(
+          minWidth: box,
+          maxWidth: box,
+          minHeight: box,
+          maxHeight: box,
+          child: _MiniProgressPaint(
+            playback: widget.playback,
+            painterFor: (value) => MiniProgressRingPainter(
+              value: value,
+              cornerRadius: cornerRadius,
+              track: track,
+              color: color,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   /// The floating and compact card around the control row.
   Widget _dockCard(BuildContext context) {
     final compact = widget.dockStyle == MiniDockStyle.compact;
@@ -583,6 +657,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
           onTap: widget.onTap,
           child: Stack(
             children: <Widget>[
+              if (_showsFill) Positioned.fill(child: _fillPaint(context)),
               Padding(
                 // Compact: 4 px above and below a 48 px row, so the 40 px
                 // cover still sits 8 px from the edges and every button
@@ -592,15 +667,16 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                     : const EdgeInsets.all(kMiniDockInset).copyWith(right: 4),
                 child: _portraitRow(context, compact: compact),
               ),
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: _LivePlaybackProgressBar(
-                  playback: widget.playback,
-                  isRadio: widget.isRadio,
+              if (widget.progressStyle == MiniProgressStyle.edgeLine)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: _LivePlaybackProgressBar(
+                    playback: widget.playback,
+                    isRadio: widget.isRadio,
+                  ),
                 ),
-              ),
             ],
           ),
         ),
@@ -628,18 +704,67 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final coverArtId = widget.coverArtId;
     final coverArtUrl = widget.coverArtUrl;
     final radioArtUrl = widget.radioArtUrl;
+    final slot = compact ? 40.0 : 48.0;
+    final coverRing = widget.progressStyle == MiniProgressStyle.coverRing;
+    final art = _miniPlayerArtwork(
+      isRadio: isRadio,
+      radioArtUrl: radioArtUrl,
+      coverArtId: coverArtId,
+      coverArtUrl: coverArtUrl,
+      isExternalSource: widget.isExternalSource,
+      size: coverRing ? slot - 4 : slot,
+      colorScheme: cs,
+      shape: ArtworkShapeRole.nowPlaying,
+    );
+    // The play button's visual size (its IconButton lays out at a padded
+    // 48 px hit box); the ring sits 2.5 px outside it.
+    final playVisual = compact ? 40.0 : (compactControls ? tap : 46.0);
+    final ringsPlay =
+        widget.progressStyle == MiniProgressStyle.ring && !isRadio;
+    final playButton = IconButton(
+      tooltip: isPlaying ? l10n.miniPlayerPause : l10n.miniPlayerPlay,
+      style: IconButton.styleFrom(
+        backgroundColor: playFill,
+        foregroundColor: onPlayFill,
+        side: colorStyle.controlEdgeSide,
+        shape: const CircleBorder(),
+        minimumSize: Size(playVisual, playVisual),
+        padding: const EdgeInsets.all(6),
+      ),
+      onPressed: () => togglePlayPause(ref, isPlaying: isPlaying),
+      icon: _remoteLoadingPlayPauseIcon(
+        isExternalSource: widget.isExternalSource,
+        playback: playback,
+        isPlaying: isPlaying,
+        loadingColor: onPlayFill,
+        size: 22,
+      ),
+    );
     return Row(
       children: <Widget>[
-        _miniPlayerArtwork(
-          isRadio: isRadio,
-          radioArtUrl: radioArtUrl,
-          coverArtId: coverArtId,
-          coverArtUrl: coverArtUrl,
-          isExternalSource: widget.isExternalSource,
-          size: compact ? 40 : 48,
-          colorScheme: cs,
-          shape: ArtworkShapeRole.nowPlaying,
-        ),
+        if (coverRing)
+          SizedBox.square(
+            dimension: slot,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                art,
+                if (!isRadio)
+                  _ringOverlay(
+                    context,
+                    box: slot + 6,
+                    cornerRadius: miniCoverRingRadius(
+                      ref.watch(nowPlayingArtShapeProvider),
+                      slot - 4,
+                    ),
+                    color: cs.primary,
+                  ),
+              ],
+            ),
+          )
+        else
+          art,
         const SizedBox(width: 12),
         Expanded(
           // ponytail: this strip is two fixed lines; at 3x text one
@@ -665,28 +790,22 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
             onPressed: () => _miniSkipPrevious(ref),
             icon: const Icon(Icons.skip_previous_rounded, size: 19),
           ),
-        IconButton(
-          tooltip: isPlaying ? l10n.miniPlayerPause : l10n.miniPlayerPlay,
-          style: IconButton.styleFrom(
-            backgroundColor: playFill,
-            foregroundColor: onPlayFill,
-            side: colorStyle.controlEdgeSide,
-            shape: const CircleBorder(),
-            minimumSize: Size(
-              compact ? 40.0 : (compactControls ? tap : 46.0),
-              compact ? 40.0 : (compactControls ? tap : 46.0),
-            ),
-            padding: const EdgeInsets.all(6),
-          ),
-          onPressed: () => togglePlayPause(ref, isPlaying: isPlaying),
-          icon: _remoteLoadingPlayPauseIcon(
-            isExternalSource: widget.isExternalSource,
-            playback: playback,
-            isPlaying: isPlaying,
-            loadingColor: onPlayFill,
-            size: 22,
-          ),
-        ),
+        if (ringsPlay)
+          Stack(
+            alignment: Alignment.center,
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              playButton,
+              _ringOverlay(
+                context,
+                box: playVisual + 10,
+                cornerRadius: playVisual / 2 + 3.75,
+                color: playFill,
+              ),
+            ],
+          )
+        else
+          playButton,
         if (widget.showSkipButtons && !isRadio)
           IconButton(
             tooltip: l10n.miniPlayerSkipNext,
@@ -780,13 +899,10 @@ class _LivePlaybackProgressBar extends ConsumerWidget {
           ? null
           : 0.0;
     } else {
-      final position =
-          ref.watch(playbackPositionProvider).asData?.value ??
-          playback.position;
-      final durationMs = playback.duration.inMilliseconds;
-      value = durationMs > 0
-          ? (position.inMilliseconds / durationMs).clamp(0.0, 1.0)
-          : 0.0;
+      value = miniProgressFraction(
+        watchDisplayedPlaybackPosition(ref, playback),
+        playback.duration,
+      );
     }
     return RepaintBoundary(
       child: LinearProgressIndicator(
@@ -796,6 +912,24 @@ class _LivePlaybackProgressBar extends ConsumerWidget {
         backgroundColor: cs.primary.withValues(alpha: 0.12),
       ),
     );
+  }
+}
+
+/// The leaf that watches the displayed position for a ring or the Fill: a
+/// tick repaints this [CustomPaint] only, never the strip around it.
+class _MiniProgressPaint extends ConsumerWidget {
+  const new({required this.playback, required this.painterFor});
+
+  final PlaybackSnapshot playback;
+  final CustomPainter Function(double value) painterFor;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final value = miniProgressFraction(
+      watchDisplayedPlaybackPosition(ref, playback),
+      playback.duration,
+    );
+    return RepaintBoundary(child: CustomPaint(painter: painterFor(value)));
   }
 }
 

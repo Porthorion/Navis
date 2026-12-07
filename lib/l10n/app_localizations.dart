@@ -1012,6 +1012,12 @@ abstract class AppLocalizations {
   /// **'dock floating docked compact mini player'**
   String get settingsSearchKeywordsMiniPlayerStyle;
 
+  /// No description provided for @settingsSearchKeywordsMiniPlayerProgress.
+  ///
+  /// In en, this message translates to:
+  /// **'progress ring edge line fill cover position bar mini player'**
+  String get settingsSearchKeywordsMiniPlayerProgress;
+
   /// No description provided for @settingsSearchKeywordsLibraryPages.
   ///
   /// In en, this message translates to:
@@ -8420,6 +8426,78 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'A slimmer card with the cover, title and play.'**
   String get appearanceMiniPlayerStyleCompactSub;
+
+  /// No description provided for @appearanceMiniPlayerProgressLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Mini Player Progress'**
+  String get appearanceMiniPlayerProgressLabel;
+
+  /// No description provided for @appearanceMiniPlayerProgressSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Where the song position shows. Radio never shows one.'**
+  String get appearanceMiniPlayerProgressSub;
+
+  /// No description provided for @appearanceMiniPlayerProgressRing.
+  ///
+  /// In en, this message translates to:
+  /// **'Ring around Play'**
+  String get appearanceMiniPlayerProgressRing;
+
+  /// No description provided for @appearanceMiniPlayerProgressRingSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A thin ring around the play button fills as the song plays.'**
+  String get appearanceMiniPlayerProgressRingSub;
+
+  /// No description provided for @appearanceMiniPlayerProgressEdgeLine.
+  ///
+  /// In en, this message translates to:
+  /// **'Edge Line'**
+  String get appearanceMiniPlayerProgressEdgeLine;
+
+  /// No description provided for @appearanceMiniPlayerProgressEdgeLineSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A line along the bottom edge of the card, following its curve.'**
+  String get appearanceMiniPlayerProgressEdgeLineSub;
+
+  /// No description provided for @appearanceMiniPlayerProgressFill.
+  ///
+  /// In en, this message translates to:
+  /// **'Fill'**
+  String get appearanceMiniPlayerProgressFill;
+
+  /// No description provided for @appearanceMiniPlayerProgressFillSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The card fills with your accent from left to right.'**
+  String get appearanceMiniPlayerProgressFillSub;
+
+  /// No description provided for @appearanceMiniPlayerProgressCoverRing.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover Ring'**
+  String get appearanceMiniPlayerProgressCoverRing;
+
+  /// No description provided for @appearanceMiniPlayerProgressCoverRingSub.
+  ///
+  /// In en, this message translates to:
+  /// **'A ring around the cover fills as the song plays.'**
+  String get appearanceMiniPlayerProgressCoverRingSub;
+
+  /// No description provided for @appearanceMiniPlayerProgressOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get appearanceMiniPlayerProgressOff;
+
+  /// No description provided for @appearanceMiniPlayerProgressOffSub.
+  ///
+  /// In en, this message translates to:
+  /// **'No progress on the mini player.'**
+  String get appearanceMiniPlayerProgressOffSub;
 
   /// No description provided for @appearanceMiniPlayerCaption.
   ///

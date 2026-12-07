@@ -1,6 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/theme/navis_color_style.dart';
+import 'package:navis/src/theme/navis_theme.dart';
 
 void main() {
   group('miniDockGeometry', () {
@@ -94,5 +96,235 @@ void main() {
       (material.shape! as RoundedRectangleBorder).borderRadius,
       BorderRadius.circular(16),
     );
+  });
+
+  group('MiniProgressStyle', () {
+    test('fromKey reads the stored keys and falls back to ring', () {
+      expect(MiniProgressStyle.fromKey('ring'), MiniProgressStyle.ring);
+      expect(MiniProgressStyle.fromKey('edgeLine'), MiniProgressStyle.edgeLine);
+      expect(MiniProgressStyle.fromKey('fill'), MiniProgressStyle.fill);
+      expect(
+        MiniProgressStyle.fromKey('coverRing'),
+        MiniProgressStyle.coverRing,
+      );
+      expect(MiniProgressStyle.fromKey('off'), MiniProgressStyle.off);
+      expect(MiniProgressStyle.fromKey('Ring'), MiniProgressStyle.ring);
+      expect(MiniProgressStyle.fromKey('bar'), MiniProgressStyle.ring);
+    });
+
+    test('miniProgressFraction clamps and guards a zero duration', () {
+      const s = Duration(seconds: 1);
+      expect(miniProgressFraction(Duration.zero, Duration.zero), 0);
+      expect(miniProgressFraction(s * 30, Duration.zero), 0);
+      expect(miniProgressFraction(s * 90, s * 180), 0.5);
+      expect(miniProgressFraction(s * 200, s * 180), 1);
+      expect(miniProgressFraction(-s, s * 180), 0);
+    });
+  });
+
+  group('miniProgressRingPath', () {
+    test('starts at the top centre; a circle box is 2 pi r long', () {
+      const r = 26.75;
+      final box = const Rect.fromLTWH(
+        0,
+        0,
+        2 * r,
+        2 * r,
+      ).shift(const Offset(1.25, 1.25));
+      final path = miniProgressRingPath(box, r);
+      final metric = path.computeMetrics().first;
+      final start = metric.getTangentForOffset(0)!.position;
+      expect(start.dx, closeTo(box.center.dx, 1e-6));
+      expect(start.dy, closeTo(1.25, 1e-6));
+      expect(
+        metric.length,
+        closeTo(2 * 3.141592653589793 * r, 2 * 3.141592653589793 * r * 0.01),
+      );
+      // Clockwise: a quarter in, the path is at the right-hand extreme.
+      final quarter = metric.getTangentForOffset(metric.length / 4)!.position;
+      expect(quarter.dx, closeTo(box.right, 0.05));
+    });
+
+    test('a rounded square is shorter than the box perimeter', () {
+      const box = Rect.fromLTWH(0, 0, 100, 100);
+      final length = miniProgressRingPath(
+        box,
+        3.75,
+      ).computeMetrics().first.length;
+      expect(length, closeTo(400 - 8 * 3.75 + 2 * 3.141592653589793 * 3.75, 1));
+    });
+  });
+
+  group('progress painters', () {
+    final key = GlobalKey();
+    Future<RenderObject> pump(
+      WidgetTester tester,
+      CustomPainter painter,
+    ) async {
+      await tester.pumpWidget(
+        Directionality(
+          textDirection: TextDirection.ltr,
+          child: Center(
+            child: CustomPaint(
+              key: key,
+              size: const Size(366, 64),
+              painter: painter,
+            ),
+          ),
+        ),
+      );
+      return tester.renderObject(find.byKey(key));
+    }
+
+    testWidgets('the ring paints only its track at 0, track + arc above', (
+      tester,
+    ) async {
+      var box = await pump(
+        tester,
+        const MiniProgressRingPainter(
+          value: 0,
+          cornerRadius: 30,
+          track: Color(0xFF111111),
+          color: Color(0xFF222222),
+        ),
+      );
+      expect(box, paints..path(color: const Color(0xFF111111)));
+      expect(
+        box,
+        isNot(
+          paints
+            ..path()
+            ..path(),
+        ),
+      );
+      box = await pump(
+        tester,
+        const MiniProgressRingPainter(
+          value: 0.42,
+          cornerRadius: 30,
+          track: Color(0xFF111111),
+          color: Color(0xFF222222),
+        ),
+      );
+      expect(
+        box,
+        paints
+          ..path(color: const Color(0xFF111111))
+          ..path(color: const Color(0xFF222222)),
+      );
+    });
+
+    test('painters repaint only when a field changes', () {
+      const a = MiniProgressRingPainter(
+        value: 0.1,
+        cornerRadius: 30,
+        track: Color(0xFF111111),
+        color: Color(0xFF222222),
+      );
+      expect(a.shouldRepaint(a), isFalse);
+      expect(
+        a.shouldRepaint(
+          const MiniProgressRingPainter(
+            value: 0.2,
+            cornerRadius: 30,
+            track: Color(0xFF111111),
+            color: Color(0xFF222222),
+          ),
+        ),
+        isTrue,
+      );
+    });
+
+    testWidgets('fill grows from the left in LTR with a 2 px edge', (
+      tester,
+    ) async {
+      final box = await pump(
+        tester,
+        const MiniProgressFillPainter(
+          value: 0.42,
+          color: Color(0xFF111111),
+          edge: Color(0xFF222222),
+          textDirection: TextDirection.ltr,
+        ),
+      );
+      expect(
+        box,
+        paints
+          ..rect(
+            rect: const Rect.fromLTWH(0, 0, 366 * 0.42, 64),
+            color: const Color(0xFF111111),
+          )
+          ..rect(
+            rect: Rect.fromLTWH(366 * 0.42 - 2, 0, 2, 64),
+            color: const Color(0xFF222222),
+          ),
+      );
+    });
+
+    testWidgets('fill grows from the right in RTL', (tester) async {
+      final box = await pump(
+        tester,
+        const MiniProgressFillPainter(
+          value: 0.42,
+          color: Color(0xFF111111),
+          edge: Color(0xFF222222),
+          textDirection: TextDirection.rtl,
+        ),
+      );
+      expect(
+        box,
+        paints
+          ..rect(
+            rect: Rect.fromLTWH(366 - 366 * 0.42, 0, 366 * 0.42, 64),
+            color: const Color(0xFF111111),
+          )
+          ..rect(
+            rect: Rect.fromLTWH(366 - 366 * 0.42, 0, 2, 64),
+            color: const Color(0xFF222222),
+          ),
+      );
+    });
+  });
+
+  test('secondary text keeps 4.5:1 over the Fill tint in every style', () {
+    double lum(Color c) => c.computeLuminance();
+    double ratio(Color a, Color b) {
+      final hi = lum(a) > lum(b) ? lum(a) : lum(b);
+      final lo = lum(a) > lum(b) ? lum(b) : lum(a);
+      return (hi + 0.05) / (lo + 0.05);
+    }
+
+    final failures = <String>[];
+    for (final seed in const [
+      Color(0xFF009688),
+      Color(0xFFD32F2F),
+      Color(0xFFFFC107),
+      Color(0xFF3F51B5),
+    ]) {
+      for (final style in const [
+        NavisColorStyle.neutral,
+        NavisColorStyle.pastel,
+        NavisColorStyle.immersive,
+      ]) {
+        final themes = <String, ThemeData>{
+          'light': buildLightTheme(seed, style: style),
+          'dark': buildDarkTheme(seed, style: style),
+          'oled': buildOledTheme(seed, style: style),
+        };
+        for (final MapEntry(key: mode, value: theme) in themes.entries) {
+          final cs = theme.colorScheme;
+          final card = mode == 'oled' ? cs.surface : cs.surfaceContainerHigh;
+          final tinted = Color.alphaBlend(
+            cs.primary.withValues(
+              alpha: miniProgressFillAlpha(theme.brightness),
+            ),
+            card,
+          );
+          final r = ratio(cs.onSurfaceVariant, tinted);
+          if (r < 4.5) failures.add('$mode ${style.name} $seed: $r');
+        }
+      }
+    }
+    expect(failures, isEmpty);
   });
 }

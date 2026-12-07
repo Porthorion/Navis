@@ -2020,6 +2020,53 @@ void main() {
       );
     });
 
+    final progress = find.byKey(
+      const ValueKey<String>('miniPlayerProgressSelector'),
+    );
+
+    testWidgets('Progress row: five radios, Ring selected on a fresh DB', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(find.text(l10n.appearanceMiniPlayerProgressLabel), findsOneWidget);
+      expect(
+        find.descendant(
+          of: progress,
+          matching: find.byType(RadioListTile<String>),
+        ),
+        findsNWidgets(5),
+      );
+      expect(tester.widget<RadioGroup<String>>(progress).groupValue, 'ring');
+      for (final copy in [
+        l10n.appearanceMiniPlayerProgressRing,
+        l10n.appearanceMiniPlayerProgressEdgeLine,
+        l10n.appearanceMiniPlayerProgressFill,
+        l10n.appearanceMiniPlayerProgressCoverRing,
+        l10n.appearanceMiniPlayerProgressOff,
+      ]) {
+        expect(find.text(copy), findsOneWidget);
+      }
+    });
+
+    testWidgets('tapping Fill writes it', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('miniPlayerProgress-fill')),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.miniPlayerProgress, 'fill');
+    });
+
     testWidgets('desktop Layout has no row', (tester) async {
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
@@ -2032,6 +2079,7 @@ void main() {
         ),
       );
       expect(selector, findsNothing);
+      expect(progress, findsNothing);
     });
 
     testWidgets('Shape page is named Cover Shape', (tester) async {

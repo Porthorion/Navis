@@ -27,6 +27,7 @@ import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
@@ -4289,6 +4290,9 @@ void main() {
       bool radio = false,
       Size size = const Size(390, 844),
       double textScale = 1,
+      String progress = 'ring',
+      Stream<Duration>? positions,
+      PlaybackSnapshot? snapshot,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -4316,15 +4320,18 @@ void main() {
                 streamUrl: 'https://example.com/radio',
               ),
             )
-          : _activePlayback;
+          : (snapshot ?? _activePlayback);
       final container = _createContainerWithDatabase(
         overrides: <Override>[
           ..._authenticatedShellOverrides(playback: playback),
           audioHandlerProvider.overrideWithValue(handler),
+          if (positions != null)
+            playbackPositionProvider.overrideWith((ref) => positions),
           appSettingsProvider.overrideWithValue(
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
                 miniPlayerStyle: style,
+                miniPlayerProgress: progress,
                 nowPlayingArtShape: shape,
               ),
             ),
@@ -4536,6 +4543,235 @@ void main() {
         );
       });
     }
+
+    group('mini progress (S2b)', () {
+      Finder painters<T extends CustomPainter>() =>
+          find.byWidgetPredicate((w) => w is CustomPaint && w.painter is T);
+      T painter<T extends CustomPainter>(WidgetTester tester) =>
+          tester.widget<CustomPaint>(painters<T>()).painter! as T;
+      Finder bar() => find.byType(LinearProgressIndicator);
+      Finder play() => find.byTooltip('Pause');
+      const styles = ['floating', 'docked', 'compact'];
+      const variants = ['ring', 'edgeLine', 'fill', 'coverRing', 'off'];
+
+      for (final style in styles) {
+        for (final variant in variants) {
+          testWidgets('$style x $variant: the expected progress element', (
+            tester,
+          ) async {
+            await pumpDock(tester, style: style, progress: variant);
+            expect(
+              painters<MiniProgressRingPainter>(),
+              findsNWidgets(
+                variant == 'ring' || variant == 'coverRing' ? 1 : 0,
+              ),
+            );
+            expect(
+              painters<MiniProgressFillPainter>(),
+              variant == 'fill' ? findsOneWidget : findsNothing,
+            );
+            expect(
+              bar(),
+              variant == 'edgeLine' ? findsOneWidget : findsNothing,
+            );
+            if (style == 'docked') {
+              expect(tester.getRect(radioStrip()).height, 64);
+            }
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('$style x $variant: radio draws only the Edge Line', (
+            tester,
+          ) async {
+            await pumpDock(
+              tester,
+              style: style,
+              progress: variant,
+              radio: true,
+            );
+            expect(painters<MiniProgressRingPainter>(), findsNothing);
+            expect(painters<MiniProgressFillPainter>(), findsNothing);
+            expect(
+              bar(),
+              variant == 'edgeLine' ? findsOneWidget : findsNothing,
+            );
+            if (style == 'docked') {
+              expect(tester.getRect(radioStrip()).height, 64);
+            }
+          });
+        }
+      }
+
+      // style, width: (button, ring centreline radius)
+      for (final (style, width, visual) in const [
+        ('floating', 390.0, 46.0),
+        ('docked', 390.0, 46.0),
+        ('floating', 360.0, 44.0),
+        ('compact', 390.0, 40.0),
+        ('compact', 360.0, 40.0),
+      ]) {
+        testWidgets('ring around Play: $style at $width is concentric', (
+          tester,
+        ) async {
+          await pumpDock(
+            tester,
+            style: style,
+            size: Size(width, 780),
+            progress: 'ring',
+          );
+          final ring = painters<MiniProgressRingPainter>();
+          final box = tester.getRect(ring);
+          expect(box.center, tester.getCenter(play()));
+          expect(box.size, Size.square(visual + 10));
+          expect(
+            painter<MiniProgressRingPainter>(tester).cornerRadius,
+            visual / 2 + 3.75,
+          );
+          if (style != 'docked') {
+            expect(
+              tester
+                      .getRect(find.byType(MiniDockCard))
+                      .inflate(0)
+                      .contains(box.topLeft) &&
+                  tester
+                      .getRect(find.byType(MiniDockCard))
+                      .contains(box.bottomRight),
+              isTrue,
+            );
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      for (final (style, slot) in const [
+        ('floating', 48.0),
+        ('compact', 40.0),
+      ]) {
+        testWidgets('cover ring: $style box is the slot plus 6', (
+          tester,
+        ) async {
+          await pumpDock(tester, style: style, progress: 'coverRing');
+          final box = tester.getRect(painters<MiniProgressRingPainter>());
+          expect(box.size, Size.square(slot + 6));
+          final art = slot - 4;
+          expect(
+            painter<MiniProgressRingPainter>(tester).cornerRadius,
+            artworkBorderRadius('rounded', extent: art).topLeft.x + 3.75,
+          );
+        });
+      }
+
+      testWidgets('cover ring of a circle cover is a circle', (tester) async {
+        await pumpDock(tester, progress: 'coverRing', shape: 'circle');
+        expect(
+          painter<MiniProgressRingPainter>(tester).cornerRadius,
+          44 / 2 + 3.75,
+        );
+      });
+
+      testWidgets('position ticks repaint the ring without rebuilding the '
+          'strip', (tester) async {
+        final positions = StreamController<Duration>();
+        addTearDown(positions.close);
+        await pumpDock(tester, positions: positions.stream);
+        final button = tester.widget<IconButton>(
+          find.ancestor(
+            of: find.byIcon(Icons.pause_rounded),
+            matching: find.byType(IconButton),
+          ),
+        );
+        final values = <double>[];
+        for (final s in [30, 60, 90]) {
+          positions.add(Duration(seconds: s));
+          // One pump delivers the event, the next rebuilds the leaf.
+          await tester.pump();
+          await tester.pump();
+          values.add(painter<MiniProgressRingPainter>(tester).value);
+        }
+        expect(values, <double>[30 / 210, 60 / 210, 90 / 210]);
+        expect(
+          identical(
+            tester.widget<IconButton>(
+              find.ancestor(
+                of: find.byIcon(Icons.pause_rounded),
+                matching: find.byType(IconButton),
+              ),
+            ),
+            button,
+          ),
+          isTrue,
+        );
+      });
+
+      testWidgets('a pending seek shows the seek target', (tester) async {
+        await pumpDock(
+          tester,
+          progress: 'fill',
+          snapshot: _activePlayback.copyWith(
+            pendingSeekPosition: const Duration(seconds: 105),
+          ),
+        );
+        expect(painter<MiniProgressFillPainter>(tester).value, 0.5);
+      });
+
+      testWidgets('the Edge Line follows the seek target too', (tester) async {
+        await pumpDock(
+          tester,
+          progress: 'edgeLine',
+          snapshot: _activePlayback.copyWith(
+            pendingSeekPosition: const Duration(seconds: 105),
+          ),
+        );
+        expect(tester.widget<LinearProgressIndicator>(bar()).value, 0.5);
+      });
+
+      for (final style in styles) {
+        for (final variant in variants) {
+          testWidgets('$style x $variant: 360 wide, radio and text 1.6 fit', (
+            tester,
+          ) async {
+            await pumpDock(
+              tester,
+              style: style,
+              progress: variant,
+              size: const Size(360, 780),
+              textScale: 1.6,
+            );
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox());
+            await pumpDock(
+              tester,
+              style: style,
+              progress: variant,
+              size: const Size(360, 780),
+              radio: true,
+            );
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+
+      testWidgets(
+        'the tablet bottom-nav strip keeps the bar with Ring stored',
+        (tester) async {
+          await pumpDock(tester, size: const Size(800, 1280));
+          expect(bar(), findsOneWidget);
+          expect(painters<MiniProgressRingPainter>(), findsNothing);
+        },
+      );
+
+      for (final variant in ['edgeLine', 'fill', 'coverRing']) {
+        testWidgets('$variant golden', (tester) async {
+          await pumpDock(tester, progress: variant);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile(
+              'goldens/phone_dock_progress_${variant}_390x844.png',
+            ),
+          );
+        });
+      }
+    });
 
     testWidgets('floating drag up never remounts Now Playing', (tester) async {
       final (container, _) = await pumpDock(tester);
