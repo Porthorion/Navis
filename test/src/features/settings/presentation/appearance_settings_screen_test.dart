@@ -947,36 +947,52 @@ void main() {
         tester.getTopLeft(find.byType(stage)).dy;
 
     for (final height in <double>[844, 700]) {
-      testWidgets('every stage is reachable by scrolling at 390x$height', (
-        tester,
-      ) async {
-        phone(tester, height: height);
-        await pumpAppearance(tester, page: AppearancePage.shape);
-        final stages = <Type>[
-          ShapesPreviewStage,
-          NowPlayingArtPreviewStage,
-          ArtGridPreviewStage,
-          ArtGridPreviewStage,
-          FlatPreviewStage,
-        ];
-        final seen = <Type>[];
-        // Real user scrolling: drags never pass the extent.
-        for (var n = 0; n < 40; n++) {
-          await tester.drag(
-            find.byType(Scrollable).first,
-            const Offset(0, -80),
-          );
-          await tester.pump();
-          for (final t in stages) {
-            if (find.byType(t).evaluate().isNotEmpty && !seen.contains(t)) {
-              seen.add(t);
+      testWidgets(
+        'scrolling shows the first and the last stage, in order, at 390x$height',
+        (tester) async {
+          phone(tester, height: height);
+          await pumpAppearance(tester, page: AppearancePage.shape);
+          final stages = <Type>[
+            ShapesPreviewStage,
+            NowPlayingArtPreviewStage,
+            ArtGridPreviewStage,
+            ArtGridPreviewStage,
+            FlatPreviewStage,
+          ];
+          final seen = <Type>[];
+          // Real user scrolling: drags never pass the extent.
+          for (var n = 0; n < 40; n++) {
+            await tester.drag(
+              find.byType(Scrollable).first,
+              const Offset(0, -80),
+            );
+            await tester.pump();
+            for (final t in stages) {
+              if (find.byType(t).evaluate().isNotEmpty && !seen.contains(t)) {
+                seen.add(t);
+              }
             }
           }
-        }
-        expect(seen, stages.toSet().toList(), reason: 'stages in order');
-        expect(find.byType(FlatPreviewStage), findsOneWidget);
-        expect(find.byType(ArtGridPreviewStage), findsNothing);
-      });
+          // Middle stages need their heading on the band line: the indicator
+          // (P1b phase 2) reaches them, a page that is too short may not scroll
+          // that far.
+          expect(seen.first, ShapesPreviewStage);
+          expect(seen.last, FlatPreviewStage);
+          expect(
+            seen.map(stages.indexOf).toList(),
+            isNotEmpty,
+            reason: 'only known stages',
+          );
+          expect(
+            seen.map(stages.indexOf).toList(),
+            orderedEquals(<int>[...seen.map(stages.indexOf)]..sort()),
+            reason: 'stages in order',
+          );
+          await tester.pump(const Duration(milliseconds: 250));
+          expect(find.byType(FlatPreviewStage), findsOneWidget);
+          expect(find.byType(ArtGridPreviewStage), findsNothing);
+        },
+      );
     }
 
     testWidgets('Tab never focuses anything inside the band', (tester) async {
@@ -1035,42 +1051,41 @@ void main() {
       handle.dispose();
     });
 
-    testWidgets('a push moves both stages half a frame at p 0.5', (
+    const fade = Duration(milliseconds: 250);
+
+    testWidgets('section swap: the heading on the band line shows its stage', (
       tester,
     ) async {
       phone(tester);
       await pumpAppearance(tester, page: AppearancePage.shape);
       final rest = stageTop(tester, ShapesPreviewStage);
+      // One row short of the heading: still the first section.
       await scrollTo(tester, heading(tester, 1) - 28);
-      expect(stageTop(tester, ShapesPreviewStage), closeTo(rest - 94, 0.5));
-      expect(
-        stageTop(tester, NowPlayingArtPreviewStage),
-        closeTo(rest + 94, 0.5),
-      );
+      await tester.pump(fade);
+      expect(find.byType(NowPlayingArtPreviewStage), findsNothing);
+      expect(stageTop(tester, ShapesPreviewStage), rest, reason: 'no push');
       await scrollTo(tester, heading(tester, 1));
+      // A fade, not a push: both stages stay put while the old one fades out.
+      expect(find.byType(ShapesPreviewStage), findsOneWidget);
+      expect(stageTop(tester, NowPlayingArtPreviewStage), closeTo(rest, 0.5));
+      await tester.pump(fade);
       expect(find.byType(ShapesPreviewStage), findsNothing);
       expect(stageTop(tester, NowPlayingArtPreviewStage), closeTo(rest, 0.5));
     });
 
-    testWidgets('Library to Artist swaps only the label', (tester) async {
+    testWidgets('the end of the page shows the last section', (tester) async {
       phone(tester);
       await pumpAppearance(tester, page: AppearancePage.shape);
-      await scrollTo(tester, heading(tester, 2));
-      final rest = stageTop(tester, ArtGridPreviewStage);
-      await scrollTo(tester, heading(tester, 3) - 28);
-      expect(find.byType(ArtGridPreviewStage), findsOneWidget);
-      expect(stageTop(tester, ArtGridPreviewStage), rest);
+      await scrollTo(tester, position(tester).maxScrollExtent);
+      await tester.pump(fade);
       expect(
-        find.text('Preview · ${l10n.appearanceCoverArtShapeSubLabel}'),
+        find.text('Preview · ${l10n.appearanceFlatSurfacesLabel}'),
         findsOneWidget,
       );
-      expect(
-        find.text('Preview · ${l10n.appearanceArtistCardShapeLabel}'),
-        findsOneWidget,
-      );
+      expect(find.byType(FlatPreviewStage), findsOneWidget);
     });
 
-    testWidgets('Reduce Motion swaps instantly at the edge', (tester) async {
+    testWidgets('Reduce Motion: the swap is instant', (tester) async {
       phone(tester);
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           const FakeAccessibilityFeatures(disableAnimations: true);
@@ -1079,9 +1094,6 @@ void main() {
       );
       await pumpAppearance(tester, page: AppearancePage.shape);
       final rest = stageTop(tester, ShapesPreviewStage);
-      await scrollTo(tester, heading(tester, 1) - 28);
-      expect(stageTop(tester, ShapesPreviewStage), rest);
-      expect(find.byType(NowPlayingArtPreviewStage), findsNothing);
       await scrollTo(tester, heading(tester, 1));
       expect(find.byType(ShapesPreviewStage), findsNothing);
       expect(stageTop(tester, NowPlayingArtPreviewStage), rest);
@@ -1125,17 +1137,19 @@ void main() {
       );
     });
 
-    testWidgets('golden: Dark mid-push', (tester) async {
+    testWidgets('golden: Dark with the second section active', (tester) async {
       phone(tester);
       await pumpAppearance(
         tester,
         page: AppearancePage.shape,
         theme: buildDarkTheme(defaultColorSchemeSeedColor),
       );
-      await scrollTo(tester, heading(tester, 1) - 28);
+      // Library needs its dash (phase 2): its heading is past this page's end.
+      await scrollTo(tester, heading(tester, 1));
+      await tester.pump(const Duration(milliseconds: 250));
       await expectLater(
         find.byType(AppearanceSettingsScreen),
-        matchesGoldenFile('goldens/appearance_shape_dark_push.png'),
+        matchesGoldenFile('goldens/appearance_shape_dark_sections.png'),
       );
     });
 

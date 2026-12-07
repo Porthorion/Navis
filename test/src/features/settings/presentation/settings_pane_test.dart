@@ -103,10 +103,15 @@ void main() {
       );
     });
 
-    test('1280 desktop: 240 preview beside 360 of options', () {
+    test('1280 desktop with the full sidebar: the band, 632 page column', () {
       final l = layout(1040, window: 1280);
-      expect((l.gutter, l.pageColumn, l.previewColumn), (48, 632, 240));
-      expect(l.pageColumn - kSettingsPaneGap - l.previewColumn!, 360);
+      expect((l.gutter, l.pageColumn, l.previewColumn), (48, 632, null));
+    });
+
+    test('1280 with the icon sidebar: 288 preview beside 480 of options', () {
+      final l = layout(1208, window: 1280);
+      expect(l.previewColumn, 288);
+      expect(l.pageColumn - kSettingsPaneGap - l.previewColumn!, 480);
     });
 
     test('touch landscape keeps the 32 gutter', () {
@@ -114,9 +119,9 @@ void main() {
       expect((l.gutter, l.pageColumn, l.previewColumn), (32, 724, 240));
     });
 
-    test('the band replaces the column below 1000 of body', () {
-      expect(layout(999).previewColumn, isNull);
-      expect(layout(1000).previewColumn, isNotNull);
+    test('the band replaces the column below 1100 of body', () {
+      expect(layout(1099).previewColumn, isNull);
+      expect(layout(1100).previewColumn, isNotNull);
       final d960 = layout(888, window: 960);
       expect(
         (d960.gutter, d960.pageColumn, d960.previewColumn),

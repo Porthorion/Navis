@@ -10632,12 +10632,7 @@ void main() {
     });
 
     group('Appearance > Shape preview', () {
-      Finder column() => find.byWidgetPredicate(
-        (w) =>
-            w is SizedBox &&
-            w.height == kSettingsPreviewColumnHeight &&
-            w.width != null,
-      );
+      Finder column() => find.byKey(const ValueKey('sectionPreviewFrame'));
 
       testWidgets('is a 360 column beside the options at 1920', (tester) async {
         await pumpSettings(
@@ -10731,9 +10726,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       }
 
-      // The Cover Shape stage slides out above the band while the next one
-      // comes in; its art must not show over the title bar above the band.
-      testWidgets('the band clips a stage sliding out of its top at 960', (
+      // The stage must not show over the title bar above the band.
+      testWidgets('the band clips its stage to the band rect at 960', (
         tester,
       ) async {
         await pumpSettings(
@@ -10741,38 +10735,121 @@ void main() {
           const Size(960, 800),
           location: AppearancePage.shape.location,
         );
-        Finder clipOf(Type stage) => find.ancestor(
-          of: find.byType(stage),
+        final band = tester.getRect(
+          find
+              .descendant(
+                of: find.byType(SliverPersistentHeader),
+                matching: find.byType(DecoratedBox),
+              )
+              .first,
+        );
+        final clip = find.ancestor(
+          of: find.byType(ShapesPreviewStage),
           matching: find.byType(ClipRRect),
         );
-        final band = tester.getRect(clipOf(ShapesPreviewStage));
-        // Scroll down until Cover Shape's stage has slid above the band's top
-        // edge while Library & Carousel comes in.
-        final stage = find.byType(NowPlayingArtPreviewStage);
-        var offset = 0.0;
-        while (stage.evaluate().isEmpty ||
-            !shownSections().contains(en.appearanceCoverArtShapeSubLabel) ||
-            tester.getRect(stage).top >= band.top) {
-          offset += 5;
-          expect(offset, lessThan(optionsScroll(tester).maxScrollExtent));
-          await jumpTo(tester, offset);
-        }
-        expect(shownSections(), <String>[
-          en.appearanceNpArtShapeLabel,
-          en.appearanceCoverArtShapeSubLabel,
-        ]);
-        expect(clipOf(NowPlayingArtPreviewStage), findsOneWidget);
-        expect(tester.getRect(clipOf(NowPlayingArtPreviewStage)), band);
+        expect(clip, findsOneWidget);
+        expect(tester.getRect(clip), band);
       });
 
-      testWidgets('is a 240 column at 1280', (tester) async {
+      // Heading k's offset from layout. Mid-scroll, so every section is built.
+      Future<List<double>> headingOffsets(WidgetTester tester) async {
+        await jumpTo(tester, optionsScroll(tester).maxScrollExtent / 2);
+        final tops = <double>[
+          for (var i = 0; i < 5; i++)
+            tester
+                .getTopLeft(
+                  find
+                      .descendant(
+                        of: find
+                            .descendant(
+                              of: find.byType(SectionPreviewScrollView),
+                              matching: find.byType(SliverToBoxAdapter),
+                            )
+                            .at(i),
+                        matching: find.byType(Column),
+                      )
+                      .first,
+                )
+                .dy,
+        ];
+        await jumpTo(tester, 0);
+        return <double>[for (final t in tops) t - tops.first];
+      }
+
+      testWidgets('1280x800 is the band; the end shows Flat Surfaces', (
+        tester,
+      ) async {
         await pumpSettings(
           tester,
           const Size(1280, 800),
           location: AppearancePage.shape.location,
         );
-        expect(tester.getRect(column()).width, kSettingsPreviewColumnMin);
-        expect(find.byType(SliverPersistentHeader), findsNothing);
+        expect(column(), findsNothing);
+        expect(find.byType(SliverPersistentHeader), findsOneWidget);
+        final max = optionsScroll(tester).maxScrollExtent;
+        expect(max, greaterThan(0));
+        final headings = await headingOffsets(tester);
+        final sections = <String>[
+          en.appearanceCornerStyleLabel,
+          en.appearanceNpArtShapeLabel,
+          en.appearanceCoverArtShapeSubLabel,
+          en.appearanceArtistCardShapeLabel,
+          en.appearanceFlatSurfacesLabel,
+        ];
+        // Each heading on the band line shows its section, down to the end.
+        for (var i = 0; i < 4; i++) {
+          if (headings[i] >= max - 1) break;
+          await jumpTo(tester, headings[i]);
+          expect(shownSections(), <String>[sections[i]], reason: 'heading $i');
+        }
+        await jumpTo(tester, max);
+        expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
+        expect(find.byType(FlatPreviewStage), findsOneWidget);
+      });
+
+      testWidgets('1920x1080: a touch in a page that does not scroll holds', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: AppearancePage.shape.location,
+        );
+        expect(optionsScroll(tester).maxScrollExtent, 0);
+        expect(shownSections(), <String>[en.appearanceCornerStyleLabel]);
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.text(en.appearanceFlatSurfacesLabel)),
+        );
+        await tester.pump();
+        expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
+        await gesture.cancel();
+      });
+
+      testWidgets('a scroll clears a touch hold; a touch elsewhere does not '
+          'steal the stage', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 520),
+          location: AppearancePage.shape.location,
+        );
+        expect(optionsScroll(tester).maxScrollExtent, greaterThan(0));
+        // Section 1 is not the active one on a scrolling page: no hold.
+        var gesture = await tester.startGesture(
+          tester.getCenter(find.text(en.appearanceNpArtShapeLabel).first),
+        );
+        await tester.pump();
+        expect(shownSections(), <String>[en.appearanceCornerStyleLabel]);
+        await gesture.cancel();
+        // The active section's touch holds it through a scroll-less change...
+        gesture = await tester.startGesture(
+          tester.getCenter(find.text(en.appearanceCornerStyleLabel).first),
+        );
+        await tester.pump();
+        await gesture.cancel();
+        expect(shownSections(), <String>[en.appearanceCornerStyleLabel]);
+        // ...and any scroll hands the choice back to the scroll rule.
+        await jumpTo(tester, optionsScroll(tester).maxScrollExtent);
+        expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
       });
 
       testWidgets('is the pinned band above the options at 960', (
