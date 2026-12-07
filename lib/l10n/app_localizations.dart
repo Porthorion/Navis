@@ -12391,6 +12391,30 @@ abstract class AppLocalizations {
   /// **'{count, plural, =0{With {name}} other{With {name} + {count}}}'**
   String castSonosGroupedWith(String name, int count);
 
+  /// No description provided for @castGroupVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'Group Volume'**
+  String get castGroupVolume;
+
+  /// No description provided for @castJoinGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Add {room} to Group'**
+  String castJoinGroup(String room);
+
+  /// No description provided for @castLeaveGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {room} from Group'**
+  String castLeaveGroup(String room);
+
+  /// No description provided for @castMemberVolume.
+  ///
+  /// In en, this message translates to:
+  /// **'{room} volume'**
+  String castMemberVolume(String room);
+
   /// No description provided for @castSonosUpnpOffRow.
   ///
   /// In en, this message translates to:
