@@ -954,10 +954,12 @@ class UpnpTransport implements RemoteTransport {
   /// [_seek] plus a readback: some renderers (gmrender) report PLAYING before
   /// they can seek and drop a Seek sent then with a success answer. Repeats
   /// while the position is short of [target], a few tries within
-  /// [_seekVerifyWindow]. No readback (Seek refused, no usable position)
-  /// means no retries.
+  /// [_seekVerifyWindow]. No retries without a readback (Seek refused, no
+  /// position) or when the position did not change since the previous try (a
+  /// renderer stuck at 0:00:00 would only rebuffer).
   Future<void> _seekVerified(Duration target) async {
     final end = _now() + _seekVerifyWindow;
+    Duration? previous;
     for (var tries = 1; ; tries++) {
       if (!await _seek(target) || _disposed) return;
       final Duration? landed;
@@ -968,10 +970,12 @@ class UpnpTransport implements RemoteTransport {
       }
       if (landed == null ||
           landed >= target - _seekTolerance ||
+          landed == previous ||
           tries >= _seekTries ||
           _now() >= end) {
         return;
       }
+      previous = landed;
       await Future<void>.delayed(_seekRetryGap);
       if (_disposed) return;
     }
