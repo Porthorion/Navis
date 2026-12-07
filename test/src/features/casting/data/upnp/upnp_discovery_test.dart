@@ -1163,6 +1163,54 @@ void main() {
       });
     });
 
+    test('S6: a failed topology read keeps that household hidden', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        io.zgs['uuid:$a'] = StateError('501');
+        async.elapse(d.scanInterval);
+        io.notify.add(alive('uuid:RINCON_S01400', '192.168.1.13'));
+        async.flushMicrotasks();
+        expect(io.fetched.where((u) => u.host == '192.168.1.13'), isEmpty);
+      });
+    });
+
+    test('S6: a member no longer invisible is listed after a rescan', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.13')] = room(
+          'RINCON_S01400',
+          '192.168.1.13',
+        )
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        // The sub is now a room of its own.
+        io.zgs['uuid:$a'] = zgsPayload([
+          (coordinator: a, members: [(a, 'Living', '192.168.1.11')]),
+          (
+            coordinator: 'RINCON_S01400',
+            members: [('RINCON_S01400', 'Den', '192.168.1.13')],
+          ),
+        ]);
+        async.elapse(d.scanInterval);
+        io.notify.add(alive('uuid:RINCON_S01400', '192.168.1.13'));
+        async.flushMicrotasks();
+        expect(
+          d.state.devices.map((e) => e.id),
+          contains('uuid:RINCON_S01400'),
+        );
+      });
+    });
+
     test('P1: a NOTIFY for a new UDN never rewrites another device', () {
       io
         ..scans = [

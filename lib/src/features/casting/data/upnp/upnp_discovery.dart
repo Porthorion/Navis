@@ -259,13 +259,16 @@ class UpnpDiscovery {
     }
     if (run != _run) return;
     // Swapped in only after the scan: NOTIFYs arriving meanwhile, or after a
-    // failed search, still see the last known invisible members.
+    // failed search, still see the last known invisible members, and a
+    // household whose topology was not read keeps its old ones.
     final invisible = <String>{};
+    final read = <String>{};
     final rooms = found == null
         ? null
         : await _rooms(
             found.where(_localLocation),
             invisible: invisible,
+            read: read,
             refetch: [
               for (final d in _devices.values)
                 if (d.manual && d.kind == CastDeviceKind.sonos) d.id,
@@ -275,7 +278,7 @@ class UpnpDiscovery {
     _scanning = false;
     if (rooms != null) {
       _invisible
-        ..clear()
+        ..removeAll(read)
         ..addAll(invisible);
       _block = CastDiscoveryBlock.none;
       final seen = <String>{};
@@ -331,10 +334,12 @@ class UpnpDiscovery {
   /// speaker a single room. [refetch] are hand-added speakers the search may
   /// not see: their description is fetched (inside the budget) so their
   /// topology is asked again. [invisible] gets the invisible members (subs,
-  /// surrounds) of the asked speakers' groups. Never throws.
+  /// surrounds) of the asked speakers' groups, [read] every member of the
+  /// topologies read. Never throws.
   Future<List<_Room>> _rooms(
     Iterable<FoundRenderer> found, {
     required Set<String> invisible,
+    Set<String>? read,
     Iterable<String> refetch = const [],
   }) async {
     final byUdn = {for (final r in found) r.udn: r};
@@ -379,6 +384,7 @@ class UpnpDiscovery {
             byUdn,
             covered,
             invisible,
+            read ?? {},
             budget,
           ),
         );
@@ -424,6 +430,7 @@ class UpnpDiscovery {
     Map<String, FoundRenderer> byUdn,
     Set<String> covered,
     Set<String> invisible,
+    Set<String> read,
     _ScanBudget budget,
   ) async {
     final pending = <(SonosGroup, SonosMember)>[
@@ -452,6 +459,10 @@ class UpnpDiscovery {
         invisible.addAll(hidden);
       }
     }
+    read.addAll([
+      for (final g in topology.groups)
+        for (final m in g.members) 'uuid:${m.uuid}',
+    ]);
     covered.addAll([
       for (final r in resolved)
         if (r != null) r.id,
