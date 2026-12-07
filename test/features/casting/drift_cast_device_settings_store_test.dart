@@ -242,6 +242,30 @@ void main() {
       expect(known.first.lastSeen, DateTime.fromMillisecondsSinceEpoch(9));
     });
 
+    test(
+      'CastDeviceKind.sonos round-trips and gets the Sonos flag list',
+      () async {
+        await store.remember(
+          CastDevice(
+            id: 'uuid:RINCON_A01400',
+            name: 'Living Room',
+            kind: CastDeviceKind.sonos,
+            lastSeen: DateTime.fromMillisecondsSinceEpoch(1),
+          ),
+        );
+        expect(
+          (await store.watchKnownDevices().first).single.kind,
+          CastDeviceKind.sonos,
+        );
+        final s = await store.read('uuid:RINCON_A01400');
+        expect(s.availableFlags.map((f) => f.id), [
+          'always_transcode_mp3',
+          'no_volume',
+        ]);
+        expect(s.enabledFlagIds, isEmpty);
+      },
+    );
+
     test('the stream follows remember and forget', () async {
       final emissions = <List<String>>[];
       final sub = store.watchKnownDevices().listen(
