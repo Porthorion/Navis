@@ -1159,4 +1159,57 @@ void main() {
       ]);
     });
   });
+
+  group('AND3 end while awaiting start', () {
+    final a8 = entry(1, 'a.flac', duration: s(8));
+    final b8 = entry(2, 'b.flac', duration: s(8));
+
+    List<String> stoppedAt(int at) =>
+        feed(at, state: TransportState.stopped, track: '', position: 0);
+
+    // The output switch: paused load, Seek to the hand-off, then play().
+    void lateHandOff(RemoteEntry? next, {int position = 7}) {
+      reducer.load(a8, next, position: s(position), play: false);
+      reducer.seek(s(position), now: s(1));
+      reducer.play();
+    }
+
+    test('STOPPED at the end before any PLAYING report: ignoredNext', () {
+      lateHandOff(b8);
+      expect(stoppedAt(4), ['ignoredNext']);
+    });
+
+    test('same, last track: ended', () {
+      lateHandOff(null);
+      expect(stoppedAt(4), ['ended']);
+    });
+
+    test('paused time never counts: peak 170 of 180 stays silent', () {
+      reducer.load(a, b, position: s(170), play: false);
+      reducer.seek(s(170), now: s(1));
+      reducer.play();
+      expect(stoppedAt(400), isEmpty);
+    });
+
+    test('no seek: the load position never counts', () {
+      reducer.load(a, b, position: s(179));
+      expect(stoppedAt(2), isEmpty);
+    });
+
+    test('a fresh load at 0: a brief STOPPED stays silent', () {
+      reducer.load(a, b);
+      expect(stoppedAt(1), isEmpty);
+    });
+
+    test('live entry awaiting start: STOPPED is silent', () {
+      reducer.load(entry(7, 'radio.bin', live: true), null);
+      expect(stoppedAt(1), isEmpty);
+    });
+
+    test('a second STOPPED in the same epoch is silent', () {
+      lateHandOff(b8);
+      expect(stoppedAt(4), ['ignoredNext']);
+      expect(stoppedAt(5), isEmpty);
+    });
+  });
 }

@@ -1604,4 +1604,84 @@ void main() {
       },
     );
   });
+
+  group('AND3 end before playback is confirmed', () {
+    const eight = Duration(seconds: 8);
+
+    // The output switch near the end: paused load, then the player's play().
+    void lateHandOff(Rig rig, {int? next = 2}) {
+      rig.r.duration = eight;
+      unawaited(
+        rig.t.load(
+          rig.entry(1, seconds: 8),
+          next == null ? null : rig.entry(next, seconds: 8),
+          position: const Duration(seconds: 7),
+          play: false,
+        ),
+      );
+      rig.pump(const Duration(milliseconds: 900));
+      unawaited(rig.t.play());
+      rig.pump(const Duration(milliseconds: 50));
+    }
+
+    rigTest('EOS before any poll saw PLAYING: the next track is loaded', (rig) {
+      lateHandOff(rig);
+      rig.r.state = TransportState.stopped;
+      rig.r.trackUri = '';
+      rig.seconds(30);
+      expect(rig.count('setUri'), 2);
+      expect(rig.cmds.skipWhile((c) => c != 'setUri:${rig.u(2)}'), [
+        'setUri:${rig.u(2)}',
+        'play',
+      ]);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.t.watchdogRecoveries, 0);
+    });
+
+    rigTest('load(play: true) pushes SetNext once PLAYING was seen', (rig) {
+      rig.load(1, position: const Duration(seconds: 30));
+      rig.pump(const Duration(milliseconds: 900));
+      expect(rig.count('setNext'), 1);
+    });
+
+    rigTest('a stall in the last 5 s advances instead of replaying', (rig) {
+      rig.r.duration = eight;
+      unawaited(rig.t.load(rig.entry(1, seconds: 8), rig.entry(2, seconds: 8)));
+      rig.seconds(2);
+      rig.r.position = const Duration(milliseconds: 7500);
+      rig.r.stalled = true;
+      rig.seconds(40);
+      expect(rig.cmds.where((c) => c == 'setUri:${rig.u(1)}'), hasLength(1));
+      expect(rig.cmds, contains('setUri:${rig.u(2)}'));
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.persisted, isEmpty);
+    });
+
+    rigTest('a stall in the last 5 s of the last track ends the queue', (rig) {
+      rig.r.duration = eight;
+      unawaited(rig.t.load(rig.entry(1, seconds: 8), null));
+      rig.seconds(2);
+      rig.r.position = const Duration(milliseconds: 7500);
+      rig.r.stalled = true;
+      rig.seconds(40);
+      expect(rig.count('setUri'), 1);
+      expect(rig.ev<RemoteEnded>(), hasLength(1));
+    });
+
+    rigTest('STOPPED after a recovery: re-checked, then failed', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(30);
+      rig.r.stalled = true;
+      for (var i = 0; i < 3000 && rig.count('seek') < 1; i++) {
+        rig.pump(const Duration(milliseconds: 10));
+      }
+      expect(rig.count('seek'), 1, reason: 'first recovery reached its Seek');
+      rig.r.stalled = false;
+      rig.r.state = TransportState.stopped;
+      rig.r.playResults.add(TransportState.stopped);
+      rig.seconds(60);
+      expect(rig.t.watchdogRecoveries, 2);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+  });
 }

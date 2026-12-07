@@ -494,8 +494,19 @@ class AdvanceReducer {
     } else if (!_stopRequested) {
       // After a load STOPPED is expected; mid-flip the URI is still being
       // settled and the window resolves it.
-      if (!_awaitingStart && _pending == null && !unproven) {
-        _onUnrequestedStop(report, out);
+      if (_pending == null && !unproven) {
+        if (!_awaitingStart) {
+          _onUnrequestedStop(report, out);
+        } else if (!_current!.media.live) {
+          // A hand-off or resume in the last seconds can end before any
+          // report saw PLAYING; only the peak counts (a seek sets it; a
+          // reported position may be a stale one), so a STOPPED around a
+          // load stays silent. No grace, no takeover.
+          // ponytail: a stop 2 s or more before the end with no PLAYING
+          // report yet stays unseen (the watchdog catches it ~15 s late);
+          // upgrade: pause-aware seek extrapolation.
+          _endIfAtEnd(report, _peak, out);
+        }
       }
       return;
     }
@@ -519,7 +530,18 @@ class AdvanceReducer {
       (:final target, :final at) => target + (report.now - at),
       _ => _peak,
     };
-    final position = reported > peak ? reported : peak;
+    if (_endIfAtEnd(report, reported > peak ? reported : peak, out)) return;
+    _stoppedSince ??= report.now;
+    _checkGrace(report.now, out);
+  }
+
+  /// A stop at [position] within [endTolerance] of the track's end is its end:
+  /// the next track starts, or the queue is done. Returns whether it was.
+  bool _endIfAtEnd(
+    RendererReport report,
+    Duration position,
+    List<AdvanceOutput> out,
+  ) {
     final duration = [
       report.duration,
       _rendererDuration,
@@ -534,10 +556,9 @@ class AdvanceReducer {
         _ignoredEpoch = _epoch;
         out.add(const IgnoredNext());
       }
-      return;
+      return true;
     }
-    _stoppedSince ??= report.now;
-    _checkGrace(report.now, out);
+    return false;
   }
 
   void _checkGrace(Duration now, List<AdvanceOutput> out) {
