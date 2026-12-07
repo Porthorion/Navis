@@ -926,12 +926,24 @@ void main() {
     ) async {
       final handle = tester.ensureSemantics();
       await openSonos(tester);
-      expect(tester.getSemantics(livingRow).label, 'Living Room, Sonos, beta');
+      expect(
+        tester.getSemantics(livingRow).label,
+        'Living Room, Sonos, beta, With Kitchen',
+      );
       expect(
         tester.getSemantics(officeRow).label,
         'Office, Sonos, beta, Turn on UPnP in the Sonos app to cast here.',
       );
       handle.dispose();
+    });
+
+    testWidgets('the casting header names the group', (tester) async {
+      await pump(tester);
+      fake.addSonosFixtures();
+      await fake.connect(FakeCastController.sonosLiving);
+      await tester.pump();
+      await openPicker(tester);
+      expect(find.text('Playing on Living Room + 1'), findsOneWidget);
     });
 
     testWidgets('manual add of a UPnP-off Sonos explains how to fix it', (

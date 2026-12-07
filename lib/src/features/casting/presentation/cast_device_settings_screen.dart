@@ -244,7 +244,11 @@ class _CastDeviceSettingsScreenState
     final textTheme = Theme.of(context).textTheme;
     final gaplessSupported = s.supportsSetNext != false;
     final keyUnsupported = _keyState == CastApiKeyState.unsupported;
-    final description = switch (s.streamMode) {
+    // A stale token setting on Sonos falls back to the proxy.
+    final mode = sonos && s.streamMode == CastStreamMode.directToken
+        ? CastStreamMode.proxy
+        : s.streamMode;
+    final description = switch (mode) {
       CastStreamMode.proxy => l10n.castStreamModeProxyDescription,
       CastStreamMode.directApiKey => l10n.castStreamModeDirectApiKeyDescription,
       CastStreamMode.directToken => l10n.castStreamModeDirectTokenDescription,
@@ -374,7 +378,7 @@ class _CastDeviceSettingsScreenState
                   label: _modeLabel(l10n.castStreamModeDirectToken),
                 ),
               ],
-              selected: s.streamMode,
+              selected: mode,
               onChanged: (v) => unawaited(_save(_copy(s, streamMode: v))),
             ),
             Padding(

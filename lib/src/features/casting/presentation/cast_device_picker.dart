@@ -174,7 +174,11 @@ class _CastingHeader extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            l10n.castPlayingOn(session.device?.name ?? ''),
+            l10n.castPlayingOn(
+              ref.watch(castActiveDeviceNameProvider) ??
+                  session.device?.name ??
+                  '',
+            ),
             style: Theme.of(context).textTheme.titleSmall,
           ),
           if (session.capabilities.volume)
@@ -281,7 +285,7 @@ class _DeviceRow extends StatelessWidget {
       label: [
         row,
         if (sonos) l10n.castBeta.toLowerCase(),
-        if (device.issue != null) l10n.castSonosUpnpOffRow,
+        ?subtitle,
       ].join(', '),
       onTap: tappable ? onTap : null,
       child: ListTile(

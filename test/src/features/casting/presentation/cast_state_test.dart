@@ -206,6 +206,14 @@ void main() {
         expect(find.text(label), findsOneWidget);
       });
     }
+
+    testWidgets('the cast button tooltip names the group', (tester) async {
+      final fake = FakeCastController()..addSonosFixtures();
+      addTearDown(fake.dispose);
+      await fake.connect(FakeCastController.sonosLiving);
+      await tester.pumpWidget(_app(_container(fake), const CastButton()));
+      expect(find.byTooltip('Casting to Living Room + 1'), findsOneWidget);
+    });
   });
 
   group('CastAwareVolumeSlider', () {

@@ -826,6 +826,33 @@ void main() {
       expect(tokenEnabled(tester), isFalse);
     });
 
+    testWidgets(
+      'a stale token mode on Sonos shows the proxy it falls back to',
+      (tester) async {
+        await pump(
+          tester,
+          settings: const CastDeviceSettings(
+            deviceId: 'tv',
+            availableFlags: kSonosCompatibilityFlags,
+            streamMode: CastStreamMode.directToken,
+          ),
+          discovered: true,
+          kind: CastDeviceKind.sonos,
+        );
+        expect(
+          tester
+              .widget<SegmentedButton<CastStreamMode>>(
+                find.byKey(
+                  const ValueKey<String>('castStreamMode'),
+                  skipOffstage: false,
+                ),
+              )
+              .selected,
+          {CastStreamMode.proxy},
+        );
+      },
+    );
+
     testWidgets('a remembered Sonos room is recognised without discovery', (
       tester,
     ) async {
