@@ -94,10 +94,16 @@ void main() {
     ).firstMatch(kotlin)!.group(1)!;
     expect(cleanup, contains('releaseMulticastLock()'));
     expect(cleanup, isNot(contains('releaseCastWifiLock')));
-    final release = RegExp(
-      r'private fun releaseCastWifiLock\(\)\s*\{([\s\S]*?)\n    \}',
-    ).firstMatch(kotlin)!.group(1)!;
+    final release = RegExp(r'fun releaseCastWifiLock\(\)\s*\{([\s\S]*?)\n\s*\}')
+        .firstMatch(kotlin)!
+        .group(1)!;
     expect('runCatching'.allMatches(release), hasLength(2));
+    // Dart can't release once the engine is gone (task swiped, then the cast
+    // ends): the engine-destroy hook releases the cast locks natively.
+    expect(
+      kotlin,
+      contains('addEngineLifecycleListener(CastLockEngineListener {'),
+    );
     final service = manifest
         .findAllElements('service')
         .where((e) => e.getAttribute('android:foregroundServiceType') != null)
