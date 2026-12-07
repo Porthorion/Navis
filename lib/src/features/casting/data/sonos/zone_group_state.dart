@@ -77,25 +77,28 @@ SonosTopology parseZoneGroupState(String payload) {
         ? doc.rootElement
         : doc.rootElement.findAllElements('ZoneGroups').firstOrNull;
     if (root == null) throw const SonosTopologyException('no ZoneGroups');
+    final seen = <String>{};
     return SonosTopology([
-      for (final g in root.findElements('ZoneGroup')) _group(g),
+      for (final g in root.findElements('ZoneGroup')) ?_group(g, seen),
     ]);
   } on XmlException catch (e) {
     throw SonosTopologyException('not XML: ${e.message}');
   }
 }
 
-SonosGroup _group(XmlElement g) {
+/// Null for a group whose coordinator is not one of its members. A UUID
+/// already in [seen] stays in the first group that listed it.
+SonosGroup? _group(XmlElement g, Set<String> seen) {
   final id = g.getAttribute('ID');
   final coordinator = g.getAttribute('Coordinator');
   if (id == null || id.isEmpty || coordinator == null || coordinator.isEmpty) {
     throw const SonosTopologyException('ZoneGroup without ID or Coordinator');
   }
-  return SonosGroup(
-    id: id,
-    coordinatorUuid: coordinator,
-    members: [for (final m in g.findElements('ZoneGroupMember')) _member(m)],
-  );
+  final members = [
+    for (final m in g.findElements('ZoneGroupMember')) _member(m),
+  ].where((m) => seen.add(m.uuid)).toList();
+  if (!members.any((m) => m.uuid == coordinator)) return null;
+  return SonosGroup(id: id, coordinatorUuid: coordinator, members: members);
 }
 
 SonosMember _member(XmlElement m) {
@@ -106,9 +109,14 @@ SonosMember _member(XmlElement m) {
   final location = m.getAttribute('Location');
   return SonosMember(
     uuid: uuid,
-    name: m.getAttribute('ZoneName') ?? '',
+    name: _roomName(m.getAttribute('ZoneName') ?? ''),
     location: location == null ? null : Uri.tryParse(location),
     invisible: m.getAttribute('Invisible') == '1',
     s1: m.getAttribute('SWGen') == '1',
   );
 }
+
+/// Room names come off the LAN: no control characters, at most 64 characters.
+String _roomName(String raw) => String.fromCharCodes(
+  raw.replaceAll(RegExp(r'\p{Cc}', unicode: true), '').trim().runes.take(64),
+);

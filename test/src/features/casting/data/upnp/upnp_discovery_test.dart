@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:fake_async/fake_async.dart';
@@ -39,6 +40,10 @@ class FakeSsdpIo implements SsdpIo {
   int listens = 0;
   Completer<void>? fetchGate;
   final fetchPins = <InternetAddress?>[];
+  Duration? fetchDelay;
+  int _fetchesNow = 0;
+  int maxFetchesAtOnce = 0;
+  final zgsLocations = <Uri>[];
 
   @override
   Future<List<FoundRenderer>> search(Duration timeout) async {
@@ -86,7 +91,13 @@ class FakeSsdpIo implements SsdpIo {
   }) async {
     fetched.add(location);
     fetchPins.add(pinTo);
-    await fetchGate?.future;
+    maxFetchesAtOnce = max(maxFetchesAtOnce, ++_fetchesNow);
+    try {
+      await fetchGate?.future;
+      if (fetchDelay != null) await Future<void>.delayed(fetchDelay!);
+    } finally {
+      _fetchesNow--;
+    }
     final failure = descriptionErrors[location.toString()];
     if (failure != null) throw failure;
     if (fetchError != null) {
@@ -101,6 +112,7 @@ class FakeSsdpIo implements SsdpIo {
     Duration timeout = const Duration(seconds: 3),
   }) async {
     zgsCalls.add(renderer.udn);
+    zgsLocations.add(renderer.location);
     final answer = zgs[renderer.udn];
     if (answer is String) return answer;
     throw answer ?? StateError('no topology scripted');
@@ -152,16 +164,21 @@ void main() {
 
   UpnpDiscovery build({
     Future<List<ConnectivityResult>> Function()? connectivity,
+    bool loopback = false,
   }) => UpnpDiscovery(
     io: io,
     connectivity: connectivity ?? wifi,
     lock: MulticastLock(isAndroid: true),
+    allowLoopbackSonos: loopback,
     now: () => DateTime.utc(2026, 12, 6),
   );
 
-  void run(void Function(FakeAsync async, UpnpDiscovery d) body) {
+  void run(
+    void Function(FakeAsync async, UpnpDiscovery d) body, {
+    bool loopback = false,
+  }) {
     fakeAsync((async) {
-      final d = build();
+      final d = build(loopback: loopback);
       body(async, d);
       d.dispose();
       async.flushMicrotasks();
@@ -627,12 +644,23 @@ void main() {
       (coordinator: c, members: [(c, 'Office', '192.168.1.14')]),
     ]);
 
-    void scan(void Function(FakeAsync async, UpnpDiscovery d) body) =>
-        run((async, d) {
-          unawaited(d.start());
-          async.elapse(const Duration(seconds: 1));
-          body(async, d);
-        });
+    void scan(
+      void Function(FakeAsync async, UpnpDiscovery d) body, {
+      bool loopback = false,
+    }) => run((async, d) {
+      unawaited(d.start());
+      async.elapse(const Duration(seconds: 1));
+      body(async, d);
+    }, loopback: loopback);
+
+    SsdpNotify alive(String udn, String ip, {String? from, String? url}) =>
+        SsdpNotify(
+          nt: 'urn:schemas-upnp-org:device:ZonePlayer:1',
+          nts: 'ssdp:alive',
+          udn: udn,
+          location: Uri.parse(url ?? loc(ip)),
+          source: InternetAddress(from ?? ip),
+        );
 
     test('one speaker found lists every visible room with its group', () {
       io
@@ -710,8 +738,12 @@ void main() {
           'Kitchen',
           'Office',
         ]);
-        // Hand-added rooms must outlive scans that cannot see them.
-        expect(d.state.devices.every((e) => e.manual), isTrue);
+        // Only the speaker the user added is manual; its rooms are found
+        // through it (and expire like any other when it stops listing them).
+        expect(
+          {for (final e in d.state.devices) e.id: e.manual},
+          {'uuid:$a': true, 'uuid:$b': false, 'uuid:$c': false},
+        );
       });
     });
 
@@ -910,6 +942,277 @@ void main() {
         // Once UPnP is on again the next scan finds it and clears the issue.
         async.elapse(d.scanInterval);
         expect(d.state.devices.single.issue, isNull);
+      });
+    });
+
+    test(
+      'B1: a 403 NOTIFY from another host never repoints a known speaker',
+      () {
+        io
+          ..scans = [
+            [room(a, '192.168.1.11', 'Living')],
+          ]
+          ..zgs['uuid:$a'] = zgsPayload([
+            (coordinator: a, members: [(a, 'Living', '192.168.1.11')]),
+          ])
+          ..descriptionErrors[loc('192.168.1.99')] =
+              DescriptionForbiddenException(Uri.parse(loc('192.168.1.99')));
+        scan((async, d) {
+          io.notify.add(alive('uuid:$a', '192.168.1.99'));
+          async.flushMicrotasks();
+          expect(d.locationOf('uuid:$a').toString(), loc('192.168.1.11'));
+          expect(d.state.devices.single.issue, isNull);
+        });
+      },
+    );
+
+    test('B1: a 403 NOTIFY lists only a Sonos-form USN over http', () {
+      for (final ip in [
+        '95',
+        '96',
+        '97',
+        '98',
+        '99',
+      ].map((n) => '192.168.1.$n')) {
+        io.descriptionErrors[loc(ip)] = DescriptionForbiddenException(
+          Uri.parse(loc(ip)),
+        );
+      }
+      run((async, d) {
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        io.notify
+          ..add(alive('uuid:evil', '192.168.1.99'))
+          ..add(alive('uuid:RINCON_', '192.168.1.96'))
+          ..add(alive('uuid:RINCON_x/../y', '192.168.1.95'))
+          ..add(
+            alive(
+              'uuid:$a',
+              '192.168.1.98',
+              url: 'https://192.168.1.98:1400/xml/device_description.xml',
+            ),
+          );
+        async.flushMicrotasks();
+        expect(d.state.devices, isEmpty);
+        io.notify.add(alive('uuid:$a', '192.168.1.97'));
+        async.flushMicrotasks();
+        expect(d.state.devices.single.id, 'uuid:$a');
+      });
+    });
+
+    test('B2: a topology that does not list the asked speaker is ignored', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = zgsPayload([
+          (coordinator: b, members: [(b, 'Theirs', '192.168.1.12')]),
+        ])
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12');
+      scan((async, d) {
+        expect(d.state.devices.map((e) => e.id), ['uuid:$a']);
+        expect(d.state.devices.single.group, isNull);
+        expect(io.fetched, isEmpty);
+      });
+    });
+
+    test(
+      'B2: another household named invisible does not hide that speaker',
+      () {
+        io
+          ..scans = [
+            [room(a, '192.168.1.11'), room(b, '192.168.1.12')],
+          ]
+          ..zgs['uuid:$a'] = zgsPayload([
+            (coordinator: a, members: [(a, 'Mine', '192.168.1.11')]),
+            (coordinator: b, members: [(b, '~Theirs', '192.168.1.12')]),
+          ])
+          ..zgs['uuid:$b'] = zgsPayload([
+            (coordinator: b, members: [(b, 'Theirs', '192.168.1.12')]),
+          ]);
+        scan((async, d) {
+          expect(io.zgsCalls, ['uuid:$a', 'uuid:$b']);
+          expect(d.state.devices.map((e) => e.id), ['uuid:$a', 'uuid:$b']);
+          expect(d.state.devices.last.group!.memberIds, ['uuid:$b']);
+        });
+      },
+    );
+
+    test('S4: member Locations must be a plain private Sonos URL', () {
+      final payload = zgsPayload([
+        (
+          coordinator: a,
+          members: [
+            (a, 'Living', '192.168.1.11'),
+            (b, 'Port', '192.168.1.12'),
+            (c, 'Path', '192.168.1.14'),
+            ('RINCON_D01400', 'User', 'u:p@192.168.1.15'),
+            ('RINCON_E01400', 'Loop', '127.0.0.1'),
+          ],
+        ),
+      ]);
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = payload
+            .replaceFirst('192.168.1.12:1400', '192.168.1.12:80')
+            .replaceFirst(
+              '192.168.1.14:1400/xml/device',
+              '192.168.1.14:1400/x',
+            );
+      scan((async, d) {
+        expect(io.fetched, isEmpty);
+        expect(d.state.devices.map((e) => e.id), ['uuid:$a']);
+      });
+    });
+
+    test('S4: a loopback member is listed only with allowLoopbackSonos', () {
+      const here = 'http://127.0.0.1:1400/xml/device_description.xml';
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = zgsPayload([
+          (
+            coordinator: a,
+            members: [(a, 'Living', '192.168.1.11'), (b, 'Loop', '127.0.0.1')],
+          ),
+        ])
+        ..descriptions[here] = room(b, '127.0.0.1', 'Loop');
+      scan((async, d) {
+        expect(d.state.devices.map((e) => e.id), ['uuid:$a']);
+        expect(io.fetched, isEmpty);
+      });
+      scan((async, d) {
+        expect(d.state.devices.map((e) => e.id), ['uuid:$a', 'uuid:$b']);
+      }, loopback: true);
+    });
+
+    test('nit: a plain renderer with a Sonos UDN does not become Sonos', () {
+      io
+        ..scans = [
+          [
+            room(a, '192.168.1.11'),
+            tv('uuid:$b', ip: '192.168.1.77', name: 'Fake'),
+          ],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12', 'Kitchen')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        expect(d.locationOf('uuid:$b').toString(), loc('192.168.1.12'));
+      });
+    });
+
+    test('S6: NOTIFY never lists an invisible member of the household', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14')
+        ..descriptionErrors[loc('192.168.1.13')] =
+            DescriptionForbiddenException(Uri.parse(loc('192.168.1.13')));
+      scan((async, d) {
+        io.notify.add(alive('uuid:RINCON_S01400', '192.168.1.13'));
+        async.flushMicrotasks();
+        expect(
+          d.state.devices.map((e) => e.id),
+          isNot(contains('uuid:RINCON_S01400')),
+        );
+        expect(io.fetched.where((u) => u.host == '192.168.1.13'), isEmpty);
+      });
+    });
+
+    test(
+      'S7: a host name manual add hands the vetted IP to the topology call',
+      () {
+        io
+          ..dns['sonos.local'] = [InternetAddress('192.168.1.11')]
+          ..unicastBehavior = (() async => Uri.parse(loc('sonos.local')))
+          ..descriptions[loc('sonos.local')] = room(a, 'sonos.local', 'Living')
+          ..zgs['uuid:$a'] = zgsPayload([
+            (coordinator: a, members: [(a, 'Living', '192.168.1.11')]),
+          ]);
+        run((async, d) {
+          var out = ManualDeviceResult.unreachable;
+          unawaited(d.addManual('sonos.local').then((r) => out = r));
+          async.flushMicrotasks();
+          expect(out, ManualDeviceResult.ok);
+          expect(io.zgsLocations.single.host, '192.168.1.11');
+          expect(d.state.devices.single.group!.memberIds, ['uuid:$a']);
+        });
+      },
+    );
+
+    test('S8: at most four households are asked per scan', () {
+      final ips = [for (var i = 31; i < 37; i++) '192.168.1.$i'];
+      io.scans = [
+        [for (final (i, ip) in ips.indexed) room('RINCON_H${i}01400', ip)],
+      ];
+      for (final (i, ip) in ips.indexed) {
+        io.zgs['uuid:RINCON_H${i}01400'] = zgsPayload([
+          (
+            coordinator: 'RINCON_H${i}01400',
+            members: [('RINCON_H${i}01400', 'R$i', ip)],
+          ),
+        ]);
+      }
+      scan((async, d) {
+        expect(io.zgsCalls, hasLength(4));
+        expect(d.state.devices, hasLength(6));
+      });
+    });
+
+    test('S8: 32 member fetches per scan, four at a time', () {
+      String members(String prefix, String subnet) => [
+        for (var i = 1; i <= 20; i++)
+          '<ZoneGroupMember UUID="RINCON_$prefix${i}01400" ZoneName="m$i" '
+              'Location="http://$subnet.$i:1400/xml/device_description.xml"/>',
+      ].join();
+      String payload(String head, String ip, String prefix, String subnet) =>
+          '<ZoneGroups><ZoneGroup Coordinator="$head" ID="g$prefix">'
+          '<ZoneGroupMember UUID="$head" ZoneName="h" '
+          'Location="http://$ip:1400/xml/device_description.xml"/>'
+          '${members(prefix, subnet)}</ZoneGroup></ZoneGroups>';
+      io
+        ..fetchDelay = const Duration(seconds: 1)
+        ..scans = [
+          [room(a, '192.168.1.11'), room(b, '192.168.1.12')],
+        ]
+        ..zgs['uuid:$a'] = payload(a, '192.168.1.11', 'P', '192.168.2')
+        ..zgs['uuid:$b'] = payload(b, '192.168.1.12', 'Q', '192.168.3');
+      scan((async, d) {
+        async.elapse(const Duration(seconds: 12));
+        expect(io.fetched, hasLength(32));
+        expect(io.maxFetchesAtOnce, lessThanOrEqualTo(4));
+      });
+    });
+
+    test('S10: a manual speaker is asked again each scan', () {
+      io
+        ..unicastBehavior = (() async => Uri.parse(loc('192.168.1.11')))
+        ..descriptions[loc('192.168.1.11')] = room(a, '192.168.1.11', 'Living')
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12', 'Kitchen')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14', 'Office');
+      run((async, d) {
+        unawaited(d.addManual('192.168.1.11'));
+        async.flushMicrotasks();
+        expect(io.zgsCalls, ['uuid:$a']);
+        unawaited(d.start());
+        async.elapse(const Duration(seconds: 1));
+        expect(io.zgsCalls, ['uuid:$a', 'uuid:$a']);
+        expect(d.state.devices, hasLength(3));
+        // The speaker stops listing b and c: they leave, the manual one stays.
+        io.zgs['uuid:$a'] = zgsPayload([
+          (coordinator: a, members: [(a, 'Living', '192.168.1.11')]),
+        ]);
+        async.elapse(d.scanInterval * 3);
+        expect(d.state.devices.map((e) => e.id), ['uuid:$a']);
+        expect(d.state.devices.single.manual, isTrue);
       });
     });
 

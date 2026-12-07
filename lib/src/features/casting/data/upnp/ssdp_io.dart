@@ -133,6 +133,10 @@ abstract interface class SsdpIo {
 const _renderer = 'urn:schemas-upnp-org:device:MediaRenderer:1';
 const _maxDescriptionBytes = 1 << 20;
 
+/// ponytail: the package reads the whole SOAP answer before this can look at
+/// it; a streaming cap needs our own POST (RendererClient has the same gap).
+const _maxZoneGroupStateChars = 256 * 1024;
+
 class DartSsdpIo implements SsdpIo {
   @override
   Future<List<FoundRenderer>> search(Duration timeout) async {
@@ -303,20 +307,30 @@ class DartSsdpIo implements SsdpIo {
   }) async {
     final root = renderer.sonos?.root;
     if (root == null) throw ArgumentError('not a Sonos speaker');
-    // SOAP resolves against the description's URLBase: it must stay on the
-    // host that was vetted, or a description could aim the call elsewhere.
-    if (Uri.parse(root.urlBase ?? renderer.location.toString()).host !=
-        renderer.location.host) {
-      throw const HttpException('URLBase names another host');
-    }
-    final service = root.services.firstWhere(
+    // Rebuilt on the vetted location: the description's URLBase never decides
+    // where the call goes (it may even name the host the user typed, which is
+    // not the address that was vetted), and an absolute controlURL must still
+    // land on exactly that host and port.
+    final base = Device.fromXmlTyped(root.xml, renderer.location.toString());
+    final service = base.services.firstWhere(
       (s) => s.type == _zoneGroupTopology,
       orElse: () => throw const HttpException('no ZoneGroupTopology service'),
     );
+    final control = Uri.parse(base.urlBase!).resolve(service.controlUrl ?? '');
+    final at = renderer.location;
+    if (control.scheme != at.scheme ||
+        control.host != at.host ||
+        control.port != at.port) {
+      throw const HttpException('controlURL names another host');
+    }
     final out = await service
         .invokeAction('GetZoneGroupState', const {})
         .timeout(timeout);
-    return out['ZoneGroupState'] ??
+    final state = out['ZoneGroupState'];
+    if (state != null && state.length > _maxZoneGroupStateChars) {
+      throw const HttpException('ZoneGroupState too large');
+    }
+    return state ??
         (throw const HttpException('no ZoneGroupState in the answer'));
   }
 

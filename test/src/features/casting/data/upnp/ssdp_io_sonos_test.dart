@@ -164,4 +164,67 @@ void main() {
       throwsA(isA<UPnPException>().having((e) => e.errorCode, 'code', 501)),
     );
   });
+
+  FoundRenderer foundWith(Device root, Uri at) => FoundRenderer(
+    udn: 'uuid:RINCON_AA01400',
+    name: 'Kitchen',
+    location: at,
+    sonos: (rincon: 'RINCON_AA01400', s1: false, root: root),
+  );
+
+  test(
+    'an absolute controlURL on another port is refused before any request',
+    () async {
+      final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => other.close(force: true));
+      var hits = 0;
+      other.listen((r) {
+        hits++;
+        r.response.close();
+      });
+      final xml = sonosDescription('RINCON_AA01400', 'Kitchen').replaceFirst(
+        '/ZoneGroupTopology/Control',
+        'http://127.0.0.1:${other.port}/ZoneGroupTopology/Control',
+      );
+      final root = Device.fromXmlTyped(
+        XmlDocument.parse(xml).rootElement.getElement('device')!,
+        location.toString(),
+      );
+      await expectLater(
+        DartSsdpIo().zoneGroupState(foundWith(root, location)),
+        throwsA(isA<HttpException>()),
+      );
+      expect(hits, 0);
+      expect(soapActions, isEmpty);
+    },
+  );
+
+  test('a root built from a host name still gets its topology', () async {
+    // A hand-added host name: the stored location is the vetted IP, the
+    // description (and its URLBase) was fetched under the name.
+    final named = Uri.parse(
+      'http://sonos.invalid:${server.port}/xml/device_description.xml',
+    );
+    soapBody = () => _soap(
+      '<u:GetZoneGroupStateResponse xmlns:u="$zgtType">'
+      '<ZoneGroupState>x</ZoneGroupState>'
+      '</u:GetZoneGroupStateResponse>',
+    );
+    final text = await DartSsdpIo().zoneGroupState(
+      foundWith(sonosRoot('RINCON_AA01400', 'Kitchen', named), location),
+    );
+    expect(text, 'x');
+    expect(soapActions, hasLength(1));
+  });
+
+  test('a ZoneGroupState over 256 KiB is a failed topology', () async {
+    soapBody = () => _soap(
+      '<u:GetZoneGroupStateResponse xmlns:u="$zgtType">'
+      '<ZoneGroupState>${'x' * (256 * 1024 + 1)}</ZoneGroupState>'
+      '</u:GetZoneGroupStateResponse>',
+    );
+    final io = DartSsdpIo();
+    final found = (await io.fetchRenderer(location))!;
+    await expectLater(io.zoneGroupState(found), throwsA(isA<HttpException>()));
+  });
 }

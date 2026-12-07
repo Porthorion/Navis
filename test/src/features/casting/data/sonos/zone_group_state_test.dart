@@ -38,16 +38,15 @@ void main() {
     );
   });
 
-  test('SoCo docstring: the invisible bridge is hidden, rooms stay', () {
+  test('SoCo docstring: the bridge group names a stranger as coordinator', () {
     final t = parseZoneGroupState(
       _fixture('soco/zonegroupstate_docstring_payload.xml'),
     );
-    expect(t.groups, hasLength(2));
-    final bridge = t.groups.first;
-    expect(bridge.members.single.invisible, isTrue);
-    expect(bridge.rooms, isEmpty);
+    // The docstring's bridge group has a coordinator that is no member of
+    // it: such a group is skipped, the real rooms stay.
+    expect(t.groups, hasLength(1));
     expect(t.rooms.map((m) => m.name), ['Living Room', 'Kitchen']);
-    expect(t.groups.last.coordinatorUuid, 'RINCON_000XXX1400');
+    expect(t.groups.single.coordinatorUuid, 'RINCON_000XXX1400');
   });
 
   test('a payload without the ZoneGroupState wrapper parses', () {
@@ -105,5 +104,40 @@ void main() {
 
   test('an empty household is no error', () {
     expect(parseZoneGroupState('<ZoneGroups/>').groups, isEmpty);
+  });
+
+  String member(String uuid, {String name = 'Room'}) =>
+      '<ZoneGroupMember UUID="$uuid" ZoneName="$name"/>';
+
+  test('a group whose coordinator is not a member is skipped', () {
+    final t = parseZoneGroupState(
+      '<ZoneGroups>'
+      '<ZoneGroup Coordinator="RINCON_X" ID="g1">${member('RINCON_A')}</ZoneGroup>'
+      '<ZoneGroup Coordinator="RINCON_B" ID="g2">${member('RINCON_B')}</ZoneGroup>'
+      '</ZoneGroups>',
+    );
+    expect(t.groups.map((g) => g.id), ['g2']);
+  });
+
+  test('a UUID listed twice stays in its first group only', () {
+    final t = parseZoneGroupState(
+      '<ZoneGroups>'
+      '<ZoneGroup Coordinator="RINCON_A" ID="g1">${member('RINCON_A')}${member('RINCON_B')}${member('RINCON_B')}</ZoneGroup>'
+      '<ZoneGroup Coordinator="RINCON_C" ID="g2">${member('RINCON_C')}${member('RINCON_A')}</ZoneGroup>'
+      '</ZoneGroups>',
+    );
+    expect(t.groups[0].members.map((m) => m.uuid), ['RINCON_A', 'RINCON_B']);
+    expect(t.groups[1].members.map((m) => m.uuid), ['RINCON_C']);
+  });
+
+  test('a room name is trimmed, stripped of control characters, capped', () {
+    final t = parseZoneGroupState(
+      '<ZoneGroups><ZoneGroup Coordinator="A" ID="g">'
+      '${member('A', name: '  Kit&#x7;chen&#x85;  ')}'
+      '</ZoneGroup><ZoneGroup Coordinator="B" ID="h">'
+      '${member('B', name: 'x' * 100)}</ZoneGroup></ZoneGroups>',
+    );
+    expect(t.groups[0].members.single.name, 'Kitchen');
+    expect(t.groups[1].members.single.name, 'x' * 64);
   });
 }
