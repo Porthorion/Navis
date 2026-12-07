@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+import 'package:navis/src/routing/desktop_layout.dart' show kMiniPlayerHeight;
 
 import '../../helpers/haptics_spy.dart';
 import '../../helpers/test_theme.dart';
@@ -92,7 +93,7 @@ class _SheetHarnessState extends State<_SheetHarness> {
                         },
                         miniPlayer: const SizedBox(
                           key: Key('mini-player'),
-                          height: ExpandablePlayerSheet.miniPlayerHeight,
+                          height: kMiniPlayerHeight,
                           child: Text('Mini Player'),
                         ),
                         fullPlayer: const SizedBox(
@@ -895,9 +896,7 @@ void main() {
                         onExpand: () {},
                         onCollapse: () {},
                         onProgressChanged: (value) => progress.value = value,
-                        miniPlayer: const SizedBox(
-                          height: ExpandablePlayerSheet.miniPlayerHeight,
-                        ),
+                        miniPlayer: const SizedBox(height: kMiniPlayerHeight),
                         fullPlayer: const SizedBox(),
                       )
                     : const SizedBox.shrink(),

@@ -5,6 +5,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/utils/search_text.dart';
 
@@ -34,6 +35,7 @@ enum SettingsSearchItem {
   colorScheme(SettingsPage.appearance, AppearancePage.colors),
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
+  miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   libraryPages(SettingsPage.interface),
   keepVersions(SettingsPage.interface),
   hapticsMaster(SettingsPage.haptics),
@@ -182,6 +184,11 @@ enum SettingsSearchItem {
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: null,
       ),
+      miniPlayerStyle => (
+        title: l.appearanceMiniPlayerStyleLabel,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsMiniPlayerStyle,
+      ),
       libraryPages => (
         title: l.appearancePagesSectionLabel,
         path: l.settingsInterfaceTitle,
@@ -312,22 +319,32 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
+/// [phoneDock] is whether the Mini Player Style row exists (phones only).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
-  AppLocalizations l,
-) => <SettingsSearchEntry>[
+  AppLocalizations l, {
+  bool phoneDock = true,
+}) => <SettingsSearchEntry>[
   ...categories,
   for (final item in SettingsSearchItem.values)
-    if (categories.where((c) => c.page == item.category).firstOrNull
-        case final category?)
-      SettingsSearchEntry(
-        title: item.strings(l).title,
-        icon: category.icon,
-        item: item,
-        path: item.strings(l).path,
-        keywords: item.strings(l).keywords,
-      ),
+    if (phoneDock || item != SettingsSearchItem.miniPlayerStyle)
+      if (categories.where((c) => c.page == item.category).firstOrNull
+          case final category?)
+        SettingsSearchEntry(
+          title: item.strings(l).title,
+          icon: category.icon,
+          item: item,
+          path: item.strings(l).path,
+          keywords: item.strings(l).keywords,
+        ),
 ];
+
+/// Whether the Mini Player Style row exists: only the phone dock reads it
+/// (the same gate as the shell; S2c widens it to tablets).
+bool showsMiniPlayerStyleRow(BuildContext context) {
+  final adaptive = resolveAdaptiveContextFor(context);
+  return adaptive.isPhoneFormFactor && !adaptive.useDesktopShell;
+}
 
 /// A candidate result: a category ([item] null) or one row.
 class SettingsSearchEntry {

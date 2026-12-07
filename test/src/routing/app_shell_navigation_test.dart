@@ -3822,6 +3822,37 @@ void main() {
       });
     }
 
+    for (final width in [390.0, 360.0]) {
+      for (final radio in [false, true]) {
+        testWidgets(
+          'compact ${radio ? 'radio ' : ''}controls keep 48 px hit targets at '
+          '${width}px',
+          (tester) async {
+            await pumpDock(
+              tester,
+              style: 'compact',
+              size: Size(width, 780),
+              radio: radio,
+            );
+            expect(tester.takeException(), isNull);
+            final buttons = find.descendant(
+              of: radioStrip(),
+              matching: find.byType(IconButton),
+            );
+            // The phone strip skips by swipe: Play, plus Stop on radio.
+            expect(buttons, findsNWidgets(radio ? 2 : 1));
+            for (final b in buttons.evaluate()) {
+              final size = tester.getSize(find.byWidget(b.widget));
+              expect(size.width, greaterThanOrEqualTo(48), reason: '$size');
+              expect(size.height, greaterThanOrEqualTo(48), reason: '$size');
+            }
+            // The 56 px card is unchanged.
+            expect(tester.getRect(radioStrip()).height, 56);
+          },
+        );
+      }
+    }
+
     for (final scale in [1.3, 1.6]) {
       testWidgets('floating at text $scale: no overflow, card grows', (
         tester,
@@ -8408,6 +8439,47 @@ void main() {
           expect(tester.takeException(), isNull);
         },
       );
+    }
+
+    for (final style in <String>['floating', 'docked', 'compact']) {
+      testWidgets('phone $style dock shows a tappable cast button', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(390, 844);
+        addTearDown(tester.view.reset);
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+            appSettingsProvider.overrideWithValue(
+              AsyncData(
+                const AppSettingsModel.defaults().copyWith(
+                  miniPlayerStyle: style,
+                ),
+              ),
+            ),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        fake.forceSession(casting());
+        await tester.pumpAndSettle();
+        final cast = find.byTooltip('Casting to Living Room TV');
+        expect(cast, findsOneWidget);
+        final strip = find.byKey(
+          const ValueKey<String>('miniPlayerSwipeSemantics'),
+        );
+        expect(tester.getRect(strip).contains(tester.getCenter(cast)), isTrue);
+        await tester.tap(cast); // fails when another widget covers it
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      });
     }
 
     testWidgets(

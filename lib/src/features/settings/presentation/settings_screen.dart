@@ -468,7 +468,14 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   ];
   final hits = !searching
       ? const <SettingsSearchHit>[]
-      : searchSettings(query, settingsSearchEntries(categories, l10n));
+      : searchSettings(
+          query,
+          settingsSearchEntries(
+            categories,
+            l10n,
+            phoneDock: showsMiniPlayerStyleRow(context),
+          ),
+        );
   final inPane = settingsInPane(context);
   void open(SettingsSearchHit hit) {
     final item = hit.entry.item;

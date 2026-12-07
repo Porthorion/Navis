@@ -86,6 +86,7 @@ void main() {
     bool clearWhenSeen = false,
     bool settle = true,
     NowPlayingBackground? nowPlayingBackground,
+    String? miniPlayerStyle,
     bool flatSurfaces = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
@@ -109,6 +110,7 @@ void main() {
       themeMode: themeMode,
       colorStyle: colorStyle,
       nowPlayingBackground: nowPlayingBackground,
+      miniPlayerStyle: miniPlayerStyle,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
       albumArtShade: albumArtShade,
@@ -570,8 +572,8 @@ void main() {
   group('sections', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
 
-    void tallView(WidgetTester tester) {
-      tester.view.physicalSize = const Size(800, 4000);
+    void tallView(WidgetTester tester, {double width = 800}) {
+      tester.view.physicalSize = Size(width, 4000);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
     }
@@ -585,7 +587,9 @@ void main() {
       List<String> ordered, {
       String? themeMode,
     }) async {
-      tallView(tester);
+      // Layout is checked at phone width: the Mini Player Style row is
+      // phone-only.
+      tallView(tester, width: page == AppearancePage.layout ? 390 : 800);
       await pumpAppearance(
         tester,
         page: page,
@@ -622,6 +626,7 @@ void main() {
     final layoutOrder = <String>[
       l10n.appearanceSectionNowPlaying,
       l10n.appearanceNowPlayingBackgroundLabel,
+      l10n.appearanceMiniPlayerStyleLabel,
       l10n.appearanceDensityLabel,
       l10n.appearanceArtworkSizeLabel,
       l10n.appearanceArtistViewModeLabel,
@@ -1950,6 +1955,90 @@ void main() {
         await pumpAppearance(tester, themeMode: 'system', settle: false);
         expect(find.byType(NewFeatureTag), findsNothing);
       });
+    });
+  });
+  group('Mini Player Style row', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final selector = find.byKey(
+      const ValueKey<String>('miniPlayerStyleSelector'),
+    );
+
+    testWidgets('phone Layout shows three segments, Floating selected', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(find.text(l10n.appearanceMiniPlayerStyleLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.segments.map((s) => s.value), [
+        'floating',
+        'docked',
+        'compact',
+      ]);
+      expect(button.selected, {'floating'});
+      expect(
+        find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('tapping Compact writes it; the description follows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      await tester.tap(
+        find.descendant(
+          of: selector,
+          matching: find.text(l10n.appearanceMiniPlayerStyleCompact),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.miniPlayerStyle, 'compact');
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        miniPlayerStyle: 'compact',
+      );
+      expect(
+        find.textContaining(l10n.appearanceMiniPlayerStyleCompactSub),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining(l10n.appearanceMiniPlayerStyleFloatingSub),
+        findsNothing,
+      );
+    });
+
+    testWidgets('desktop Layout has no row', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(selector, findsNothing);
+    });
+
+    testWidgets('Shape page is named Cover Shape', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      expect(find.text('Cover Shape'), findsOneWidget);
+      expect(find.text(l10n.appearanceNpArtShapeSub), findsOneWidget);
     });
   });
 }

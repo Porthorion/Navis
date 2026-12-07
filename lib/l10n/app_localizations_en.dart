@@ -522,6 +522,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSearchKeywordsArtworkSize => 'grid covers density';
 
   @override
+  String get settingsSearchKeywordsMiniPlayerStyle =>
+      'dock floating docked compact mini player';
+
+  @override
   String get settingsSearchKeywordsLibraryPages =>
       'genres tabs pages order visible';
 
@@ -5278,7 +5282,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNpArtShapeSub =>
-      'The shape of the cover on Now Playing.';
+      'Changes the cover on Now Playing and in the mini player, and the mini player’s card follows it.';
 
   @override
   String get appearanceCoverArtShapeSub =>
@@ -5292,7 +5296,38 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceCoverArtShapeSubLabel => 'Library & Carousel Art';
 
   @override
-  String get appearanceNpArtShapeLabel => 'Now Playing Art';
+  String get appearanceNpArtShapeLabel => 'Cover Shape';
+
+  @override
+  String get appearanceMiniPlayerStyleLabel => 'Mini Player Style';
+
+  @override
+  String get appearanceMiniPlayerStyleSub =>
+      'The player above the navigation bar. Its card always fits around the cover.';
+
+  @override
+  String get appearanceMiniPlayerStyleFloating => 'Floating';
+
+  @override
+  String get appearanceMiniPlayerStyleFloatingSub =>
+      'A rounded card that floats above the navigation bar.';
+
+  @override
+  String get appearanceMiniPlayerStyleDocked => 'Docked';
+
+  @override
+  String get appearanceMiniPlayerStyleDockedSub =>
+      'A full-width strip, sitting on the navigation bar.';
+
+  @override
+  String get appearanceMiniPlayerStyleCompact => 'Compact';
+
+  @override
+  String get appearanceMiniPlayerStyleCompactSub =>
+      'A slimmer card with the cover, title and play.';
+
+  @override
+  String get appearanceMiniPlayerCaption => 'Mini Player';
 
   @override
   String get appearanceArtistCardShapeLabel => 'Artist Card Art';

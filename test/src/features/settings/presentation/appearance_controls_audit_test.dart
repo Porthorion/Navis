@@ -949,6 +949,24 @@ void main() {
           expect(c.read(nowPlayingBackgroundProvider).storageKey, 'tinted'),
     ),
 
+    for (final (name, label) in <(String, String)>[
+      ('docked', l10n.appearanceMiniPlayerStyleDocked),
+      ('compact', l10n.appearanceMiniPlayerStyleCompact),
+    ])
+      _Control(
+        search: SettingsSearchItem.miniPlayerStyle,
+        'Mini Player Style: $name',
+        page: _Page.layout,
+        writers: {'updateMiniPlayerStyle'},
+        columns: {'miniPlayerStyle'},
+        fields: {'miniPlayerStyle'},
+        act: (t) => tap(t, inSelector('miniPlayerStyleSelector', label)),
+        effect: (c) => expect(
+          c.read(appSettingsProvider).asData?.value.miniPlayerStyle,
+          name,
+        ),
+      ),
+
     // Not part of a Look: the Look must stay selected.
     _Control(
       search: SettingsSearchItem.keepVersions,
@@ -1360,14 +1378,9 @@ void main() {
       final covered = {for (final c in controls) ...c.fields};
       // albumGridDensity is a legacy column: nothing reads or writes it
       // outside the Look snapshot, and the pages have no control for it.
-      // The mini player style and progress are Look fields before their
-      // Appearance rows exist: S2a's Settings phase adds the style row and
-      // S2b the progress row, and each removes its entry here.
-      const withoutControl = {
-        'albumGridDensity',
-        'miniPlayerStyle',
-        'miniPlayerProgress',
-      };
+      // The mini player progress is a Look field before its Appearance row
+      // exists: S2b adds the row and removes its entry here.
+      const withoutControl = {'albumGridDensity', 'miniPlayerProgress'};
       expect(fields.difference(covered), withoutControl);
       expect(covered.difference(fields), isEmpty);
     });

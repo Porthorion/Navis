@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
@@ -110,11 +111,39 @@ void main() {
         final shapes = find.byWidgetPredicate(
           (w) => w is KeyedSubtree && w.key is ValueKey<String>,
         );
-        expect(shapes, reduced ? findsOneWidget : findsNWidgets(2));
+        // Two switchers: the Now Playing cover and the mini player card.
+        expect(shapes, reduced ? findsNWidgets(2) : findsNWidgets(4));
         await tester.pump(const Duration(milliseconds: 150));
-        expect(shapes, findsOneWidget);
+        expect(shapes, findsNWidgets(2));
       });
     }
+  });
+
+  testWidgets('the mini player card radius follows the cover shape', (
+    tester,
+  ) async {
+    await pumpStage(tester, const NowPlayingArtPreviewStage(), reduced: true);
+    double radius() {
+      final material = tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(MiniDockCard),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      final shape = material.shape! as RoundedRectangleBorder;
+      return (shape.borderRadius as BorderRadius).topLeft.x;
+    }
+
+    expect(radius(), 16);
+    ProviderScope.containerOf(
+      tester.element(find.byType(NowPlayingArtPreviewStage)),
+    ).read(_shape.notifier).set('circle');
+    await tester.pump();
+    await tester.pump();
+    expect(radius(), 32);
+    expect(find.text('Mini Player'), findsOneWidget);
   });
 
   group('Flat areas change their own tile', () {

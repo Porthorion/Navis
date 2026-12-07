@@ -584,19 +584,13 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
           child: Stack(
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.all(kMiniDockInset)
-                    .copyWith(right: 4),
-                child: compact
-                    // 40 px buttons: skip the 48 px padded tap target that
-                    // would stretch the 56 px card.
-                    ? Theme(
-                        data: Theme.of(context).copyWith(
-                          materialTapTargetSize:
-                              MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: _portraitRow(context, compact: true),
-                      )
-                    : _portraitRow(context, compact: false),
+                // Compact: 4 px above and below a 48 px row, so the 40 px
+                // cover still sits 8 px from the edges and every button
+                // keeps a 48 px hit target.
+                padding: compact
+                    ? const EdgeInsets.fromLTRB(kMiniDockInset, 4, 4, 4)
+                    : const EdgeInsets.all(kMiniDockInset).copyWith(right: 4),
+                child: _portraitRow(context, compact: compact),
               ),
               Positioned(
                 left: 0,
@@ -624,8 +618,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final playFill = colorStyle.playButtonFill(cs);
     final onPlayFill = colorStyle.onPlayButtonFill(cs);
     final compactControls = MediaQuery.sizeOf(context).width < 380;
-    // The 56 px Compact card leaves its buttons 40 px.
-    final tap = compact ? 40.0 : _miniTapTarget;
+    // Compact keeps 40 px visuals but 48 px hit targets (Material minimum).
+    final tap = compact ? 48.0 : _miniTapTarget;
     final isPlaying = playback.playing;
     final isRadio = widget.isRadio;
     final playFollowsText = !widget.showSkipButtons || isRadio;
