@@ -62,6 +62,7 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
@@ -1035,6 +1036,25 @@ void main() {
 
   tearDownAll(() async {
     await database.close();
+  });
+
+  testWidgets('phone Home pads for the floating dock', (tester) async {
+    await expectPageScrollsUnderDock(
+      tester,
+      () => _pumpRandomSectionHome(
+        tester,
+        randomAlbums: const <HomeRandomShowcaseItem>[],
+        database: database,
+        sectionOrder: const [
+          HomeSectionIds.likedTracks,
+          HomeSectionIds.recentlyAdded,
+        ],
+        homeLikedSongs: [
+          for (var i = 0; i < 20; i++)
+            _songRow(id: 'dock-$i', title: 'Dock song $i', albumId: 'al'),
+        ],
+      ),
+    );
   });
 
   group('weekly detail phone header', () {

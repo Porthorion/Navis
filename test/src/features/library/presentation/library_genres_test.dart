@@ -26,6 +26,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/library_section_navigation_scope.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
@@ -295,6 +296,27 @@ void main() {
     // With a 90 dp player strip the list keeps at least 160 dp.
     expect(size.height - 90 - (24 + 48 + 52), greaterThanOrEqualTo(160));
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Genres list pads for the floating dock', (tester) async {
+    await expectPageScrollsUnderDock(tester, () async {
+      await tester.pumpWidget(
+        _app(<Object?>[
+          ..._commonOverrides(
+            genres: [
+              for (var i = 0; i < 40; i++)
+                GenreSummary(
+                  key: 'genre-$i',
+                  name: 'Genre $i',
+                  songCount: i + 1,
+                  albumCount: 1,
+                ),
+            ],
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+    });
   });
 
   group('wide windows', () {
@@ -893,6 +915,34 @@ void main() {
           genres: Value<List<String>?>(const ['Jazz']),
         ),
       ]);
+    });
+
+    testWidgets('songs tab pads for the floating dock', (tester) async {
+      await expectPageScrollsUnderDock(tester, () async {
+        await seedSongs(tester, 'Rock', 40);
+        await pumpReal(tester, key: 'rock', songsTab: true);
+      });
+    });
+
+    testWidgets('albums tab pads for the floating dock', (tester) async {
+      await expectPageScrollsUnderDock(tester, () async {
+        await tester.runAsync(() async {
+          await _db.libraryDao.upsertAlbums([
+            for (var n = 1; n <= 30; n++)
+              AlbumsTableCompanion.insert(id: 'dk-al$n', name: 'Dock $n'),
+          ]);
+          await _db.libraryDao.upsertSongs([
+            for (var n = 1; n <= 30; n++)
+              SongsTableCompanion.insert(
+                id: 'dk-$n',
+                title: 'Dock song $n',
+                albumId: Value('dk-al$n'),
+                genres: Value<List<String>?>(const ['Dock']),
+              ),
+          ]);
+        });
+        await pumpReal(tester, key: 'dock');
+      });
     });
 
     double top(WidgetTester tester, Finder finder) =>
