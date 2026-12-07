@@ -729,6 +729,23 @@ void main() {
       withGena: true,
     );
 
+    rigTest('a resync during load polls only after SetAVTransportURI', (rig) {
+      rig.r.trackUri = 'http://old-session.invalid/track.mp3';
+      final gate = rig.r.gates['setUri'] = Completer<void>();
+      rig.load(1);
+      rig.gena.controller.add(staleSnapshot(GenaEventKind.resync));
+      rig.pump();
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.r.calls.where((c) => c == 'positionInfo'), isEmpty);
+      gate.complete();
+      rig.seconds(2);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      final calls = rig.r.calls;
+      final poll = calls.indexOf('positionInfo');
+      expect(poll, greaterThan(calls.indexOf('play')));
+      expect(calls.indexWhere((c) => c.startsWith('setUri')), lessThan(poll));
+    }, withGena: true);
+
     rigTest('a plain GENA change of a foreign URI is still a takeover', (rig) {
       rig.load(1);
       rig.gena.controller.add(staleSnapshot(GenaEventKind.change));
