@@ -176,8 +176,10 @@ class _IntegrationsSettingsScreenState
               const Divider(height: NavisSpace.lg),
               _buildMixMode(context, policy),
               for (final (i, group) in _groups.indexed) ...[
-                // Two columns: master + Discovery | the rest. Three: master +
-                // Deezer | Last.fm + Listening History | Now Playing + App.
+                // ponytail: hand-picked breaks by content weight; measure
+                // heights if the groups change. Two columns: master +
+                // Discovery | the rest. Three: master + Deezer | Last.fm +
+                // Listening History | Now Playing + App.
                 if (i == 1)
                   const SettingsColumnBreak()
                 else if (i == 2)

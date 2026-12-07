@@ -11542,8 +11542,10 @@ void main() {
         });
       }
 
-      // G3c: the columns are filled to even heights, and the page area
-      // decides the count (Integrations gets three at 2560 like Playback).
+      // G3c: the page area decides the count (Integrations gets three at
+      // 2560 like Playback). Heights here are Ahem, not real fonts, so the
+      // 1.3 x mean gate only catches gross imbalance; the real-font balance
+      // is checked in the runtime pass.
       for (final (page, size, count) in <(SettingsPage, Size, int)>[
         (SettingsPage.playback, const Size(1920, 1080), 2),
         (SettingsPage.playback, const Size(2560, 1440), 3),

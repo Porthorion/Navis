@@ -369,9 +369,7 @@ class _PlaybackSettingsScreenState
                       ],
                       // Three columns: Queue + Transitions | Volume + Speed |
                       // Streaming + Lyrics + Scrobbling (design heights
-                      // 614/998/1020); two: everything before Streaming |
-                      // the rest (about 1035/760 against 660/1135 when the
-                      // break sat before Speed).
+                      // 614/998/1020).
                       const SettingsColumnBreak(
                         columns: <int>{3},
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -486,6 +484,9 @@ class _PlaybackSettingsScreenState
                         )
                       else
                         const PlaybackAdjustmentPanel(showHeader: false),
+                      // Two columns: everything before Streaming | the rest
+                      // (about 1035/760 against 660/1135 when the break sat
+                      // before Speed).
                       const SettingsColumnBreak(
                         columns: <int>{2, 3},
                         crossAxisAlignment: CrossAxisAlignment.start,
