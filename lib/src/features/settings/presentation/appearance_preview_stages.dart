@@ -25,6 +25,9 @@ const String _sampleAlbumArtist = 'M. Vey';
 /// side, so this also leaves the two sample titles room to show whole.
 const double _gridTile = 80;
 
+/// Room an artist card's one-line name needs below its square avatar.
+const double _artistNameHeight = NavisSpace.xl;
+
 /// Decorative natural-size content scaled down to the frame; text scale is
 /// pinned so the drawing keeps its proportions.
 class _Stage extends StatelessWidget {
@@ -208,7 +211,7 @@ class ArtGridPreviewStage extends ConsumerWidget {
                 // one-line name.
                 SizedBox(
                   width: _gridTile,
-                  height: _gridTile + 24,
+                  height: _gridTile + _artistNameHeight,
                   child: ArtistCard.grid(artist: _artist),
                 ),
             ],
