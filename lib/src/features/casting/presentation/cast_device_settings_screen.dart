@@ -48,10 +48,34 @@ const _volumeSteps = <int>[2, 5, 10];
   }
 }
 
+/// The live kind of [deviceId]: the session's device, then discovery. Callers
+/// pass `ref.read` state, never a watch: a watch here would refetch and reset
+/// the form whenever discovery updates.
+CastDeviceKind? _liveDeviceKind(
+  CastSessionState session,
+  CastDiscoveryState discovery,
+  String deviceId,
+) {
+  final active = session.device;
+  if (active?.id == deviceId) return active?.kind;
+  for (final d in discovery.devices) {
+    if (d.id == deviceId) return d.kind;
+  }
+  return null;
+}
+
 final _deviceSettingsProvider = FutureProvider.autoDispose
     .family<CastDeviceSettings, String>(
-      (ref, deviceId) =>
-          ref.read(castDeviceSettingsStoreProvider).read(deviceId),
+      (ref, deviceId) => ref
+          .read(castDeviceSettingsStoreProvider)
+          .read(
+            deviceId,
+            kind: _liveDeviceKind(
+              ref.read(castSessionProvider),
+              ref.read(castDiscoveryProvider),
+              deviceId,
+            ),
+          ),
     );
 
 /// Per-device cast settings: gapless, compatibility flags, volume step,
@@ -134,7 +158,14 @@ class _CastDeviceSettingsScreenState
     } on Object {
       CastDeviceSettings? actual;
       try {
-        actual = await store.read(deviceId);
+        actual = await store.read(
+          deviceId,
+          kind: _liveDeviceKind(
+            ref.read(castSessionProvider),
+            ref.read(castDiscoveryProvider),
+            deviceId,
+          ),
+        );
       } on Object {
         // ponytail: an unreadable store keeps the local state; the error shows.
       }
