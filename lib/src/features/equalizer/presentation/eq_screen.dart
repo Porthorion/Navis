@@ -558,6 +558,11 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
     );
   }
 
+  // Advanced inspector at 1x text (measured: Add Band row ends at 232, plus its
+  // 12 bottom padding) and the gap between graph and inspector.
+  static const double _advancedInspectorHeight = 244;
+  static const double _inspectorGap = 12;
+
   Widget _stacked(EqState value, BoxConstraints constraints) {
     final editing = _parameter != null;
     final height = constraints.maxHeight;
@@ -578,16 +583,12 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       );
     }
     final advanced = value.configuration.mode == EqMode.advanced;
-    // The inspector's height with the 12 gap above it; Advanced needs its
-    // Add Band row in view, so a short page gives the room to a compact graph.
-    final inspector = (advanced ? 256.0 : 184.0) * (1 + (scale - 1) * .5);
-    final needsRoom = scale <= 1.4 && height >= 400 && height - inspector < 200;
-    final compactGraph = scale > 1.4 || height < 400 || needsRoom;
+    final inspector =
+        (advanced ? _advancedInspectorHeight + _inspectorGap : 184.0) *
+        (1 + (scale - 1) * .5);
+    final compactGraph = scale > 1.4 || height < 400;
     final preferred = compactGraph
-        ? math.min(
-            200,
-            math.min(height * .42, needsRoom ? height - inspector : 200),
-          )
+        ? math.min(200, height * .42)
         : (height - inspector)
               .clamp(
                 math.min(220, height * .5),
@@ -605,7 +606,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
           height: graphHeight,
           child: _graphEditor(value, compact: !toolbar),
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: _inspectorGap),
         Expanded(child: _inspector(value, showPreamp: !toolbar)),
       ],
     );

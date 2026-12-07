@@ -600,35 +600,45 @@ void main() {
 void _addBandRowFits() {
   // Settings > Equalizer on a 1280 desktop with the full sidebar: the page
   // column is 711 wide and the player bar leaves 596 (800) or 516 (720) under
-  // the app bar. Real font, desktop density.
-  for (final height in [652.0, 572.0]) {
+  // the app bar. Real font, desktop density. The 652 page shows the row
+  // without scrolling; the 572 page scrolls the inspector to it.
+  for (final (height, scrolls) in const [(652.0, false), (572.0, true)]) {
     testWidgets('Add Band row is fully visible on a 711x$height page', (
       tester,
     ) async {
       debugDefaultTargetPlatformOverride = TargetPlatform.linux;
-      await (FontLoader(
-        navisFontFamily,
-      )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
-      await mount(
-        tester,
-        size: Size(711, height),
-        desktop: true,
-        theme: buildLightTheme(Colors.indigo),
-        configuration: EqConfiguration(
-          mode: EqMode.advanced,
-          filters: [
-            for (var i = 0; i < 10; i++)
-              EqFilter(frequencyHz: 100.0 * (i + 1), gainDb: 1),
-          ],
-        ),
-      );
-      final row = tester.getRect(find.byKey(const ValueKey('eq-add-band')));
-      final inspector = tester.getRect(
-        find.byKey(const ValueKey('eq-band-controls')),
-      );
-      expect(row.bottom, lessThanOrEqualTo(inspector.bottom));
-      expect(row.top, greaterThanOrEqualTo(inspector.top));
-      debugDefaultTargetPlatformOverride = null;
+      try {
+        await (FontLoader(
+          navisFontFamily,
+        )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
+        await mount(
+          tester,
+          size: Size(711, height),
+          desktop: true,
+          theme: buildLightTheme(Colors.indigo),
+          configuration: EqConfiguration(
+            mode: EqMode.advanced,
+            filters: [
+              for (var i = 0; i < 10; i++)
+                EqFilter(frequencyHz: 100.0 * (i + 1), gainDb: 1),
+            ],
+          ),
+        );
+        final list = find.byKey(const ValueKey('eq-band-controls'));
+        final addBand = find.byKey(const ValueKey('eq-add-band'));
+        if (scrolls) {
+          await tester.dragUntilVisible(addBand, list, const Offset(0, -50));
+          await tester.drag(list, const Offset(0, -500));
+          await tester.pumpAndSettle();
+        }
+        final row = tester.getRect(addBand);
+        final inspector = tester.getRect(list);
+        expect(row.bottom, lessThanOrEqualTo(inspector.bottom));
+        expect(row.top, greaterThanOrEqualTo(inspector.top));
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   }
 }
