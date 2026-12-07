@@ -7,6 +7,7 @@ import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 
 /// The "Cast Devices" list of Playback settings: every remembered device, to
@@ -65,7 +66,7 @@ class _KnownDeviceRow extends ConsumerWidget {
     final l10n = AppLocalizations.of(context)!;
     return ListTile(
       contentPadding: EdgeInsets.zero,
-      leading: Icon(device.kind == CastDeviceKind.upnp ? Icons.tv : Icons.cast),
+      leading: Icon(castDeviceIcon(device)),
       title: Text(device.name, maxLines: 1, overflow: TextOverflow.ellipsis),
       subtitle: device.manual ? Text(l10n.castDeviceAddedManually) : null,
       trailing: IconButton(

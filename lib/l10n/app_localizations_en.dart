@@ -7701,4 +7701,52 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castServerFallback => 'Your server';
+
+  @override
+  String get castDeviceKindSonos => 'Sonos';
+
+  @override
+  String get castBeta => 'Beta';
+
+  @override
+  String castSonosGroupedWith(String name, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'With $name + $count',
+      zero: 'With $name',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get castSonosUpnpOffRow =>
+      'Turn on UPnP in the Sonos app to cast here.';
+
+  @override
+  String get castAddressUpnpDisabled =>
+      'This Sonos has UPnP turned off. Turn it on in the Sonos app, then try again.';
+
+  @override
+  String castNoticeSonosUpnpDisabled(String device) {
+    return '$device has UPnP turned off. Turn it on in the Sonos app to cast there.';
+  }
+
+  @override
+  String castNoticeSonosProxy(String device) {
+    return 'Sonos plays through Navis, so $device streams through this device instead of using your sign-in token.';
+  }
+
+  @override
+  String castNoticeSonosTokenIos(String device) {
+    return 'Sonos can\'t use a sign-in token. Choose Direct (API Key) for $device in device settings.';
+  }
+
+  @override
+  String get castSonosBetaNote =>
+      'Sonos support is in beta and hasn\'t been tested on every speaker yet. If something doesn\'t work, please tell us.';
+
+  @override
+  String get castSonosTokenUnavailable =>
+      'Sonos plays through Navis, so password token mode isn\'t available.';
 }

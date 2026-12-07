@@ -17,10 +17,11 @@ CastDevice _device(
   String name, {
   bool manual = false,
   int day = 1,
+  CastDeviceKind kind = CastDeviceKind.upnp,
 }) => CastDevice(
   id: id,
   name: name,
-  kind: CastDeviceKind.upnp,
+  kind: kind,
   manual: manual,
   lastSeen: DateTime(2026, 1, day),
 );
@@ -176,5 +177,14 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(find.text('Soundbar'), findsOneWidget);
+  });
+
+  testWidgets('a Sonos device shows the speaker icon', (tester) async {
+    await pump(
+      tester,
+      devices: [_device('rincon', 'Kitchen', kind: CastDeviceKind.sonos)],
+    );
+    expect(find.byIcon(Icons.speaker), findsOneWidget);
+    expect(find.byIcon(Icons.tv), findsNothing);
   });
 }
