@@ -47,17 +47,31 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
   /// so a reconnecting-to-casting recovery never does.
   bool _connectStarted = false;
 
-  /// Rooms whose Add or Remove was tapped; their button stays disabled until
-  /// the session's members change.
-  final _pending = <String>{};
+  /// Rooms whose Add or Remove was tapped, each with its safety timer; the
+  /// button stays disabled until that room's membership changes.
+  final _pending = <String, Timer>{};
+
+  @override
+  void dispose() {
+    for (final timer in _pending.values) {
+      timer.cancel();
+    }
+    super.dispose();
+  }
 
   Future<void> _act(String id, Future<void> Function(String) action) async {
-    setState(() => _pending.add(id));
+    setState(() {
+      _pending.remove(id)?.cancel();
+      // ponytail: 10 s safety re-enable; S5b tunes against real join latency
+      _pending[id] = Timer(const Duration(seconds: 10), () {
+        if (mounted) setState(() => _pending.remove(id));
+      });
+    });
     try {
       await action(id);
     } on Object {
       // The controller reports failures itself; the button just comes back.
-      if (mounted) setState(() => _pending.remove(id));
+      if (mounted) setState(() => _pending.remove(id)?.cancel());
     }
   }
 
@@ -78,12 +92,22 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     final session = ref.watch(castSessionProvider);
     final discovery = ref.watch(castDiscoveryProvider);
     ref.listen(castSessionProvider, (previous, next) {
-      if (_pending.isNotEmpty &&
-          !setEquals(
-            {for (final m in previous?.members ?? const []) m.deviceId},
-            {for (final m in next.members) m.deviceId},
-          )) {
-        setState(_pending.clear);
+      if (_pending.isNotEmpty) {
+        final before = {
+          for (final m in previous?.members ?? const []) m.deviceId,
+        };
+        final after = {for (final m in next.members) m.deviceId};
+        // Only the rooms that actually joined or left are spent.
+        final landed = next.status == CastStatus.casting
+            ? before.difference(after).union(after.difference(before))
+            : _pending.keys.toSet();
+        if (landed.any(_pending.containsKey)) {
+          setState(() {
+            for (final id in landed) {
+              _pending.remove(id)?.cancel();
+            }
+          });
+        }
       }
       if (!_connectStarted) return;
       if (next.status == CastStatus.casting) {
@@ -125,7 +149,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
         if (casting)
           _CastingHeader(
             session: session,
-            pending: _pending,
+            pending: _pending.keys,
             onLeave: (id) => unawaited(_act(id, controller.leaveGroup)),
           ),
         if (discovery.scanning && message == null)
@@ -155,7 +179,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
                   session.capabilities.groups &&
                   device.kind == CastDeviceKind.sonos &&
                   device.issue == null,
-              onJoin: _pending.contains(device.id)
+              onJoin: _pending.containsKey(device.id)
                   ? null
                   : () => unawaited(_act(device.id, controller.joinGroup)),
             )
@@ -206,7 +230,7 @@ class _CastingHeader extends ConsumerWidget {
   });
 
   final CastSessionState session;
-  final Set<String> pending;
+  final Iterable<String> pending;
   final ValueChanged<String> onLeave;
 
   @override
@@ -234,6 +258,9 @@ class _CastingHeader extends ConsumerWidget {
             ),
           if (session.capabilities.volume)
             Row(
+              // Stable across the Group Volume label appearing, so a join or
+              // leave keeps the slider's drag and hold.
+              key: const ValueKey<String>('castGroupVolumeRow'),
               children: [
                 const Icon(Icons.volume_up),
                 Expanded(

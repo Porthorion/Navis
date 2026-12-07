@@ -128,6 +128,26 @@ class _StuckGroupFake extends _VolumeLogFake {
   }
 }
 
+/// A group whose volume writes never reach the receiver, so the slider's hold
+/// is the only thing keeping the thumb where the user left it.
+class _DeafGroupVolumeFake extends _VolumeLogFake {
+  new();
+
+  @override
+  Future<void> setVolume(double volume) async => groupSent.add(volume);
+}
+
+/// Join and leave complete without changing anything.
+class _NoopGroupFake extends _VolumeLogFake {
+  new();
+
+  @override
+  Future<void> joinGroup(String deviceId) async {}
+
+  @override
+  Future<void> leaveGroup(String deviceId) async {}
+}
+
 /// The scanning bar and spinners animate forever, so never `pumpAndSettle`.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
@@ -1120,6 +1140,96 @@ void main() {
       await stuck.leaveGroup(kitchen);
       await tester.pump();
       expect(removeKitchen, findsNothing);
+    });
+
+    testWidgets('a group volume hold survives a room leaving', (tester) async {
+      final log = await openGroup(tester, controller: _DeafGroupVolumeFake());
+      final slider = find.byKey(const ValueKey('castVolumeSlider'));
+      await tester.drag(slider, const Offset(60, 0));
+      await tester.pump();
+      final held = tester.widget<Slider>(slider).value;
+      expect(log.groupSent, isNotEmpty);
+      expect(held, isNot(0.5));
+      await log.leaveGroup(kitchen);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<Slider>(slider).value, held);
+    });
+
+    testWidgets('a group volume drag survives a room joining', (tester) async {
+      final log = await openGroup(tester, room: bedroom);
+      final slider = find.byKey(const ValueKey('castVolumeSlider'));
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(60, 0));
+      await tester.pump();
+      await log.joinGroup(kitchen);
+      await tester.pump();
+      expect(groupLabel, findsOneWidget);
+      await gesture.up();
+      await tester.pump();
+      expect(log.groupSent, isNotEmpty);
+    });
+
+    testWidgets('a landed leave re-enables only its own room', (tester) async {
+      final stuck = _StuckGroupFake();
+      await openGroup(tester, controller: stuck);
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      await tester.tap(addBedroom);
+      await tester.pump();
+      final add = find.ancestor(
+        of: addBedroom,
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(add).onPressed, isNull);
+      stuck.holding = false;
+      await stuck.leaveGroup(kitchen); // only Kitchen's leave lands
+      stuck.holding = true;
+      await tester.pump();
+      expect(tester.widget<IconButton>(add).onPressed, isNull);
+      // Kitchen's own button is spent: it is back in the list, tappable.
+      final addKitchen = find.ancestor(
+        of: find.byTooltip('Add Kitchen to Group'),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(addKitchen).onPressed, isNotNull);
+    });
+
+    testWidgets('an unrelated member change keeps another room pending', (
+      tester,
+    ) async {
+      final stuck = _StuckGroupFake();
+      await openGroup(tester, controller: stuck);
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      final button = find.ancestor(
+        of: removeKitchen,
+        matching: find.byType(IconButton),
+      );
+      stuck.holding = false;
+      await stuck.joinGroup(bedroom); // another room joins; Kitchen stays
+      await tester.pump();
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+    });
+
+    testWidgets('a join that changes nothing re-enables after 10 s', (
+      tester,
+    ) async {
+      await openGroup(tester, controller: _NoopGroupFake());
+      final button = find.ancestor(
+        of: addBedroom,
+        matching: find.byType(IconButton),
+      );
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 9));
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      // A fresh pending timer must not outlive the picker.
+      await tester.tap(addBedroom);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
     });
 
     testWidgets('dragging Kitchen sets only its volume', (tester) async {

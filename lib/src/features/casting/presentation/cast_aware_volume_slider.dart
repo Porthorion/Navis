@@ -129,6 +129,17 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
   }
 
   @override
+  void didUpdateWidget(CastVolumeBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.memberId != widget.memberId) {
+      _timer?.cancel();
+      _timer = null;
+      _pending = null;
+      _dragging = false;
+    }
+  }
+
+  @override
   void dispose() {
     _timer?.cancel();
     super.dispose();
