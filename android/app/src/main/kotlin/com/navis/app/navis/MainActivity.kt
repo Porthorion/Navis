@@ -50,10 +50,28 @@ class MainActivity : AudioServiceActivity() {
 
         // The controller re-acquires while casting, which re-arms this.
         const val CAST_WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
+
+        val castLockEngineGuard = CastLockEngineGuard()
+
+        // Activity-free so the engine-destroy hook can call it after the activity is gone.
+        fun releaseCastWifiLock() {
+            runCatching { castWifiLock?.takeIf { it.isHeld }?.release() }
+            runCatching { castWakeLock?.takeIf { it.isHeld }?.release() }
+        }
+
+        fun releaseMulticastLock() {
+            runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
+        }
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        castLockEngineGuard.attachOnce(flutterEngine) {
+            flutterEngine.addEngineLifecycleListener(CastLockEngineListener {
+                releaseCastWifiLock()
+                releaseMulticastLock()
+            })
+        }
         if (BuildConfig.APPLICATION_ID != "com.navis.app.navis" &&
             (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "profile")) {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.navis.app/playback_recovery")
@@ -894,11 +912,6 @@ class MainActivity : AudioServiceActivity() {
         return lock.isHeld
     }
 
-    private fun releaseCastWifiLock() {
-        runCatching { castWifiLock?.takeIf { it.isHeld }?.release() }
-        runCatching { castWakeLock?.takeIf { it.isHeld }?.release() }
-    }
-
     // Held only while discovering: Android drops multicast packets without it.
     private fun acquireMulticastLock(): Boolean {
         val lock = ssdpMulticastLock ?: (applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager)
@@ -911,14 +924,11 @@ class MainActivity : AudioServiceActivity() {
         return lock.isHeld
     }
 
-    private fun releaseMulticastLock() {
-        runCatching { ssdpMulticastLock?.takeIf { it.isHeld }?.release() }
-    }
-
 
     // The audio_service engine is cached and outlives this activity, so a cast
     // keeps running after cleanup: keep the cast Wi-Fi/wake locks (the session
-    // close releases them; the wake lock also times out). Discovery is
+    // close releases them; the engine-destroy hook releases them if the engine
+    // dies first; the wake lock also times out). Discovery is
     // foreground-only, so its multicast lock goes with the activity.
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         releaseMulticastLock()
