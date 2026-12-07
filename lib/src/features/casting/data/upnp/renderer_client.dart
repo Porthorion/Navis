@@ -70,6 +70,9 @@ Future<T> cappedRendererCall<T>(
   }
 }
 
+const _groupRenderingControl =
+    'urn:schemas-upnp-org:service:GroupRenderingControl:1';
+
 typedef _VolumeRange = ({int min, int max, int step});
 const _defaultRange = (min: 0, max: 100, step: 1);
 
@@ -282,6 +285,30 @@ extension RendererRawActions on RendererClient {
   ) => _call(
     action,
     () => _av(action).invokeAction(action, {'InstanceID': '0', ...args}),
+  );
+
+  /// RenderingControl [action] with `InstanceID` 0 first, then [args].
+  Future<Map<String, String>> rcAction(
+    String action,
+    Map<String, String> args,
+  ) => _call(
+    action,
+    () => _rc(action).invokeAction(action, {'InstanceID': '0', ...args}),
+  );
+
+  /// `GroupRenderingControl` (an untyped service of the Sonos renderer)
+  /// [action] with `InstanceID` 0 first, then [args].
+  Future<Map<String, String>> groupRcAction(
+    String action,
+    Map<String, String> args,
+  ) => _call(
+    action,
+    () => _service(
+      _renderer.services
+          .where((s) => s.type == _groupRenderingControl)
+          .firstOrNull,
+      action,
+    ).invokeAction(action, {'InstanceID': '0', ...args}),
   );
 
   /// `ContentDirectory.Browse` with [args] as given.

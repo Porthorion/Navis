@@ -1,12 +1,22 @@
 import 'dart:async';
 
+import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart'
+    show StationNotCastable;
 import 'package:navis/src/features/casting/data/upnp/advance_reducer.dart'
     show nearEndWindow;
 import 'package:navis/src/features/casting/data/upnp/last_change.dart'
     show parseUpnpTime;
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:upnp_client/upnp_client.dart'
-    show Device, MediaRenderer, MediaServer, ProtocolInfo, TransportInfo;
+    show
+        Device,
+        MediaRenderer,
+        MediaServer,
+        ProtocolInfo,
+        TransportInfo,
+        TransportState;
 import 'package:xml/xml.dart';
 
 /// The inner client of one speaker built from its description [root] (a
@@ -47,6 +57,63 @@ typedef _Where = ({
   Duration? duration,
 });
 
+typedef _View = ({RendererClient c, _Where at, int gen});
+
+/// `RINCON_...` without the `uuid:` of a device UDN (the form of the wire,
+/// the topology and `x-rincon:` pointers).
+String _bare(String id) => id.startsWith('uuid:') ? id.substring(5) : id;
+
+typedef _Setting = ({
+  String get,
+  String key,
+  String set,
+  String arg,
+  String target,
+});
+
+/// The speaker settings that must not break the two-slot queue, in the order
+/// they are normalised and restored.
+const _settings = <_Setting>[
+  (
+    get: 'GetTransportSettings',
+    key: 'PlayMode',
+    set: 'SetPlayMode',
+    arg: 'NewPlayMode',
+    target: 'NORMAL',
+  ),
+  (
+    get: 'GetCrossfadeMode',
+    key: 'CrossfadeMode',
+    set: 'SetCrossfadeMode',
+    arg: 'CrossfadeMode',
+    target: '0',
+  ),
+];
+
+const _pointer = 'x-rincon:';
+const _radioScheme = 'x-rincon-mp3radio://';
+
+/// The `x-rincon-mp3radio://` form of a relay URL (plan decision 7). Sonos
+/// plays the relay as plain http; anything else is not a Navis relay.
+String sonosRadioUri(String relay) {
+  if (!relay.startsWith('http://')) {
+    throw const StationNotCastable('the relay is not an http url');
+  }
+  return '$_radioScheme${relay.substring(7)}';
+}
+
+/// A speaker of one Sonos generation cannot join a group of the other (S1 and
+/// S2 do not mix): refused before any SOAP call.
+void requireSameSonosGeneration(SonosMember joiner, SonosGroup group) {
+  if (group.rooms.any((m) => m.s1 != joiner.s1)) {
+    throw RendererException(
+      RendererErrorKind.rejected,
+      'Join',
+      message: 'S1 and S2 speakers cannot be grouped',
+    );
+  }
+}
+
 /// The queue of a Sonos coordinator as the reducer sees a UPnP renderer
 /// (plan decisions 2 and 4, "Reducer contract"): a [RendererClient] over a
 /// two-slot queue, always `[current, next]`, which Navis owns. `setUri` is a
@@ -58,16 +125,53 @@ typedef _Where = ({
 /// the wire: `x-rincon-queue:<id>#0`); [_speaker] gives the inner per-speaker
 /// client, so the origin rule and the capped call path are the ones of
 /// [RendererClient].
-// ponytail: S4b adds the coordinator follow (`x-rincon:` pointers, STOPPED or
-// a Track jump refreshing the topology, member fault/701 retry), group volume,
-// radio and restore; they plug in at [_coord] and the read methods.
+///
+/// The coordinator is followed (decision 4): an `x-rincon:` pointer is
+/// followed to its target, and an empty or foreign `TrackURI`, an unrequested
+/// STOPPED, or a coded fault (a member answering for the group) re-reads the
+/// [topology] and moves to the coordinator that has our queue. A move resets
+/// everything tied to the old speaker's queue. Radio entries (decision 7) skip
+/// the queue. Group volume (5) and the play mode/crossfade that [prepare] and
+/// [restore] manage (6) live here too; the controller (S5a) calls
+/// [prepare] at connect and [restore] on hand-back and wires [topology] to
+/// `parseZoneGroupState(await SsdpIo.zoneGroupState(found))`.
 class SonosRendererClient implements RendererClient {
-  new({required this.coordinator, required this._speaker});
+  new({
+    required String coordinator,
+    required RendererClient Function(String rincon) speaker,
+    this.topology,
+  }) : coordinator = _bare(coordinator),
+       _resolve = speaker,
+       _known = {_bare(coordinator)};
 
-  /// The bare id of the group's coordinator. Not final: S4b moves it when the
+  /// The bare id of the group's coordinator. Not final: it moves when the
   /// topology says the group's coordinator changed.
   String coordinator;
-  final RendererClient Function(String rincon) _speaker;
+  final RendererClient Function(String rincon) _resolve;
+
+  /// The inner client of [rincon]; whatever the resolver throws surfaces as a
+  /// [RendererException] (an unknown speaker is an `io` error, not a crash).
+  RendererClient _speaker(String rincon) {
+    try {
+      return _resolve(rincon);
+    } on RendererException {
+      rethrow;
+    } on Object catch (e) {
+      throw RendererException(
+        RendererErrorKind.io,
+        'Device',
+        message: 'no client for $rincon: $e',
+      );
+    }
+  }
+
+  /// A fresh `GetZoneGroupState`; null: no coordinator follow beyond
+  /// `x-rincon:` pointers.
+  final Future<SonosTopology> Function()? topology;
+
+  /// Every speaker seen in our group: where the queue can have gone when the
+  /// coordinator leaves it.
+  final Set<String> _known;
 
   /// The queue is known to hold the current item only (right after a load):
   /// `setNext('')` has nothing to do and asks nothing.
@@ -96,7 +200,46 @@ class SonosRendererClient implements RendererClient {
   var _editing = false;
   Future<void>? _trim;
 
+  /// Bumped by every coordinator move and by [restore]: an edit that started
+  /// under an older one sends nothing more.
+  var _gen = 0;
+
+  /// After [restore]: no trim starts any more.
+  var _closed = false;
+
+  /// The coordinator moved to a queue that is not ours: `setNext` edits
+  /// nothing there until a `setUri` or a read proves the playing item ours.
+  var _unverified = false;
+
+  /// `x-rincon-mp3radio://` URI -> the relay URL as given to `setUri`.
+  final _radio = <String, String>{};
+
+  /// A `stop()` of ours is outstanding: STOPPED is not a speaker that left.
+  var _wantStopped = false;
+
+  /// Topology probes on a foreign or empty `TrackURI` / an unrequested
+  /// STOPPED, by reason: on each of the first [_probeBurst] reads of a
+  /// condition (the reducer's 3 s grace at one poll a second: the report that
+  /// ends it is judged after its own read), then every [_probeEvery] reads.
+  /// A condition that ended is forgotten, so the next one starts a new burst.
+  final _probes = <String, ({String value, int since})>{};
+  static const _probeBurst = 4;
+  static const _probeEvery = 5;
+
+  /// Output-fixed rooms by bare id (a speaker's setting: asked once).
+  final _fixed = <String, bool>{};
+
+  /// Play mode and crossfade as each speaker had them before this client
+  /// changed them, by setter action, then bare id: [restore] writes every
+  /// speaker its own value back, and only the ones this client changed.
+  final _saved = <String, Map<String, String>>{};
+
+  /// [prepare] ran: a coordinator we move to is normalised too.
+  var _prepared = false;
+
   RendererClient get _coord => _speaker(coordinator);
+
+  bool _isOurs(String uri) => _ours.contains(uri) || _radio.containsKey(uri);
 
   @override
   Duration get timeout => _coord.timeout;
@@ -104,18 +247,232 @@ class SonosRendererClient implements RendererClient {
   @override
   Uri? get eventSubUrl => _coord.eventSubUrl;
 
+  // ---- following the coordinator -------------------------------------------
+
+  /// [op] on the coordinator. A coded fault is what a member answers when it
+  /// is no longer (or never was) the coordinator (701 on Seek, 712, 800...):
+  /// the topology is re-read and, when the group's coordinator is another
+  /// speaker, [op] runs once more there. The coordinator's own fault is not
+  /// retried: the transport has its own retries. A coordinator that is not
+  /// proven ours (a group the old one joined, someone else's queue) gets no
+  /// command, retried or later: only reads and casts ([safe]: `setUri`,
+  /// [prepare]); the poll that proves the playing item ours lifts it.
+  Future<T> _on<T>(
+    Future<T> Function(RendererClient c) op, {
+    bool safe = false,
+  }) async {
+    if (_unverified && !safe) {
+      throw const RendererException(
+        RendererErrorKind.io,
+        'Device',
+        message: 'the coordinator is not proven ours',
+      );
+    }
+    try {
+      return await op(_coord);
+    } on RendererException catch (e) {
+      if (e.code == null || topology == null || !await _refresh()) rethrow;
+      if (_unverified && !safe) rethrow;
+      return await op(_coord);
+    }
+  }
+
+  /// Re-reads the topology; true when the client moved. Moves to the group's
+  /// coordinator when it changed, and when ours left its group (or vanished)
+  /// to whichever other coordinator of a speaker we have seen is playing one
+  /// of our items.
+  Future<bool> _refresh() async {
+    final SonosTopology topo;
+    try {
+      topo = await topology!();
+    } on Exception {
+      return false;
+    }
+    final mine = coordinator;
+    final group = topo.groups
+        .where((g) => g.members.any((m) => m.uuid == mine))
+        .firstOrNull;
+    if (group != null) {
+      if (group.coordinatorUuid != mine) {
+        await _moveTo(group.coordinatorUuid);
+        return true;
+      }
+      _known.addAll(group.members.map((m) => m.uuid));
+    }
+    for (final g in topo.groups) {
+      if (g == group || g.coordinatorUuid == mine) continue;
+      if (!g.members.any((m) => _known.contains(m.uuid))) continue;
+      try {
+        final at = await _where(_speaker(g.coordinatorUuid));
+        if (_isOurs(at.uri)) {
+          await _moveTo(g.coordinatorUuid, at: at);
+          return true;
+        }
+      } on RendererException {
+        continue; // unreachable or unwilling: not where the queue went
+      }
+    }
+    return false;
+  }
+
+  /// Makes [id] the coordinator. A trim in flight finishes first and no trim
+  /// of the old generation sends anything after the switch. When the playing
+  /// item there is one of ours the queue came with the coordinator: ownership
+  /// narrows to what is really in its queue and the rest of the state is
+  /// read afresh; otherwise the client is [_unverified] (no command goes there)
+  /// until a read finds one of our items playing, or a load.
+  Future<void> _moveTo(String id, {_Where? at}) async {
+    _gen++;
+    await _trim;
+    var seen = at;
+    if (seen == null) {
+      try {
+        seen = await _where(_speaker(id));
+      } on RendererException {
+        // unreachable: nothing is known to be ours there
+      }
+    }
+    final verified = seen != null && _isOurs(seen.uri);
+    Set<String>? queue;
+    if (seen != null && verified) {
+      try {
+        queue = (await _queue(_speaker(id))).toSet();
+      } on RendererException {
+        queue = {seen.uri};
+      }
+    }
+    // Committed in one synchronous step.
+    _gen++;
+    coordinator = id;
+    _known.add(id);
+    _onlyCurrent = false;
+    _transients = 0;
+    _updateId = null;
+    _headTrimRefused = false;
+    _headTrimFaults = 0;
+    _probes.clear();
+    _unverified = !verified;
+    // Unproven: what was ours stays known, so the poll that finds one of our
+    // items playing there lifts [_unverified] (and a foreign queue never
+    // matches our unique URLs).
+    if (queue != null) _ours.retainAll(queue);
+    // Our queue plays there now: it gets the settings the two-slot queue needs
+    // (never a group that is not ours).
+    if (verified && _prepared && !_closed) await _normalise(only: id);
+  }
+
+  bool _probeDue(String reason, String value) {
+    final last = _probes[reason];
+    final since = last == null || last.value != value ? 0 : last.since + 1;
+    _probes[reason] = (value: value, since: since);
+    return since < _probeBurst || since % _probeEvery == 0;
+  }
+
+  /// The target of an `x-rincon:` pointer in [at] (a member's `TrackURI`, or
+  /// its AVTransportURI when `TrackURI` is empty); null when [at] is no
+  /// pointer.
+  Future<String?> _pointerOf(RendererClient c, _Where at) async {
+    var uri = at.uri;
+    if (uri.isEmpty) {
+      try {
+        uri = (await c.mediaInfo()).currentUri ?? '';
+      } on RendererException {
+        return null;
+      }
+    }
+    return uri.startsWith(_pointer)
+        ? _bare(uri.substring(_pointer.length))
+        : null;
+  }
+
+  /// `GetPositionInfo` of the coordinator, resolved: a pointer is followed to
+  /// its target (once), and an empty or foreign `TrackURI` first re-reads the
+  /// topology (our queue may play on another coordinator now). The reducer
+  /// then sees the report of the speaker that really plays.
+  Future<_View> _view() async {
+    var gen = _gen; // the coordinator `at` was read from
+    var at = await _on(_where, safe: true);
+    final target = await _pointerOf(_coord, at);
+    if (target != null && target != coordinator) {
+      final c = _speaker(target);
+      final there = await _where(c);
+      if (_isOurs(there.uri)) {
+        await _moveTo(target, at: there);
+        return (c: _coord, at: there, gen: _gen);
+      }
+      return (c: c, at: there, gen: _gen);
+    }
+    if (topology != null &&
+        (at.uri.isEmpty || !_isOurs(at.uri)) &&
+        _probeDue('uri', at.uri) &&
+        await _refresh()) {
+      gen = _gen;
+      at = await _where(_coord);
+    }
+    if (_isOurs(at.uri)) {
+      _probes.remove('uri');
+      // Proven only if no move committed while `at` was being read.
+      if (_gen == gen) _unverified = false;
+    }
+    return (c: _coord, at: at, gen: _gen);
+  }
+
+  // ---- loading -------------------------------------------------------------
+
   @override
   Future<void> setUri(String uri, String didl) async {
     // A poll's head trim runs off the transport lane: it must land before
     // the queue is rebuilt, or it removes the new item.
     await _trim;
+    _wantStopped = false;
+    String? radio;
+    if (didl.contains('<upnp:class>object.item.audioItem.audioBroadcast')) {
+      try {
+        radio = sonosRadioUri(uri);
+      } on StationNotCastable catch (e) {
+        throw RendererException(
+          RendererErrorKind.rejected,
+          'SetAVTransportURI',
+          message: e.toString(),
+        );
+      }
+    }
+    final station = radio;
+    await _on(
+      (c) => station == null
+          ? _load(c, uri, didl)
+          : _loadRadio(c, station, uri, didl),
+      safe: true,
+    );
+  }
+
+  void _resetQueueState() {
     _onlyCurrent = false;
     _transients = 0;
     _headTrimRefused = false;
     _headTrimFaults = 0;
     _updateId = null;
+    _unverified = false;
     _ours.clear();
-    final c = _coord;
+    _radio.clear();
+  }
+
+  /// A station skips the queue: `x-rincon-mp3radio://` with the broadcast
+  /// metadata, read back as [relay] (the URL the reducer knows).
+  Future<void> _loadRadio(
+    RendererClient c,
+    String radio,
+    String relay,
+    String didl,
+  ) async {
+    _resetQueueState();
+    _radio[radio] = relay;
+    await c.setUri(radio, didl);
+    _onlyCurrent = true;
+  }
+
+  Future<void> _load(RendererClient c, String uri, String didl) async {
+    _resetQueueState();
     try {
       await c.avAction('RemoveAllTracksFromQueue', const {});
     } on RendererException catch (e) {
@@ -131,10 +488,7 @@ class SonosRendererClient implements RendererClient {
       }),
     );
     _ours.add(uri);
-    final id = coordinator.startsWith('uuid:')
-        ? coordinator.substring(5)
-        : coordinator;
-    await c.setUri('x-rincon-queue:$id#0', '');
+    await c.setUri('x-rincon-queue:$coordinator#0', '');
     await c.avAction('Seek', const {'Unit': 'TRACK_NR', 'Target': '1'});
     _onlyCurrent = true;
   }
@@ -147,6 +501,16 @@ class SonosRendererClient implements RendererClient {
   /// that answers 701/501 every time gets SetNext switched off for the session.
   @override
   Future<void> setNext(String uri, String didl) async {
+    // A station skips the queue: nothing is queued behind it. A next is a
+    // real refusal (SetNext off for the session only), clearing it is a no-op.
+    if (_radio.isNotEmpty) {
+      if (uri.isEmpty) return;
+      throw const RendererException(
+        RendererErrorKind.rejected,
+        'SetNext',
+        message: 'nothing is queued behind a station',
+      );
+    }
     if (uri.isEmpty && _onlyCurrent) return;
     await _trim;
     _editing = true;
@@ -155,6 +519,16 @@ class SonosRendererClient implements RendererClient {
       await _setNext(_coord, uri, didl);
       _transients = 0;
     } on RendererException catch (e) {
+      // A coded fault may be a coordinator that moved: follow it, and let the
+      // transport's next poll edit the queue there (never in this call).
+      if (e.code != null && topology != null && await _refresh()) {
+        throw RendererException(
+          RendererErrorKind.io,
+          e.action,
+          code: e.code,
+          message: 'coordinator moved: retry',
+        );
+      }
       if (e.kind != RendererErrorKind.transient || ++_transients >= 3) {
         rethrow;
       }
@@ -170,6 +544,7 @@ class SonosRendererClient implements RendererClient {
   }
 
   Future<void> _setNext(RendererClient c, String uri, String didl) async {
+    final gen = _gen;
     final queue = await _queue(c);
     // Inherent window: the speaker can move between this read of Track and the
     // first removal (one round trip); `still` guards every edit after it.
@@ -181,6 +556,18 @@ class SonosRendererClient implements RendererClient {
         'SetNext',
         message: 'the playing track is not in the queue',
       );
+    }
+    if (_unverified) {
+      // `at` is the old coordinator's answer: a move that committed while the
+      // read was out is not proven by it.
+      if (_gen != gen || !_isOurs(at.uri)) {
+        throw const RendererException(
+          RendererErrorKind.io,
+          'SetNext',
+          message: 'not our queue',
+        );
+      }
+      _unverified = false;
     }
     // This close to the end nothing new is added (the speaker would stop
     // before it settles): a stale tail still goes, so the speaker never plays
@@ -197,9 +584,21 @@ class SonosRendererClient implements RendererClient {
     final tail = queue.sublist(n);
     var edits = 0;
     // The speaker may have moved on (button, flip, Sonos app) since the last
-    // read: before every edit after the first, the pointer must be where it
-    // was, or nothing more is touched.
+    // read, or the client moved to another coordinator: before every edit the
+    // generation must be ours and, after the first, the pointer where it was,
+    // or nothing more is touched.
+    void moved() {
+      if (_gen != gen) {
+        throw const RendererException(
+          RendererErrorKind.io,
+          'SetNext',
+          message: 'the coordinator moved',
+        );
+      }
+    }
+
     Future<void> still(int expected) async {
+      moved();
       if (edits++ == 0) return;
       if ((await _where(c)).track != expected) {
         throw RendererException(
@@ -208,18 +607,19 @@ class SonosRendererClient implements RendererClient {
           message: 'the speaker moved on',
         );
       }
+      moved();
     }
 
     if (tail.isNotEmpty &&
         !(uri.isNotEmpty && tail.length == 1 && tail[0] == uri)) {
       await still(n);
-      await _remove(c, n + 1, tail.length);
+      await _remove(c, gen, n + 1, tail.length);
     }
     var current = n;
     if (n > 1 && !_headTrimRefused) {
       await still(n);
       try {
-        await _remove(c, 1, n - 1);
+        await _remove(c, gen, 1, n - 1);
         current = 1;
         _headTrimFaults = 0;
       } on RendererException catch (e) {
@@ -240,30 +640,39 @@ class SonosRendererClient implements RendererClient {
         );
       }
       await still(current);
-      _note(
-        await c.avAction('AddURIToQueue', {
-          'EnqueuedURI': uri,
-          'EnqueuedURIMetaData': didl,
-          'DesiredFirstTrackNumberEnqueued': '${current + 1}',
-          'EnqueueAsNext': '0',
-        }),
-      );
+      final reply = await c.avAction('AddURIToQueue', {
+        'EnqueuedURI': uri,
+        'EnqueuedURIMetaData': didl,
+        'DesiredFirstTrackNumberEnqueued': '${current + 1}',
+        'EnqueueAsNext': '0',
+      });
+      // Moved while the add was on the wire: it landed on the old coordinator
+      // and says nothing about the new one.
+      moved();
+      _note(reply);
     }
     if (uri.isNotEmpty) _ours.add(uri);
     _onlyCurrent = uri.isEmpty && current == 1;
   }
 
-  /// Remove `count` items from 1-based `from` under the freshest `UpdateID`.
+  /// Remove `count` items from 1-based `from` under the freshest `UpdateID`;
+  /// the reply is dropped (io) when the client moved meanwhile ([gen]).
   /// ponytail: a timed-out remove is abandoned, not cancelled; on a speaker
   /// that does not enforce UpdateID it may still apply late.
-  Future<void> _remove(RendererClient c, int from, int count) async {
-    _note(
-      await c.avAction('RemoveTrackRangeFromQueue', {
-        'UpdateID': '${_updateId ?? 0}',
-        'StartingIndex': '$from',
-        'NumberOfTracks': '$count',
-      }),
-    );
+  Future<void> _remove(RendererClient c, int gen, int from, int count) async {
+    final reply = await c.avAction('RemoveTrackRangeFromQueue', {
+      'UpdateID': '${_updateId ?? 0}',
+      'StartingIndex': '$from',
+      'NumberOfTracks': '$count',
+    });
+    if (_gen != gen) {
+      throw const RendererException(
+        RendererErrorKind.io,
+        'SetNext',
+        message: 'the coordinator moved',
+      );
+    }
+    _note(reply);
   }
 
   void _note(Map<String, String> reply) {
@@ -312,43 +721,64 @@ class SonosRendererClient implements RendererClient {
     );
   }
 
-  @override
-  Future<void> play() => _coord.play();
+  // ---- transport -----------------------------------------------------------
 
   @override
-  Future<void> pause() => _coord.pause();
+  Future<void> play() {
+    _wantStopped = false;
+    return _on((c) => c.play());
+  }
 
   @override
-  Future<void> stop() => _coord.stop();
+  Future<void> pause() => _on((c) => c.pause());
 
   @override
-  Future<void> seek(Duration position) => _coord.seek(position);
+  Future<void> stop() {
+    // Only a stop that will be sent: `_on` refuses on an unverified one.
+    if (!_unverified) _wantStopped = true;
+    return _on((c) => c.stop());
+  }
 
-  /// The position as read (`TrackURI` is the identity, not rewritten). When
-  /// the speaker plays behind items already passed (the flip to our last
-  /// track), they are trimmed in the background so a speaker Previous cannot
-  /// land on one: best effort, retried on a later poll, never failing the read.
+  @override
+  Future<void> seek(Duration position) => _on((c) => c.seek(position));
+
+  /// The position as read (`TrackURI` is the identity; a station's
+  /// `x-rincon-mp3radio://` is mapped back to its relay URL). When the speaker
+  /// plays behind items already passed (the flip to our last track), they are
+  /// trimmed in the background so a speaker Previous cannot land on one: best
+  /// effort, retried on a later poll, never failing the read.
   @override
   Future<RendererPosition> positionInfo() async {
-    final c = _coord;
-    final at = await _where(c);
+    final v = await _view();
+    final at = v.at;
     if (at.track > 1 &&
         !_headTrimRefused &&
         !_editing &&
+        !_closed &&
         _trim == null &&
         _ours.contains(at.uri)) {
       final trim = _trimHead(
-        c,
+        v.c,
         at.track,
         at.uri,
+        v.gen,
       ).whenComplete(() => _trim = null);
       _trim = trim;
       unawaited(trim);
     }
-    return (position: at.position, duration: at.duration, trackUri: at.uri);
+    return (
+      position: at.position,
+      duration: at.duration,
+      trackUri: _radio[at.uri] ?? at.uri,
+    );
   }
 
-  Future<void> _trimHead(RendererClient c, int track, String uri) async {
+  Future<void> _trimHead(
+    RendererClient c,
+    int track,
+    String uri,
+    int gen,
+  ) async {
     try {
       // A fresh UpdateID (a queue edit after it faults 701), then Track read
       // again: a speaker move since the poll leaves the head alone.
@@ -358,8 +788,11 @@ class SonosRendererClient implements RendererClient {
     } on RendererException {
       return; // a failed read is not a refusal: the next poll tries again
     }
+    // Checked in the same step as the send: nothing goes to a coordinator the
+    // client has left, or after [restore].
+    if (_gen != gen) return;
     try {
-      await _remove(c, 1, track - 1);
+      await _remove(c, gen, 1, track - 1);
       _headTrimFaults = 0;
     } on RendererException catch (e) {
       // Timeouts and io: the next poll tries again.
@@ -372,32 +805,189 @@ class SonosRendererClient implements RendererClient {
     if (++_headTrimFaults >= 2) _headTrimRefused = true;
   }
 
+  /// A STOPPED we did not ask for may be a coordinator that left the group:
+  /// the topology is read once, and the client follows the queue if it moved.
+  /// (Members always report PLAYING, so only the coordinator's STOPPED means
+  /// anything.)
   @override
-  Future<TransportInfo> transportInfo() => _coord.transportInfo();
+  Future<TransportInfo> transportInfo() async {
+    final info = await _on((c) => c.transportInfo(), safe: true);
+    final state = info.currentTransportState;
+    final stopped =
+        state == TransportState.stopped ||
+        state == TransportState.noMediaPresent;
+    if (!stopped) _probes.remove('stopped');
+    if (topology != null &&
+        !_wantStopped &&
+        stopped &&
+        _probeDue('stopped', '') &&
+        await _refresh()) {
+      return await _on((c) => c.transportInfo(), safe: true);
+    }
+    return info;
+  }
 
   /// `currentUri` is the playing item and `nextUri` the item behind it, both
   /// read from the queue: Sonos names the queue itself as its current URI, and
-  /// a readback just after a flip must read as consumed, not refused.
+  /// a readback just after a flip must read as consumed, not refused. A
+  /// station is its relay URL with nothing behind it.
   @override
   Future<RendererMedia> mediaInfo() async {
-    final c = _coord;
-    final at = await _where(c);
-    final next = at.track < 1
+    final v = await _view();
+    final radio = _radio[v.at.uri];
+    if (radio != null) return (currentUri: radio, nextUri: '');
+    final next = v.at.track < 1
         ? const <String>[]
-        : await _queue(c, start: at.track, count: 1);
-    return (currentUri: at.uri, nextUri: next.firstOrNull ?? '');
+        : await _queue(v.c, start: v.at.track, count: 1);
+    return (currentUri: v.at.uri, nextUri: next.firstOrNull ?? '');
   }
 
   @override
-  Future<List<String>> actions() => _coord.actions();
+  Future<List<String>> actions() => _on((c) => c.actions(), safe: true);
 
   @override
-  Future<List<ProtocolInfo>> sinkProtocols() => _coord.sinkProtocols();
+  Future<List<ProtocolInfo>> sinkProtocols() =>
+      _on((c) => c.sinkProtocols(), safe: true);
 
-  // ponytail: S4b makes these the group's volume (GroupRenderingControl).
-  @override
-  Future<double> volume() => _coord.volume();
+  // ---- volume (decision 5) -------------------------------------------------
 
+  /// Throws `notImplemented` for a room with a fixed output (no volume).
+  Future<void> _requireVolume(RendererClient c, String id) async {
+    var fixed = _fixed[id];
+    if (fixed == null) {
+      try {
+        fixed =
+            (await c.rcAction('GetOutputFixed', const {}))['CurrentFixed'] ==
+            '1';
+      } on RendererException catch (e) {
+        if (e.kind != RendererErrorKind.notImplemented) rethrow;
+        fixed = false;
+      }
+      _fixed[id] = fixed;
+    }
+    if (fixed) {
+      throw const RendererException(
+        RendererErrorKind.notImplemented,
+        'GetVolume',
+        message: 'fixed output',
+      );
+    }
+  }
+
+  /// The group's volume as 0..1 (`GetGroupVolume` on the coordinator).
   @override
-  Future<void> setVolume(double fraction) => _coord.setVolume(fraction);
+  Future<double> volume() => _on((c) async {
+    await _requireVolume(c, coordinator);
+    final out = await c.groupRcAction('GetGroupVolume', const {});
+    final raw = int.tryParse(out['CurrentVolume'] ?? '');
+    if (raw == null) {
+      throw const RendererException(
+        RendererErrorKind.io,
+        'GetGroupVolume',
+        message: 'unparsable volume',
+      );
+    }
+    return (raw / 100).clamp(0.0, 1.0);
+  }, safe: true);
+
+  /// Sets the group's volume (0..1): a snapshot first, so the speakers keep
+  /// their proportions, then `SetGroupVolume`. Note for the S5a presenter: a
+  /// fixed-output coordinator blocks group volume ([_requireVolume] on the
+  /// coordinator), and every call here costs a snapshot round trip.
+  @override
+  Future<void> setVolume(double fraction) => _on((c) async {
+    await _requireVolume(c, coordinator);
+    await c.groupRcAction('SnapshotGroupVolume', const {});
+    await c.groupRcAction('SetGroupVolume', {
+      'DesiredVolume': '${(fraction.clamp(0.0, 1.0) * 100).round()}',
+    });
+  });
+
+  /// One room's own volume (0..1): its `RenderingControl`, not the group's.
+  Future<double> roomVolume(String rincon) async {
+    final c = _speaker(_bare(rincon));
+    await _requireVolume(c, _bare(rincon));
+    return await c.volume();
+  }
+
+  Future<void> setRoomVolume(String rincon, double fraction) async {
+    final c = _speaker(_bare(rincon));
+    await _requireVolume(c, _bare(rincon));
+    await c.setVolume(fraction);
+  }
+
+  // ---- speaker state (decision 6) ------------------------------------------
+
+  /// At connect: remembers the group's speakers, then reads the play mode and
+  /// crossfade and sets `NORMAL` / off (repeat or shuffle would break the
+  /// two-slot queue). Best effort: a read that fails is not restored, a set
+  /// that fails is logged. A second call keeps the first snapshot.
+  Future<void> prepare() async {
+    if (topology case final read?) {
+      try {
+        final mine = coordinator;
+        final group = (await read()).groups
+            .where((g) => g.members.any((m) => m.uuid == mine))
+            .firstOrNull;
+        if (group != null) _known.addAll(group.members.map((m) => m.uuid));
+      } on Exception catch (e) {
+        AppLogger.warning('Sonos topology: $e');
+      }
+    }
+    _prepared = true;
+    await _normalise();
+  }
+
+  /// Sets every setting in [_settings] to its target on the coordinator
+  /// (followed: a member's refusal retries on the real one), or on exactly
+  /// [only]. The old value is remembered for the speaker that was written,
+  /// the first time only, and only when it was changed.
+  Future<void> _normalise({String? only}) async {
+    for (final s in _settings) {
+      try {
+        Future<void> swap(RendererClient c) async {
+          final id = only ?? coordinator;
+          final old = (await c.avAction(s.get, const {}))[s.key];
+          if (old == null || old == s.target) return;
+          await c.avAction(s.set, {s.arg: s.target});
+          (_saved[s.set] ??= {}).putIfAbsent(id, () => old);
+        }
+
+        if (only == null) {
+          await _on(swap, safe: true);
+        } else {
+          await swap(_speaker(only));
+        }
+      } on RendererException catch (e) {
+        AppLogger.warning('Sonos ${s.set} (normalise): $e');
+      }
+    }
+  }
+
+  /// On hand-back: nothing is sent by a trim any more, and every speaker gets
+  /// back the play mode and crossfade this client changed on it (best effort,
+  /// 1 s each; a speaker that left to be a member may refuse). The client is
+  /// finished afterwards; the transport is disposed before, so no queue edit
+  /// follows.
+  Future<void> restore() async {
+    _closed = true;
+    _gen++;
+    await _trim;
+    final saved = {
+      for (final e in _saved.entries) e.key: {...e.value},
+    };
+    _saved.clear();
+    for (final s in _settings) {
+      for (final MapEntry(key: id, value: old)
+          in saved[s.set]?.entries ?? const <MapEntry<String, String>>[]) {
+        try {
+          await _speaker(id)
+              .avAction(s.set, {s.arg: old})
+              .timeout(const Duration(seconds: 1));
+        } on Exception catch (e) {
+          AppLogger.warning('Sonos ${s.set} restore: $e');
+        }
+      }
+    }
+  }
 }
