@@ -570,33 +570,42 @@ class _SettingsPaneShellState extends State<SettingsPaneShell> {
     )) {
       return child;
     }
-    final gutter = settingsPaneGutter(
-      desktopShell: desktopShell,
-      windowWidth: window.width,
-    );
-    return SettingsPaneScope(
-      child: Padding(
-        padding: EdgeInsets.symmetric(horizontal: gutter),
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: kSettingsPaneMaxWidth),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                FocusTraversalGroup(
-                  child: const SizedBox(
-                    width: kSettingsIndexWidth,
-                    child: _SettingsIndexPane(),
-                  ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = settingsPaneLayout(
+          body: constraints.maxWidth,
+          desktopShell: desktopShell,
+          windowWidth: window.width,
+        );
+        return SettingsPaneScope(
+          pageColumn: layout.pageColumn,
+          previewColumn: layout.previewColumn,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: layout.gutter),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: kSettingsPaneMaxWidth,
                 ),
-                const SizedBox(width: kSettingsPaneGap),
-                Expanded(child: FocusTraversalGroup(child: child)),
-              ],
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    FocusTraversalGroup(
+                      child: const SizedBox(
+                        width: kSettingsIndexWidth,
+                        child: _SettingsIndexPane(),
+                      ),
+                    ),
+                    const SizedBox(width: kSettingsPaneGap),
+                    Expanded(child: FocusTraversalGroup(child: child)),
+                  ],
+                ),
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

@@ -50,6 +50,7 @@ import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 class DownloadsScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -92,6 +93,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
       appBar: desktopMode
           ? null
           : AppBar(
+              automaticallyImplyLeading: !settingsInPane(context),
               title: Text(l10n.downloadsTitle),
               bottom: TabBar(
                 controller: _tabController,
@@ -116,46 +118,42 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
               onClearSearch: _clearSearch,
             ),
           Expanded(
-            // Same 1040 cap as the settings pages (interface_settings_screen).
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 1040),
-                child: Column(
-                  children: <Widget>[
-                    if (!desktopMode && showSearch)
-                      ListFilterField(
-                        controller: _searchController,
-                        hint: _tabController.index == 0
-                            ? l10n.downloadsQueueSearchHint
-                            : l10n.downloadsSearchHint,
-                        onChanged: (value) => setState(() => _query = value),
-                        onClear: _clearSearch,
-                      ),
-                    ref
-                        .watch(downloadFolderProblemProvider)
-                        .when(
-                          data: (problem) => problem == null
-                              ? const SizedBox.shrink()
-                              : _DownloadFolderHoldBanner(problem: problem),
-                          loading: () => const SizedBox.shrink(),
-                          error: (_, _) => const SizedBox.shrink(),
-                        ),
-                    Expanded(
-                      child: TabBarView(
-                        controller: _tabController,
-                        children: <Widget>[
-                          _QueueTab(query: _query, onClearQuery: _clearSearch),
-                          _DownloadedTab(
-                            query: _query,
-                            onClearQuery: _clearSearch,
-                          ),
-                          const _DownloadSettingsTab(),
-                        ],
-                      ),
+            // The measure of the other settings pages.
+            child: SettingsPageWidth(
+              child: Column(
+                children: <Widget>[
+                  if (!desktopMode && showSearch)
+                    ListFilterField(
+                      controller: _searchController,
+                      hint: _tabController.index == 0
+                          ? l10n.downloadsQueueSearchHint
+                          : l10n.downloadsSearchHint,
+                      onChanged: (value) => setState(() => _query = value),
+                      onClear: _clearSearch,
                     ),
-                  ],
-                ),
+                  ref
+                      .watch(downloadFolderProblemProvider)
+                      .when(
+                        data: (problem) => problem == null
+                            ? const SizedBox.shrink()
+                            : _DownloadFolderHoldBanner(problem: problem),
+                        loading: () => const SizedBox.shrink(),
+                        error: (_, _) => const SizedBox.shrink(),
+                      ),
+                  Expanded(
+                    child: TabBarView(
+                      controller: _tabController,
+                      children: <Widget>[
+                        _QueueTab(query: _query, onClearQuery: _clearSearch),
+                        _DownloadedTab(
+                          query: _query,
+                          onClearQuery: _clearSearch,
+                        ),
+                        const _DownloadSettingsTab(),
+                      ],
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -200,14 +198,16 @@ class _DownloadsDesktopCommandStrip extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(24, 14, 24, 12),
         child: Row(
           children: <Widget>[
-            IconButton(
-              key: const ValueKey<String>('desktopDownloadsBackButton'),
-              icon: const Icon(Icons.arrow_back),
-              tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: () =>
-                  NavService.back(context, fallback: AppRoutes.settings),
-            ),
-            const SizedBox(width: 4),
+            if (!settingsInPane(context)) ...<Widget>[
+              IconButton(
+                key: const ValueKey<String>('desktopDownloadsBackButton'),
+                icon: const Icon(Icons.arrow_back),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                onPressed: () =>
+                    NavService.back(context, fallback: AppRoutes.settings),
+              ),
+              const SizedBox(width: 4),
+            ],
             Text(
               l10n.downloadsTitle,
               style: Theme.of(context).textTheme.titleLarge

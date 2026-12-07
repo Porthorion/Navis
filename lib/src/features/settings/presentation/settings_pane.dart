@@ -18,6 +18,26 @@ const double kSettingsPaneGap = 32;
 /// Widest the index and page together grow; the rest is margin.
 const double kSettingsPaneMaxWidth = 1440;
 
+/// Below this body width (the window minus the navigation) a page's section
+/// preview is a band above the options; from it, a column beside them.
+const double kSettingsPreviewBandBelow = 1000;
+
+/// Narrowest and widest the preview column gets; options keep at least
+/// [kSettingsOptionsMin] beside it.
+const double kSettingsPreviewColumnMin = 240;
+const double kSettingsPreviewColumnMax = 360;
+const double kSettingsOptionsMin = 480;
+
+/// Height of the preview column's frame (its natural height; it is pinned
+/// because it sits beside the scrolling options).
+const double kSettingsPreviewColumnHeight = 260;
+
+/// Width of a single-column page in the pane, left-aligned in its column.
+const double kSettingsPageMeasure = 720;
+
+/// Width cap of a page outside the pane (a pushed page on a narrow window).
+const double kSettingsPageMaxWidth = 1040;
+
 /// Whether Settings shows an index beside the page. Narrower windows push full
 /// screen pages, as on a phone.
 bool settingsTwoPane({
@@ -35,6 +55,32 @@ double settingsPaneGutter({
   required bool desktopShell,
   required double windowWidth,
 }) => desktopShell && windowWidth >= 1200 ? 48 : 32;
+
+/// The pane's geometry for a branch body [body] wide: the gutter, the page
+/// column beside the index, and the preview column's width (null: the preview
+/// is a band, see [kSettingsPreviewBandBelow]).
+({double gutter, double pageColumn, double? previewColumn}) settingsPaneLayout({
+  required double body,
+  required bool desktopShell,
+  required double windowWidth,
+}) {
+  final gutter = settingsPaneGutter(
+    desktopShell: desktopShell,
+    windowWidth: windowWidth,
+  );
+  final group = (body - 2 * gutter).clamp(0.0, kSettingsPaneMaxWidth);
+  final pageColumn = group - kSettingsIndexWidth - kSettingsPaneGap;
+  return (
+    gutter: gutter,
+    pageColumn: pageColumn,
+    previewColumn: body < kSettingsPreviewBandBelow
+        ? null
+        : (pageColumn - kSettingsPaneGap - kSettingsOptionsMin).clamp(
+            kSettingsPreviewColumnMin,
+            kSettingsPreviewColumnMax,
+          ),
+  );
+}
 
 /// The index row that [location] belongs to: the Settings page whose location
 /// it is or lies under, Shortcuts under Desktop, and Playback for the root and
@@ -56,13 +102,63 @@ SettingsPage? settingsPageAt(Uri location) {
 }
 
 /// Marks the subtree of the page column in two-pane Settings: pages and the
-/// Settings root read it to know the index is beside them.
+/// Settings root read it to know the index is beside them. [previewColumn] is
+/// the width of the section preview's column, or null for the band.
 class SettingsPaneScope extends InheritedWidget {
-  const new({required super.child, super.key});
+  const new({
+    required this.pageColumn,
+    required this.previewColumn,
+    required super.child,
+    super.key,
+  });
+
+  /// The width of the page column beside the index.
+  final double pageColumn;
+
+  final double? previewColumn;
 
   static SettingsPaneScope? maybeOf(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<SettingsPaneScope>();
 
   @override
-  bool updateShouldNotify(SettingsPaneScope oldWidget) => false;
+  bool updateShouldNotify(SettingsPaneScope oldWidget) =>
+      pageColumn != oldWidget.pageColumn ||
+      previewColumn != oldWidget.previewColumn;
+}
+
+/// Whether [context] is a page beside the index. The index is the way back
+/// there, so first-level pages leave out their back arrow.
+bool settingsInPane(BuildContext context) =>
+    SettingsPaneScope.maybeOf(context) != null;
+
+/// The measure of a Settings page: [kSettingsPageMeasure] left-aligned in the
+/// pane (the whole page column when [fill], for a page with a preview
+/// column), a centred [kSettingsPageMaxWidth] outside it.
+class SettingsPageWidth extends StatelessWidget {
+  const new({required this.child, this.fill = false, super.key});
+
+  final Widget child;
+  final bool fill;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!settingsInPane(context)) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: kSettingsPageMaxWidth),
+          child: child,
+        ),
+      );
+    }
+    return fill
+        ? child
+        : Align(
+            alignment: AlignmentDirectional.topStart,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: kSettingsPageMeasure),
+              child: child,
+            ),
+          );
+  }
 }

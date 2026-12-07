@@ -29,6 +29,7 @@ import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
@@ -9015,6 +9016,151 @@ void main() {
       expectRevealedInPane(tester, SettingsSearchItem.lyrics);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+    });
+
+    // The shell has its own Back button; only the pane's pages count.
+    final backArrow = find.descendant(
+      of: find.byType(SettingsPaneScope),
+      matching: find.byTooltip('Back'),
+    );
+
+    testWidgets('first-level pages leave out the back arrow in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(tester, const Size(1280, 800));
+      for (final title in <String>[
+        en.settingsSyncTitle,
+        en.settingsServerTitle,
+        en.settingsPlaybackTitle,
+        en.aboutTitle,
+        en.settingsInterfaceTitle,
+        en.settingsAppearanceTitle,
+      ]) {
+        await tapRow(tester, title);
+        expect(backArrow, findsNothing, reason: title);
+      }
+      // A second-level page keeps its arrow.
+      await tester.tap(find.text(en.appearanceShapeTitle));
+      await tester.pumpAndSettle();
+      expect(backArrow, findsOneWidget);
+    });
+
+    testWidgets('the Equalizer keeps its back arrow in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        extra: <Override>[
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+        ],
+        location: SettingsPage.equalizer.location,
+      );
+      expect(find.byType(EqualizerScreen), findsOneWidget);
+      expect(backArrow, findsOneWidget);
+    });
+
+    for (final (size, panel) in const <(Size, bool)>[
+      (Size(1280, 800), false),
+      (Size(1920, 1080), true),
+    ]) {
+      // 1280 leaves a 632 page column, under the 1200 a window needs.
+      testWidgets(
+        'the Equalizer sizes its presets panel by the pane at $size',
+        (tester) async {
+          await pumpSettings(
+            tester,
+            size,
+            extra: <Override>[
+              eqCapabilitiesProvider.overrideWithValue(
+                EqCapabilities.available,
+              ),
+              equalizerProvider.overrideWith(FakeEqController.new),
+            ],
+            location: SettingsPage.equalizer.location,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(EqualizerScreen),
+              matching: find.byIcon(Icons.library_music_outlined),
+            ),
+            panel ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
+
+    testWidgets('a single-column page is 720 wide, left-aligned in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1920, 1080),
+        location: SettingsPage.sync.location,
+      );
+      final list = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(SyncSettingsScreen),
+              matching: find.byType(ListView),
+            )
+            .first,
+      );
+      expect(list.width, kSettingsPageMeasure);
+      expect(
+        list.left,
+        fieldRect(tester).right + kSettingsPaneGap,
+        reason: 'starts at the page column edge',
+      );
+    });
+
+    group('Appearance > Shape preview', () {
+      Finder column() => find.byWidgetPredicate(
+        (w) =>
+            w is SizedBox &&
+            w.height == kSettingsPreviewColumnHeight &&
+            w.width != null,
+      );
+
+      testWidgets('is a 360 column beside the options at 1920', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: AppearancePage.shape.location,
+        );
+        expect(find.byType(SliverPersistentHeader), findsNothing);
+        final frame = tester.getRect(column());
+        final scroll = tester.getRect(find.byType(SectionPreviewScrollView));
+        expect(frame.width, kSettingsPreviewColumnMax);
+        expect(frame.top, scroll.top, reason: 'top of the first option row');
+        expect(frame.right, scroll.right, reason: 'page column edge');
+        final options = tester.getRect(find.byType(CustomScrollView));
+        expect(options.right, lessThanOrEqualTo(frame.left));
+        expect(options.width, 736);
+      });
+
+      testWidgets('is a 240 column at 1280', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: AppearancePage.shape.location,
+        );
+        expect(tester.getRect(column()).width, kSettingsPreviewColumnMin);
+        expect(find.byType(SliverPersistentHeader), findsNothing);
+      });
+
+      testWidgets('is the pinned band above the options at 960', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(960, 720),
+          location: AppearancePage.shape.location,
+        );
+        expect(column(), findsNothing);
+        expect(find.byType(SliverPersistentHeader), findsOneWidget);
+      });
     });
 
     testWidgets('a menu open on the page closes when the index changes it', (

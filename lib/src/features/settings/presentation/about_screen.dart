@@ -37,6 +37,7 @@ import 'package:navis/src/utils/format_utils.dart';
 
 import 'package:navis/src/utils/external_url.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 /// Displays app version, open-source licenses, and repository links.
 class AboutScreen extends ConsumerStatefulWidget {
@@ -76,8 +77,8 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !desktopMode,
-        leading: desktopMode
+        automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
+        leading: desktopMode && !settingsInPane(context)
             ? IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back),

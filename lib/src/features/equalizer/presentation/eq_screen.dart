@@ -27,6 +27,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_import_dialogs.dart
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 export 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart'
     show eqModeLabel;
@@ -286,15 +287,24 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   bool _wide(double width) =>
       width >= 760 && MediaQuery.textScalerOf(context).scale(1) <= 1.4;
 
+  /// The width this page has: the window, or its column beside the Settings
+  /// index.
+  double _pageWidth() =>
+      SettingsPaneScope.maybeOf(context)?.pageColumn ??
+      MediaQuery.sizeOf(context).width;
+
+  /// Whether the presets panel fits beside the chart. A window needs 1200; in
+  /// the pane the page column was already measured by [_wide].
+  bool _libraryRoom() =>
+      resolveAdaptiveContextFor(context).desktopWide &&
+      (settingsInPane(context) || MediaQuery.sizeOf(context).width >= 1200);
+
   @override
   Widget build(BuildContext context) {
     final adaptive = resolveAdaptiveContextFor(context);
     final capabilities = ref.watch(eqCapabilitiesProvider);
     final async = capabilities.supported ? ref.watch(equalizerProvider) : null;
-    final libraryPanel =
-        _wide(MediaQuery.sizeOf(context).width) &&
-        adaptive.desktopWide &&
-        MediaQuery.sizeOf(context).width >= 1200;
+    final libraryPanel = _wide(_pageWidth()) && _libraryRoom();
     return PopScope(
       canPop: _parameter == null,
       onPopInvokedWithResult: (didPop, _) {
@@ -922,10 +932,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
   }
 
   Future<void> _presets() async {
-    final adaptive = resolveAdaptiveContextFor(context);
-    if (adaptive.desktopWide &&
-        MediaQuery.sizeOf(context).width >= 1200 &&
-        MediaQuery.textScalerOf(context).scale(1) <= 1.4) {
+    if (_libraryRoom() && MediaQuery.textScalerOf(context).scale(1) <= 1.4) {
       setState(() => _libraryVisible = !_libraryVisible);
       return;
     }

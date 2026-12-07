@@ -27,6 +27,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/external_url.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 /// Settings › Integrations: which online services Navis may contact besides
 /// the user's server, per service and per feature.
@@ -106,8 +107,8 @@ class _IntegrationsSettingsScreenState
 
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !desktopMode,
-        leading: desktopMode
+        automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
+        leading: desktopMode && !settingsInPane(context)
             ? IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back),
@@ -140,49 +141,44 @@ class _IntegrationsSettingsScreenState
 
     return SettingsFocusScope(
       focus: widget.focus,
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1040),
-          child: ListView(
-            scrollCacheExtent: widget.focus != null
-                ? const ScrollCacheExtent.pixels(20000)
-                : null,
+      child: SettingsPageWidth(
+        child: ListView(
+          scrollCacheExtent: widget.focus != null
+              ? const ScrollCacheExtent.pixels(20000)
+              : null,
 
-            padding: EdgeInsets.fromLTRB(
-              horizontal,
-              NavisSpace.xs,
-              horizontal,
-              NavisSpace.xxl,
-            ),
-            children: <Widget>[
-              SettingsSearchTarget(
-                item: SettingsSearchItem.onlineServices,
-                child: NavisSwitchListTile(
-                  key: const ValueKey<String>('integrations-master'),
-                  contentPadding: EdgeInsets.zero,
-                  value: settings.externalIntegrationsEnabled,
-                  onChanged: (value) => _write(
-                    (repository) => repository.setExternalIntegrationsEnabled(
-                      enabled: value,
-                    ),
-                  ),
-                  title: Text(l10n.integrationsMasterTitle),
-                  subtitle: Text(l10n.integrationsMasterSubtitle),
-                ),
-              ),
-              const Divider(height: NavisSpace.lg),
-              _buildMixMode(context, policy),
-              for (final group in _groups)
-                ..._buildGroup(
-                  context,
-                  settings,
-                  policy,
-                  group,
-                  updatesAvailable: updatesAvailable,
-                ),
-            ],
+          padding: EdgeInsets.fromLTRB(
+            horizontal,
+            NavisSpace.xs,
+            horizontal,
+            NavisSpace.xxl,
           ),
+          children: <Widget>[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.onlineServices,
+              child: NavisSwitchListTile(
+                key: const ValueKey<String>('integrations-master'),
+                contentPadding: EdgeInsets.zero,
+                value: settings.externalIntegrationsEnabled,
+                onChanged: (value) => _write(
+                  (repository) =>
+                      repository.setExternalIntegrationsEnabled(enabled: value),
+                ),
+                title: Text(l10n.integrationsMasterTitle),
+                subtitle: Text(l10n.integrationsMasterSubtitle),
+              ),
+            ),
+            const Divider(height: NavisSpace.lg),
+            _buildMixMode(context, policy),
+            for (final group in _groups)
+              ..._buildGroup(
+                context,
+                settings,
+                policy,
+                group,
+                updatesAvailable: updatesAvailable,
+              ),
+          ],
         ),
       ),
     );

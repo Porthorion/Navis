@@ -81,4 +81,56 @@ void main() {
       expect(at(SettingsPage.downloads.location), SettingsPage.downloads);
     });
   });
+
+  group('settingsPaneLayout', () {
+    ({double gutter, double pageColumn, double? previewColumn}) layout(
+      double body, {
+      bool desktop = true,
+      double? window,
+    }) => settingsPaneLayout(
+      body: body,
+      desktopShell: desktop,
+      windowWidth: window ?? body + 240,
+    );
+
+    test('1920 desktop: 360 preview beside 736 of options', () {
+      final l = layout(1699, window: 1920);
+      expect((l.gutter, l.pageColumn, l.previewColumn), (48, 1128, 360));
+      expect(
+        l.pageColumn - kSettingsPaneGap - l.previewColumn!,
+        736,
+        reason: 'options column',
+      );
+    });
+
+    test('1280 desktop: 240 preview beside 360 of options', () {
+      final l = layout(1040, window: 1280);
+      expect((l.gutter, l.pageColumn, l.previewColumn), (48, 632, 240));
+      expect(l.pageColumn - kSettingsPaneGap - l.previewColumn!, 360);
+    });
+
+    test('touch landscape keeps the 32 gutter', () {
+      final l = layout(1100, desktop: false, window: 1194);
+      expect((l.gutter, l.pageColumn, l.previewColumn), (32, 724, 240));
+    });
+
+    test('the band replaces the column below 1000 of body', () {
+      expect(layout(999).previewColumn, isNull);
+      expect(layout(1000).previewColumn, isNotNull);
+      final d960 = layout(888, window: 960);
+      expect(
+        (d960.gutter, d960.pageColumn, d960.previewColumn),
+        (32, 512, null),
+      );
+    });
+
+    test('the page column stops growing at the group max width', () {
+      final wide = layout(3000, window: 3240);
+      expect(
+        wide.pageColumn,
+        kSettingsPaneMaxWidth - kSettingsIndexWidth - kSettingsPaneGap,
+      );
+      expect(wide.previewColumn, kSettingsPreviewColumnMax);
+    });
+  });
 }
