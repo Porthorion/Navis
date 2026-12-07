@@ -15,6 +15,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:navis/src/routing/navigation_history_provider.dart';
 
 /// Tracks the last back-press timestamp for double-back-to-exit.
@@ -255,6 +256,30 @@ abstract final class NavService {
       return;
     }
     _drillIn(context, ref, page.location);
+  }
+
+  /// Show a Settings page in the right pane of two-pane Settings.
+  ///
+  /// The page replaces the one that is open (`go`, so the stack is always the
+  /// root and the page and one Back returns to the root), unlike
+  /// [openSettingsPage], which pushes. Leaving the Equalizer persists its
+  /// edits first, because its own back button is skipped.
+  static Future<void> showSettingsPage(
+    BuildContext context,
+    WidgetRef ref,
+    SettingsPage page,
+  ) async {
+    clearExitPrompt();
+    final router = GoRouter.of(context);
+    final leavingEqualizer =
+        topLocationOf(router.routerDelegate.currentConfiguration).path ==
+        AppRoutes.equalizer;
+    if (leavingEqualizer) {
+      await ref.read(equalizerProvider.notifier).flushEdits();
+      if (!context.mounted) return;
+    }
+    _prepareForNavigation(context, ref);
+    _navigateVisibly(context, ref, (router) => router.go(page.location));
   }
 
   /// Open one Appearance page (Colors, Layout or Shape) from its root.

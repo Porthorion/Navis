@@ -52,7 +52,7 @@ class NavHistoryEntry {
   final List<String> pageKeys;
 
   /// The visible location, including pushed pages and query parameters.
-  Uri get uri => _topUri(snapshot);
+  Uri get uri => topLocationOf(snapshot);
 
   /// Whether [other] shows the same pages at the same location.
   bool sameLocation(NavHistoryEntry other) =>
@@ -90,17 +90,19 @@ class NavHistoryEntry {
       }
     }
   }
+}
 
-  static Uri _topUri(RouteMatchList configuration) {
-    var top = configuration.matches.lastOrNull;
-    while (top is ShellRouteMatch) {
-      top = top.matches.lastOrNull;
-    }
-    if (top is ImperativeRouteMatch) {
-      return top.matches.uri;
-    }
-    return configuration.uri;
+/// The visible location of [configuration]: the top page, including a pushed
+/// one and its query parameters.
+Uri topLocationOf(RouteMatchList configuration) {
+  var top = configuration.matches.lastOrNull;
+  while (top is ShellRouteMatch) {
+    top = top.matches.lastOrNull;
   }
+  if (top is ImperativeRouteMatch) {
+    return top.matches.uri;
+  }
+  return configuration.uri;
 }
 
 /// Returns [configuration] with every already-completed pushed page given a
