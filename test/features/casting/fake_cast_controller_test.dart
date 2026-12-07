@@ -289,4 +289,130 @@ void main() {
       expect(seen, [0, 1]);
     });
   });
+
+  group('Sonos', () {
+    setUp(() => fake.addSonosFixtures());
+
+    test('connecting to a grouped room casts to the whole group', () async {
+      await fake.connect(FakeCastController.sonosKitchen);
+      final s = fake.session;
+      expect(s.status, CastStatus.casting);
+      expect(s.capabilities.groups, isTrue);
+      expect(s.capabilities.memberVolume, isTrue);
+      expect(s.members.map((m) => m.deviceId), [
+        FakeCastController.sonosLiving,
+        FakeCastController.sonosKitchen,
+      ]);
+    });
+
+    test('joinGroup and leaveGroup update group and session.members', () async {
+      await fake.connect(FakeCastController.sonosLiving);
+      await fake.joinGroup(FakeCastController.sonosBedroom);
+      CastDevice room(String id) =>
+          fake.discovery.devices.firstWhere((d) => d.id == id);
+      expect(
+        room(FakeCastController.sonosBedroom).group!.memberIds,
+        hasLength(3),
+      );
+      expect(
+        room(FakeCastController.sonosBedroom).group!.coordinatorId,
+        FakeCastController.sonosLiving,
+      );
+      expect(fake.session.members, hasLength(3));
+
+      await fake.leaveGroup(FakeCastController.sonosKitchen);
+      expect(room(FakeCastController.sonosKitchen).group!.memberIds, [
+        FakeCastController.sonosKitchen,
+      ]);
+      expect(room(FakeCastController.sonosLiving).group!.memberIds, [
+        FakeCastController.sonosLiving,
+        FakeCastController.sonosBedroom,
+      ]);
+      expect(fake.session.members.map((m) => m.deviceId), [
+        FakeCastController.sonosLiving,
+        FakeCastController.sonosBedroom,
+      ]);
+    });
+
+    test(
+      'the coordinator leaving hands the group to a remaining room',
+      () async {
+        await fake.connect(FakeCastController.sonosKitchen);
+        await fake.leaveGroup(FakeCastController.sonosLiving);
+        final kitchen = fake.discovery.devices.firstWhere(
+          (d) => d.id == FakeCastController.sonosKitchen,
+        );
+        expect(kitchen.group!.coordinatorId, FakeCastController.sonosKitchen);
+        expect(
+          fake.session.members.single.deviceId,
+          FakeCastController.sonosKitchen,
+        );
+      },
+    );
+
+    test('member volume clamps to 0..1 and skips fixed-volume rooms', () async {
+      fake.fixedVolumeRooms.add(FakeCastController.sonosKitchen);
+      await fake.connect(FakeCastController.sonosLiving);
+      double vol(String id) =>
+          fake.session.members.firstWhere((m) => m.deviceId == id).volume;
+      await fake.setMemberVolume(FakeCastController.sonosLiving, 1.7);
+      expect(vol(FakeCastController.sonosLiving), 1.0);
+      await fake.setMemberVolume(FakeCastController.sonosLiving, -3);
+      expect(vol(FakeCastController.sonosLiving), 0.0);
+      final before = vol(FakeCastController.sonosKitchen);
+      await fake.setMemberVolume(FakeCastController.sonosKitchen, 0.9);
+      expect(vol(FakeCastController.sonosKitchen), before);
+      expect(
+        fake.session.members
+            .firstWhere((m) => m.deviceId == FakeCastController.sonosKitchen)
+            .fixedVolume,
+        isTrue,
+      );
+    });
+
+    test(
+      'a UPnP-disabled room refuses connect with SonosUpnpDisabled',
+      () async {
+        final notices = <CastNotice>[];
+        final sub = fake.notices.listen(notices.add);
+        await fake.connect(FakeCastController.sonosOffice);
+        await sub.cancel();
+        expect(fake.session.status, CastStatus.idle);
+        expect(notices.single, isA<SonosUpnpDisabled>());
+        expect(
+          fake.discovery.devices
+              .firstWhere((d) => d.id == FakeCastController.sonosOffice)
+              .issue,
+          CastDeviceIssue.upnpDisabled,
+        );
+      },
+    );
+
+    test(
+      'token direct mode is refused on Sonos and falls back to proxy',
+      () async {
+        fake.connectStreamMode = CastStreamMode.directToken;
+        final notices = <CastNotice>[];
+        final sub = fake.notices.listen(notices.add);
+        await fake.connect(FakeCastController.sonosLiving);
+        await sub.cancel();
+        expect(fake.session.streamMode, CastStreamMode.proxy);
+        expect(notices.single, isA<SonosDirectTokenRefused>());
+      },
+    );
+
+    test('manual add can report upnpDisabled', () async {
+      fake.manualResult = ManualDeviceResult.upnpDisabled;
+      expect(
+        await fake.addManualDevice('10.0.0.9'),
+        ManualDeviceResult.upnpDisabled,
+      );
+    });
+
+    test('non-group receivers keep the group capabilities off', () {
+      expect(const CastCapabilities.local().groups, isFalse);
+      expect(const CastCapabilities.none().memberVolume, isFalse);
+      expect(const CastSessionState.idle().members, isEmpty);
+    });
+  });
 }

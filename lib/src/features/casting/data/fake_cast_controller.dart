@@ -43,6 +43,25 @@ class FakeCastController
   ManualDeviceResult manualResult = ManualDeviceResult.ok;
   bool disposed = false;
 
+  // Sonos scripting.
+  static const sonosLiving = 'uuid:RINCON_LIVING01400';
+  static const sonosKitchen = 'uuid:RINCON_KITCHEN01400';
+  static const sonosBedroom = 'uuid:RINCON_BEDROOM01400';
+  static const sonosOffice = 'uuid:RINCON_OFFICE01400';
+
+  /// Capabilities a Sonos [connect] reports.
+  CastCapabilities sonosCapabilities = const CastCapabilities(
+    seek: true,
+    gapless: true,
+    volume: true,
+    groups: true,
+    memberVolume: true,
+  );
+
+  /// Rooms whose [CastGroupMember.fixedVolume] is true.
+  final fixedVolumeRooms = <String>{};
+  final _memberVolumes = <String, double>{};
+
   @override
   CastSessionState get session => _session;
   @override
@@ -63,6 +82,52 @@ class FakeCastController
   void removeDevice(String id) => _setDiscovery(
     devices: _discovery.devices.where((d) => d.id != id).toList(),
   );
+
+  /// A Sonos household: Living Room + Kitchen grouped (Living coordinates),
+  /// Bedroom alone, Office with UPnP switched off.
+  void addSonosFixtures() {
+    CastDevice room(
+      String id,
+      String name, {
+      String? groupId,
+      List<String>? members,
+      String? coordinator,
+      CastDeviceIssue? issue,
+    }) => CastDevice(
+      id: id,
+      name: name,
+      kind: CastDeviceKind.sonos,
+      lastSeen: DateTime(2026),
+      issue: issue,
+      group: issue != null
+          ? null
+          : CastGroupInfo(
+              id: groupId ?? id,
+              coordinatorId: coordinator ?? id,
+              memberIds: members ?? [id],
+            ),
+    );
+    const pair = [sonosLiving, sonosKitchen];
+    final rooms = [
+      room(
+        sonosLiving,
+        'Living Room',
+        groupId: 'RINCON_LIVING01400:1',
+        members: pair,
+        coordinator: sonosLiving,
+      ),
+      room(
+        sonosKitchen,
+        'Kitchen',
+        groupId: 'RINCON_LIVING01400:1',
+        members: pair,
+        coordinator: sonosLiving,
+      ),
+      room(sonosBedroom, 'Bedroom'),
+      room(sonosOffice, 'Office', issue: CastDeviceIssue.upnpDisabled),
+    ];
+    rooms.forEach(addDevice);
+  }
 
   void setBlock(CastDiscoveryBlock block) => _setDiscovery(block: block);
 
@@ -99,6 +164,7 @@ class FakeCastController
     CastCapabilities? capabilities,
     double? volume,
     CastStreamMode? streamMode,
+    List<CastGroupMember>? members,
   }) => CastSessionState(
     status: status ?? _session.status,
     device: clearDevice ? null : device ?? _session.device,
@@ -107,7 +173,91 @@ class FakeCastController
     volumeStep: _session.volumeStep,
     streamMode: clearDevice ? null : streamMode ?? _session.streamMode,
     queueOnReceiver: _session.queueOnReceiver,
+    members: members ?? _session.members,
   );
+
+  CastDevice? _room(String id) =>
+      _discovery.devices.where((d) => d.id == id).firstOrNull;
+
+  /// The session's members and device record, rebuilt from the session
+  /// device's current group.
+  void _syncSessionGroup() {
+    final device = _session.device;
+    if (device == null || !_session.capabilities.groups) return;
+    final current = _room(device.id) ?? device;
+    _setSession(
+      _with(
+        device: current,
+        members: [
+          for (final id in current.group?.memberIds ?? [current.id])
+            if (_room(id) case final m?)
+              CastGroupMember(
+                deviceId: id,
+                name: m.name,
+                volume: _memberVolumes[id] ?? 0.5,
+                fixedVolume: fixedVolumeRooms.contains(id),
+              ),
+        ],
+      ),
+    );
+  }
+
+  /// Moves [id] into the group [groupId] (null: its own group), reassigning
+  /// the coordinator of the group it leaves.
+  void _regroup(String id, String? groupId) {
+    final moving = _room(id);
+    final from = moving?.group;
+    if (moving == null || from == null) return;
+    final target = groupId == null
+        ? null
+        : _discovery.devices
+              .map((d) => d.group)
+              .firstWhere((g) => g?.id == groupId);
+    final updates = <String, CastGroupInfo>{};
+    final left = [
+      for (final m in from.memberIds)
+        if (m != id) m,
+    ];
+    for (final m in left) {
+      updates[m] = CastGroupInfo(
+        id: from.id,
+        coordinatorId: from.coordinatorId == id
+            ? left.first
+            : from.coordinatorId,
+        memberIds: left,
+      );
+    }
+    updates[id] = target == null
+        ? CastGroupInfo(id: id, coordinatorId: id, memberIds: [id])
+        : CastGroupInfo(
+            id: target.id,
+            coordinatorId: target.coordinatorId,
+            memberIds: [...target.memberIds, id],
+          );
+    if (target != null) {
+      for (final m in target.memberIds) {
+        updates[m] = updates[id]!;
+      }
+    }
+    _setDiscovery(
+      devices: [
+        for (final d in _discovery.devices)
+          if (updates[d.id] case final g?)
+            CastDevice(
+              id: d.id,
+              name: d.name,
+              kind: d.kind,
+              manual: d.manual,
+              lastSeen: d.lastSeen,
+              group: g,
+              issue: d.issue,
+            )
+          else
+            d,
+      ],
+    );
+    _syncSessionGroup();
+  }
 
   @override
   Future<void> startDiscovery() async => _setDiscovery(scanning: true);
@@ -150,16 +300,32 @@ class FakeCastController
         _session.device?.id != deviceId) {
       return;
     }
+    if (device.issue == CastDeviceIssue.upnpDisabled) {
+      _setSession(_with(status: CastStatus.handingBack));
+      _setSession(const CastSessionState.idle());
+      emitNotice(SonosUpnpDisabled(device.name));
+      return;
+    }
     if (failConnect) {
       _setSession(_with(status: CastStatus.handingBack));
       _setSession(const CastSessionState.idle());
       emitNotice(HandedBackAfterFailure(device.name));
       return;
     }
+    final sonos = device.kind == CastDeviceKind.sonos;
+    if (sonos && connectStreamMode == CastStreamMode.directToken) {
+      _setSession(_with(streamMode: CastStreamMode.proxy));
+      emitNotice(SonosDirectTokenRefused(device.name));
+    }
     _setSession(
-      _with(status: CastStatus.casting, capabilities: connectCapabilities),
+      _with(
+        status: CastStatus.casting,
+        capabilities: sonos ? sonosCapabilities : connectCapabilities,
+      ),
     );
-    if (connectStreamMode == CastStreamMode.directToken &&
+    _syncSessionGroup();
+    if (!sonos &&
+        connectStreamMode == CastStreamMode.directToken &&
         !_directTokenNoticeShown) {
       _directTokenNoticeShown = true;
       emitNotice(const FirstDirectTokenCast());
@@ -181,6 +347,30 @@ class FakeCastController
   @override
   Future<void> stepVolume(int direction) =>
       setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
+
+  @override
+  Future<void> joinGroup(String deviceId) async {
+    final group = _session.device == null
+        ? null
+        : _room(_session.device!.id)?.group;
+    if (group == null || !_session.capabilities.groups) return;
+    if (group.memberIds.contains(deviceId)) return;
+    _regroup(deviceId, group.id);
+  }
+
+  @override
+  Future<void> leaveGroup(String deviceId) async {
+    if (_room(deviceId)?.group?.memberIds.length case final n? when n > 1) {
+      _regroup(deviceId, null);
+    }
+  }
+
+  @override
+  Future<void> setMemberVolume(String deviceId, double volume) async {
+    if (fixedVolumeRooms.contains(deviceId)) return;
+    _memberVolumes[deviceId] = volume.clamp(0.0, 1.0);
+    _syncSessionGroup();
+  }
 
   @override
   Future<CastDeviceSettings> read(String deviceId) async {

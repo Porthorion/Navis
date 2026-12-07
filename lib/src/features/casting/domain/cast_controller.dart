@@ -19,6 +19,16 @@ abstract interface class CastController {
 
   /// [direction] is +1 or -1; moves by [CastSessionState.volumeStep].
   Future<void> stepVolume(int direction);
+
+  /// Sonos: adds the room [deviceId] to the casting group. No-op elsewhere
+  /// ([CastCapabilities.groups] false).
+  Future<void> joinGroup(String deviceId);
+
+  /// Sonos: takes the room [deviceId] out of its group.
+  Future<void> leaveGroup(String deviceId);
+
+  /// Sonos: sets one room's volume, 0..1 (clamped).
+  Future<void> setMemberVolume(String deviceId, double volume);
   void dispose();
 }
 

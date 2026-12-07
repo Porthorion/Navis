@@ -1,6 +1,38 @@
-import 'package:flutter/foundation.dart' show immutable;
+import 'package:flutter/foundation.dart' show immutable, listEquals;
 
-enum CastDeviceKind { upnp, cast }
+enum CastDeviceKind { upnp, cast, sonos }
+
+/// Sonos household grouping seen from one room. A standalone room is a group
+/// of one; [coordinatorId] changes on handover with no user action.
+@immutable
+class CastGroupInfo {
+  const new({
+    required this.id,
+    required this.coordinatorId,
+    required this.memberIds,
+  });
+
+  final String id;
+  final String coordinatorId;
+  final List<String> memberIds;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CastGroupInfo &&
+      other.id == id &&
+      other.coordinatorId == coordinatorId &&
+      listEquals(other.memberIds, memberIds);
+
+  @override
+  int get hashCode => Object.hash(id, coordinatorId, Object.hashAll(memberIds));
+}
+
+/// Why a discovered receiver cannot be cast to until the user acts.
+enum CastDeviceIssue {
+  /// Sonos answered the description fetch with 403: UPnP is switched off in
+  /// the Sonos app (Privacy).
+  upnpDisabled,
+}
 
 /// A receiver. [id] is the UPnP UDN or Cast device id, stable across sessions.
 @immutable
@@ -11,6 +43,8 @@ class CastDevice {
     required this.kind,
     required this.lastSeen,
     this.manual = false,
+    this.group,
+    this.issue,
   });
 
   final String id;
@@ -21,9 +55,15 @@ class CastDevice {
   final bool manual;
   final DateTime lastSeen;
 
+  /// Sonos only: the room's group.
+  final CastGroupInfo? group;
+  final CastDeviceIssue? issue;
+
   @override
   bool operator ==(Object other) =>
       other is CastDevice &&
+      other.group == group &&
+      other.issue == issue &&
       other.id == id &&
       other.name == name &&
       other.kind == kind &&
@@ -31,7 +71,8 @@ class CastDevice {
       other.lastSeen == lastSeen;
 
   @override
-  int get hashCode => Object.hash(id, name, kind, manual, lastSeen);
+  int get hashCode =>
+      Object.hash(id, name, kind, manual, lastSeen, group, issue);
 }
 
 enum CastStatus { idle, connecting, casting, reconnecting, handingBack }
@@ -46,6 +87,8 @@ class CastCapabilities {
     this.replayGain = false,
     this.eq = false,
     this.speed = false,
+    this.groups = false,
+    this.memberVolume = false,
   });
 
   /// Local playback supports everything.
@@ -56,7 +99,9 @@ class CastCapabilities {
       crossfade = true,
       replayGain = true,
       eq = true,
-      speed = true;
+      speed = true,
+      groups = false,
+      memberVolume = false;
 
   const new none()
     : seek = false,
@@ -65,7 +110,9 @@ class CastCapabilities {
       crossfade = false,
       replayGain = false,
       eq = false,
-      speed = false;
+      speed = false,
+      groups = false,
+      memberVolume = false;
 
   final bool seek;
   final bool gapless;
@@ -74,6 +121,44 @@ class CastCapabilities {
   final bool replayGain;
   final bool eq;
   final bool speed;
+
+  /// The receiver is a group of rooms: [CastSessionState.volume] is the group
+  /// volume and rooms can join and leave.
+  final bool groups;
+
+  /// Each group member has its own volume ([CastSessionState.members]).
+  final bool memberVolume;
+}
+
+/// One room of the casting group.
+@immutable
+class CastGroupMember {
+  const new({
+    required this.deviceId,
+    required this.name,
+    required this.volume,
+    this.fixedVolume = false,
+  });
+
+  final String deviceId;
+  final String name;
+
+  /// 0..1.
+  final double volume;
+
+  /// The room has no adjustable volume (line-level output).
+  final bool fixedVolume;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CastGroupMember &&
+      other.deviceId == deviceId &&
+      other.name == name &&
+      other.volume == volume &&
+      other.fixedVolume == fixedVolume;
+
+  @override
+  int get hashCode => Object.hash(deviceId, name, volume, fixedVolume);
 }
 
 enum CastStreamMode { proxy, directApiKey, directToken }
@@ -87,6 +172,7 @@ class CastSessionState {
     required this.volumeStep,
     required this.streamMode,
     required this.queueOnReceiver,
+    this.members = const [],
   });
 
   const new idle()
@@ -96,7 +182,8 @@ class CastSessionState {
       volume = 1,
       volumeStep = 5,
       streamMode = null,
-      queueOnReceiver = false;
+      queueOnReceiver = false,
+      members = const [];
 
   final CastStatus status;
   final CastDevice? device;
@@ -105,13 +192,16 @@ class CastSessionState {
   /// casting.
   final CastCapabilities capabilities;
 
-  /// Receiver volume, 0..1.
+  /// Receiver volume, 0..1; the group volume when [CastCapabilities.groups].
   final double volume;
 
   /// Volume key step in percent points.
   final int volumeStep;
   final CastStreamMode? streamMode;
   final bool queueOnReceiver;
+
+  /// The rooms of the casting group; empty unless [CastCapabilities.groups].
+  final List<CastGroupMember> members;
 }
 
 enum CastDiscoveryBlock {
@@ -141,6 +231,9 @@ enum ManualDeviceResult {
 
   /// A public address: receivers are only added on the local network.
   notLocal,
+
+  /// A Sonos room with UPnP switched off in the Sonos app.
+  upnpDisabled,
 }
 
 /// The only user-visible cast events; every other failure stays silent.
@@ -163,6 +256,21 @@ class ApiKeyNeeded extends CastNotice {
 /// Emitted at most once ever, by the controller.
 class FirstDirectTokenCast extends CastNotice {
   const new();
+}
+
+/// A Sonos room has UPnP switched off; the user must enable it in the Sonos app.
+class SonosUpnpDisabled extends CastNotice {
+  const new(this.deviceName);
+
+  final String deviceName;
+}
+
+/// Direct mode with the account token is never offered to Sonos (it logs the
+/// URLs it plays); the session uses the proxy instead. API-key direct is fine.
+class SonosDirectTokenRefused extends CastNotice {
+  const new(this.deviceName);
+
+  final String deviceName;
 }
 
 class CastCompatibilityFlag {

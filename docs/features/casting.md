@@ -18,7 +18,20 @@ script directly; a real implementation overrides `castControllerProvider` and
 `castDeviceSettingsStoreProvider` together. `castApiKeyControllerProvider` is
 not part of that pair: its default is the standalone `NavisCastApiKeyController`
 (keys follow the signed-in account and work in settings with no cast session).
-The only user-visible events are the three `CastNotice` types.
+The only user-visible events are the `CastNotice` types (`HandedBackAfterFailure`,
+`ApiKeyNeeded`, `FirstDirectTokenCast`, plus the Sonos pair `SonosUpnpDisabled` and
+`SonosDirectTokenRefused`).
+
+Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
+(`CastGroupInfo`, a standalone room is a group of one) and `CastDevice.issue`
+(`CastDeviceIssue.upnpDisabled`, also `ManualDeviceResult.upnpDisabled`);
+`CastCapabilities.groups` / `memberVolume`; `CastSessionState.members`
+(`CastGroupMember`; `volume` is the group volume when `groups`);
+`CastController.joinGroup` / `leaveGroup` / `setMemberVolume` (no-ops on UPnP,
+whose capabilities are false). Sonos offers only the `kSonosCompatibilityFlags`
+toggles (`always_transcode_mp3`, `no_volume`); `poll_only` and
+`plain_protocol_info` are forced. `FakeCastController.addSonosFixtures()` seeds a
+two-room group, a lone room and a UPnP-disabled room.
 
 ## Device settings and known devices
 

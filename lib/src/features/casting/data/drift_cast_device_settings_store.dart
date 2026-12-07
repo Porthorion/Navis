@@ -23,6 +23,16 @@ const kUpnpCompatibilityFlags = [
   CastCompatibilityFlag(id: 'no_volume', labelKey: 'no_volume'),
 ];
 
+/// Sonos offers two toggles (default off); `poll_only` and
+/// `plain_protocol_info` are always on for Sonos and not shown.
+const kSonosCompatibilityFlags = [
+  CastCompatibilityFlag(
+    id: 'always_transcode_mp3',
+    labelKey: 'always_transcode_mp3',
+  ),
+  CastCompatibilityFlag(id: 'no_volume', labelKey: 'no_volume'),
+];
+
 final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};
 
 int _clampStep(int step) => step.clamp(1, 25);
@@ -55,8 +65,10 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
           CastStreamMode.values.asNameMap()[row?.streamMode] ??
           CastStreamMode.proxy,
       supportsSetNext: row?.supportsSetNext,
-      // ponytail: UPnP only; Cast rows (phase 4) pick their own list.
-      availableFlags: kUpnpCompatibilityFlags,
+      // ponytail: UPnP and Sonos only; Cast rows (phase 4) pick their own list.
+      availableFlags: row?.kind == CastDeviceKind.sonos.name
+          ? kSonosCompatibilityFlags
+          : kUpnpCompatibilityFlags,
     );
   }
 

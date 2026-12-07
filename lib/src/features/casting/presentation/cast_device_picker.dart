@@ -243,6 +243,7 @@ class _DeviceRow extends StatelessWidget {
     final kind = switch (device.kind) {
       CastDeviceKind.upnp => l10n.castDeviceKindUpnp,
       CastDeviceKind.cast => l10n.castDeviceKindCast,
+      CastDeviceKind.sonos => 'Sonos',
     };
     return Semantics(
       button: true,
@@ -321,6 +322,8 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
         ManualDeviceResult.unreachable => l10n.castAddressUnreachable,
         ManualDeviceResult.notARenderer => l10n.castAddressNotRenderer,
         ManualDeviceResult.notLocal => l10n.castAddressNotLocal,
+        // UX replaces this with the "turn UPnP on in the Sonos app" copy.
+        ManualDeviceResult.upnpDisabled => l10n.castAddressUnreachable,
       };
       if (result == ManualDeviceResult.ok) {
         _address.clear();

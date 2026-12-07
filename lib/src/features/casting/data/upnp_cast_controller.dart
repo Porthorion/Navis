@@ -889,6 +889,16 @@ class UpnpCastController implements CastController {
     );
   }
 
+  // Groups are Sonos-only; capabilities say false, so the UI never calls these.
+  @override
+  Future<void> joinGroup(String deviceId) async {}
+
+  @override
+  Future<void> leaveGroup(String deviceId) async {}
+
+  @override
+  Future<void> setMemberVolume(String deviceId, double volume) async {}
+
   @override
   Future<void> stepVolume(int direction) =>
       setVolume(_session.volume + direction.sign * _session.volumeStep / 100);

@@ -71,5 +71,8 @@ void showCastNotice({
         actionLabel: l10n.navSettings,
         onAction: openDeviceSettings,
       );
+    case SonosUpnpDisabled() || SonosDirectTokenRefused():
+      // UX owns the copy and layout; nothing is shown until it lands.
+      break;
   }
 }
