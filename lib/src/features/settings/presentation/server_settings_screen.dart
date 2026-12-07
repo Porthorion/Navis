@@ -304,7 +304,6 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                           ),
                         ],
                         sectionGap,
-                        const SettingsColumnBreak(),
                         if (desktopMode) ...<Widget>[
                           Wrap(
                             spacing: 12,

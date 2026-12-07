@@ -142,6 +142,7 @@ class _IntegrationsSettingsScreenState
     return SettingsFocusScope(
       focus: widget.focus,
       child: SettingsPageWidth(
+        fill: settingsTwoColumns(context),
         child: ListView(
           scrollCacheExtent: widget.focus != null
               ? const ScrollCacheExtent.pixels(20000)

@@ -143,7 +143,9 @@ bool settingsTwoColumns(BuildContext context) =>
 
 /// Marks where a long page's sections break into a second column. Put one in
 /// the children passed to [SettingsColumns.split]; [crossAxisAlignment] is
-/// the alignment of both columns.
+/// the alignment of both columns. The page passes
+/// `fill: settingsTwoColumns(context)` to its [SettingsPageWidth], so the two
+/// columns share the whole page column.
 ///
 /// ponytail: the break is hand-picked by content weight; measure heights if
 /// the pages change often.
@@ -209,7 +211,7 @@ class SettingsColumns extends StatelessWidget {
 
 /// The measure of a Settings page: [kSettingsPageMeasure] left-aligned in the
 /// pane (the whole page column when [fill], for a page with a preview
-/// column), a centred [kSettingsPageMaxWidth] outside it.
+/// column or one split by [SettingsColumns]), a centred [kSettingsPageMaxWidth] outside it.
 class SettingsPageWidth extends StatelessWidget {
   const new({required this.child, this.fill = false, super.key});
 

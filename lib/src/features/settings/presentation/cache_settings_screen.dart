@@ -410,6 +410,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
               child: SettingsFocusScope(
                 focus: widget.focus,
                 child: SettingsPageWidth(
+                  fill: settingsTwoColumns(context),
                   child: ListView(
                     scrollCacheExtent: widget.focus != null
                         ? const ScrollCacheExtent.pixels(20000)
