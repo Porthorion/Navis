@@ -1584,12 +1584,24 @@ void main() {
       expect(rig.t.setNextSupported, isFalse);
     });
 
-    rigTest('revokeCurrent unregisters the current entry only', (rig) {
+    rigTest('revokeCurrent unregisters the current and queued next entries', (
+      rig,
+    ) {
       expect(rig.t.revokeCurrent(), isFalse);
       rig.load(1);
       rig.seconds(2);
       expect(rig.t.revokeCurrent(), isTrue);
-      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1), rig.u(2)]);
     });
+
+    rigTest(
+      'revokeCurrent without a queued next unregisters the current only',
+      (rig) {
+        rig.load(1, next: null);
+        rig.seconds(2);
+        expect(rig.t.revokeCurrent(), isTrue);
+        expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
+      },
+    );
   });
 }
