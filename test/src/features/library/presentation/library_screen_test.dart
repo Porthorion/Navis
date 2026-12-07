@@ -9,7 +9,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
+
 import '../../../../helpers/dock_inset_probe.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -1351,17 +1353,14 @@ void main() {
               albumCount: 1,
             ),
         ];
-        await expectPageScrollsUnderDock(
-          tester,
-          () async {
-            await _pumpLibraryScreen(
-              tester,
-              artistViewMode: 'grid',
-              overrides: base(artists: artists),
-            );
-            await _switchToArtistsTab(tester);
-          },
-        );
+        await expectPageScrollsUnderDock(tester, () async {
+          await _pumpLibraryScreen(
+            tester,
+            artistViewMode: 'grid',
+            overrides: base(artists: artists),
+          );
+          await _switchToArtistsTab(tester);
+        });
       });
 
       _testWidgetsWithCleanup('liked songs', (tester) async {
@@ -1374,31 +1373,28 @@ void main() {
               track: i + 1,
             ),
         ];
-        await expectPageScrollsUnderDock(
-          tester,
-          () async {
-            await _pumpLibraryScreen(
-              tester,
-              overrides: base(
-                extra: [
-                  showLikedPageProvider.overrideWithValue(true),
-                  likedAlbumsRecentProvider.overrideWithValue(
-                    const AsyncData(<AlbumsTableData>[]),
-                  ),
-                  likedArtistsProvider.overrideWithValue(
-                    const AsyncData(<ArtistsTableData>[]),
-                  ),
-                  likedSongsProvider.overrideWithValue(AsyncData(songs)),
-                  likedAlbumSongsProvider.overrideWithValue(
-                    const AsyncData(<SongsTableData>[]),
-                  ),
-                ],
-              ),
-            );
-            await tester.tap(find.text('Liked'));
-            await tester.pumpAndSettle();
-          },
-        );
+        await expectPageScrollsUnderDock(tester, () async {
+          await _pumpLibraryScreen(
+            tester,
+            overrides: base(
+              extra: [
+                showLikedPageProvider.overrideWithValue(true),
+                likedAlbumsRecentProvider.overrideWithValue(
+                  const AsyncData(<AlbumsTableData>[]),
+                ),
+                likedArtistsProvider.overrideWithValue(
+                  const AsyncData(<ArtistsTableData>[]),
+                ),
+                likedSongsProvider.overrideWithValue(AsyncData(songs)),
+                likedAlbumSongsProvider.overrideWithValue(
+                  const AsyncData(<SongsTableData>[]),
+                ),
+              ],
+            ),
+          );
+          await tester.tap(find.text('Liked'));
+          await tester.pumpAndSettle();
+        });
       });
     });
 

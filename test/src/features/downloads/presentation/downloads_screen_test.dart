@@ -1796,7 +1796,8 @@ void main() {
                   (ref) => Stream.value({for (final s in songs) s.id: s}),
                 ),
                 songByIdProvider.overrideWith(
-                  (ref, id) => Stream.value(songs.firstWhere((s) => s.id == id)),
+                  (ref, id) =>
+                      Stream.value(songs.firstWhere((s) => s.id == id)),
                 ),
               ],
             ),
