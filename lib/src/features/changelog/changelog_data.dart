@@ -230,9 +230,9 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'On tablets in landscape and on desktop, Settings shows its '
-        'categories beside the open page. Long pages such as Playback and '
-        'Sync use two columns on wide windows',
+        'Settings on desktop sit beside the sidebar with pages on the left, '
+        'and long pages such as Playback and Sync use columns on wide '
+        'windows. Tablets in portrait now show Settings beside its pages',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

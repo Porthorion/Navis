@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
@@ -9929,6 +9930,7 @@ void main() {
       double textScale = 1,
       bool autohide = false,
       String navbarStyle = 'compact',
+      TextDirection? direction,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -9956,7 +9958,15 @@ void main() {
         ],
       );
       await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: testNavisApp),
+        UncontrolledProviderScope(
+          container: container,
+          child: direction == null
+              ? testNavisApp
+              : NavisApp(
+                  splashFactory: NoSplash.splashFactory,
+                  debugTextDirection: direction,
+                ),
+        ),
       );
       await tester.pumpAndSettle();
       if (from != null) {
@@ -9968,6 +9978,9 @@ void main() {
       return container;
     }
 
+    Finder target(SettingsSearchItem item) => find.byWidgetPredicate(
+      (w) => w is SettingsSearchTarget && w.item == item,
+    );
     final en = AppLocalizationsEn();
     // The EQ graph toolbar shows text buttons from a graph width measured with
     // Inter (620 at 1.0x, 670 at 1.3x); flutter_test's Ahem is far wider, so a
@@ -10188,6 +10201,182 @@ void main() {
       expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
     });
 
+    group('iPad portrait two-pane (G3b)', () {
+      for (final size in const <Size>[Size(744, 1133), Size(834, 1194)]) {
+        Future<ProviderContainer> pumpIpad(
+          WidgetTester tester, {
+          String location = AppRoutes.settings,
+          double textScale = 1,
+        }) => pumpSettings(
+          tester,
+          size,
+          desktop: false,
+          location: location,
+          textScale: textScale,
+        );
+
+        testWidgets('$size: index and Playback side by side, no back arrow', (
+          tester,
+        ) async {
+          await pumpIpad(tester);
+          expect(indexField(), findsOneWidget);
+          expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+          expectSelected(en.settingsPlaybackTitle);
+          expect(
+            find.descendant(
+              of: find.byType(PlaybackSettingsScreen),
+              matching: find.byTooltip('Back'),
+            ),
+            findsNothing,
+            reason: 'first-level page in the pane',
+          );
+          final body = tester.getRect(find.byType(SettingsPaneScope));
+          expect(body.width, size.width, reason: 'no rail, no gutter');
+          final scope = tester.widget<SettingsPaneScope>(
+            find.byType(SettingsPaneScope),
+          );
+          expect(scope.pageColumn, body.width - 376);
+          expect(scope.previewColumn, isNull);
+          final index = fieldRect(tester);
+          expect(index.left, body.left + kSettingsPaneTouchGutter);
+          expect(
+            tester.getTopLeft(find.byType(PlaybackSettingsScreen)).dx,
+            index.right + kSettingsPaneTouchGutter,
+          );
+          expect(find.byType(SettingsColumns), findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('$size: Shape keeps its back arrow, band and tabs', (
+          tester,
+        ) async {
+          await pumpIpad(tester, location: AppearancePage.shape.location);
+          expect(find.byType(SettingsPaneScope), findsOneWidget);
+          final bar = find.descendant(
+            of: find.byType(AppBar),
+            matching: find.text(en.appearanceShapeTitle),
+          );
+          expect(bar, findsOneWidget);
+          expect(
+            find.descendant(
+              of: find.byType(AppBar),
+              matching: find.byTooltip('Back'),
+            ),
+            findsOneWidget,
+          );
+          await tester.scrollUntilVisible(
+            row(en.settingsAppearanceTitle),
+            200,
+            scrollable: find
+                .descendant(of: indexList(), matching: find.byType(Scrollable))
+                .first,
+          );
+          expectSelected(en.settingsAppearanceTitle);
+          // Band, not a column; the tabs sit above full width options.
+          expect(
+            find.byKey(const ValueKey('sectionPreviewFrame')),
+            findsNothing,
+          );
+          final band = find.byType(SliverPersistentHeader);
+          expect(band, findsOneWidget);
+          final tabs = find.byType(TabBar);
+          expect(tabs, findsOneWidget);
+          final scope = tester.getRect(find.byType(SectionPreviewScrollView));
+          expect(tester.getRect(tabs).width, scope.width);
+          expect(tester.getRect(tabs).top, greaterThanOrEqualTo(scope.top));
+          expect(
+            tester.getRect(find.byType(CustomScrollView)).width,
+            scope.width,
+            reason: 'options use the whole pane page',
+          );
+          // Tapping a tab jumps to its section (the strip scrolls first).
+          final scroll = tester
+              .state<ScrollableState>(
+                find
+                    .descendant(
+                      of: find.byType(SectionPreviewScrollView),
+                      matching: find.byType(Scrollable),
+                    )
+                    .first,
+              )
+              .position;
+          expect(scroll.pixels, 0);
+          final artist = find.descendant(
+            of: tabs,
+            matching: find.text(en.appearanceArtistCardShapeLabel),
+          );
+          await tester.scrollUntilVisible(
+            artist,
+            100,
+            scrollable: find
+                .descendant(of: tabs, matching: find.byType(Scrollable))
+                .first,
+          );
+          await tester.tap(artist);
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 500));
+          // A page that fits (834x1194) has nothing to scroll: the tab still
+          // selects its section.
+          expect(
+            scroll.pixels,
+            scroll.maxScrollExtent > 0 ? greaterThan(0) : 0,
+          );
+          expect(tester.widget<TabBar>(tabs).controller!.index, 3);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('$size: a search result opens in the pane', (tester) async {
+          final container = await pumpIpad(tester);
+          await tester.enterText(indexField(), 'replay');
+          await tester.pumpAndSettle();
+          await tester.tap(
+            find
+                .descendant(
+                  of: indexList(),
+                  matching: find.textContaining('ReplayGain'),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
+          expect(location(container), SettingsPage.playback.location);
+          expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+          expect(indexField(), findsOneWidget);
+        });
+
+        testWidgets('$size: the last index row clears the dock', (
+          tester,
+        ) async {
+          await pumpIpad(tester);
+          final scrollable = find
+              .descendant(of: indexList(), matching: find.byType(Scrollable))
+              .first;
+          final position = tester.state<ScrollableState>(scrollable).position;
+          position.jumpTo(position.maxScrollExtent);
+          await tester.pump();
+          final about = tester.getRect(row(en.aboutTitle));
+          final dock = find.byType(NavigationBar);
+          final floor = dock.evaluate().isEmpty
+              ? size.height
+              : tester.getTopLeft(dock).dy;
+          expect(about.bottom, lessThanOrEqualTo(floor));
+          expect(about.top, greaterThan(0));
+        });
+      }
+    });
+
+    testWidgets('golden: Shape in the pane at 834x1194', (tester) async {
+      await pumpSettings(
+        tester,
+        const Size(834, 1194),
+        desktop: false,
+        location: AppearancePage.shape.location,
+      );
+      await expectLater(
+        find.byKey(const ValueKey<String>('appShellScaffold')),
+        matchesGoldenFile('goldens/settings_ipad_portrait_834.png'),
+      );
+    });
+
     group('native desktop panel (G3b)', () {
       Rect body(WidgetTester tester) =>
           tester.getRect(find.byType(SettingsPaneScope));
@@ -10237,6 +10426,62 @@ void main() {
         } finally {
           debugDefaultTargetPlatformOverride = null;
         }
+      });
+
+      testWidgets('RTL 1920: panel on the right, hairline on its end', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          direction: TextDirection.rtl,
+        );
+        final panel = fieldRect(tester);
+        expect(panel.right, body(tester).right);
+        expect(panel.width, kSettingsIndexWidth);
+        expect(
+          tester.getTopRight(optionText()).dx,
+          panel.left - 48,
+          reason: 'page text starts 48 from the panel, on its start side',
+        );
+        expect(tester.getTopRight(pageTitle()).dx, panel.left - 48);
+        // The end side is the left edge in RTL.
+        final hairline = tester
+            .widgetList<DecoratedBox>(
+              find.descendant(
+                of: find.byType(SettingsPaneScope),
+                matching: find.byType(DecoratedBox),
+              ),
+            )
+            .map((d) => d.decoration)
+            .whereType<BoxDecoration>()
+            .map((d) => d.border)
+            .whereType<BorderDirectional>()
+            .first;
+        expect(hairline.start, BorderSide.none);
+        expect(hairline.end.width, 1);
+        // Two columns mirror: the first is the right one.
+        final queue = tester.getRect(target(SettingsSearchItem.queue));
+        final speed = tester.getRect(target(SettingsSearchItem.speedPitch));
+        expect(queue.right, greaterThan(speed.right));
+        expect(speed.top, queue.top, reason: 'columns start level');
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('golden: Playback in two columns at 1920', (tester) async {
+        await pumpSettings(tester, const Size(1920, 1080));
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/settings_native_1920.png'),
+        );
+      });
+
+      testWidgets('golden: Playback in three columns at 2560', (tester) async {
+        await pumpSettings(tester, const Size(2560, 1440));
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/settings_native_2560.png'),
+        );
       });
 
       testWidgets('autohide: panel sits at 73 and the overlay never moves it', (
@@ -10328,9 +10573,6 @@ void main() {
     });
 
     // The reveal of one settings row: where it is and whether it is tinted.
-    Finder target(SettingsSearchItem item) => find.byWidgetPredicate(
-      (w) => w is SettingsSearchTarget && w.item == item,
-    );
     bool isTinted(WidgetTester tester, SettingsSearchItem item) {
       final material = tester.widget<Material>(
         find
@@ -11370,13 +11612,21 @@ void main() {
     });
 
     group('text at 2.0 in every Settings page', () {
-      for (final width in <double>[950, 1100, 1280]) {
-        testWidgets('has no overflow at $width wide', (tester) async {
+      for (final (size, desktop) in <(Size, bool)>[
+        (const Size(950, 800), true),
+        (const Size(1100, 800), true),
+        (const Size(1280, 800), true),
+        (const Size(2560, 1440), true),
+        (const Size(744, 1133), false),
+        (const Size(834, 1194), false),
+      ]) {
+        testWidgets('has no overflow at $size', (tester) async {
           tester.platformDispatcher.textScaleFactorTestValue = 2;
           addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
           final container = await pumpSettings(
             tester,
-            Size(width, 800),
+            size,
+            desktop: desktop,
             extra: <Override>[
               eqCapabilitiesProvider.overrideWithValue(
                 EqCapabilities.available,
