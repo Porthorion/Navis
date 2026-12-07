@@ -2531,10 +2531,37 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
   no heart, 48 px hit targets), Docked today's full-width strip. The card
   radius is the cover's own radius plus the 8 px inset, so it follows Cover
-  Shape and stays concentric. Floating and Compact reserve a slot (76 / 68 px)
-  instead of 64; with no navigation bar below (Android side-strip layouts) the
-  card also clears the system gesture area (`gestureFloor`, at least 24 px,
-  less the view padding so the keyboard never changes the slot).
+  Shape and stays concentric. Floating and Compact have a slot (76 / 68 px)
+  instead of Docked's 64 px reserve; with no navigation bar below (Android
+  side-strip layouts) the card also clears the system gesture area
+  (`gestureFloor`, at least 24 px, less the view padding so the keyboard never
+  changes the slot).
+  - **Pages scroll under the card.** Floating and Compact (phone dock, a player
+    showing) add no reserve row (`bottomNavPlayerReserve` stays 0): the page
+    area runs to the navigation bar and `_ScrollUnderInset` reports the slot as
+    `MediaQuery` bottom padding (padding and viewPadding), which does not
+    animate and follows `showPlayer`, not the sheet progress. A paint-only
+    `_DockVeil` (page colour, fading to the page colour from the top of the
+    slot, absorbing taps in the card's gaps) sits above the page and below the
+    player sheet. Docked, tablet, rail and desktop keep padding 0 and today's
+    reserve, byte-identical.
+  - **Page rule.** Each page's main scroll view adds that bottom padding to its
+    own trailing padding through `DockInsetBuilder`
+    (`common_widgets/dock_inset.dart`: it hands the inset to the builder and
+    removes the bottom padding below, so nested null-padding lists and
+    `SafeArea`s never add it twice; 0 is a pass-through). Page `SafeArea`s
+    around a scroll view use `bottom: false`. Non-scrolling pages (the
+    Equalizer, whose action bar has its own `SafeArea`) and phone Settings (its
+    search field is pinned below the list) keep the `SafeArea`, so their bottom
+    bar sits above the card. A `SliverFillRemaining` empty state appends no
+    trailing spacer; it pads its own child by the inset so it still centres
+    above the card and the tab does not scroll. `EmptyState` / `ErrorState`
+    carry a bottom `SafeArea`. A new scrolling page must follow the rule; the
+    per-page probe is `test/helpers/dock_inset_probe.dart`.
+  - **Sheets.** `showNavisModalSheet` on a branch navigator lifts its content
+    by the same padding (it reads it in the sheet's own route context), so a
+    sheet ends at the slot top under Floating/Compact and is untouched
+    elsewhere.
   The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
   card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
   removed, so Now Playing is not remounted) lerps to full screen over the

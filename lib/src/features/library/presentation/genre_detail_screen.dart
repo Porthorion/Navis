@@ -350,10 +350,13 @@ class _GenreAlbumsTabState extends ConsumerState<_GenreAlbumsTab>
           else if (albums.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: _EmptyResults(
-                query: query,
-                downloadedOnly: downloadedOnly,
-                emptyTitle: l10n.libraryAlbumsEmptyTitle,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: dockInset),
+                child: _EmptyResults(
+                  query: query,
+                  downloadedOnly: downloadedOnly,
+                  emptyTitle: l10n.libraryAlbumsEmptyTitle,
+                ),
               ),
             )
           else
@@ -385,7 +388,8 @@ class _GenreAlbumsTabState extends ConsumerState<_GenreAlbumsTab>
                 );
               },
             ),
-          SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+          if (albums == null || albums.isNotEmpty)
+            SliverToBoxAdapter(child: SizedBox(height: dockInset)),
         ],
       ),
     );
@@ -544,10 +548,13 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
           else if (songs.isEmpty)
             SliverFillRemaining(
               hasScrollBody: false,
-              child: _EmptyResults(
-                query: query,
-                downloadedOnly: downloadedOnly,
-                emptyTitle: l10n.genreSongsEmpty,
+              child: Padding(
+                padding: EdgeInsets.only(bottom: dockInset),
+                child: _EmptyResults(
+                  query: query,
+                  downloadedOnly: downloadedOnly,
+                  emptyTitle: l10n.genreSongsEmpty,
+                ),
               ),
             )
           else ...<Widget>[
@@ -576,7 +583,8 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
               }, childCount: songs.length),
             ),
           ],
-          SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+          if (songs == null || songs.isNotEmpty)
+            SliverToBoxAdapter(child: SizedBox(height: dockInset)),
         ],
       ),
     );

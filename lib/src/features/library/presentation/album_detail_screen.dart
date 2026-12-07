@@ -483,47 +483,53 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                 final tracksSliver = renderItems.isEmpty
                     ? SliverFillRemaining(
                         hasScrollBody: false,
-                        child: textFilter.isNotEmpty
-                            ? FilterNoResults(
-                                query: _filterQuery,
-                                onClear: _clearFilter,
-                              )
-                            : _showDownloadedOnly
-                            ? EmptyState(
-                                title: l10n.libraryDownloadedOnlyEmpty,
-                                subtitle:
-                                    l10n.libraryDownloadedOnlyEmptySubtitle,
-                                icon: Icons.download_done_outlined,
-                              )
-                            : _showLikedOnly
-                            ? Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: <Widget>[
-                                  EmptyState(
-                                    title:
-                                        l10n.albumDetailLikedTracksEmptyTitle,
-                                    subtitle: l10n
-                                        .albumDetailLikedTracksEmptySubtitle,
-                                    icon: Icons.favorite_border_outlined,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  FilledButton.tonal(
-                                    style: NavisColorStyleData.tonalStyleOf(
-                                      context,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom,
+                          ),
+                          child: textFilter.isNotEmpty
+                              ? FilterNoResults(
+                                  query: _filterQuery,
+                                  onClear: _clearFilter,
+                                )
+                              : _showDownloadedOnly
+                              ? EmptyState(
+                                  title: l10n.libraryDownloadedOnlyEmpty,
+                                  subtitle:
+                                      l10n.libraryDownloadedOnlyEmptySubtitle,
+                                  icon: Icons.download_done_outlined,
+                                )
+                              : _showLikedOnly
+                              ? Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    EmptyState(
+                                      title:
+                                          l10n.albumDetailLikedTracksEmptyTitle,
+                                      subtitle: l10n
+                                          .albumDetailLikedTracksEmptySubtitle,
+                                      icon: Icons.favorite_border_outlined,
                                     ),
-                                    onPressed: () =>
-                                        setState(() => _showLikedOnly = false),
-                                    child: Text(
-                                      l10n.albumDetailShowAllTracksAction,
+                                    const SizedBox(height: 12),
+                                    FilledButton.tonal(
+                                      style: NavisColorStyleData.tonalStyleOf(
+                                        context,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _showLikedOnly = false,
+                                      ),
+                                      child: Text(
+                                        l10n.albumDetailShowAllTracksAction,
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              )
-                            : EmptyState(
-                                title: l10n.albumDetailTracksEmptyTitle,
-                                subtitle: l10n.albumDetailTracksEmptySubtitle,
-                                icon: Icons.music_note_outlined,
-                              ),
+                                  ],
+                                )
+                              : EmptyState(
+                                  title: l10n.albumDetailTracksEmptyTitle,
+                                  subtitle: l10n.albumDetailTracksEmptySubtitle,
+                                  icon: Icons.music_note_outlined,
+                                ),
+                        ),
                       )
                     : SliverList(
                         delegate: SliverChildBuilderDelegate((context, index) {
@@ -1719,9 +1725,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                           ),
                           tracksSliver,
                           const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                          SliverToBoxAdapter(
-                            child: SizedBox(height: dockInset),
-                          ),
+                          if (renderItems.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: dockInset),
+                            ),
                         ],
                       ),
                     );

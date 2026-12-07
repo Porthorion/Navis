@@ -1460,24 +1460,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       if (typeFiltered.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
-                          child: EmptyState(
-                            title: _albumsQuery.isNotEmpty
-                                ? l10n.libraryFilterNoResults(_albumsQuery)
-                                : _downloadedOnly
-                                ? l10n.libraryDownloadedOnlyEmpty
-                                : l10n.libraryAlbumsEmptyTitle,
-                            subtitle: _albumsQuery.isNotEmpty
-                                ? null
-                                : _downloadedOnly
-                                ? l10n.libraryDownloadedOnlyEmptySubtitle
-                                : l10n.libraryAlbumsEmptySubtitle,
-                            icon: _albumsQuery.isNotEmpty
-                                ? Icons.search_off
-                                : _downloadedOnly
-                                ? Icons.download_done_outlined
-                                : Icons.album_outlined,
-                            action: _buildClearFiltersAction(
-                              includesAlbumsText: true,
+                          child: Padding(
+                            padding: EdgeInsets.only(bottom: dockInset),
+                            child: EmptyState(
+                              title: _albumsQuery.isNotEmpty
+                                  ? l10n.libraryFilterNoResults(_albumsQuery)
+                                  : _downloadedOnly
+                                  ? l10n.libraryDownloadedOnlyEmpty
+                                  : l10n.libraryAlbumsEmptyTitle,
+                              subtitle: _albumsQuery.isNotEmpty
+                                  ? null
+                                  : _downloadedOnly
+                                  ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                  : l10n.libraryAlbumsEmptySubtitle,
+                              icon: _albumsQuery.isNotEmpty
+                                  ? Icons.search_off
+                                  : _downloadedOnly
+                                  ? Icons.download_done_outlined
+                                  : Icons.album_outlined,
+                              action: _buildClearFiltersAction(
+                                includesAlbumsText: true,
+                              ),
                             ),
                           ),
                         )
@@ -1535,7 +1538,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                             ),
                           ),
                         ),
-                      SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+                      if (typeFiltered.isNotEmpty)
+                        SliverToBoxAdapter(child: SizedBox(height: dockInset)),
                     ],
                   ),
                 ),
@@ -1922,23 +1926,26 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     filteredPlaybackSongs.isEmpty)
                   SliverFillRemaining(
                     hasScrollBody: false,
-                    child: likedQuery.isNotEmpty
-                        ? FilterNoResults(
-                            query: likedQuery,
-                            onClear: _clearLikedFilter,
-                          )
-                        : EmptyState(
-                            title: _downloadedOnly
-                                ? l10n.libraryDownloadedOnlyEmpty
-                                : l10n.libraryLikedEmptyTitle,
-                            subtitle: _downloadedOnly
-                                ? l10n.libraryDownloadedOnlyEmptySubtitle
-                                : l10n.libraryLikedEmptySubtitle,
-                            icon: _downloadedOnly
-                                ? Icons.download_done_outlined
-                                : Icons.favorite_border_outlined,
-                            action: _buildClearFiltersAction(),
-                          ),
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: dockInset),
+                      child: likedQuery.isNotEmpty
+                          ? FilterNoResults(
+                              query: likedQuery,
+                              onClear: _clearLikedFilter,
+                            )
+                          : EmptyState(
+                              title: _downloadedOnly
+                                  ? l10n.libraryDownloadedOnlyEmpty
+                                  : l10n.libraryLikedEmptyTitle,
+                              subtitle: _downloadedOnly
+                                  ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                  : l10n.libraryLikedEmptySubtitle,
+                              icon: _downloadedOnly
+                                  ? Icons.download_done_outlined
+                                  : Icons.favorite_border_outlined,
+                              action: _buildClearFiltersAction(),
+                            ),
+                    ),
                   )
                 else ...<Widget>[
                   if (filteredArtists.isNotEmpty)
@@ -2132,7 +2139,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                       }, childCount: filteredSongs.length),
                     ),
                 ],
-                SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+                if (filteredAlbums.isNotEmpty ||
+                    filteredArtists.isNotEmpty ||
+                    filteredSongs.isNotEmpty ||
+                    filteredPlaybackSongs.isNotEmpty)
+                  SliverToBoxAdapter(child: SizedBox(height: dockInset)),
               ],
             ),
           );

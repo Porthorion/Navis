@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -55,51 +56,53 @@ class PrivacyScreen extends ConsumerWidget {
           final horizontalPadding = desktopMode ? 24.0 : 16.0;
           final availableWidth =
               constraints.maxWidth - horizontalPadding * 2 - 32;
-          return ListView(
-            padding: EdgeInsets.fromLTRB(
-              horizontalPadding,
-              desktopMode ? 24 : 12,
-              horizontalPadding,
-              32,
-            ),
-            children: <Widget>[
-              if (useTwoColumns)
-                Wrap(
-                  spacing: 32,
-                  runSpacing: 4,
-                  children: [
-                    for (final section in sections)
-                      SizedBox(
-                        width: availableWidth / 2,
-                        child: _PrivacySection(section: section),
-                      ),
-                  ],
-                )
-              else
-                for (final section in sections)
-                  _PrivacySection(section: section),
-              const Divider(height: 32),
-              Text(
-                l10n.privacySummary,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+          return DockInsetBuilder(
+            builder: (context, dockInset) => ListView(
+              padding: EdgeInsets.fromLTRB(
+                horizontalPadding,
+                desktopMode ? 24 : 12,
+                horizontalPadding,
+                32 + dockInset,
               ),
-              const SizedBox(height: 8),
-              Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  key: const ValueKey<String>('privacy-full-policy'),
-                  onPressed: () => openExternalLink(
-                    context,
-                    Uri.parse(AppConstants.privacyPolicyUrl),
-                    label: l10n.aboutPrivacyPolicy,
+              children: <Widget>[
+                if (useTwoColumns)
+                  Wrap(
+                    spacing: 32,
+                    runSpacing: 4,
+                    children: [
+                      for (final section in sections)
+                        SizedBox(
+                          width: availableWidth / 2,
+                          child: _PrivacySection(section: section),
+                        ),
+                    ],
+                  )
+                else
+                  for (final section in sections)
+                    _PrivacySection(section: section),
+                const Divider(height: 32),
+                Text(
+                  l10n.privacySummary,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
                   ),
-                  icon: const Icon(Icons.open_in_new),
-                  label: Text(l10n.privacyReadFullPolicy),
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: TextButton.icon(
+                    key: const ValueKey<String>('privacy-full-policy'),
+                    onPressed: () => openExternalLink(
+                      context,
+                      Uri.parse(AppConstants.privacyPolicyUrl),
+                      label: l10n.aboutPrivacyPolicy,
+                    ),
+                    icon: const Icon(Icons.open_in_new),
+                    label: Text(l10n.privacyReadFullPolicy),
+                  ),
+                ),
+              ],
+            ),
           );
         },
       ),

@@ -503,37 +503,40 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                 padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
                 sliver: SliverFillRemaining(
                   hasScrollBody: false,
-                  child: isLoading
-                      // The album page's outline; a shrink-wrapped shimmer list
-                      // cannot sit in this sliver (intrinsic-height assert).
-                      ? Semantics(
-                          label: AppLocalizations.of(context)!.commonLoading,
-                          liveRegion: true,
-                          child: const ExcludeSemantics(
-                            child: Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: NavisSpace.md,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: dockInset),
+                    child: isLoading
+                        // The album page's outline; a shrink-wrapped shimmer list
+                        // cannot sit in this sliver (intrinsic-height assert).
+                        ? Semantics(
+                            label: AppLocalizations.of(context)!.commonLoading,
+                            liveRegion: true,
+                            child: const ExcludeSemantics(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: NavisSpace.md,
+                                ),
+                                child: DetailTrackListOutline(),
                               ),
-                              child: DetailTrackListOutline(),
                             ),
+                          )
+                        : filtering && songs.isNotEmpty
+                        ? FilterNoResults(
+                            query: _filterQuery,
+                            onClear: _clearFilter,
+                          )
+                        : downloadedOnly
+                        ? EmptyState(
+                            title: l10n.libraryDownloadedOnlyEmpty,
+                            subtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
+                            icon: Icons.download_done_outlined,
+                          )
+                        : EmptyState(
+                            title: l10n.playlistDetailEmptyTitle,
+                            subtitle: l10n.playlistDetailEmptySubtitle,
+                            icon: Icons.music_note_outlined,
                           ),
-                        )
-                      : filtering && songs.isNotEmpty
-                      ? FilterNoResults(
-                          query: _filterQuery,
-                          onClear: _clearFilter,
-                        )
-                      : downloadedOnly
-                      ? EmptyState(
-                          title: l10n.libraryDownloadedOnlyEmpty,
-                          subtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
-                          icon: Icons.download_done_outlined,
-                        )
-                      : EmptyState(
-                          title: l10n.playlistDetailEmptyTitle,
-                          subtitle: l10n.playlistDetailEmptySubtitle,
-                          icon: Icons.music_note_outlined,
-                        ),
+                  ),
                 ),
               )
             else if (plainList)
@@ -648,7 +651,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                 ),
               ),
             const SliverPadding(padding: EdgeInsets.only(bottom: 80)),
-            SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+            if (visibleSongs.isNotEmpty)
+              SliverToBoxAdapter(child: SizedBox(height: dockInset)),
           ],
         ),
       ),

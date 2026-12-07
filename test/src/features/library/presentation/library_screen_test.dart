@@ -1,3 +1,4 @@
+import 'dart:ui' show FakeViewPadding;
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -1304,6 +1305,52 @@ void main() {
       await tester.tap(find.text('Artists'));
       await tester.pumpAndSettle();
       expect(find.text('No Artists Found'), findsOneWidget);
+    });
+
+    _testWidgetsWithCleanup('an empty tab under the dock does not scroll', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      const padding = FakeViewPadding(bottom: 76);
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+      });
+      await _pumpLibraryScreen(
+        tester,
+        overrides: [
+          librarySyncControllerProvider.overrideWith(
+            () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+          ),
+          artistsProvider.overrideWithValue(
+            const AsyncData(<ArtistsTableData>[]),
+          ),
+          albumCountProvider.overrideWithValue(const AsyncData(0)),
+          pagedAlbumsProvider.overrideWith(
+            (ref, request) => Stream.value(const <AlbumsTableData>[]),
+          ),
+        ],
+      );
+
+      expect(find.text('No Albums Found'), findsOneWidget);
+      // The empty state fills the viewport above the slot: no spacer after
+      // it, so there is nothing to scroll.
+      var checked = 0;
+      for (final element in find.byType(Scrollable).evaluate()) {
+        final position = (element as StatefulElement).state is ScrollableState
+            ? (element.state as ScrollableState).position
+            : null;
+        if (position == null || position.axis != Axis.vertical) continue;
+        if (position.viewportDimension < 400) continue;
+        expect(position.maxScrollExtent, 0);
+        checked++;
+      }
+      expect(checked, greaterThan(0));
     });
 
     _testWidgetsWithCleanup(

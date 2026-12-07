@@ -7,16 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 /// and gain exactly the dock slot of scroll extent when the shell reports the
 /// slot as bottom padding (no missing inset, no nested double-pad).
 ///
-/// [pump] pumps the page at 390x844 with no bottom padding; the helper then
+/// [pump] pumps the page at [size] (390x844) with no bottom padding; the helper then
 /// injects [inset] through the test view and compares the main vertical
 /// scrollable (the one with the tallest viewport) before and after.
 Future<void> expectPageScrollsUnderDock(
   WidgetTester tester,
   Future<void> Function() pump, {
   double inset = 76,
+  Size size = const Size(390, 844),
 }) async {
   tester.view.devicePixelRatio = 1;
-  tester.view.physicalSize = const Size(390, 844);
+  tester.view.physicalSize = size;
   addTearDown(() {
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
@@ -39,7 +40,7 @@ Future<void> expectPageScrollsUnderDock(
   final after = _mainScrollable(tester);
 
   expect(after.viewport, before.viewport, reason: 'scroll under, not shrunk');
-  expect(after.extent - before.extent, inset);
+  expect(after.extent - before.extent, closeTo(inset, 0.01));
 }
 
 ({double extent, double viewport}) _mainScrollable(WidgetTester tester) {

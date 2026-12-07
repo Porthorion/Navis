@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
@@ -65,90 +66,94 @@ class DesktopSettingsScreen extends ConsumerWidget {
       body: SettingsFocusScope(
         focus: focus,
         child: SettingsPageWidth(
-          child: ListView(
-            scrollCacheExtent: focus != null
-                ? const ScrollCacheExtent.pixels(20000)
-                : null,
+          child: DockInsetBuilder(
+            builder: (context, dockInset) => ListView(
+              scrollCacheExtent: focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
 
-            padding: const EdgeInsets.fromLTRB(8, 24, 8, 32),
-            children: <Widget>[
-              NavisSectionHeader(
-                title: l10n.desktopSettingsWindowSection,
-                compact: true,
-                maxLines: null,
-                padding: _headerPadding,
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Text(
-                  l10n.desktopWindowSubtitle,
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              SettingsSearchTarget(
-                item: SettingsSearchItem.miniPlayer,
-                child: _MiniPlayerTile(controller: windowController),
-              ),
-              const Divider(),
-              SettingsSearchTarget(
-                item: SettingsSearchItem.keepOnTop,
-                child: NavisSwitchListTile(
-                  secondary: const Icon(Icons.push_pin_outlined),
-                  title: Text(l10n.desktopMiniPlayerKeepOnTop),
-                  subtitle: Text(
-                    windowController.supportsMiniAlwaysOnTop
-                        ? l10n.desktopMiniPlayerKeepOnTopDescription
-                        : l10n.desktopMiniPlayerKeepOnTopUnavailable,
-                  ),
-                  value: windowController.miniAlwaysOnTop,
-                  onChanged: windowController.supportsMiniAlwaysOnTop
-                      ? (value) => unawaited(
-                          windowController.setMiniAlwaysOnTop(value),
-                        )
-                      : null,
-                ),
-              ),
-              const SizedBox(height: 24),
-              SettingsSearchTarget(
-                item: SettingsSearchItem.navbar,
-                child: NavisSectionHeader(
-                  title: l10n.desktopNavbarSectionLabel,
+              padding: EdgeInsets.fromLTRB(8, 24, 8, 32 + dockInset),
+              children: <Widget>[
+                NavisSectionHeader(
+                  title: l10n.desktopSettingsWindowSection,
                   compact: true,
                   maxLines: null,
                   padding: _headerPadding,
                 ),
-              ),
-              DesktopNavbarSettings(
-                currentStyle: ref.watch(desktopNavbarStyleProvider),
-                autohideEnabled: ref.watch(desktopNavbarAutohideProvider),
-                onStyleChanged: (style) async {
-                  final db = ref.read(navisDatabaseProvider);
-                  await db.appSettingsDao.updateDesktopNavbarStyle(style);
-                },
-                onAutohideChanged: (enabled) async {
-                  final db = ref.read(navisDatabaseProvider);
-                  await db.appSettingsDao.updateDesktopNavbarAutohide(enabled);
-                },
-              ),
-              const SizedBox(height: 24),
-              SettingsSearchTarget(
-                item: SettingsSearchItem.keyboardShortcuts,
-                child: ListTile(
-                  leading: const Icon(Icons.keyboard_command_key_rounded),
-                  title: Text(l10n.settingsDesktopShortcutsTitle),
-                  subtitle: Text(l10n.settingsDesktopShortcutsSubtitle),
-                  trailing: const Icon(Icons.chevron_right),
-                  onTap: () => NavService.openSettingsPage(
-                    context,
-                    ref,
-                    SettingsPage.shortcuts,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Text(
+                    l10n.desktopWindowSubtitle,
+                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 12),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.miniPlayer,
+                  child: _MiniPlayerTile(controller: windowController),
+                ),
+                const Divider(),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.keepOnTop,
+                  child: NavisSwitchListTile(
+                    secondary: const Icon(Icons.push_pin_outlined),
+                    title: Text(l10n.desktopMiniPlayerKeepOnTop),
+                    subtitle: Text(
+                      windowController.supportsMiniAlwaysOnTop
+                          ? l10n.desktopMiniPlayerKeepOnTopDescription
+                          : l10n.desktopMiniPlayerKeepOnTopUnavailable,
+                    ),
+                    value: windowController.miniAlwaysOnTop,
+                    onChanged: windowController.supportsMiniAlwaysOnTop
+                        ? (value) => unawaited(
+                            windowController.setMiniAlwaysOnTop(value),
+                          )
+                        : null,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.navbar,
+                  child: NavisSectionHeader(
+                    title: l10n.desktopNavbarSectionLabel,
+                    compact: true,
+                    maxLines: null,
+                    padding: _headerPadding,
+                  ),
+                ),
+                DesktopNavbarSettings(
+                  currentStyle: ref.watch(desktopNavbarStyleProvider),
+                  autohideEnabled: ref.watch(desktopNavbarAutohideProvider),
+                  onStyleChanged: (style) async {
+                    final db = ref.read(navisDatabaseProvider);
+                    await db.appSettingsDao.updateDesktopNavbarStyle(style);
+                  },
+                  onAutohideChanged: (enabled) async {
+                    final db = ref.read(navisDatabaseProvider);
+                    await db.appSettingsDao.updateDesktopNavbarAutohide(
+                      enabled,
+                    );
+                  },
+                ),
+                const SizedBox(height: 24),
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.keyboardShortcuts,
+                  child: ListTile(
+                    leading: const Icon(Icons.keyboard_command_key_rounded),
+                    title: Text(l10n.settingsDesktopShortcutsTitle),
+                    subtitle: Text(l10n.settingsDesktopShortcutsSubtitle),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => NavService.openSettingsPage(
+                      context,
+                      ref,
+                      SettingsPage.shortcuts,
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

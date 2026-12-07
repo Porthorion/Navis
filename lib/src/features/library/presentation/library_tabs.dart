@@ -1046,22 +1046,25 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
                           if (filteredAlbums.isEmpty)
                             SliverFillRemaining(
                               hasScrollBody: false,
-                              child: filtering && base.isNotEmpty
-                                  ? FilterNoResults(
-                                      query: _filterQuery,
-                                      onClear: _clearFilter,
-                                    )
-                                  : EmptyState(
-                                      title: downloadedOnly
-                                          ? l10n.libraryDownloadedOnlyEmpty
-                                          : l10n.libraryLikedEmptyTitle,
-                                      subtitle: downloadedOnly
-                                          ? l10n.libraryDownloadedOnlyEmptySubtitle
-                                          : l10n.libraryLikedEmptySubtitle,
-                                      icon: downloadedOnly
-                                          ? Icons.download_done_outlined
-                                          : Icons.favorite_border_outlined,
-                                    ),
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: dockInset),
+                                child: filtering && base.isNotEmpty
+                                    ? FilterNoResults(
+                                        query: _filterQuery,
+                                        onClear: _clearFilter,
+                                      )
+                                    : EmptyState(
+                                        title: downloadedOnly
+                                            ? l10n.libraryDownloadedOnlyEmpty
+                                            : l10n.libraryLikedEmptyTitle,
+                                        subtitle: downloadedOnly
+                                            ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                            : l10n.libraryLikedEmptySubtitle,
+                                        icon: downloadedOnly
+                                            ? Icons.download_done_outlined
+                                            : Icons.favorite_border_outlined,
+                                      ),
+                              ),
                             )
                           else
                             ResponsiveContentSliverGrid(
@@ -1107,9 +1110,10 @@ class _LikedAlbumsAllScreenState extends ConsumerState<LikedAlbumsAllScreen>
                                 );
                               },
                             ),
-                          SliverToBoxAdapter(
-                            child: SizedBox(height: dockInset),
-                          ),
+                          if (filteredAlbums.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: dockInset),
+                            ),
                         ],
                       ),
                     );
@@ -1226,20 +1230,23 @@ class _LikedArtistsAllScreenState extends ConsumerState<LikedArtistsAllScreen>
                           if (visible.isEmpty)
                             SliverFillRemaining(
                               hasScrollBody: false,
-                              child: filtering && base.isNotEmpty
-                                  ? FilterNoResults(
-                                      query: _filterQuery,
-                                      onClear: _clearFilter,
-                                    )
-                                  : EmptyState(
-                                      title: downloadedOnly
-                                          ? l10n.libraryDownloadedOnlyEmpty
-                                          : l10n.libraryLikedEmptyTitle,
-                                      subtitle: downloadedOnly
-                                          ? l10n.libraryDownloadedOnlyEmptySubtitle
-                                          : l10n.libraryLikedEmptySubtitle,
-                                      icon: Icons.person_outline,
-                                    ),
+                              child: Padding(
+                                padding: EdgeInsets.only(bottom: dockInset),
+                                child: filtering && base.isNotEmpty
+                                    ? FilterNoResults(
+                                        query: _filterQuery,
+                                        onClear: _clearFilter,
+                                      )
+                                    : EmptyState(
+                                        title: downloadedOnly
+                                            ? l10n.libraryDownloadedOnlyEmpty
+                                            : l10n.libraryLikedEmptyTitle,
+                                        subtitle: downloadedOnly
+                                            ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                            : l10n.libraryLikedEmptySubtitle,
+                                        icon: Icons.person_outline,
+                                      ),
+                              ),
                             )
                           else
                             ResponsiveContentSliverGrid(
@@ -1272,9 +1279,10 @@ class _LikedArtistsAllScreenState extends ConsumerState<LikedArtistsAllScreen>
                                 );
                               },
                             ),
-                          SliverToBoxAdapter(
-                            child: SizedBox(height: dockInset),
-                          ),
+                          if (visible.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: dockInset),
+                            ),
                         ],
                       ),
                     );

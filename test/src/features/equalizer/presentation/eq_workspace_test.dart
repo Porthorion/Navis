@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show FakeViewPadding;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -27,6 +28,25 @@ Offset _handle(WidgetTester tester, EqFilter filter) {
 }
 
 void main() {
+  testWidgets('phone page keeps its action bar above the floating dock', (
+    tester,
+  ) async {
+    // A fixed layout, not a scroll view: its bottom bar's SafeArea turns the
+    // dock slot into space, so the bar sits above the card.
+    const padding = FakeViewPadding(bottom: 76);
+    tester.view.padding = padding;
+    tester.view.viewPadding = padding;
+    addTearDown(() {
+      tester.view.resetPadding();
+      tester.view.resetViewPadding();
+    });
+    await mount(tester);
+    expect(
+      tester.getRect(find.byType(EqActionBar)).bottom,
+      lessThanOrEqualTo(844 - 76),
+    );
+  });
+
   testWidgets('a drag on stacked handles moves the band chosen in the strip', (
     tester,
   ) async {

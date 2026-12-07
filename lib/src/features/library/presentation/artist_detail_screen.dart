@@ -737,78 +737,80 @@ class _ArtistDetailLoadingState extends StatelessWidget {
         return Semantics(
           label: l10n.artistDetailLoadingLabel,
           child: ExcludeSemantics(
-            child: ListView(
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.zero,
-              children: <Widget>[
-                SizedBox(
-                  height: headerHeight,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      // Flat: the solid end colour instead of the gradient.
-                      color: NavisColorStyleData.of(context).flatSurfaces
-                          ? colorScheme.surface
-                          : null,
-                      gradient: NavisColorStyleData.of(context).flatSurfaces
-                          ? null
-                          : LinearGradient(
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                              colors: <Color>[
-                                colorScheme.surfaceContainerHighest,
-                                colorScheme.surfaceContainerHigh,
-                                colorScheme.surface,
-                              ],
-                            ),
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
-                      child: Align(
-                        alignment: Alignment.bottomLeft,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: const <Widget>[
-                            DetailOutlineBlock(height: 44, width: 240),
-                            SizedBox(height: 10),
-                            DetailOutlineBlock(height: 16, width: 96),
-                          ],
+            child: DockInsetBuilder(
+              builder: (context, dockInset) => ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.only(bottom: dockInset),
+                children: <Widget>[
+                  SizedBox(
+                    height: headerHeight,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        // Flat: the solid end colour instead of the gradient.
+                        color: NavisColorStyleData.of(context).flatSurfaces
+                            ? colorScheme.surface
+                            : null,
+                        gradient: NavisColorStyleData.of(context).flatSurfaces
+                            ? null
+                            : LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: <Color>[
+                                  colorScheme.surfaceContainerHighest,
+                                  colorScheme.surfaceContainerHigh,
+                                  colorScheme.surface,
+                                ],
+                              ),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+                        child: Align(
+                          alignment: Alignment.bottomLeft,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: const <Widget>[
+                              DetailOutlineBlock(height: 44, width: 240),
+                              SizedBox(height: 10),
+                              DetailOutlineBlock(height: 16, width: 96),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
-                  child: Row(
-                    children: <Widget>[
-                      DetailOutlineBlock(height: 40, width: 88),
-                      SizedBox(width: 10),
-                      DetailOutlineBlock(height: 40, width: 104),
-                      SizedBox(width: 10),
-                      DetailOutlineBlock(height: 40, width: 88),
-                    ],
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+                    child: Row(
+                      children: <Widget>[
+                        DetailOutlineBlock(height: 40, width: 88),
+                        SizedBox(width: 10),
+                        DetailOutlineBlock(height: 40, width: 104),
+                        SizedBox(width: 10),
+                        DetailOutlineBlock(height: 40, width: 88),
+                      ],
+                    ),
                   ),
-                ),
-                const Padding(
-                  padding: EdgeInsets.fromLTRB(16, 28, 16, 12),
-                  child: DetailOutlineBlock(height: 24, width: 92),
-                ),
-                const Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 16),
-                  child: Column(
-                    children: <Widget>[
-                      _ArtistDetailLoadingAlbumRow(),
-                      SizedBox(height: 12),
-                      _ArtistDetailLoadingAlbumRow(),
-                      SizedBox(height: 12),
-                      _ArtistDetailLoadingAlbumRow(),
-                      SizedBox(height: 12),
-                      _ArtistDetailLoadingAlbumRow(),
-                    ],
+                  const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 28, 16, 12),
+                    child: DetailOutlineBlock(height: 24, width: 92),
                   ),
-                ),
-              ],
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 16),
+                    child: Column(
+                      children: <Widget>[
+                        _ArtistDetailLoadingAlbumRow(),
+                        SizedBox(height: 12),
+                        _ArtistDetailLoadingAlbumRow(),
+                        SizedBox(height: 12),
+                        _ArtistDetailLoadingAlbumRow(),
+                        SizedBox(height: 12),
+                        _ArtistDetailLoadingAlbumRow(),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         );
