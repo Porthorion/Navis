@@ -74,22 +74,30 @@ void main() {
       expect(await spy.take(tester), ['dragEnd']);
     });
 
+    testWidgets('showQueueOnly(haptic: false) opens silently', (tester) async {
+      final (controller, spy) = await pump(tester);
+      controller.showQueueOnly(haptic: false);
+      expect(await spy.take(tester), isEmpty);
+      expect(controller.dismissTop(), isTrue);
+      controller.showQueueOnly();
+      expect(await spy.take(tester), ['dragEnd'], reason: 'default plays');
+    });
+
     testWidgets('expanding Now Playing alone is silent', (tester) async {
       final (controller, spy) = await pump(tester);
       controller.expand();
       expect(await spy.take(tester), isEmpty);
     });
 
-    testWidgets('dismissTop plays dragEnd only when the queue was on top', (
+    testWidgets('dismissTop is silent: the overlay plays the close haptic', (
       tester,
     ) async {
       final (controller, spy) = await pump(tester);
       controller.showQueue();
       await spy.take(tester);
       expect(controller.dismissTop(), isTrue);
-      expect(await spy.take(tester), ['dragEnd']);
       expect(controller.dismissTop(), isTrue);
-      expect(await spy.take(tester), isEmpty, reason: 'Now Playing on top');
+      expect(await spy.take(tester), isEmpty);
     });
 
     testWidgets('hideQueue, clear and collapse stay silent', (tester) async {

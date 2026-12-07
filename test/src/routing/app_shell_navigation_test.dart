@@ -3310,6 +3310,46 @@ void main() {
     expect(await spy.take(tester), ['dragEnd'], reason: 'Back');
   });
 
+  testWidgets('Back during an animated queue close adds no second dragEnd '
+      '(S2b)', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
+    await tester.pumpAndSettle();
+    final spy = HapticsSpy.install(tester);
+
+    await tester.tapAt(const Offset(360, 40));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(container.read(queueOverlayVisibleProvider), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+    expect(await spy.take(tester), ['dragEnd']);
+
+    // Back reaching the controller while the overlay is mid-close.
+    final controller = container.read(playerOverlayStackProvider.notifier);
+    controller.showQueueOnly();
+    await tester.pumpAndSettle();
+    await spy.take(tester);
+    await tester.tapAt(const Offset(360, 40));
+    await tester.pump(const Duration(milliseconds: 30));
+    controller.dismissTop();
+    await tester.pumpAndSettle();
+    expect(await spy.take(tester), ['dragEnd']);
+  });
+
   testWidgets('the mini player swipe is a Player Gesture', (tester) async {
     final container = _createContainerWithDatabase(
       overrides: <Override>[
@@ -4720,6 +4760,27 @@ void main() {
             painter<MiniProgressRingPainter>(tester).cornerRadius,
             artworkBorderRadius('rounded', extent: art).topLeft.x + 3.75,
           );
+        });
+      }
+
+      for (final (style, slot) in const [
+        ('floating', 48.0),
+        ('compact', 40.0),
+      ]) {
+        testWidgets('radio with Cover Ring: $style cover is full size', (
+          tester,
+        ) async {
+          await pumpDock(
+            tester,
+            style: style,
+            progress: 'coverRing',
+            radio: true,
+          );
+          final art = find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_MiniRadioArt',
+          );
+          expect(tester.getSize(art), Size.square(slot));
+          expect(painters<MiniProgressRingPainter>(), findsNothing);
         });
       }
 

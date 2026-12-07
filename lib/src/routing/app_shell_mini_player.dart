@@ -712,7 +712,9 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final coverArtUrl = widget.coverArtUrl;
     final radioArtUrl = widget.radioArtUrl;
     final slot = compact ? 40.0 : 48.0;
-    final coverRing = widget.progressStyle == MiniProgressStyle.coverRing;
+    // Radio draws no progress, so its cover keeps the full slot (as Off).
+    final coverRing =
+        widget.progressStyle == MiniProgressStyle.coverRing && !isRadio;
     final art = _miniPlayerArtwork(
       isRadio: isRadio,
       radioArtUrl: radioArtUrl,
@@ -755,16 +757,15 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
               clipBehavior: Clip.none,
               children: <Widget>[
                 art,
-                if (!isRadio)
-                  _ringOverlay(
-                    context,
-                    box: slot + 6,
-                    cornerRadius: miniCoverRingRadius(
-                      ref.watch(nowPlayingArtShapeProvider),
-                      slot - 4,
-                    ),
-                    color: cs.primary,
+                _ringOverlay(
+                  context,
+                  box: slot + 6,
+                  cornerRadius: miniCoverRingRadius(
+                    ref.watch(nowPlayingArtShapeProvider),
+                    slot - 4,
                   ),
+                  color: cs.primary,
+                ),
               ],
             ),
           )
@@ -953,7 +954,7 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   static const double _hostEnd = 160 / 240;
 
   late final AnimationController _controller;
-  late final Animation<double> _arrival;
+  late final CurvedAnimation _arrival;
   Widget? _presentedChild;
   bool _reduce = false;
 
@@ -1017,6 +1018,7 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   @override
   void dispose() {
     _controller.removeStatusListener(_handleAnimationStatus);
+    _arrival.dispose();
     _controller.dispose();
     super.dispose();
   }

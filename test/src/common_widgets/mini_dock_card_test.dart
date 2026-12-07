@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
@@ -286,14 +288,15 @@ void main() {
     });
   });
 
-  test('secondary text keeps 4.5:1 over the Fill tint in every style', () {
-    double lum(Color c) => c.computeLuminance();
+  test('Fill keeps the title and artist line readable in every style', () {
     double ratio(Color a, Color b) {
-      final hi = lum(a) > lum(b) ? lum(a) : lum(b);
-      final lo = lum(a) > lum(b) ? lum(b) : lum(a);
-      return (hi + 0.05) / (lo + 0.05);
+      final la = a.computeLuminance();
+      final lb = b.computeLuminance();
+      return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
     }
 
+    // The mini player draws the title in onSurface and the artist in
+    // onSurface @0.6 (`_miniPlayerTrackText`), over the card or the tint.
     final failures = <String>[];
     for (final seed in const [
       Color(0xFF009688),
@@ -320,8 +323,22 @@ void main() {
             ),
             card,
           );
-          final r = ratio(cs.onSurfaceVariant, tinted);
-          if (r < 4.5) failures.add('$mode ${style.name} $seed: $r');
+          double artist(Color bg) => ratio(
+            Color.alphaBlend(cs.onSurface.withValues(alpha: 0.6), bg),
+            bg,
+          );
+          final title = ratio(cs.onSurface, tinted);
+          if (title < 4.5) {
+            failures.add('$mode ${style.name} $seed title: $title');
+          }
+          final base = artist(card);
+          final fill = artist(tinted);
+          // Keep 4.5 where it holds today; where the card is already below
+          // it (Light), Fill may cost at most 0.15.
+          final floor = base >= 4.5 ? 4.5 : base - 0.15;
+          if (fill < floor) {
+            failures.add('$mode ${style.name} $seed artist: $fill < $floor');
+          }
         }
       }
     }

@@ -206,10 +206,11 @@ class MiniProgressRingPainter extends CustomPainter {
       old.color != color;
 }
 
-/// Alpha of the Fill variant's tint: dark and OLED cards take less so the
-/// secondary text keeps its contrast over the filled part.
+/// Alpha of the Fill variant's tint, the largest the artist line (onSurface
+/// at 60 %) survives: dark and OLED keep 4.5:1, Light loses at most 0.15 of
+/// its own contrast (test-enforced over every seed and colour style).
 double miniProgressFillAlpha(Brightness brightness) =>
-    brightness == Brightness.light ? 0.18 : 0.08;
+    brightness == Brightness.light ? 0.06 : 0.05;
 
 /// The Fill variant: [color] from the start edge to [value] of the width,
 /// with a 2 px [edge] at the leading end.
