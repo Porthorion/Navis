@@ -190,6 +190,11 @@ abstract final class CastMediaServer {
     final session = CastMediaSession._(
       renderer: renderer,
       advertiseHost: advertiseHost ?? local,
+      bindPrefix: local is InterfaceAddress
+          ? local.prefixLength
+          : local.isLoopback
+          ? 8
+          : 32,
       maxConnections: maxConnections,
       headerTimeout: headerTimeout,
     );
@@ -284,6 +289,55 @@ bool _isTimeoutOrRefused(SocketException e) {
   };
 }
 
+int _sharedPrefixBits(InternetAddress a, InternetAddress b) {
+  final x = a.rawAddress;
+  final y = b.rawAddress;
+  var bits = 0;
+  for (var i = 0; i < x.length && i < y.length; i++) {
+    final diff = x[i] ^ y[i];
+    if (diff == 0) {
+      bits += 8;
+      continue;
+    }
+    return bits + 8 - diff.bitLength;
+  }
+  return bits;
+}
+
+/// Whether [peer] may join a session's peer set: a private IPv4 address
+/// (loopback only for a loopback renderer, link-local only for a link-local
+/// one, as in [castRoutedAddress]) on the subnet of the session's [bind]
+/// address ([bindPrefix] bits), other than the bind address itself or, for a
+/// prefix of 30 or less, the subnet's network and broadcast addresses.
+/// Nothing is derived from the [renderer]'s address. An unknown prefix (0)
+/// admits nothing.
+///
+/// ponytail: a prefix comparison, not a route query; a household on a routed
+/// subnet other than the bind's is refused. Upgrade: a real route probe,
+/// during S2 verification.
+@visibleForTesting
+bool castPeerAdmissible(
+  InternetAddress peer, {
+  required InternetAddress renderer,
+  required InternetAddress bind,
+  required int bindPrefix,
+}) {
+  if (peer.type != InternetAddressType.IPv4 ||
+      !isPrivateLanAddress(peer) ||
+      (peer.isLoopback && !renderer.isLoopback) ||
+      (peer.isLinkLocal && !renderer.isLinkLocal) ||
+      bindPrefix <= 0 ||
+      _sharedPrefixBits(peer, bind) < bindPrefix ||
+      peer.address == bind.address) {
+    return false;
+  }
+  if (bindPrefix > 30) return true;
+  final hostBits =
+      peer.rawAddress.fold<int>(0, (n, b) => n << 8 | b) &
+      ((1 << (32 - bindPrefix)) - 1);
+  return hostBits != 0 && hostBits != (1 << (32 - bindPrefix)) - 1;
+}
+
 /// [candidates] ordered: those whose subnet contains [renderer] first, then
 /// physical interfaces before virtual ones, then by the longest leading-bit
 /// prefix shared with [renderer]; ties keep the given order.
@@ -296,20 +350,7 @@ List<InternetAddress> rankCastBindCandidates(
   InternetAddress renderer,
   List<({String name, InternetAddress address, int prefix})> candidates,
 ) {
-  int shared(InternetAddress a) {
-    final x = a.rawAddress;
-    final y = renderer.rawAddress;
-    var bits = 0;
-    for (var i = 0; i < x.length && i < y.length; i++) {
-      final diff = x[i] ^ y[i];
-      if (diff == 0) {
-        bits += 8;
-        continue;
-      }
-      return bits + 8 - diff.bitLength;
-    }
-    return bits;
-  }
+  int shared(InternetAddress a) => _sharedPrefixBits(a, renderer);
 
   final ranked = [
     for (var i = 0; i < candidates.length; i++)
@@ -367,12 +408,14 @@ class CastMediaSession {
   new _({
     required this._renderer,
     required this._advertiseHost,
+    required this._bindPrefix,
     required this._maxConnections,
     required this._headerTimeout,
   });
 
   final InternetAddress _renderer;
   final InternetAddress _advertiseHost;
+  final int _bindPrefix;
   final int _maxConnections;
   final Duration _headerTimeout;
   final _random = Random.secure();
@@ -380,7 +423,7 @@ class CastMediaSession {
   final _gena = <String, StreamController<CastGenaNotification>>{};
   var _genaInFlight = 0;
   final _detached = <Socket>{};
-  final _headerTimers = <int, Timer>{};
+  final _headerTimers = <String, Timer>{};
   final _ended = Completer<CastMediaSessionEnd>();
   late final String _token = _randomId(32);
   late final HttpServer _server;
@@ -397,6 +440,8 @@ class CastMediaSession {
   int _bytes = 0;
   int _upstreamRequests = 0;
   int _wrongPeerDrops = 0;
+  // Immutable, swapped whole by setPeers; the renderer is never in it.
+  Set<String> _peers = const {};
   int _upstreamFailures = 0;
   int _ranged = 0;
   int _head = 0;
@@ -455,36 +500,69 @@ class CastMediaSession {
     if (!_closed) unawaited(close(CastMediaSessionEnd.sessionLost));
   }
 
+  bool _isAdmitted(String address) =>
+      address == _renderer.address || _peers.contains(address);
+
+  String _timerKey(InternetAddress address, int port) =>
+      '${address.address}:$port';
+
+  /// Admits [peers] besides the renderer (a Sonos group's other members, which
+  /// may fetch right after a handover), replacing the previous set at once.
+  /// Only [castPeerAdmissible] addresses are taken; the rest are dropped
+  /// silently. A live response to a host no longer admitted is cut. A session
+  /// that never calls this admits the renderer alone.
+  void setPeers(Set<InternetAddress> peers) {
+    if (_closed) return;
+    _peers = Set.unmodifiable({
+      for (final peer in peers)
+        if (castPeerAdmissible(
+          peer,
+          renderer: _renderer,
+          bind: address,
+          bindPrefix: _bindPrefix,
+        ))
+          peer.address,
+    });
+    for (final socket in _detached.toList()) {
+      try {
+        if (_isAdmitted(socket.remoteAddress.address)) continue;
+      } on SocketException {
+        // Already gone.
+      }
+      socket.destroy();
+    }
+  }
+
   bool _admit(Socket socket) {
     // The security barrier: any other host is dropped before it can use a
     // connection slot, a timer or the HTTP parser. (Not Socket.done for the
     // count: it never completes for sockets HttpServer owns.)
-    final int port;
+    final String key;
     try {
-      if (!_closed && socket.remoteAddress.address != _renderer.address) {
-        _wrongPeerDrops++;
-      }
+      final admitted = _isAdmitted(socket.remoteAddress.address);
+      if (!_closed && !admitted) _wrongPeerDrops++;
       if (_closed ||
-          socket.remoteAddress.address != _renderer.address ||
+          !admitted ||
           _server.connectionsInfo().total + _detached.length >=
               _maxConnections) {
         socket.destroy();
         return false;
       }
-      port = socket.remotePort;
+      key = _timerKey(socket.remoteAddress, socket.remotePort);
     } on SocketException {
       socket.destroy();
       return false;
     }
-    // One live connection per remote port: an earlier timer under it belongs
-    // to a dead connection, and must neither fire nor be mistaken for ours.
-    _headerTimers.remove(port)?.cancel();
+    // One live connection per remote address and port: an earlier timer under
+    // it belongs to a dead connection, and must neither fire nor be mistaken
+    // for ours.
+    _headerTimers.remove(key)?.cancel();
     late final Timer timer;
     timer = Timer(_headerTimeout, () {
-      if (identical(_headerTimers[port], timer)) _headerTimers.remove(port);
+      if (identical(_headerTimers[key], timer)) _headerTimers.remove(key);
       socket.destroy();
     });
-    _headerTimers[port] = timer;
+    _headerTimers[key] = timer;
     return true;
   }
 
@@ -833,13 +911,36 @@ class CastMediaSession {
     }
   }
 
+  void _cancelHeaderTimer(HttpConnectionInfo? info) {
+    if (info != null) {
+      _headerTimers
+          .remove(_timerKey(info.remoteAddress, info.remotePort))
+          ?.cancel();
+    }
+  }
+
   Future<void> _onRequest(HttpRequest request) async {
     final info = request.connectionInfo;
     final segments = request.uri.pathSegments;
-    final fromRenderer =
-        !_closed && info?.remoteAddress.address == _renderer.address;
+    final admitted =
+        !_closed && info != null && _isAdmitted(info.remoteAddress.address);
+    if (!_closed && info != null && !admitted) {
+      // A host removed from the peer set since it connected: no response.
+      _wrongPeerDrops++;
+      _cancelHeaderTimer(info);
+      try {
+        (await request.response.detachSocket(writeHeaders: false)).destroy();
+      } on Exception {
+        // Already gone.
+      }
+      return;
+    }
+    final fromRenderer = info != null && admitted;
+    // Peers only fetch media; they never subscribe, so only the renderer's
+    // NOTIFY is read.
     final channel =
         fromRenderer &&
+            info.remoteAddress.address == _renderer.address &&
             request.method == 'NOTIFY' &&
             segments.length == 4 &&
             segments[0] == 'c' &&
@@ -849,14 +950,14 @@ class CastMediaSession {
         : null;
     if (channel != null) {
       _requests++;
-      if (info != null) _headerTimers.remove(info.remotePort)?.cancel();
+      _cancelHeaderTimer(info);
       return await _onNotify(request, channel);
     }
     // A reset client errors the request stream; nobody else listens to it.
     request.listen(null, onError: (Object _) {});
     _requests++;
     final response = request.response;
-    if (info != null) _headerTimers.remove(info.remotePort)?.cancel();
+    _cancelHeaderTimer(info);
     final entry =
         fromRenderer &&
             (request.method == 'GET' || request.method == 'HEAD') &&
@@ -1009,8 +1110,16 @@ class CastMediaSession {
       return;
     }
     await debugAfterDetach?.call();
-    if (_closed) {
-      // close() ran while the socket was being detached and never saw it.
+    // close() or setPeers ran while the socket was being detached and never
+    // saw it.
+    final bool admitted;
+    try {
+      admitted = !_closed && _isAdmitted(socket.remoteAddress.address);
+    } on SocketException {
+      socket.destroy();
+      return;
+    }
+    if (!admitted) {
       socket.destroy();
       return;
     }
