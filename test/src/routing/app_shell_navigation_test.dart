@@ -30,6 +30,7 @@ import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:package_info_plus/package_info_plus.dart';
@@ -8950,6 +8951,70 @@ void main() {
       await tester.tap(result);
       await tester.pumpAndSettle();
       expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+    });
+
+    // The reveal of one settings row: where it is and whether it is tinted.
+    Finder target(SettingsSearchItem item) => find.byWidgetPredicate(
+      (w) => w is SettingsSearchTarget && w.item == item,
+    );
+    bool isTinted(WidgetTester tester, SettingsSearchItem item) {
+      final material = tester.widget<Material>(
+        find
+            .descendant(of: target(item), matching: find.byType(Material))
+            .first,
+      );
+      return material.color != Colors.transparent;
+    }
+
+    void expectRevealedInPane(WidgetTester tester, SettingsSearchItem item) {
+      expect(target(item), findsOneWidget);
+      final rect = tester.getRect(target(item));
+      expect(rect.left, greaterThanOrEqualTo(fieldRect(tester).right));
+      expect(rect.top, inInclusiveRange(0, 400));
+      expect(isTinted(tester, item), isTrue);
+    }
+
+    testWidgets('a focus deep link reveals and tints its row in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: '${SettingsPage.playback.location}?focus=replayGain',
+      );
+      expect(indexField(), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.replayGain);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(isTinted(tester, SettingsSearchItem.replayGain), isFalse);
+    });
+
+    testWidgets('two results in a row on the open page both reveal', (
+      tester,
+    ) async {
+      await pumpSettings(tester, const Size(1280, 800));
+      Future<void> openResult(String query, String title) async {
+        await tester.enterText(indexField(), query);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find
+              .descendant(of: indexList(), matching: find.textContaining(title))
+              .first,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await openResult('replay', 'ReplayGain');
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.replayGain);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      // The same page is open: the second result still scrolls and tints.
+      await openResult('lyrics', 'Lyrics');
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.lyrics);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
     });
 
     testWidgets('a menu open on the page closes when the index changes it', (
