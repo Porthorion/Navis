@@ -1025,8 +1025,11 @@ class SonosRendererClient implements RendererClient {
     _gen++;
     await _trim;
     // A write that overtook this restore gives its old value back itself
-    // (best effort, bounded like the other calls).
-    await _normalising?.timeout(const Duration(seconds: 2), onTimeout: () {});
+    // (best effort; ponytail: 2 s cap, a slower speaker can still land the
+    // write-back after this restore). Its failure never stops the restore.
+    await _normalising
+        ?.catchError((Object _) {})
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
     final saved = {
       for (final e in _saved.entries) e.key: {...e.value},
     };
