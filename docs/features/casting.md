@@ -149,6 +149,14 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   default 1900) or description URL (`addManualDevice`; local addresses only, the
   vetted IP is pinned and stored). Multicast failures surface as
   `CastDiscoveryBlock` values; Android takes a multicast lock while scanning.
+  Sonos (`kind: sonos`): a `ZonePlayer` root is kept with its embedded renderer
+  (`ssdp_io.dart`, `FoundRenderer.sonos`); the speaker's `GetZoneGroupState`
+  (`data/sonos/zone_group_state.dart`) lists every visible room once per scan
+  (invisible subs, bonded channels and bridges never), so adding one speaker by
+  hand lists the household. A room is listed only after its own description at
+  the topology's private-IPv4 Location answers the same UDN; a failed topology
+  (501 on large households) leaves a single room. A 403 description (UPnP off
+  in the Sonos app) is `CastDeviceIssue.upnpDisabled` / `ManualDeviceResult.upnpDisabled`.
 - **Transport** (`data/upnp/upnp_transport.dart`): AVTransport over one serial
   SOAP lane. The `AdvanceReducer` (`data/upnp/advance_reducer.dart`) is the
   single place that decides "the renderer moved on", fed by GENA events and

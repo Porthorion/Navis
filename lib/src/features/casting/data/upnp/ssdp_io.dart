@@ -9,8 +9,40 @@ import 'package:upnp_client/upnp_client.dart';
 import 'package:xml/xml.dart';
 
 /// A renderer as discovery needs it: identity, a name for the picker and the
-/// description URL.
-typedef FoundRenderer = ({String udn, String name, Uri location});
+/// description URL. A Sonos speaker is a `ZonePlayer` root whose
+/// `MediaRenderer` is embedded: [udn] is then the root's, [name] the room's
+/// and [sonos] keeps the root (it alone has the topology service).
+class FoundRenderer {
+  const new({
+    required this.udn,
+    required this.name,
+    required this.location,
+    this.sonos,
+  });
+
+  final String udn;
+  final String name;
+  final Uri location;
+
+  /// `rincon` is the bare `RINCON_...` id; `s1` only reflects a `swGen` the
+  /// description may carry, the topology's `SWGen` is what decides S1.
+  final ({String rincon, bool s1, Device root})? sonos;
+}
+
+/// A device description answered HTTP 403: for Sonos, UPnP is switched off in
+/// the app (Privacy).
+class DescriptionForbiddenException implements Exception {
+  const new(this.location);
+
+  final Uri location;
+
+  @override
+  String toString() => 'description 403: $location';
+}
+
+/// A Sonos description is always `http://<ip>:1400/xml/device_description.xml`.
+bool isSonosLocation(Uri location) =>
+    location.port == 1400 && location.path == '/xml/device_description.xml';
 
 /// A parsed SSDP `NOTIFY`; [source] is the datagram's sender.
 class SsdpNotify {
@@ -78,8 +110,9 @@ abstract interface class SsdpIo {
 
   Future<List<InternetAddress>> resolve(String host);
 
-  /// Fetches a device description; null when it is not a MediaRenderer with a
-  /// UDN. Throws on transport errors, redirects and when [timeout] (covering
+  /// Fetches a device description; null when it is neither a MediaRenderer nor
+  /// a Sonos ZonePlayer with a UDN. Throws [DescriptionForbiddenException] on
+  /// 403, on transport errors, redirects and when [timeout] (covering
   /// connect and body) expires, which also aborts the request. [pinTo] is the
   /// vetted address to connect to, whatever the host name would resolve to.
   Future<FoundRenderer?> fetchRenderer(
@@ -87,10 +120,22 @@ abstract interface class SsdpIo {
     InternetAddress? pinTo,
     Duration timeout = const Duration(seconds: 6),
   });
+
+  /// The `ZoneGroupState` text of a Sonos speaker's `GetZoneGroupState`; throws
+  /// the fault (`UPnPException`, 501 on large households), a transport error
+  /// or a timeout.
+  Future<String> zoneGroupState(
+    FoundRenderer renderer, {
+    Duration timeout = const Duration(seconds: 3),
+  });
 }
 
 const _renderer = 'urn:schemas-upnp-org:device:MediaRenderer:1';
 const _maxDescriptionBytes = 1 << 20;
+
+/// ponytail: the package reads the whole SOAP answer before this can look at
+/// it; a streaming cap needs our own POST (RendererClient has the same gap).
+const _maxZoneGroupStateChars = 256 * 1024;
 
 class DartSsdpIo implements SsdpIo {
   @override
@@ -107,14 +152,17 @@ class DartSsdpIo implements SsdpIo {
         timeout: timeout,
         searchTarget: _renderer,
       );
-      final found = <FoundRenderer>[
-        for (final d in devices.whereType<MediaRenderer>()) ?_renderer1(d),
-      ];
+      // A speaker answers for its root, renderer and server: one find each.
+      final found = <String, FoundRenderer>{};
+      for (final d in devices) {
+        final r = foundRendererOf(d);
+        if (r != null) found[r.udn] = r;
+      }
       final error = firstError;
       if (found.isEmpty && error != null) {
         Error.throwWithStackTrace(error, StackTrace.current);
       }
-      return found;
+      return found.values.toList();
     } finally {
       discoverer.dispose();
     }
@@ -230,8 +278,8 @@ class DartSsdpIo implements SsdpIo {
     }
     try {
       // One deadline for connect, headers and body; the finally aborts it.
-      final device = await _fetchDevice(client, location).timeout(timeout);
-      return device == null ? null : _renderer1(device);
+      final root = await _fetchDevice(client, location).timeout(timeout);
+      return root == null ? null : foundRendererOf(root);
     } finally {
       client.close(force: true);
     }
@@ -245,17 +293,57 @@ class DartSsdpIo implements SsdpIo {
   }) async {
     final client = HttpClient()..connectionTimeout = const Duration(seconds: 3);
     try {
-      return await _fetchDevice(client, location).timeout(timeout);
+      final root = await _fetchDevice(client, location).timeout(timeout);
+      return root == null ? null : _mediaRenderer(root);
     } finally {
       client.close(force: true);
     }
   }
 
-  Future<MediaRenderer?> _fetchDevice(HttpClient client, Uri location) async {
+  @override
+  Future<String> zoneGroupState(
+    FoundRenderer renderer, {
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final root = renderer.sonos?.root;
+    if (root == null) throw ArgumentError('not a Sonos speaker');
+    // Rebuilt on the vetted location: the description's URLBase never decides
+    // where the call goes (it may even name the host the user typed, which is
+    // not the address that was vetted), and an absolute controlURL must still
+    // land on exactly that host and port.
+    final base = Device.fromXmlTyped(root.xml, renderer.location.toString());
+    final service = base.services.firstWhere(
+      (s) => s.type == _zoneGroupTopology,
+      orElse: () => throw const HttpException('no ZoneGroupTopology service'),
+    );
+    final control = Uri.parse(base.urlBase!).resolve(service.controlUrl ?? '');
+    final at = renderer.location;
+    if (control.scheme != at.scheme ||
+        control.host != at.host ||
+        control.port != at.port) {
+      throw const HttpException('controlURL names another host');
+    }
+    final out = await service
+        .invokeAction('GetZoneGroupState', const {})
+        .timeout(timeout);
+    final state = out['ZoneGroupState'];
+    if (state != null && state.length > _maxZoneGroupStateChars) {
+      throw const HttpException('ZoneGroupState too large');
+    }
+    return state ??
+        (throw const HttpException('no ZoneGroupState in the answer'));
+  }
+
+  /// The typed root device behind [location]; any device type is returned,
+  /// [foundRendererOf] and [_mediaRenderer] decide what it is.
+  Future<Device?> _fetchDevice(HttpClient client, Uri location) async {
     try {
       final request = await client.getUrl(location)
         ..followRedirects = false;
       final response = await request.close();
+      if (response.statusCode == 403) {
+        throw DescriptionForbiddenException(location);
+      }
       if (response.statusCode != 200) {
         throw HttpException('description ${response.statusCode}');
       }
@@ -270,27 +358,55 @@ class DartSsdpIo implements SsdpIo {
           .rootElement;
       final deviceXml = root.getElement('device');
       if (deviceXml == null) return null;
-      final device = Device.fromXmlTyped(
+      return Device.fromXmlTyped(
         deviceXml,
         location.toString(),
         root.getElement('URLBase')?.innerText,
       );
-      return device is MediaRenderer ? device : null;
     } on XmlException {
       return null;
     }
   }
 }
 
-FoundRenderer? _renderer1(MediaRenderer d) {
-  final udn = d.description?.udn;
-  final url = d.url == null ? null : Uri.tryParse(d.url!);
-  if (udn == null || udn.isEmpty || url == null) return null;
-  final name = d.description?.friendlyName?.trim();
-  return (
+const _zoneGroupTopology = 'urn:schemas-upnp-org:service:ZoneGroupTopology:1';
+
+bool _isZonePlayer(Device d) =>
+    d.description?.deviceType?.contains(':device:ZonePlayer:') ?? false;
+
+/// [root] if it is a MediaRenderer; for a Sonos `ZonePlayer`, its embedded
+/// renderer rebuilt with the root's URL (embedded devices are built with
+/// `url: null`, which the controller needs); otherwise null.
+MediaRenderer? _mediaRenderer(Device root) {
+  if (root is MediaRenderer) return root;
+  if (!_isZonePlayer(root)) return null;
+  final embedded = root.devices.whereType<MediaRenderer>().firstOrNull;
+  if (embedded == null) return null;
+  final rebuilt = Device.fromXmlTyped(embedded.xml, root.url, root.urlBase);
+  return rebuilt is MediaRenderer ? rebuilt : null;
+}
+
+/// What discovery keeps of a root device: a MediaRenderer, or a Sonos
+/// `ZonePlayer` with its room renderer; null for anything else.
+FoundRenderer? foundRendererOf(Device root) {
+  final renderer = _mediaRenderer(root);
+  final url = root.url == null ? null : Uri.tryParse(root.url!);
+  final udn = root.description?.udn;
+  if (renderer == null || udn == null || udn.isEmpty || url == null) {
+    return null;
+  }
+  final name = renderer.description?.friendlyName?.trim();
+  return FoundRenderer(
     udn: udn,
     name: name == null || name.isEmpty ? url.host : name,
     location: url,
+    sonos: renderer == root
+        ? null
+        : (
+            rincon: udn.replaceFirst('uuid:', ''),
+            s1: root.xml.getElement('swGen')?.innerText.trim() == '1',
+            root: root,
+          ),
   );
 }
 
