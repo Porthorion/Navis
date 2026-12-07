@@ -37,6 +37,8 @@ class AppearanceSnapshot {
     this.density,
     this.artistViewMode,
     this.nowPlayingBackground,
+    this.miniPlayerStyle,
+    this.miniPlayerProgress,
     this.clearColorSchemeSeed = false,
     this.clearAlbumGridDensity = false,
   });
@@ -69,6 +71,8 @@ class AppearanceSnapshot {
     density: s.density.storageKey,
     artistViewMode: s.artistViewMode,
     nowPlayingBackground: s.nowPlayingBackground.storageKey,
+    miniPlayerStyle: s.miniPlayerStyle,
+    miniPlayerProgress: s.miniPlayerProgress,
     clearColorSchemeSeed: s.colorSchemeSeed == null,
     clearAlbumGridDensity: s.albumGridDensity == null,
   );
@@ -147,6 +151,14 @@ class AppearanceSnapshot {
         'artwork',
         'plain',
       ]),
+      miniPlayerStyle: _choice(
+        raw['miniPlayerStyle'],
+        AppSettingsModel.miniPlayerStyles,
+      ),
+      miniPlayerProgress: _choice(
+        raw['miniPlayerProgress'],
+        AppSettingsModel.miniPlayerProgressStyles,
+      ),
       clearColorSchemeSeed:
           raw.containsKey('colorSchemeSeed') && raw['colorSchemeSeed'] == null,
       clearAlbumGridDensity:
@@ -182,6 +194,8 @@ class AppearanceSnapshot {
   final String? density;
   final String? artistViewMode;
   final String? nowPlayingBackground;
+  final String? miniPlayerStyle;
+  final String? miniPlayerProgress;
   final bool clearColorSchemeSeed;
   final bool clearAlbumGridDensity;
 
@@ -221,6 +235,8 @@ class AppearanceSnapshot {
     if (artistViewMode != null) 'artistViewMode': artistViewMode,
     if (nowPlayingBackground != null)
       'nowPlayingBackground': nowPlayingBackground,
+    if (miniPlayerStyle != null) 'miniPlayerStyle': miniPlayerStyle,
+    if (miniPlayerProgress != null) 'miniPlayerProgress': miniPlayerProgress,
   };
 
   @override

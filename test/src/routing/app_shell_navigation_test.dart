@@ -87,6 +87,7 @@ import 'package:navis/src/features/player/presentation/scrobble_dispatch_provide
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/search/presentation/search_screen.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_router.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
@@ -3358,6 +3359,7 @@ void main() {
       WidgetTester tester, {
       bool radio = false,
       Size? size,
+      AppSettingsModel? settings,
     }) async {
       if (size != null) {
         tester.view.devicePixelRatio = 1;
@@ -3392,6 +3394,8 @@ void main() {
           ..._authenticatedShellOverrides(playback: playback),
           songByIdProvider.overrideWith((ref, id) => Stream.value(remoteSong)),
           audioHandlerProvider.overrideWithValue(handler),
+          if (settings != null)
+            appSettingsProvider.overrideWithValue(AsyncData(settings)),
         ],
       );
       await tester.pumpWidget(
@@ -3406,6 +3410,33 @@ void main() {
           (w) => w is GestureDetector && w.onHorizontalDragEnd != null,
         )
         .first;
+
+    for (final radio in [false, true]) {
+      testWidgets(
+        'the strip ${radio ? 'radio' : 'remote'} cover follows Cover Shape, '
+        'not the library art shape (S2a)',
+        (tester) async {
+          await pumpMini(
+            tester,
+            radio: radio,
+            settings: const AppSettingsModel.defaults().copyWith(
+              coverArtShape: 'square',
+              nowPlayingArtShape: 'circle',
+            ),
+          );
+          final circle = find.byWidgetPredicate(
+            (w) => w is ClipRRect && w.borderRadius == NavisRadius.pillAll,
+          );
+          // The radio strip has no swipe, so find its art by the station icon.
+          expect(
+            radio
+                ? find.ancestor(of: find.byIcon(Icons.radio), matching: circle)
+                : find.descendant(of: strip(), matching: circle),
+            findsOneWidget,
+          );
+        },
+      );
+    }
 
     testWidgets('a remote song shows no Remote tag and no skip buttons', (
       tester,

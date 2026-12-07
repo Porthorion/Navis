@@ -37,6 +37,8 @@ class ExpandablePlayerSheet extends StatefulWidget {
     this.onDragStart,
     this.dragEnabled = true,
     this.bottomInset = 0,
+    this.collapsedInsets = EdgeInsets.zero,
+    this.collapsedRadius = 0,
     super.key,
   });
 
@@ -57,6 +59,14 @@ class ExpandablePlayerSheet extends StatefulWidget {
   /// Space kept free below the mini player, such as a bottom navigation bar
   /// the sheet is allowed to cover when expanded.
   final double bottomInset;
+
+  /// Where the collapsed card floats: the panel is painted through a window
+  /// of this left/top/right inset and [collapsedRadius] corners, so it grows
+  /// out of the card. Both ease to nothing over [edgeFade], and the panel is
+  /// not clipped at all once Now Playing is open. Paint only: the layout is
+  /// unchanged. The bottom inset is ignored, the panel runs below the screen.
+  final EdgeInsets collapsedInsets;
+  final double collapsedRadius;
 
   static const miniPlayerHeight = kMiniPlayerHeight;
 
@@ -324,9 +334,26 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
               ),
               builder: (context, panel) {
                 final progress = _controller.value;
+                final open = (progress / ExpandablePlayerSheet.edgeFade).clamp(
+                  0.0,
+                  1.0,
+                );
+                final insets = widget.collapsedInsets * (1 - open);
+                final radius = widget.collapsedRadius * (1 - open);
+                final clipped =
+                    open < 1 && (insets != EdgeInsets.zero || radius > 0);
+                // One stable clip, never inserted or removed: that would
+                // remount the pre-built Now Playing screen.
                 return Offstage(
                   offstage: progress == 0,
-                  child: TickerMode(enabled: progress > 0, child: panel!),
+                  child: TickerMode(
+                    enabled: progress > 0,
+                    child: ClipRRect(
+                      clipper: _PanelWindow(insets, radius),
+                      clipBehavior: clipped ? Clip.antiAlias : Clip.none,
+                      child: panel,
+                    ),
+                  ),
                 );
               },
             ),
@@ -357,6 +384,24 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
 }
 
 enum _SheetSlot { panel, mini }
+
+/// The panel's visible window while it grows out of the collapsed card.
+class _PanelWindow extends CustomClipper<RRect> {
+  const new(this.insets, this.radius);
+
+  final EdgeInsets insets;
+  final double radius;
+
+  @override
+  RRect getClip(Size size) => RRect.fromRectAndRadius(
+    insets.deflateRect(Offset.zero & size),
+    Radius.circular(radius),
+  );
+
+  @override
+  bool shouldReclip(_PanelWindow oldClipper) =>
+      oldClipper.insets != insets || oldClipper.radius != radius;
+}
 
 /// Where the sheet's collapsed edge is, measured by [_SheetLayout] so the drag
 /// maths follows the real mini player height instead of a constant.

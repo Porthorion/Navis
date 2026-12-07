@@ -34,6 +34,7 @@ Widget _miniPlayerArtwork({
   required double size,
   required ColorScheme colorScheme,
   double? placeholderSize,
+  ArtworkShapeRole shape = ArtworkShapeRole.cover,
 }) {
   // The compact-wide strip draws a 64 px cover but keeps 48 px radio/remote
   // art, so the placeholder extent is separate.
@@ -43,6 +44,7 @@ Widget _miniPlayerArtwork({
       artUrl: radioArtUrl,
       colorScheme: colorScheme,
       size: fallbackSize,
+      shape: shape,
     );
   }
   if (coverArtId == null || coverArtId.trim().isEmpty) {
@@ -50,6 +52,7 @@ Widget _miniPlayerArtwork({
       artUrl: coverArtUrl,
       colorScheme: colorScheme,
       size: fallbackSize,
+      shape: shape,
     );
   }
   return CoverArtImage(
@@ -57,7 +60,7 @@ Widget _miniPlayerArtwork({
     size: kCoverArtStandardSize,
     width: size,
     height: size,
-    shape: ArtworkShapeRole.cover,
+    shape: shape,
     loadPriority: CoverArtLoadPriority.critical,
     isExternalSource: isExternalSource,
     remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
@@ -374,6 +377,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                             size: widget.shortHeight ? 48 : 64,
                             placeholderSize: widget.shortHeight ? 36 : 48,
                             colorScheme: cs,
+                            shape: ArtworkShapeRole.nowPlaying,
                           ),
                           const SizedBox(width: 14),
                           Expanded(
@@ -512,6 +516,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                 isExternalSource: widget.isExternalSource,
                                 size: 48,
                                 colorScheme: cs,
+                                shape: ArtworkShapeRole.nowPlaying,
                               ),
                               const SizedBox(width: 12),
                               Expanded(
@@ -721,18 +726,24 @@ class _LivePlaybackProgressBar extends ConsumerWidget {
 
 /// Small square cover art for a radio station in the mini player.
 class _MiniRadioArt extends ConsumerWidget {
-  const new({required this.artUrl, required this.colorScheme, this.size = 48});
+  const new({
+    required this.artUrl,
+    required this.colorScheme,
+    this.size = 48,
+    this.shape = ArtworkShapeRole.cover,
+  });
 
   final String? artUrl;
   final ColorScheme colorScheme;
   final double size;
+  final ArtworkShapeRole shape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = artUrl;
     return ClipRRect(
       borderRadius: artworkBorderRadius(
-        ref.watch(coverArtShapeProvider),
+        ref.watch(artworkShapeProvider(shape)),
         extent: size,
       ),
       child: url != null && url.isNotEmpty
@@ -765,18 +776,24 @@ class _MiniRadioArt extends ConsumerWidget {
 
 /// Remote/non-library fallback cover art in the mini player.
 class _MiniRemoteArt extends ConsumerWidget {
-  const new({required this.artUrl, required this.colorScheme, this.size = 48});
+  const new({
+    required this.artUrl,
+    required this.colorScheme,
+    this.size = 48,
+    this.shape = ArtworkShapeRole.cover,
+  });
 
   final String? artUrl;
   final ColorScheme colorScheme;
   final double size;
+  final ArtworkShapeRole shape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final url = artUrl;
     return ClipRRect(
       borderRadius: artworkBorderRadius(
-        ref.watch(coverArtShapeProvider),
+        ref.watch(artworkShapeProvider(shape)),
         extent: size,
       ),
       child: url != null && url.isNotEmpty

@@ -804,6 +804,12 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
             nowPlayingBackground: snapshot.nowPlayingBackground == null
                 ? const Value.absent()
                 : Value(snapshot.nowPlayingBackground!),
+            miniPlayerStyle: snapshot.miniPlayerStyle == null
+                ? const Value.absent()
+                : Value(snapshot.miniPlayerStyle!),
+            miniPlayerProgress: snapshot.miniPlayerProgress == null
+                ? const Value.absent()
+                : Value(snapshot.miniPlayerProgress!),
             updatedAt: Value(DateTime.now()),
           ),
         );
