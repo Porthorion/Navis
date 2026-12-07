@@ -255,11 +255,19 @@ class SonosRendererClient implements RendererClient {
   /// speaker, [op] runs once more there. The coordinator's own fault is not
   /// retried: the transport has its own retries. A coordinator that is not
   /// proven ours (a group the old one joined, someone else's queue) gets no
-  /// retried command: only reads and casts ([safe]: `setUri`, [prepare]).
+  /// command, retried or later: only reads and casts ([safe]: `setUri`,
+  /// [prepare]); the poll that proves the playing item ours lifts it.
   Future<T> _on<T>(
     Future<T> Function(RendererClient c) op, {
     bool safe = false,
   }) async {
+    if (_unverified && !safe) {
+      throw const RendererException(
+        RendererErrorKind.io,
+        'Device',
+        message: 'the coordinator is not proven ours',
+      );
+    }
     try {
       return await op(_coord);
     } on RendererException catch (e) {
@@ -311,7 +319,8 @@ class SonosRendererClient implements RendererClient {
   /// of the old generation sends anything after the switch. When the playing
   /// item there is one of ours the queue came with the coordinator: ownership
   /// narrows to what is really in its queue and the rest of the state is
-  /// read afresh; otherwise nothing is ours until a load.
+  /// read afresh; otherwise the client is [_unverified] (no command goes there)
+  /// until a read finds one of our items playing, or a load.
   Future<void> _moveTo(String id, {_Where? at}) async {
     _gen++;
     await _trim;
@@ -343,12 +352,10 @@ class SonosRendererClient implements RendererClient {
     _headTrimFaults = 0;
     _probes.clear();
     _unverified = !verified;
-    if (queue != null) {
-      _ours.retainAll(queue);
-    } else {
-      _ours.clear();
-      _radio.clear();
-    }
+    // Unproven: what was ours stays known, so the poll that finds one of our
+    // items playing there lifts [_unverified] (and a foreign queue never
+    // matches our unique URLs).
+    if (queue != null) _ours.retainAll(queue);
     // Our queue plays there now: it gets the settings the two-slot queue needs
     // (never a group that is not ours).
     if (verified && _prepared && !_closed) await _normalise(only: id);

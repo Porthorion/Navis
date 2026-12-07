@@ -972,7 +972,11 @@ void main() {
         _grp(_c, [_c]),
         _grp(_d, [_d]),
       ];
-      await rig.tick(4);
+      // The very next reads find D: a probe only on a changed value (then
+      // every fifth read) would stay blind for another two seconds or more.
+      await rig.tick(1);
+      expect(rig.client.coordinator, _d);
+      await rig.tick(3);
       expect(rig.client.coordinator, _d);
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
       expect(rig.ev<RemoteFailed>(), isEmpty);
@@ -1005,6 +1009,55 @@ void main() {
         expect(rig.e.calls('SnapshotGroupVolume'), isEmpty);
       });
     }
+
+    for (final (name, command)
+        in <(String, Future<void> Function(SonosRendererClient))>[
+          ('seek', (c) => c.seek(const Duration(seconds: 5))),
+          ('play', (c) => c.play()),
+          ('pause', (c) => c.pause()),
+          ('setVolume', (c) => c.setVolume(0.5)),
+        ]) {
+      test('a later $name on a coordinator not proven ours is io and sends '
+          'nothing there', () async {
+        rig.household = [
+          _grp(_e, [_e, _c]),
+        ];
+        rig.e
+          ..queue.add('x-sonos-spotify:z')
+          ..track = 1
+          ..state = 'PLAYING'
+          ..avUri = 'x-rincon-queue:$_e#0';
+        rig.c
+          ..pointTo(_e)
+          ..faults['Seek'] = [701];
+        final client = clientOn(_c);
+        await expectLater(
+          client.seek(const Duration(seconds: 5)),
+          _kind(RendererErrorKind.transient),
+        );
+        expect(client.coordinator, _e, reason: 'followed, not proven ours');
+        final asked = rig.e.requests; // the move's own read
+        await expectLater(command(client), _kind(RendererErrorKind.io));
+        expect(rig.e.requests, asked, reason: 'no SOAP to the unverified one');
+      });
+    }
+
+    test('writes resume once a poll proves the new coordinator ours', () async {
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      rig.c.faults['Play'] = [701];
+      await expectLater(client.play(), _kind(RendererErrorKind.transient));
+      expect(client.coordinator, _d, reason: 'D has nothing of ours yet');
+      await expectLater(client.play(), _kind(RendererErrorKind.io));
+      expect(rig.d.calls('Play'), isEmpty);
+      rig.d.takeOver(rig.c); // the queue arrives on D
+      await client.positionInfo(); // the poll proves it ours
+      await client.play();
+      expect(rig.d.calls('Play'), hasLength(1));
+    });
 
     test('a timeout is never retried on another coordinator', () async {
       rig.household = [
@@ -1094,6 +1147,73 @@ void main() {
       await edit;
       expect(rig.d.log.where(_writes), isEmpty);
       expect(rig.d.queue, ['http://lan/a']);
+    });
+
+    /// A setNext in flight at a move to D: the move is made by a poll that
+    /// follows C's pointer, [delay] after the edit started.
+    Future<void> moveToD(SonosRendererClient client) async {
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      await client.positionInfo();
+      expect(client.coordinator, _d);
+    }
+
+    test('a move while the first position read is out: no edit at all '
+        '(the check opening still())', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.delays['GetPositionInfo'] = const Duration(milliseconds: 400);
+      final edit = expectLater(
+        client.setNext('http://lan/c', 'didl'),
+        _kind(RendererErrorKind.io),
+      );
+      await moveToD(client);
+      await edit;
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), isEmpty);
+      expect(rig.c.calls('AddURIToQueue'), hasLength(2)); // a, b: not c
+      expect(rig.d.log.where(_writes), isEmpty);
+    });
+
+    test('a move while a later position read is out: the next edit is '
+        'never sent (the check after _where in still())', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip(); // playing b: the head trim goes, then c is added
+      // The first edit's reply arms a slow read for the one that follows it.
+      rig.c.after['RemoveTrackRangeFromQueue'] = () =>
+          rig.c.delays['GetPositionInfo'] = const Duration(milliseconds: 400);
+      final edit = expectLater(
+        client.setNext('http://lan/c', 'didl'),
+        _kind(RendererErrorKind.io),
+      );
+      await moveToD(client);
+      await edit;
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(1));
+      expect(rig.c.calls('AddURIToQueue'), hasLength(2), reason: 'not c');
+      expect(rig.d.log.where(_writes), isEmpty);
+    });
+
+    test('a removal whose reply comes after a move is io, never success '
+        '(the generation check in _remove)', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.holds['RemoveTrackRangeFromQueue'] = const Duration(
+        milliseconds: 400,
+      );
+      final edit = expectLater(
+        client.setNext('', ''),
+        _kind(RendererErrorKind.io),
+      );
+      await moveToD(client);
+      await edit;
+      expect(rig.d.log.where(_writes), isEmpty);
     });
 
     test(
