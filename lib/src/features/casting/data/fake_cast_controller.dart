@@ -183,7 +183,12 @@ class FakeCastController
   /// device's current group.
   void _syncSessionGroup() {
     final device = _session.device;
-    if (device == null || !_session.capabilities.groups) return;
+    if (device == null) return;
+    // S5a: rooms and per-room volume are reported before join/leave (groups)
+    // lands, so memberVolume alone still rebuilds the members.
+    if (!(_session.capabilities.groups || _session.capabilities.memberVolume)) {
+      return;
+    }
     final current = _room(device.id) ?? device;
     _setSession(
       _with(

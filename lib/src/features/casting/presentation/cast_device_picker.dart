@@ -237,7 +237,9 @@ class _CastingHeader extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(castControllerProvider);
-    final grouped = session.capabilities.groups && session.members.length > 1;
+    // S5a: the receiver reports rooms and per-room volume before join/leave
+    // (groups) lands, so the rows follow the members, not that capability.
+    final grouped = session.members.length > 1;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
@@ -319,13 +321,16 @@ class _CastingHeader extends ConsumerWidget {
                     )
                   else
                     const Spacer(flex: 3),
-                  IconButton(
-                    tooltip: l10n.castLeaveGroup(member.name),
-                    icon: const Icon(Icons.remove_circle_outline),
-                    onPressed: pending.contains(member.deviceId)
-                        ? null
-                        : () => onLeave(member.deviceId),
-                  ),
+                  // Join/leave is S5b: without it there is no Remove button,
+                  // not a disabled one.
+                  if (session.capabilities.groups)
+                    IconButton(
+                      tooltip: l10n.castLeaveGroup(member.name),
+                      icon: const Icon(Icons.remove_circle_outline),
+                      onPressed: pending.contains(member.deviceId)
+                          ? null
+                          : () => onLeave(member.deviceId),
+                    ),
                 ],
               ),
           Wrap(
