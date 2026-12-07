@@ -152,7 +152,6 @@ class _TouchRail extends StatelessWidget {
                           maxLines: 1,
                           style: Theme.of(context).textTheme.labelMedium
                               ?.copyWith(
-                                fontSize: 12,
                                 height: 16 / 12,
                                 fontWeight: FontWeight.w600,
                                 letterSpacing: 0.2,
