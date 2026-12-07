@@ -376,6 +376,8 @@ class UpnpTransport implements RemoteTransport {
       _resetWatchdog();
       _lastLiveAt = _now();
       _playingDueSince = play && !_playingSeen ? _now() : null;
+      // PLAYING was seen above, so a late hand-off need not wait for a poll.
+      if (play) _maybePushNext();
       _schedulePoll();
     } on Object {
       _fail();
@@ -874,6 +876,24 @@ class UpnpTransport implements RemoteTransport {
     // A load queued before this ran owns the renderer now.
     var loads = queuedAt;
     while (_active && loads == _loads) {
+      // A stall in the last seconds of a track is its end: replaying would
+      // end the same way. Not an end-ignore, so SetNext stays enabled.
+      final cur = _cur;
+      final total = _lastDuration ?? cur?.entry.media.duration;
+      if (cur != null &&
+          !cur.entry.media.live &&
+          total != null &&
+          // A track this short is all "near the end": recover it instead.
+          total > nearEndWindow &&
+          _lastPos >= total - nearEndWindow) {
+        _confirmedRemaining = Duration.zero;
+        if (_nxt != null) {
+          _manualAdvance();
+        } else {
+          _onEvent(const RemoteEnded());
+        }
+        return;
+      }
       if (_recoveries >= _maxRecoveries) return _fail();
       _recoveries++;
       watchdogRecoveries++;
@@ -914,7 +934,8 @@ class UpnpTransport implements RemoteTransport {
     } on RendererException {
       return false;
     }
-    _playingDueSince = null;
+    // The next PLAYING poll clears it: STOPPED after a recovery is retried.
+    _playingDueSince = _now();
     _resetWatchdog();
     _lastLiveAt = _now();
     _maybePushNext();

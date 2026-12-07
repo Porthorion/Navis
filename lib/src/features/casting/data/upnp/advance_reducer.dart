@@ -164,6 +164,10 @@ class AdvanceReducer {
   /// The highest position observed for the current URI in this epoch: the
   /// load position never counts. Reset on [load] and on an advance.
   var _peak = Duration.zero;
+
+  /// The last [seek] target in this epoch: the only position trusted while
+  /// awaiting start (reports may carry a stale RelTime). Zero: no seek.
+  var _seekTarget = Duration.zero;
   Duration? _rendererDuration;
 
   /// `NextURI` as last observed: null unknown, empty nothing queued.
@@ -214,6 +218,7 @@ class AdvanceReducer {
     _pending = null;
     _lastPosition = position;
     _peak = Duration.zero;
+    _seekTarget = Duration.zero;
     _seek = null;
     _rendererDuration = null;
     _stopRequested = !play;
@@ -255,6 +260,7 @@ class AdvanceReducer {
   /// one within [seekTolerance] arrives or [advanceStaleWindow] has passed.
   void seek(Duration position, {required Duration now}) {
     _peak = position;
+    _seekTarget = position;
     _seek = (target: position, at: now);
   }
 
@@ -459,6 +465,7 @@ class AdvanceReducer {
     _pending = null;
     _lastPosition = Duration.zero;
     _peak = Duration.zero;
+    _seekTarget = Duration.zero;
     _seek = null;
     _rendererDuration = null;
     _stoppedSince = null;
@@ -494,8 +501,22 @@ class AdvanceReducer {
     } else if (!_stopRequested) {
       // After a load STOPPED is expected; mid-flip the URI is still being
       // settled and the window resolves it.
-      if (!_awaitingStart && _pending == null && !unproven) {
-        _onUnrequestedStop(report, out);
+      if (_pending == null && !unproven) {
+        if (!_awaitingStart) {
+          _onUnrequestedStop(report, out);
+        } else if (!_current!.media.live) {
+          // A hand-off or resume in the last seconds can end before any
+          // report saw PLAYING; only a seek target counts (a reported
+          // position may be a stale one; no seek = a fresh start, even on a
+          // 2 s track), so a STOPPED around a load stays silent. No grace, no
+          // takeover.
+          // ponytail: a stop 2 s or more before the end with no PLAYING
+          // report yet stays unseen (the watchdog catches it ~15 s late);
+          // upgrade: pause-aware seek extrapolation.
+          if (_seekTarget > Duration.zero) {
+            _endIfAtEnd(report, _seekTarget, out);
+          }
+        }
       }
       return;
     }
@@ -519,7 +540,18 @@ class AdvanceReducer {
       (:final target, :final at) => target + (report.now - at),
       _ => _peak,
     };
-    final position = reported > peak ? reported : peak;
+    if (_endIfAtEnd(report, reported > peak ? reported : peak, out)) return;
+    _stoppedSince ??= report.now;
+    _checkGrace(report.now, out);
+  }
+
+  /// A stop at [position] within [endTolerance] of the track's end is its end:
+  /// the next track starts, or the queue is done. Returns whether it was.
+  bool _endIfAtEnd(
+    RendererReport report,
+    Duration position,
+    List<AdvanceOutput> out,
+  ) {
     final duration = [
       report.duration,
       _rendererDuration,
@@ -534,10 +566,9 @@ class AdvanceReducer {
         _ignoredEpoch = _epoch;
         out.add(const IgnoredNext());
       }
-      return;
+      return true;
     }
-    _stoppedSince ??= report.now;
-    _checkGrace(report.now, out);
+    return false;
   }
 
   void _checkGrace(Duration now, List<AdvanceOutput> out) {
