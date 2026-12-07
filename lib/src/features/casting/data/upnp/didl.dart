@@ -1,3 +1,5 @@
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart'
+    show StationNotCastable;
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:upnp_client/didl.dart' show MusicTrack;
 import 'package:xml/xml.dart';
@@ -64,15 +66,20 @@ String buildTrackDidl({
         'object.item.audioItem.audioBroadcast';
     xml = doc.toXmlString();
   }
+  return _asciiXml(
+    xml
+        // MusicTrack writes empty elements for absent optional fields.
+        .replaceAll('<upnp:artist/>', '')
+        .replaceAll('<upnp:albumArtURI/>', '')
+        // Illegal raw in XML text; the package only escapes & and <.
+        .replaceAll(']]>', ']]&gt;'),
+  );
+}
+
+/// Non-ASCII as numeric character references (see [buildTrackDidl]).
+String _asciiXml(String xml) {
   final out = StringBuffer();
-  for (final r
-      in xml
-          // MusicTrack writes empty elements for absent optional fields.
-          .replaceAll('<upnp:artist/>', '')
-          .replaceAll('<upnp:albumArtURI/>', '')
-          // Illegal raw in XML text; the package only escapes & and <.
-          .replaceAll(']]>', ']]&gt;')
-          .runes) {
+  for (final r in xml.runes) {
     if (r < 0x80) {
       out.writeCharCode(r);
     } else {
@@ -80,4 +87,42 @@ String buildTrackDidl({
     }
   }
   return out.toString();
+}
+
+// What a Sonos radio entry can play: MP3 and AAC (plan decision 7).
+const _sonosRadioMimes = {
+  'audio/mpeg',
+  'audio/mp3',
+  'audio/aac',
+  'audio/aacp',
+  'audio/x-aac',
+};
+
+/// The metadata of a Sonos radio entry (SoCo's `play_uri` template: a
+/// `R:0/0/0` broadcast item with the TuneIn service descriptor), passed as
+/// `CurrentURIMetaData` next to an `x-rincon-mp3radio://` URI. Sonos plays MP3
+/// and AAC streams only: any other [mime] (FLAC, Opus, ...) throws
+/// [StationNotCastable], and so must the caller's presenter before it
+/// registers a relay.
+String buildBroadcastDidl({required String title, required String mime}) {
+  if (!_sonosRadioMimes.contains(mime.split(';').first.trim().toLowerCase())) {
+    throw StationNotCastable('sonos plays mp3 and aac stations only: $mime');
+  }
+  final text = _clean(title)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;');
+  return _asciiXml(
+    [
+      '<DIDL-Lite xmlns:dc="http://purl.org/dc/elements/1.1/" ',
+      'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" ',
+      'xmlns:r="urn:schemas-rinconnetworks-com:metadata-1-0/" ',
+      'xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/">',
+      '<item id="R:0/0/0" parentID="R:0/0" restricted="true">',
+      '<dc:title>$text</dc:title>',
+      '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>',
+      '<desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">',
+      'SA_RINCON65031_</desc></item></DIDL-Lite>',
+    ].join(),
+  );
 }

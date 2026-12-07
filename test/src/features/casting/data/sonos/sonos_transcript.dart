@@ -42,6 +42,16 @@ class SonosTranscript {
   var avUri = '';
   var updateId = 10;
 
+  // Speaker settings (the ones the client prepares and restores).
+  var playMode = 'NORMAL';
+  var crossfade = false;
+  var outputFixed = false;
+  var groupVolume = 30;
+
+  /// A member that names its coordinator in AVTransportURI only.
+  var hideTrackUri = false;
+  var volume = 20;
+
   /// A queue edit carrying a stale non-zero `UpdateID` answers 701.
   var updateIdEnforced = false;
 
@@ -113,8 +123,41 @@ class SonosTranscript {
   }
 
   void tick() {
-    if (state == 'PLAYING') position++;
+    if (state == 'PLAYING' && !avUri.startsWith('x-rincon:')) position++;
   }
+
+  /// A member of another speaker's group: its transport points at the
+  /// coordinator ([rincon], bare) and always reports PLAYING.
+  void pointTo(String rincon) {
+    avUri = 'x-rincon:$rincon';
+    state = 'PLAYING';
+  }
+
+  /// [from] handed its queue and position to this speaker (a delegate or
+  /// the new coordinator of what is left of the group) and plays on here.
+  void takeOver(SonosTranscript from) {
+    queue
+      ..clear()
+      ..addAll(from.queue);
+    track = from.track;
+    position = from.position;
+    duration = from.duration;
+    state = from.state;
+    avUri = 'x-rincon-queue:$rincon#0';
+    updateId = from.updateId;
+  }
+
+  /// Left its group and stopped: a standalone speaker with nothing to play.
+  void leaveEmpty() {
+    queue.clear();
+    track = 0;
+    position = 0;
+    state = 'STOPPED';
+    avUri = 'x-rincon-queue:$rincon#0';
+  }
+
+  bool get _radio => avUri.startsWith('x-rincon-mp3radio:');
+  bool get _pointer => avUri.startsWith('x-rincon:');
 
   // ---- HTTP ---------------------------------------------------------------
 
@@ -122,6 +165,17 @@ class SonosTranscript {
     _inflight++;
     requests++;
     try {
+      if (request.method == 'GET') {
+        // The RenderingControl SCPD (the volume range), for any SCPDURL.
+        request.response.write(
+          '<scpd xmlns="urn:schemas-upnp-org:service-1-0"><serviceStateTable>'
+          '<stateVariable><name>Volume</name><allowedValueRange>'
+          '<minimum>0</minimum><maximum>100</maximum><step>1</step>'
+          '</allowedValueRange></stateVariable></serviceStateTable></scpd>',
+        );
+        await request.response.close();
+        return;
+      }
       final body = await utf8.decodeStream(request);
       final action = XmlDocument.parse(body).descendantElements
           .firstWhere((e) => e.name.local == 'Body')
@@ -143,6 +197,10 @@ class SonosTranscript {
           '${args['EnqueuedURI']} @${args['DesiredFirstTrackNumberEnqueued']}',
         'RemoveTrackRangeFromQueue' =>
           '${args['StartingIndex']}+${args['NumberOfTracks']}',
+        'SetPlayMode' => args['NewPlayMode'],
+        'SetCrossfadeMode' => args['CrossfadeMode'],
+        'SetVolume' => args['DesiredVolume'],
+        'SetGroupVolume' => args['DesiredVolume'],
         _ => null,
       };
       log.add(detail == null ? name : '$name:$detail');
@@ -247,6 +305,30 @@ class SonosTranscript {
       case 'Stop':
         state = 'STOPPED';
         return const {};
+      case 'GetTransportSettings':
+        return {'PlayMode': playMode, 'RecQualityMode': 'NOT_IMPLEMENTED'};
+      case 'SetPlayMode':
+        playMode = args['NewPlayMode']!;
+        return const {};
+      case 'GetCrossfadeMode':
+        return {'CrossfadeMode': crossfade ? '1' : '0'};
+      case 'SetCrossfadeMode':
+        crossfade = args['CrossfadeMode'] == '1';
+        return const {};
+      case 'GetOutputFixed':
+        return {'CurrentFixed': outputFixed ? '1' : '0'};
+      case 'GetVolume':
+        return {'CurrentVolume': '$volume'};
+      case 'SetVolume':
+        volume = int.parse(args['DesiredVolume']!);
+        return const {};
+      case 'SnapshotGroupVolume':
+        return const {};
+      case 'GetGroupVolume':
+        return {'CurrentVolume': '$groupVolume'};
+      case 'SetGroupVolume':
+        groupVolume = int.parse(args['DesiredVolume']!);
+        return const {};
       case 'GetTransportInfo':
         return {
           'CurrentTransportState': state,
@@ -254,6 +336,20 @@ class SonosTranscript {
           'CurrentSpeed': '1',
         };
       case 'GetPositionInfo':
+        if (_radio || _pointer) {
+          // A station has no duration and no RelTime worth reading; a member
+          // names its coordinator instead of a track.
+          return {
+            'Track': _radio ? '1' : '0',
+            'TrackDuration': _radio ? '0:00:00' : 'NOT_IMPLEMENTED',
+            'TrackMetaData': '',
+            'TrackURI': hideTrackUri && _pointer ? '' : avUri,
+            'RelTime': 'NOT_IMPLEMENTED',
+            'AbsTime': 'NOT_IMPLEMENTED',
+            'RelCount': '2147483647',
+            'AbsCount': '2147483647',
+          };
+        }
         return {
           'Track': '$track',
           'TrackDuration': _time(duration),

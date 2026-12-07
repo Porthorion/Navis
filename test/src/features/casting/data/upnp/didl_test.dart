@@ -1,6 +1,7 @@
 // ignore_for_file: missing_whitespace_between_adjacent_strings, XML fixtures are written as adjacent literals.
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:xml/xml.dart';
@@ -222,5 +223,61 @@ void main() {
     expect(doc.findAllElements('dc:title').single.innerText, title);
     expect(doc.findAllElements('res').single.getAttribute('duration'), isNull);
     expect(didl, contains('audioBroadcast'));
+  });
+
+  group('broadcast DIDL (Sonos radio)', () {
+    test('the SoCo broadcast item: R:0/0/0, audioBroadcast, no res', () {
+      final didl = buildBroadcastDidl(title: 'Radio Nova', mime: 'audio/mpeg');
+      final doc = XmlDocument.parse(didl);
+      final item = doc.findAllElements('item').single;
+      expect(item.getAttribute('id'), 'R:0/0/0');
+      expect(item.getAttribute('parentID'), 'R:0/0');
+      expect(item.getAttribute('restricted'), 'true');
+      expect(
+        doc.findAllElements('upnp:class').single.innerText,
+        'object.item.audioItem.audioBroadcast',
+      );
+      expect(doc.findAllElements('dc:title').single.innerText, 'Radio Nova');
+      expect(doc.findAllElements('res'), isEmpty);
+    });
+
+    test(
+      'the title is escaped, control characters dropped, non-ASCII numeric',
+      () {
+        final didl = buildBroadcastDidl(
+          title: 'A&B <Caf\u00e9>\u0001',
+          mime: 'audio/aac',
+        );
+        expect(didl, contains('A&amp;B &lt;Caf&#xE9;&gt;'));
+        expect(didl.runes.every((r) => r < 0x80), isTrue);
+        expect(
+          XmlDocument.parse(didl).findAllElements('dc:title').single.innerText,
+          'A&B <Caf\u00e9>',
+        );
+      },
+    );
+
+    test('Sonos plays MP3 and AAC stations only', () {
+      for (final ok in [
+        'audio/mpeg',
+        'audio/mp3',
+        'audio/aacp',
+        'AUDIO/AAC; x=y',
+      ]) {
+        buildBroadcastDidl(title: 't', mime: ok);
+      }
+      for (final bad in [
+        'audio/flac',
+        'audio/x-flac',
+        'audio/ogg',
+        'audio/opus',
+        '',
+      ]) {
+        expect(
+          () => buildBroadcastDidl(title: 't', mime: bad),
+          throwsA(isA<StationNotCastable>()),
+        );
+      }
+    });
   });
 }

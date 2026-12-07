@@ -4,14 +4,20 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart';
+import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
+import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 
+import '../upnp/sonos_test_support.dart';
 import 'sonos_transcript.dart';
 
 const _c = 'RINCON_AAA01400';
 const _m = 'RINCON_BBB01400';
+const _d = 'RINCON_DDD01400';
+const _e = 'RINCON_EEE01400';
 const _s = Duration(seconds: 1);
 
 /// A real [UpnpTransport] (so the real `AdvanceReducer`) over a
@@ -19,6 +25,12 @@ const _s = Duration(seconds: 1);
 class Rig {
   final c = SonosTranscript(_c, room: 'Living');
   final m = SonosTranscript(_m, room: 'Kitchen');
+  final d = SonosTranscript(_d, room: 'Den');
+  final e = SonosTranscript(_e, room: 'Hall');
+
+  /// The household the topology answers with; null: it cannot be read.
+  List<({String coordinator, List<(String, String, String)> members})>?
+  household;
   final time = ManualTime();
   final events = <RemoteTransportEvent>[];
   final persisted = <bool>[];
@@ -28,20 +40,40 @@ class Rig {
   late final SonosRendererClient client;
   late final UpnpTransport t;
 
-  List<SonosTranscript> get all => [c, m];
+  List<SonosTranscript> get all => [c, m, d, e];
+
+  late final speakers = <String, RendererClient>{};
+
+  var topologyReads = 0;
+
+  Future<SonosTopology> topology() async {
+    topologyReads++;
+    final h = household;
+    if (h == null) throw const SonosTopologyException('not readable');
+    return parseZoneGroupState(zgsPayload(h));
+  }
 
   Future<void> start() async {
-    await c.start();
-    await m.start();
-    final cc = c.client();
-    final mc = m.client();
+    for (final x in all) {
+      await x.start();
+      speakers[x.rincon] = x.client();
+    }
     client = SonosRendererClient(
       coordinator: _c,
-      speaker: (id) => id == _c ? cc : mc,
+      speaker: (id) => speakers[id]!,
+      topology: topology,
     );
     t = UpnpTransport(
       client: client,
       present: (entry) async {
+        if (entry.media.live) {
+          final url = Uri.parse('http://lan/radio/${entry.token}/${++_seq}');
+          (presented[entry.token] ??= []).add(url.toString());
+          return (
+            url: url,
+            didl: buildBroadcastDidl(title: 'Station', mime: entry.media.mime),
+          );
+        }
         final url = Uri.parse(
           ampersand
               ? 'http://lan/t${entry.token}?a=1&b=${++_seq}'
@@ -63,23 +95,25 @@ class Rig {
   Future<void> stop() async {
     unawaited(t.dispose());
     await settle(all);
-    await c.stop();
-    await m.stop();
+    for (final x in all) {
+      await x.stop();
+    }
   }
 
   String u(int token) => presented[token]!.last;
 
-  RemoteEntry entry(int token, {int seconds = 180}) => RemoteEntry(
-    token: token,
-    source: AudioSource.uri(Uri.parse('http://origin/$token.mp3')),
-    media: RemoteMedia(
-      url: Uri.parse('placeholder:$token'),
-      mime: 'audio/mpeg',
-      duration: Duration(seconds: seconds),
-      ranged: true,
-      live: false,
-    ),
-  );
+  RemoteEntry entry(int token, {int seconds = 180, bool live = false}) =>
+      RemoteEntry(
+        token: token,
+        source: AudioSource.uri(Uri.parse('http://origin/$token.mp3')),
+        media: RemoteMedia(
+          url: Uri.parse('placeholder:$token'),
+          mime: 'audio/mpeg',
+          duration: live ? null : Duration(seconds: seconds),
+          ranged: !live,
+          live: live,
+        ),
+      );
 
   Future<void> load(int token, {int? next = 2, int seconds = 180}) async {
     c.duration = seconds;
@@ -92,7 +126,9 @@ class Rig {
   /// One second of speaker time and transport time, [n] times.
   Future<void> tick(int n) async {
     for (var i = 0; i < n; i++) {
-      c.tick();
+      for (final x in all) {
+        x.tick();
+      }
       await time.advance(_s, all);
     }
   }
@@ -125,6 +161,22 @@ class Rig {
   }
 }
 
+typedef _G = ({String coordinator, List<(String, String, String)> members});
+
+/// One group of the household: [coordinator] first, then the members.
+_G _grp(String coordinator, List<String> ids) => (
+  coordinator: coordinator,
+  members: [for (final id in ids) (id, id, '127.0.0.1')],
+);
+
+bool _writes(String call) => RegExp(
+  '^(SetAVTransportURI|AddURIToQueue|RemoveAllTracksFromQueue|'
+  'RemoveTrackRangeFromQueue|Seek|Play|Pause|Stop)',
+).hasMatch(call);
+
+Matcher _kind(RendererErrorKind kind) =>
+    throwsA(isA<RendererException>().having((e) => e.kind, 'kind', kind));
+
 /// The two behaviours the plan marks inferred, both variants.
 final _variants = [
   for (final enforced in [false, true])
@@ -134,14 +186,18 @@ final _variants = [
 void main() {
   late Rig rig;
 
+  /// The tests of the follow, volume and restore groups talk to members.
+  var membersTalk = false;
+
   setUp(() async {
+    membersTalk = false;
     rig = Rig();
     await rig.start();
   });
 
   tearDown(() async {
     // Only the coordinator is ever spoken to.
-    expect(rig.m.requests, 0);
+    if (!membersTalk) expect(rig.m.requests, 0);
     await rig.stop();
   });
 
@@ -755,6 +811,493 @@ void main() {
     test('RemoveAll 804 on an empty queue is success', () async {
       await direct().setUri('http://lan/a', 'didl');
       expect(rig.c.queue, ['http://lan/a']);
+    });
+  });
+
+  group('coordinator follow', () {
+    SonosRendererClient clientOn(String coordinator) => SonosRendererClient(
+      coordinator: coordinator,
+      speaker: (id) => rig.speakers[id]!,
+      topology: rig.topology,
+    );
+
+    test('x-rincon:RINCON_X: the next read lands on X', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.d.position = 42;
+      final reads = rig.c.calls('GetPositionInfo').length;
+      final p = await client.positionInfo();
+      expect(p.trackUri, 'http://lan/a');
+      expect(p.position, const Duration(seconds: 42));
+      expect(client.coordinator, _d);
+      final media = await client.mediaInfo();
+      expect(media.currentUri, 'http://lan/a');
+      expect(media.nextUri, 'http://lan/b');
+      expect(
+        rig.c.calls('GetPositionInfo'),
+        hasLength(reads + 1),
+        reason: 'only the first read asked the old coordinator',
+      );
+    });
+
+    test('a pointer in AVTransportURI only is followed too', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c
+        ..pointTo(_d)
+        ..hideTrackUri = true;
+      final p = await client.positionInfo();
+      expect(p.trackUri, 'http://lan/a');
+      expect(client.coordinator, _d);
+    });
+
+    test('delegate mid-track: continuous position, no takeover, the queue '
+        'work follows', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      await rig.playing();
+      await rig.tick(5);
+      rig.d
+        ..updateIdEnforced = true
+        ..updateId = 500;
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      final before = rig.c.log.length;
+      await rig.tick(3);
+      final position = (await rig.client.positionInfo()).position!;
+      expect(position.inSeconds, greaterThan(5), reason: 'not restarted');
+      expect(rig.client.coordinator, _d);
+      rig.d.flip();
+      await rig.tick(3);
+      // The items passed on D are trimmed: the queue is still ours there.
+      expect(rig.d.queue, [rig.u(2)]);
+      await rig.setNext(3);
+      await rig.tick(2);
+      expect(rig.d.queue, [rig.u(2), rig.u(3)]);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.c.log.skip(before).where(_writes), isEmpty);
+      rig.expectHealthy();
+    });
+
+    test('the coordinator is removed (standalone, empty, STOPPED, no fault): '
+        'the queue is found on D, nothing is loaded on C', () async {
+      membersTalk = false;
+      rig.household = [
+        _grp(_c, [_c, _d, _e]),
+      ];
+      await rig.client.prepare();
+      await rig.playing();
+      await rig.tick(5);
+      rig.d.takeOver(rig.c);
+      rig.c.leaveEmpty();
+      rig.household = [
+        _grp(_c, [_c]),
+        _grp(_d, [_d, _e]),
+      ];
+      final before = rig.c.log.length;
+      await rig.tick(4);
+      expect(rig.client.coordinator, _d);
+      expect(rig.c.log.skip(before).where(_writes), isEmpty);
+      rig.d.flip();
+      await rig.tick(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.e.requests, 0, reason: 'only the coordinator is asked');
+      rig.expectHealthy();
+    });
+
+    test(
+      'a foreign playing item is probed once, then every fifth read',
+      () async {
+        rig.household = [
+          _grp(_c, [_c, _d]),
+        ];
+        rig.c
+          ..queue.add('x-sonos-spotify:z')
+          ..track = 1
+          ..state = 'PLAYING';
+        for (var i = 0; i < 10; i++) {
+          await rig.client.positionInfo();
+        }
+        expect(rig.topologyReads, 2);
+        expect(rig.d.requests, 0, reason: 'the other group had no coordinator');
+      },
+    );
+
+    test('a stop of ours is not a coordinator that left', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+        _grp(_e, [_e]),
+      ];
+      await rig.playing();
+      await rig.client.prepare();
+      final topologyReads = rig.c.requests;
+      await rig.client.stop();
+      for (var i = 0; i < 4; i++) {
+        await rig.client.transportInfo();
+      }
+      expect(rig.client.coordinator, _c);
+      expect(rig.d.requests + rig.e.requests, 0);
+      expect(rig.c.requests, greaterThan(topologyReads));
+    });
+
+    test('the coordinator joins another group: takeover, nothing written to '
+        'the other group', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      await rig.playing();
+      await rig.tick(3);
+      rig.e.queue.add('x-sonos-spotify:z');
+      rig.e
+        ..track = 1
+        ..state = 'PLAYING'
+        ..avUri = 'x-rincon-queue:$_e#0';
+      rig.c.pointTo(_e);
+      rig.household = [
+        _grp(_e, [_e, _c]),
+        _grp(_d, [_d]),
+      ];
+      await rig.tick(5);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.e.log.where(_writes), isEmpty);
+      expect(rig.e.queue, ['x-sonos-spotify:z']);
+      expect(rig.client.coordinator, _c);
+    });
+
+    test('a member answering 701 gets one retry on the coordinator', () async {
+      membersTalk = true;
+      rig.household = [
+        _grp(_c, [_c, _m]),
+      ];
+      final client = clientOn(_m);
+      rig.m.faults['Play'] = [701];
+      await client.play();
+      expect(rig.m.calls('Play'), hasLength(1));
+      expect(rig.c.calls('Play'), hasLength(1));
+      expect(client.coordinator, _c);
+    });
+
+    test(
+      'the coordinator answering 701 is not retried by the client',
+      () async {
+        membersTalk = true;
+        rig.household = [
+          _grp(_c, [_c, _m]),
+        ];
+        final client = clientOn(_c);
+        rig.c.faults['Seek'] = [701];
+        await expectLater(
+          client.seek(const Duration(seconds: 5)),
+          _kind(RendererErrorKind.transient),
+        );
+        expect(rig.c.calls('Seek'), hasLength(1));
+        expect(rig.m.requests, 0);
+      },
+    );
+
+    test('a moved client edits no queue it cannot prove ours', () async {
+      membersTalk = true;
+      rig.household = [
+        _grp(_c, [_c, _m]),
+      ];
+      rig.c
+        ..queue.add('x-sonos-spotify:abc')
+        ..track = 1
+        ..state = 'PLAYING';
+      final client = clientOn(_m);
+      rig.m.faults['Play'] = [701];
+      await client.play();
+      await expectLater(
+        client.setNext('http://lan/n', 'didl'),
+        _kind(RendererErrorKind.io),
+      );
+      expect(rig.c.queue, ['x-sonos-spotify:abc']);
+      expect(rig.c.log.where(_writes), ['Play']);
+    });
+
+    test('a head trim in flight at a move never reaches the old '
+        'coordinator', () async {
+      membersTalk = false;
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..flip()
+        ..delays['Browse'] = const Duration(milliseconds: 300);
+      await client.positionInfo(); // starts the trim; its Browse is slow
+      rig.c.faults['Play'] = [701]; // the member answer: refresh, move to D
+      await client.play();
+      expect(client.coordinator, _d);
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), isEmpty);
+      expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
+      await settle(rig.all);
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), isEmpty);
+    });
+
+    test('a move forgets what the old speaker refused', () async {
+      final client = rig.client;
+      rig.c
+        ..state = 'PLAYING'
+        ..headTrimRefused = true;
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip();
+      for (var i = 0; i < 3; i++) {
+        await client.positionInfo();
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(2));
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(client.coordinator, _d);
+      expect(rig.d.queue, ['http://lan/b'], reason: 'refusal was the old one');
+    });
+
+    test('restore: no trim is sent after it, and none starts', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..flip()
+        ..delays['Browse'] = const Duration(milliseconds: 300);
+      await client.positionInfo();
+      await client.restore();
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), isEmpty);
+      await settle(rig.all);
+    });
+  });
+
+  group('radio', () {
+    test('a station: mp3radio URI, broadcast DIDL, no queue, mapped back, '
+        'no takeover', () async {
+      unawaited(rig.t.load(rig.entry(1, live: true), null));
+      await settle(rig.all);
+      const radio = 'x-rincon-mp3radio://lan/radio/1/1';
+      expect(rig.c.avUri, radio);
+      final meta = rig.c.bodies['SetAVTransportURI']!['CurrentURIMetaData']!;
+      expect(meta, contains('id="R:0/0/0" parentID="R:0/0"'));
+      expect(meta, contains('object.item.audioItem.audioBroadcast'));
+      expect(meta, contains('<dc:title>Station</dc:title>'));
+      await rig.tick(8);
+      final p = await rig.client.positionInfo();
+      expect(p.trackUri, 'http://lan/radio/1/1');
+      final media = await rig.client.mediaInfo();
+      expect(media.currentUri, 'http://lan/radio/1/1');
+      expect(media.nextUri, '');
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.c.log.where(_writes), ['SetAVTransportURI:$radio', 'Play']);
+      expect(rig.c.calls('Browse'), isEmpty);
+    });
+
+    test('a station after a queue: no trim, no queue call', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip();
+      await client.setUri(
+        'http://lan/radio/9',
+        buildBroadcastDidl(title: 'S', mime: 'audio/aac'),
+      );
+      final before = rig.c.log.length;
+      await client.positionInfo();
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(
+        rig.c.log.skip(before).where((c) => c.startsWith('Remove')),
+        isEmpty,
+      );
+      expect(rig.c.queue, [
+        'http://lan/a',
+        'http://lan/b',
+      ], reason: 'untouched');
+    });
+
+    test('only an http relay becomes an mp3radio URI', () {
+      expect(
+        sonosRadioUri('http://h:80/p?x=1&y=2'),
+        'x-rincon-mp3radio://h:80/p?x=1&y=2',
+      );
+      expect(
+        () => sonosRadioUri('https://h/p'),
+        throwsA(isA<StationNotCastable>()),
+      );
+    });
+
+    test('a FLAC or Opus station is refused', () {
+      for (final mime in ['audio/flac', 'audio/ogg', 'audio/opus']) {
+        expect(
+          () => buildBroadcastDidl(title: 't', mime: mime),
+          throwsA(isA<StationNotCastable>()),
+        );
+      }
+    });
+  });
+
+  group('volume', () {
+    test(
+      'group volume: a snapshot first; volume() is GetGroupVolume',
+      () async {
+        rig.c.groupVolume = 37;
+        expect(await rig.client.volume(), 0.37);
+        await rig.client.setVolume(0.42);
+        expect(rig.c.log, [
+          'GetOutputFixed',
+          'GetGroupVolume',
+          'SnapshotGroupVolume',
+          'SetGroupVolume:42',
+        ]);
+        expect(rig.c.groupVolume, 42);
+        expect(rig.c.calls('GetVolume'), isEmpty);
+      },
+    );
+
+    test('a fixed output has no volume (asked once)', () async {
+      rig.c.outputFixed = true;
+      await expectLater(
+        rig.client.volume(),
+        _kind(RendererErrorKind.notImplemented),
+      );
+      await expectLater(
+        rig.client.setVolume(0.5),
+        _kind(RendererErrorKind.notImplemented),
+      );
+      expect(rig.c.log, ['GetOutputFixed']);
+    });
+
+    test(
+      'a room volume is the member RenderingControl, not the group',
+      () async {
+        membersTalk = true;
+        rig.m.volume = 20;
+        expect(await rig.client.roomVolume('uuid:$_m'), 0.2);
+        await rig.client.setRoomVolume(_m, 0.5);
+        expect(rig.m.volume, 50);
+        expect(rig.c.requests, 0);
+        expect(rig.m.calls('SetGroupVolume'), isEmpty);
+      },
+    );
+  });
+
+  group('speaker state', () {
+    test(
+      'play mode and crossfade are set normal/off and written back',
+      () async {
+        rig.c
+          ..playMode = 'REPEAT_ALL'
+          ..crossfade = true;
+        await rig.client.prepare();
+        expect(rig.c.playMode, 'NORMAL');
+        expect(rig.c.crossfade, isFalse);
+        await rig.client.restore();
+        expect(rig.c.playMode, 'REPEAT_ALL');
+        expect(rig.c.crossfade, isTrue);
+      },
+    );
+
+    test('nothing changed, nothing written back', () async {
+      await rig.client.prepare();
+      await rig.client.restore();
+      expect(rig.c.log, ['GetTransportSettings', 'GetCrossfadeMode']);
+    });
+
+    test(
+      'a value that could not be read is neither set nor restored',
+      () async {
+        rig.c
+          ..playMode = 'SHUFFLE'
+          ..crossfade = true
+          ..faults['GetCrossfadeMode'] = [501];
+        await rig.client.prepare();
+        await rig.client.restore();
+        expect(rig.c.crossfade, isTrue);
+        expect(rig.c.playMode, 'SHUFFLE');
+        expect(rig.c.calls('SetCrossfadeMode'), isEmpty);
+      },
+    );
+
+    test(
+      'a member refusing SetPlayMode (712) is retried on the coordinator',
+      () async {
+        membersTalk = true;
+        rig.household = [
+          _grp(_c, [_c, _m]),
+        ];
+        final client = SonosRendererClient(
+          coordinator: _m,
+          speaker: (id) => rig.speakers[id]!,
+          topology: rig.topology,
+        );
+        rig.m
+          ..playMode = 'REPEAT_ONE'
+          ..faults['SetPlayMode'] = [712];
+        rig.c.playMode = 'REPEAT_ONE';
+        await client.prepare();
+        expect(rig.c.playMode, 'NORMAL');
+        expect(rig.m.calls('SetPlayMode'), hasLength(1));
+        expect(rig.c.calls('SetPlayMode'), hasLength(1));
+      },
+    );
+
+    test('restore is capped at one second', () async {
+      rig.c.playMode = 'REPEAT_ALL';
+      await rig.client.prepare();
+      rig.c.delays['SetPlayMode'] = const Duration(milliseconds: 1500);
+      final clock = Stopwatch()..start();
+      await rig.client.restore();
+      expect(clock.elapsedMilliseconds, lessThan(1400));
+      await settle(rig.all);
+    });
+  });
+
+  group('S1 and S2', () {
+    SonosMember member({required bool s1}) => SonosMember(
+      uuid: 'RINCON_X',
+      name: 'x',
+      location: null,
+      invisible: false,
+      s1: s1,
+    );
+    SonosGroup of(List<SonosMember> ms) =>
+        SonosGroup(id: 'g', coordinatorUuid: 'RINCON_X', members: ms);
+
+    test('a join across generations is refused before any call', () {
+      expect(
+        () => requireSameSonosGeneration(
+          member(s1: true),
+          of([member(s1: false)]),
+        ),
+        _kind(RendererErrorKind.rejected),
+      );
+      expect(
+        () => requireSameSonosGeneration(
+          member(s1: false),
+          of([member(s1: true), member(s1: true)]),
+        ),
+        _kind(RendererErrorKind.rejected),
+      );
+      requireSameSonosGeneration(member(s1: true), of([member(s1: true)]));
+      requireSameSonosGeneration(member(s1: false), of([member(s1: false)]));
+      expect(rig.all.fold<int>(0, (a, t) => a + t.requests), 0);
     });
   });
 }

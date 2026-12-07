@@ -45,6 +45,7 @@ String sonosDescription(String rincon, String room) =>
      ${_service('urn:schemas-upnp-org:service:AVTransport:1', 'AVTransport')}
      ${_service('urn:schemas-upnp-org:service:RenderingControl:1', 'RenderingControl')}
      ${_service('urn:schemas-upnp-org:service:ConnectionManager:1', 'ConnectionManager')}
+     ${_service('urn:schemas-upnp-org:service:GroupRenderingControl:1', 'GroupRenderingControl')}
     </serviceList>
    </device>
   </deviceList>
