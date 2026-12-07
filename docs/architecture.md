@@ -2523,10 +2523,9 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   `DragStartBehavior.down`, so the edge stays under the finger. The panel is an
   opaque `RepaintBoundary` with no opacity layer and takes hits wherever it is
   visible.
-- **Phone dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings >
-  Appearance > Layout > Mini Player Style, phone form factor only; S2c widens
-  it to tablets) picks the portrait phone strip's look; every other strip
-  stays as before. `common_widgets/mini_dock_card.dart` holds the pure
+- **Dock card (`MiniDockStyle`).** `miniPlayerStyle` (Settings > Appearance >
+  Layout > Mini Player Style, phone and tablet form factors) picks the
+  portrait phone and tablet strip's look; every other strip stays as before. `common_widgets/mini_dock_card.dart` holds the pure
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
   no heart, 48 px hit targets), Docked today's full-width strip. The card
@@ -2543,8 +2542,25 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     animate and follows `showPlayer`, not the sheet progress. A paint-only
     `_DockVeil` (page colour, fading to the page colour from the top of the
     slot, absorbing taps in the card's gaps) sits above the page and below the
-    player sheet. Docked, tablet, rail and desktop keep padding 0 and today's
-    reserve, byte-identical.
+    player sheet. Docked and desktop keep padding 0 and today's reserve,
+    byte-identical.
+  - **Tablets (S2c).** Bottom-nav tablets (600-839) and the touch rail (>= 840,
+    compact-wide landscape excluded) get the same card and scroll-under. The
+    card is the wide variant (`miniDockGeometry(paneWidth:)`): 72 px (56 px
+    cover) Floating or 56 px Compact, centred at `min(pane - 2 * 24, 760)`, 16
+    px above the navigation bar or pane bottom (slot 92 / 76). Its row gives
+    the title the slack and hugs the controls to the end; Floating adds skip
+    buttons and a Queue button, with a 48 px Play. The card height is fixed, so
+    above 1.15x text scale the row is title-only (no artist line) and the slot
+    never grows. On the rail the pane is one Column slot: an `Expanded` Stack of
+    `_ScrollUnderInset(navigationShell)`, `_DockVeil` and the card (rail
+    Docked keeps the flat strip below the pages). The veil absorbs taps in the
+    gaps beside the card, so only the bottom-nav sheet surface (not the rail)
+    expands on a drag there. Both hide with the 200 ms fade (none under Reduce
+    Motion) while Now Playing is open. Pages reach tablet branches the phone
+    path does not (album header row, two-column Home), so each scroll view on a
+    width-gated branch uses `DockInsetBuilder` too; the probe runs at 390x844,
+    834x1194 and 1194x834 (`dockProbeSizes`).
   - **Page rule.** Each page's main scroll view adds that bottom padding to its
     own trailing padding through `DockInsetBuilder`
     (`common_widgets/dock_inset.dart`: it hands the inset to the builder and

@@ -923,20 +923,26 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
     }
 
-    testWidgets('results list', (tester) async {
-      if (!sqliteAvailable) return;
-      await expectPageScrollsUnderDock(
-        tester,
-        () => pumpPhone(tester, withQuery: true),
-      );
-    });
+    for (final size in dockProbeSizes)
+      testWidgets('results list @${size.width.toInt()}', (tester) async {
+        if (!sqliteAvailable) return;
+        await expectPageScrollsUnderDock(
+          tester,
+          () => pumpPhone(tester, withQuery: true),
+          size: size,
+        );
+      });
 
-    testWidgets('recent searches list', (tester) async {
-      if (!sqliteAvailable) return;
-      await expectPageScrollsUnderDock(
+    for (final size in dockProbeSizes)
+      testWidgets('recent searches list @${size.width.toInt()}', (
         tester,
-        () => pumpPhone(tester, withQuery: false),
-      );
-    });
+      ) async {
+        if (!sqliteAvailable) return;
+        await expectPageScrollsUnderDock(
+          tester,
+          () => pumpPhone(tester, withQuery: false),
+          size: size,
+        );
+      });
   });
 }

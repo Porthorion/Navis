@@ -141,24 +141,29 @@ class _RadioHandler implements NavisPlaybackHandler {
 }
 
 void main() {
-  testWidgets('station list pads for the floating dock', (tester) async {
-    await expectPageScrollsUnderDock(
-      tester,
-      () => _pumpRadio(
-        tester,
-        stations: [
-          for (var i = 0; i < 30; i++)
-            InternetRadioStation(
-              id: 'st-$i',
-              name: 'Station $i',
-              streamUrl: 'https://example.com/$i',
-            ),
-        ],
-        query: '',
-        onClearTypeFilter: null,
-      ).then((_) => tester.pumpAndSettle()),
+  for (final size in dockProbeSizes)
+    testWidgets(
+      'station list pads for the floating dock @${size.width.toInt()}',
+      (tester) async {
+        await expectPageScrollsUnderDock(
+          tester,
+          () => _pumpRadio(
+            tester,
+            stations: [
+              for (var i = 0; i < 30; i++)
+                InternetRadioStation(
+                  id: 'st-$i',
+                  name: 'Station $i',
+                  streamUrl: 'https://example.com/$i',
+                ),
+            ],
+            query: '',
+            onClearTypeFilter: null,
+          ).then((_) => tester.pumpAndSettle()),
+          size: size,
+        );
+      },
     );
-  });
 
   testWidgets('handler-owned radio failure does not show a second notice', (
     tester,

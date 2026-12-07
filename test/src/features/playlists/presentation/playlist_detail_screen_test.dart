@@ -226,15 +226,19 @@ Future<ProviderContainer> _pumpWithSync(
 }
 
 void main() {
-  testWidgets('phone playlist pads for the floating dock', (tester) async {
-    await expectPageScrollsUnderDock(
+  for (final size in dockProbeSizes)
+    testWidgets('playlist pads for the floating dock @${size.width.toInt()}', (
       tester,
-      () => _pumpWithSync(
+    ) async {
+      await expectPageScrollsUnderDock(
         tester,
-        songs: <SongsTableData>[for (var i = 0; i < 12; i++) ..._twoSongs],
-      ),
-    );
-  });
+        () => _pumpWithSync(
+          tester,
+          songs: <SongsTableData>[for (var i = 0; i < 12; i++) ..._twoSongs],
+        ),
+        size: size,
+      );
+    });
 
   setUpAll(() {
     registerFallbackValue(_playlist);

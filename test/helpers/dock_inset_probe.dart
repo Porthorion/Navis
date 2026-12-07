@@ -22,6 +22,8 @@ Future<void> expectPageScrollsUnderDock(
     tester.view.resetPadding();
     tester.view.resetViewPadding();
   });
+  tester.view.resetPadding();
+  tester.view.resetViewPadding();
   await pump();
   final before = _mainScrollable(tester);
   expect(
@@ -55,3 +57,11 @@ Future<void> expectPageScrollsUnderDock(
   expect(main, isNotNull, reason: 'no vertical scrollable on the page');
   return (extent: main!.maxScrollExtent, viewport: main.viewportDimension);
 }
+
+/// The sizes every page is probed at (S2c): phone, iPad portrait (bottom bar
+/// plus floating card) and iPad landscape (rail plus floating card).
+const List<Size> dockProbeSizes = <Size>[
+  Size(390, 844),
+  Size(834, 1194),
+  Size(1194, 834),
+];

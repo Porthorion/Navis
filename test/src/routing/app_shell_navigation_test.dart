@@ -5038,6 +5038,22 @@ void main() {
       });
     }
 
+    for (final size in const [Size(834, 1194), Size(1194, 834)]) {
+      testWidgets(
+        'tablet floating dock golden ${size.width.toInt()}x${size.height.toInt()}',
+        (tester) async {
+          await pumpDock(tester, style: 'floating', size: size);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile(
+              'goldens/tablet_dock_floating_${size.width.toInt()}x'
+              '${size.height.toInt()}.png',
+            ),
+          );
+        },
+      );
+    }
+
     group('mini progress (S2b)', () {
       Finder painters<T extends CustomPainter>() =>
           find.byWidgetPredicate((w) => w is CustomPaint && w.painter is T);

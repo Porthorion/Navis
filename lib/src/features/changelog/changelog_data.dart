@@ -229,6 +229,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'The floating mini player comes to tablets: a centred card above the '
+        'navigation bar, or beside the rail in landscape, with skip and queue '
+        'buttons.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The mini player shows the song\'s progress as a ring around Play; '
         'choose Edge Line, Fill, Cover Ring or Off in Settings › Appearance › '
         'Layout.',

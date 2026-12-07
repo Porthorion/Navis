@@ -96,15 +96,19 @@ void main() {
     ),
   };
   for (final entry in pages.entries) {
-    testWidgets('${entry.key} pads for the floating dock', (tester) async {
-      await expectPageScrollsUnderDock(
+    for (final width in <double>[390, 834, 1194]) {
+      testWidgets('${entry.key} pads for the floating dock @${width.toInt()}', (
         tester,
-        () => pump(tester, entry.value),
-        // A short window so every page overflows.
-        size: Size(390, _heights[entry.key] ?? 420),
-      );
-      await unmount(tester);
-    });
+      ) async {
+        await expectPageScrollsUnderDock(
+          tester,
+          () => pump(tester, entry.value),
+          // A short window so every page overflows.
+          size: Size(width, _heights[entry.key] ?? 420),
+        );
+        await unmount(tester);
+      });
+    }
   }
 
   testWidgets('tablet Settings list ends above the card', (tester) async {

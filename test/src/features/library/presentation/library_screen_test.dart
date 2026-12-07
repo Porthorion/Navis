@@ -1327,74 +1327,84 @@ void main() {
         ...extra,
       ];
 
-      _testWidgetsWithCleanup('albums grid', (tester) async {
-        final albums = [
-          for (var i = 0; i < 60; i++)
-            _likedAlbum(id: 'a-$i', name: 'Album $i'),
-        ];
-        await expectPageScrollsUnderDock(
+      for (final size in dockProbeSizes)
+        _testWidgetsWithCleanup('albums grid @${size.width.toInt()}', (
           tester,
-          () => _pumpLibraryScreen(
+        ) async {
+          final albums = [
+            for (var i = 0; i < 60; i++)
+              _likedAlbum(id: 'a-$i', name: 'Album $i'),
+          ];
+          await expectPageScrollsUnderDock(
             tester,
-            overrides: base(albumCount: 60, albums: albums),
-          ),
-        );
-      });
-
-      _testWidgetsWithCleanup('artists grid', (tester) async {
-        final artists = [
-          for (var i = 0; i < 40; i++)
-            ArtistsTableData(
-              isProvisional: false,
-              isExternal: false,
-              id: 'artist-$i',
-              name: 'Artist $i',
-              albumCount: 1,
+            () => _pumpLibraryScreen(
+              tester,
+              overrides: base(albumCount: 60, albums: albums),
             ),
-        ];
-        await expectPageScrollsUnderDock(tester, () async {
-          await _pumpLibraryScreen(
-            tester,
-            artistViewMode: 'grid',
-            overrides: base(artists: artists),
+            size: size,
           );
-          await _switchToArtistsTab(tester);
         });
-      });
 
-      _testWidgetsWithCleanup('liked songs', (tester) async {
-        final songs = [
-          for (var i = 0; i < 30; i++)
-            _likedSong(
-              id: 'song-$i',
-              title: 'Liked song $i',
-              albumId: 'liked-0',
-              track: i + 1,
-            ),
-        ];
-        await expectPageScrollsUnderDock(tester, () async {
-          await _pumpLibraryScreen(
-            tester,
-            overrides: base(
-              extra: [
-                showLikedPageProvider.overrideWithValue(true),
-                likedAlbumsRecentProvider.overrideWithValue(
-                  const AsyncData(<AlbumsTableData>[]),
-                ),
-                likedArtistsProvider.overrideWithValue(
-                  const AsyncData(<ArtistsTableData>[]),
-                ),
-                likedSongsProvider.overrideWithValue(AsyncData(songs)),
-                likedAlbumSongsProvider.overrideWithValue(
-                  const AsyncData(<SongsTableData>[]),
-                ),
-              ],
-            ),
-          );
-          await tester.tap(find.text('Liked'));
-          await tester.pumpAndSettle();
+      for (final size in dockProbeSizes)
+        _testWidgetsWithCleanup('artists grid @${size.width.toInt()}', (
+          tester,
+        ) async {
+          final artists = [
+            for (var i = 0; i < 40; i++)
+              ArtistsTableData(
+                isProvisional: false,
+                isExternal: false,
+                id: 'artist-$i',
+                name: 'Artist $i',
+                albumCount: 1,
+              ),
+          ];
+          await expectPageScrollsUnderDock(tester, () async {
+            await _pumpLibraryScreen(
+              tester,
+              artistViewMode: 'grid',
+              overrides: base(artists: artists),
+            );
+            await _switchToArtistsTab(tester);
+          }, size: size);
         });
-      });
+
+      for (final size in dockProbeSizes)
+        _testWidgetsWithCleanup('liked songs @${size.width.toInt()}', (
+          tester,
+        ) async {
+          final songs = [
+            for (var i = 0; i < 30; i++)
+              _likedSong(
+                id: 'song-$i',
+                title: 'Liked song $i',
+                albumId: 'liked-0',
+                track: i + 1,
+              ),
+          ];
+          await expectPageScrollsUnderDock(tester, () async {
+            await _pumpLibraryScreen(
+              tester,
+              overrides: base(
+                extra: [
+                  showLikedPageProvider.overrideWithValue(true),
+                  likedAlbumsRecentProvider.overrideWithValue(
+                    const AsyncData(<AlbumsTableData>[]),
+                  ),
+                  likedArtistsProvider.overrideWithValue(
+                    const AsyncData(<ArtistsTableData>[]),
+                  ),
+                  likedSongsProvider.overrideWithValue(AsyncData(songs)),
+                  likedAlbumSongsProvider.overrideWithValue(
+                    const AsyncData(<SongsTableData>[]),
+                  ),
+                ],
+              ),
+            );
+            await tester.tap(find.text('Liked'));
+            await tester.pumpAndSettle();
+          }, size: size);
+        });
     });
 
     _testWidgetsWithCleanup('an empty tab under the dock does not scroll', (

@@ -828,112 +828,120 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                   return SafeArea(
                     bottom: false,
                     child: frame(
-                      CustomScrollView(
-                        slivers: <Widget>[
-                          SliverToBoxAdapter(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: <Widget>[
-                                // ── Spotify-style header: tinted background ──
-                                ColoredBox(
-                                  key: const ValueKey<String>(
-                                    'albumDetailDesktopHeader',
-                                  ),
-                                  color: colors.surfaceContainerHigh,
-                                  child: Padding(
-                                    padding: shortHeader
-                                        ? const EdgeInsets.fromLTRB(
-                                            20,
-                                            12,
-                                            20,
-                                            12,
-                                          )
-                                        : EdgeInsets.fromLTRB(
-                                            compactDesktop ? 20 : 24,
-                                            compactDesktop ? 16 : 24,
-                                            compactDesktop ? 20 : 24,
-                                            compactDesktop ? 14 : 20,
-                                          ),
-                                    child: Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.end,
-                                      children: <Widget>[
-                                        InkWell(
-                                          borderRadius: coverRadius,
-                                          onTap: () => unawaited(
-                                            showCoverArtViewer(
-                                              context,
+                      DockInsetBuilder(
+                        builder: (context, dockInset) => CustomScrollView(
+                          slivers: <Widget>[
+                            SliverToBoxAdapter(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: <Widget>[
+                                  // ── Spotify-style header: tinted background ──
+                                  ColoredBox(
+                                    key: const ValueKey<String>(
+                                      'albumDetailDesktopHeader',
+                                    ),
+                                    color: colors.surfaceContainerHigh,
+                                    child: Padding(
+                                      padding: shortHeader
+                                          ? const EdgeInsets.fromLTRB(
+                                              20,
+                                              12,
+                                              20,
+                                              12,
+                                            )
+                                          : EdgeInsets.fromLTRB(
+                                              compactDesktop ? 20 : 24,
+                                              compactDesktop ? 16 : 24,
+                                              compactDesktop ? 20 : 24,
+                                              compactDesktop ? 14 : 20,
+                                            ),
+                                      child: Row(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: <Widget>[
+                                          InkWell(
+                                            borderRadius: coverRadius,
+                                            onTap: () => unawaited(
+                                              showCoverArtViewer(
+                                                context,
+                                                coverArtId: details.coverArt,
+                                                revision:
+                                                    details.coverArtRevision ??
+                                                    0,
+                                                heroTag: coverArtHeroTag,
+                                                previewSize: 300,
+                                                isExternalSource:
+                                                    details.isExternal,
+                                              ),
+                                            ),
+                                            child: HeroCoverArt(
                                               coverArtId: details.coverArt,
                                               revision:
                                                   details.coverArtRevision ?? 0,
                                               heroTag: coverArtHeroTag,
-                                              previewSize: 300,
+                                              // Keep the same cache key as album cards
+                                              // after the Hero lands. The logical layout
+                                              // is still [artSize]; requesting a smaller
+                                              // image here can otherwise swap in a cold
+                                              // 300 px placeholder at the end of flight.
+                                              size: kCoverArtStandardSize,
+                                              width: artSize,
+                                              height: artSize,
                                               isExternalSource:
                                                   details.isExternal,
+                                              remoteSourceIndicatorPolicy:
+                                                  RemoteSourceIndicatorPolicy
+                                                      .hidden,
+                                              borderRadius: coverRadius,
+                                              placeholderIcon:
+                                                  Icons.album_outlined,
+                                              loadPriority:
+                                                  CoverArtLoadPriority.critical,
                                             ),
                                           ),
-                                          child: HeroCoverArt(
-                                            coverArtId: details.coverArt,
-                                            revision:
-                                                details.coverArtRevision ?? 0,
-                                            heroTag: coverArtHeroTag,
-                                            // Keep the same cache key as album cards
-                                            // after the Hero lands. The logical layout
-                                            // is still [artSize]; requesting a smaller
-                                            // image here can otherwise swap in a cold
-                                            // 300 px placeholder at the end of flight.
-                                            size: kCoverArtStandardSize,
-                                            width: artSize,
-                                            height: artSize,
-                                            isExternalSource:
-                                                details.isExternal,
-                                            remoteSourceIndicatorPolicy:
-                                                RemoteSourceIndicatorPolicy
-                                                    .hidden,
-                                            borderRadius: coverRadius,
-                                            placeholderIcon:
-                                                Icons.album_outlined,
-                                            loadPriority:
-                                                CoverArtLoadPriority.critical,
+                                          SizedBox(
+                                            width: shortHeader
+                                                ? 16
+                                                : (compactDesktop ? 20 : 28),
                                           ),
-                                        ),
-                                        SizedBox(
-                                          width: shortHeader
-                                              ? 16
-                                              : (compactDesktop ? 20 : 28),
-                                        ),
-                                        Expanded(child: headerDetails),
-                                      ],
+                                          Expanded(child: headerDetails),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                                // ── Gradient fade from header into track list ──
-                                Container(
-                                  height: 28,
-                                  // Flat: a hard step to the solid end colour.
-                                  decoration:
-                                      NavisColorStyleData.of(context)
-                                          .flatSurfaces
-                                      ? BoxDecoration(color: colors.surface)
-                                      : BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topCenter,
-                                            end: Alignment.bottomCenter,
-                                            colors: <Color>[
-                                              colors.surfaceContainerHigh,
-                                              colors.surface,
-                                            ],
+                                  // ── Gradient fade from header into track list ──
+                                  Container(
+                                    height: 28,
+                                    // Flat: a hard step to the solid end colour.
+                                    decoration:
+                                        NavisColorStyleData.of(context)
+                                            .flatSurfaces
+                                        ? BoxDecoration(color: colors.surface)
+                                        : BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: <Color>[
+                                                colors.surfaceContainerHigh,
+                                                colors.surface,
+                                              ],
+                                            ),
                                           ),
-                                        ),
-                                ),
-                              ],
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                          // ── Track list — flat, no card ──
-                          SliverToBoxAdapter(child: albumInfoWidget),
-                          tracksSliver,
-                          const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                        ],
+                            // ── Track list — flat, no card ──
+                            SliverToBoxAdapter(child: albumInfoWidget),
+                            tracksSliver,
+                            const SliverToBoxAdapter(
+                              child: SizedBox(height: 16),
+                            ),
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: dockInset),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   );
