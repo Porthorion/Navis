@@ -1,9 +1,13 @@
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/common_widgets/artist_card.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
@@ -80,6 +84,44 @@ void main() {
       await pumpStage(tester, stage);
       expect(tester.takeException(), isNull, reason: '${stage.runtimeType}');
     }
+  });
+
+  // Measured with the bundled Inter: flutter_test's Ahem is far too wide.
+  testWidgets('Grid captions show whole and every tile gap is the same', (
+    tester,
+  ) async {
+    final inter = FontLoader(navisFontFamily)
+      ..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'));
+    await inter.load();
+    await pumpStage(tester, const ArtGridPreviewStage());
+    // A title that does not fit scrolls (clipped mid-word), a subtitle ends
+    // in an ellipsis.
+    expect(
+      find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_MarqueeScroller',
+      ),
+      findsNothing,
+    );
+    for (final paragraph in tester.renderObjectList<RenderParagraph>(
+      find.descendant(
+        of: find.byType(AlbumCardContent),
+        matching: find.byType(RichText),
+      ),
+    )) {
+      expect(paragraph.didExceedMaxLines, isFalse, reason: '${paragraph.text}');
+    }
+    Rect rect(Finder f, int i) => tester.getRect(f.at(i));
+    final cards = find.byType(AlbumCardContent);
+    final avatars = find.descendant(
+      of: find.byType(ArtistCard),
+      matching: find.byType(CoverArtImage),
+    );
+    expect(cards, findsNWidgets(2));
+    expect(avatars, findsNWidgets(2));
+    final cardGap = rect(cards, 1).left - rect(cards, 0).right;
+    final avatarGap = rect(avatars, 1).left - rect(avatars, 0).right;
+    expect(avatarGap, closeTo(cardGap, 0.01));
+    expect(rect(avatars, 0).width, closeTo(rect(cards, 0).width, 0.01));
   });
 
   testWidgets('Shapes shows a real enabled button, a sheet and a card', (

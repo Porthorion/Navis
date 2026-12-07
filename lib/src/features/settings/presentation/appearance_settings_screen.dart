@@ -1658,38 +1658,32 @@ class _ShapeSelector extends ConsumerWidget {
         horizontal: AppearanceLayout.gutterOf(context),
         vertical: 8,
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Align(
-            alignment: Alignment.centerLeft,
-            child: SegmentedButton<String>(
-              segments: <ButtonSegment<String>>[
-                ButtonSegment<String>(
-                  value: 'square',
-                  label: Text(l10n.shapeSquare),
-                  icon: const Icon(Icons.crop_square),
-                ),
-                ButtonSegment<String>(
-                  value: 'rounded',
-                  label: Text(l10n.shapeRounded),
-                  icon: const Icon(Icons.rounded_corner),
-                ),
-                if (includeCircle)
-                  ButtonSegment<String>(
-                    value: 'circle',
-                    label: Text(l10n.shapeCircle),
-                    icon: const Icon(Icons.circle_outlined),
-                  ),
-              ],
-              selected: {selectedValue},
-              onSelectionChanged: (selection) {
-                if (selection.isNotEmpty) onChanged(selection.first);
-              },
-              showSelectedIcon: false,
-            ),
+      // Full width like Corner Style's selector, not hugging its labels.
+      child: SegmentedButton<String>(
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          ButtonSegment<String>(
+            value: 'square',
+            label: Text(l10n.shapeSquare),
+            icon: const Icon(Icons.crop_square),
           ),
+          ButtonSegment<String>(
+            value: 'rounded',
+            label: Text(l10n.shapeRounded),
+            icon: const Icon(Icons.rounded_corner),
+          ),
+          if (includeCircle)
+            ButtonSegment<String>(
+              value: 'circle',
+              label: Text(l10n.shapeCircle),
+              icon: const Icon(Icons.circle_outlined),
+            ),
         ],
+        selected: {selectedValue},
+        onSelectionChanged: (selection) {
+          if (selection.isNotEmpty) onChanged(selection.first);
+        },
+        showSelectedIcon: false,
       ),
     );
   }

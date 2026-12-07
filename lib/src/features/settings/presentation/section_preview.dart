@@ -116,7 +116,7 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
       return Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: <Widget>[
-          Expanded(child: _scrollView(banded: false)),
+          Expanded(child: _scrollView(banded: false, tail: true)),
           const SizedBox(width: kSettingsPaneGap),
           Padding(
             padding: const EdgeInsets.only(top: kSectionPreviewColumnTop),
@@ -136,7 +136,10 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     );
   }
 
-  Widget _scrollView({required bool banded}) {
+  /// With [tail] the list ends in blank room for the last heading to reach
+  /// the frame's edge (the band's bottom, or the list top for a column), so
+  /// the last stage can be shown. A plain list has none.
+  Widget _scrollView({required bool banded, bool? tail}) {
     final sections = widget.sections;
     return CustomScrollView(
       key: _scrollKey,
@@ -157,9 +160,7 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
               children: sections[i].children,
             ),
           ),
-        // Room for the last heading to reach the frame's bottom edge, so
-        // the last stage can be shown on a tall-enough-to-band phone.
-        if (banded)
+        if (tail ?? banded)
           SliverLayoutBuilder(
             builder: (context, c) {
               final box = _keys.last.currentContext?.findRenderObject();
@@ -167,7 +168,9 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
                   ? box.size.height
                   : 0.0;
               final room =
-                  c.viewportMainAxisExtent - kSectionPreviewBandHeight - last;
+                  c.viewportMainAxisExtent -
+                  (banded ? kSectionPreviewBandHeight : 0) -
+                  last;
               return SliverToBoxAdapter(
                 child: SizedBox(height: room < 0 ? 0 : room),
               );

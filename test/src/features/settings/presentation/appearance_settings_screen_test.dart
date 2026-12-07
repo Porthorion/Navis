@@ -656,6 +656,30 @@ void main() {
       await expectPageOrder(tester, AppearancePage.shape, shapeOrder);
     });
 
+    for (final width in <double>[390, 800]) {
+      testWidgets('Shape selectors all span the page column at $width', (
+        tester,
+      ) async {
+        tallView(tester, width: width);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.shape,
+          themeMode: 'system',
+          settle: false,
+        );
+        final corner = tester.getRect(
+          find.byKey(const ValueKey<String>('cornerStyleSelector')),
+        );
+        final art = find.byType(SegmentedButton<String>);
+        expect(art, findsNWidgets(3), reason: 'Cover, Library, Artist Card');
+        for (var i = 0; i < 3; i++) {
+          final rect = tester.getRect(art.at(i));
+          expect(rect.left, corner.left, reason: 'selector $i left');
+          expect(rect.right, corner.right, reason: 'selector $i right');
+        }
+      });
+    }
+
     testWidgets('no control of another page is on a page', (tester) async {
       final pages = {
         AppearancePage.colors: colorsOrder,
