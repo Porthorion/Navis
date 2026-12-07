@@ -28,10 +28,19 @@ class _Conn {
   final received = <int>[];
   final closed = Completer<void>();
 
-  static Future<_Conn?> open(Uri url, InternetAddress from) async {
+  static Future<_Conn?> open(
+    Uri url,
+    InternetAddress from, {
+    int sourcePort = 0,
+  }) async {
     final Socket socket;
     try {
-      socket = await Socket.connect(url.host, url.port, sourceAddress: from);
+      socket = await Socket.connect(
+        url.host,
+        url.port,
+        sourceAddress: from,
+        sourcePort: sourcePort,
+      );
     } on SocketException {
       return null;
     }
@@ -67,6 +76,7 @@ void main() {
   Future<CastMediaSession> open({
     InternetAddress? renderer,
     int maxConnections = 8,
+    Duration headerTimeout = const Duration(seconds: 10),
   }) async {
     final listener = await ServerSocket.bind('127.0.0.1', 0);
     addTearDown(listener.close);
@@ -74,6 +84,7 @@ void main() {
       renderer: renderer ?? InternetAddress.loopbackIPv4,
       rendererPort: listener.port,
       maxConnections: maxConnections,
+      headerTimeout: headerTimeout,
       // The loopback stands in for the LAN route to a 192.168.x renderer.
       localAddressOf: renderer == null
           ? null
@@ -252,7 +263,7 @@ void main() {
       expect(session.stats.requests, 0);
     }, skip: Platform.isLinux ? false : _linuxOnly);
 
-    test('the GENA path obeys the same set', () async {
+    test('GENA NOTIFY is read from the renderer only, never a peer', () async {
       await open();
       final gena = session.registerGena();
       final events = <CastGenaNotification>[];
@@ -271,13 +282,60 @@ void main() {
       }
 
       expect(await notify(_peer), '');
-      expect(events, isEmpty);
       session.setPeers({_peer});
-      expect(await notify(_peer), startsWith('HTTP/1.1 200'));
+      expect(await notify(_peer), startsWith('HTTP/1.1 404'));
+      expect(events, isEmpty);
+      expect(
+        await notify(InternetAddress.loopbackIPv4),
+        startsWith('HTTP/1.1 200'),
+      );
       expect(events, hasLength(1));
+    }, skip: Platform.isLinux ? false : _linuxOnly);
+
+    test('F1: a peer removed while its socket is being detached gets '
+        'nothing', () async {
+      await open();
+      final url = file();
+      session.setPeers({_peer});
+      session.debugAfterDetach = () async => session.setPeers({});
+      expect(await get(url, _peer), '');
+    }, skip: Platform.isLinux ? false : _linuxOnly);
+
+    test("F2: a peer on the renderer's source port leaves its header "
+        'timer alone', () async {
+      await open(headerTimeout: const Duration(milliseconds: 600));
+      final url = file();
+      session.setPeers({_peer});
+      // Find a free port both source addresses can use.
+      final probe = await ServerSocket.bind('127.0.0.1', 0);
+      final port = probe.port;
+      await probe.close();
+      final renderer = (await _Conn.open(
+        url,
+        InternetAddress.loopbackIPv4,
+        sourcePort: port,
+      ))!;
+      addTearDown(renderer.socket.destroy);
+      final peer = (await _Conn.open(url, _peer, sourcePort: port))!;
+      addTearDown(peer.socket.destroy);
+      peer.send('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+      await peer.closed.future.timeout(const Duration(seconds: 3));
+      await renderer.closed.future.timeout(const Duration(seconds: 3));
+      expect(renderer.received, isEmpty);
+    }, skip: Platform.isLinux ? false : _linuxOnly);
+
+    test("F4: a removed peer's idle socket is dropped and counted", () async {
+      await open();
+      final url = file();
+      session.setPeers({_peer});
+      final c = (await _Conn.open(url, _peer))!;
+      addTearDown(c.socket.destroy);
       session.setPeers({});
-      expect(await notify(_peer), '');
-      expect(events, hasLength(1));
+      expect(session.stats.wrongPeerDrops, 0);
+      c.send('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
+      await c.closed.future.timeout(const Duration(seconds: 3));
+      expect(c.received, isEmpty);
+      expect(session.stats.wrongPeerDrops, 1);
     }, skip: Platform.isLinux ? false : _linuxOnly);
   });
 
@@ -293,7 +351,15 @@ void main() {
 
     test('a private IPv4 on the bind subnet is admitted', () {
       expect(ok('192.168.1.31'), isTrue);
-      expect(ok('192.168.1.255'), isTrue);
+      expect(ok('192.168.1.254'), isTrue);
+    });
+
+    test('the bind address, network and broadcast addresses are refused', () {
+      expect(ok('192.168.1.89'), isFalse);
+      expect(ok('192.168.1.0'), isFalse);
+      expect(ok('192.168.1.255'), isFalse);
+      // A /31 has no network or broadcast address.
+      expect(ok('192.168.1.88', prefix: 31), isTrue);
     });
 
     test('public, IPv6, mapped and off-subnet addresses are refused', () {
@@ -329,10 +395,10 @@ void main() {
       );
     });
 
-    test('a routed renderer vouches for its own subnet', () {
+    test("the renderer's own subnet vouches for nothing", () {
       // Renderer behind a router on 10.1.1.0/24, phone on 192.168.1.0/24.
-      expect(ok('10.1.1.7', renderer: '10.1.1.20'), isTrue);
-      expect(ok('10.1.2.7', renderer: '10.1.1.20'), isFalse);
+      expect(ok('10.1.1.7', renderer: '10.1.1.20'), isFalse);
+      expect(ok('192.168.1.31', renderer: '10.1.1.20'), isTrue);
     });
 
     test('an unknown prefix admits nothing', () {
