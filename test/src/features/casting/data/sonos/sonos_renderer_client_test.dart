@@ -599,6 +599,49 @@ void main() {
       },
     );
 
+    Future<SonosRendererClient> flippedToLast() async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip();
+      return client;
+    }
+
+    Future<void> poll(SonosRendererClient client) async {
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+
+    test('one stray fault on the poll head trim is retried', () async {
+      final client = await flippedToLast();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701];
+      await poll(client);
+      await poll(client);
+      expect(rig.c.queue, ['http://lan/b']);
+    });
+
+    test('two faults in a row on the head trim are a refusal', () async {
+      final client = await flippedToLast();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701, 701];
+      for (var i = 0; i < 3; i++) {
+        await poll(client);
+      }
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(2));
+      expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
+    });
+
+    test('a speaker move during the poll head trim leaves the head', () async {
+      final client = await flippedToLast();
+      rig.c.after['Browse'] = () {
+        rig.c.after.remove('Browse');
+        rig.c.press(next: false);
+      };
+      await poll(client);
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), isEmpty);
+      expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
+    });
+
     test('a timeout during the head trim propagates as timeout', () async {
       final client = SonosRendererClient(
         coordinator: _c,

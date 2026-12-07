@@ -83,6 +83,8 @@ class SonosRendererClient implements RendererClient {
 
   /// The speaker refused to remove items before the playing one.
   var _headTrimRefused = false;
+
+  /// Coded faults on head trims in a row (setNext or poll); two = refused.
   var _headTrimFaults = 0;
 
   /// URLs this client put in the queue: the head is only trimmed when the
@@ -219,6 +221,7 @@ class SonosRendererClient implements RendererClient {
       try {
         await _remove(c, 1, n - 1);
         current = 1;
+        _headTrimFaults = 0;
       } on RendererException catch (e) {
         // Trimming before the playing item is inferred, not captured: a
         // speaker that refuses keeps its head (and is not asked again) and the
@@ -347,10 +350,15 @@ class SonosRendererClient implements RendererClient {
 
   Future<void> _trimHead(RendererClient c, int track, String uri) async {
     try {
-      // A fresh read (and UpdateID): the speaker may have moved since the
-      // poll read Track; trim only while the playing item is still there.
-      final queue = await _queue(c);
-      if (queue.length < track || queue[track - 1] != uri) return;
+      // A fresh UpdateID (a queue edit after it faults 701), then Track read
+      // again: a speaker move since the poll leaves the head alone.
+      await _queue(c, count: 1);
+      final now = await _where(c);
+      if (now.track != track || now.uri != uri) return;
+    } on RendererException {
+      return; // a failed read is not a refusal: the next poll tries again
+    }
+    try {
       await _remove(c, 1, track - 1);
       _headTrimFaults = 0;
     } on RendererException catch (e) {
