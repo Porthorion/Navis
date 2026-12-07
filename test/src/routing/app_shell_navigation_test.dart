@@ -11241,7 +11241,9 @@ void main() {
         expect(hairline.end.width, 1);
         // Two columns mirror: the first is the right one.
         final queue = tester.getRect(target(SettingsSearchItem.queue));
-        final speed = tester.getRect(target(SettingsSearchItem.speedPitch));
+        final speed = tester.getRect(
+          target(SettingsSearchItem.streamingQuality),
+        );
         expect(queue.right, greaterThan(speed.right));
         expect(speed.top, queue.top, reason: 'columns start level');
         expect(tester.takeException(), isNull);
@@ -11457,7 +11459,9 @@ void main() {
         expect(find.byType(SettingsColumns), findsOneWidget);
         expect(groups(tester), 2);
         final left = tester.getRect(target(SettingsSearchItem.queue));
-        final right = tester.getRect(target(SettingsSearchItem.speedPitch));
+        final right = tester.getRect(
+          target(SettingsSearchItem.streamingQuality),
+        );
         expect(right.left, greaterThan(left.right));
         expect(right.top, left.top, reason: 'columns start level');
         expect(
@@ -11471,11 +11475,11 @@ void main() {
         await pumpSettings(
           tester,
           const Size(1920, 1080),
-          location: '${SettingsPage.playback.location}?focus=speedPitch',
+          location: '${SettingsPage.playback.location}?focus=streamingQuality',
         );
-        expectRevealedInPane(tester, SettingsSearchItem.speedPitch);
+        expectRevealedInPane(tester, SettingsSearchItem.streamingQuality);
         expect(
-          tester.getTopLeft(target(SettingsSearchItem.speedPitch)).dx,
+          tester.getTopLeft(target(SettingsSearchItem.streamingQuality)).dx,
           greaterThan(tester.getTopLeft(target(SettingsSearchItem.queue)).dx),
         );
       });
@@ -11534,6 +11538,39 @@ void main() {
           expect(rects[0].left, cols.left);
           expect(rects[1].right, lessThanOrEqualTo(cols.right));
           // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+
+      // G3c: the columns are filled to even heights, and the page area
+      // decides the count (Integrations gets three at 2560 like Playback).
+      for (final (page, size, count) in <(SettingsPage, Size, int)>[
+        (SettingsPage.playback, const Size(1920, 1080), 2),
+        (SettingsPage.playback, const Size(2560, 1440), 3),
+        (SettingsPage.integrations, const Size(1920, 1080), 2),
+        (SettingsPage.integrations, const Size(2560, 1440), 3),
+      ]) {
+        testWidgets('${page.name} columns balance at ${size.width.toInt()}', (
+          tester,
+        ) async {
+          await pumpSettings(tester, size, location: page.location);
+          final heights = find
+              .descendant(
+                of: find.byType(SettingsColumns),
+                matching: find.byWidgetPredicate(
+                  (w) => w is FocusTraversalGroup && w.child is Column,
+                ),
+              )
+              .evaluate()
+              .map((e) => tester.getSize(find.byWidget(e.widget)).height)
+              .toList();
+          expect(heights.length, count, reason: '$heights');
+          final mean = heights.reduce((a, b) => a + b) / heights.length;
+          expect(
+            heights.reduce((a, b) => a > b ? a : b),
+            lessThanOrEqualTo(1.3 * mean),
+            reason: '$heights',
+          );
           await tester.pump(const Duration(seconds: 10));
         });
       }
