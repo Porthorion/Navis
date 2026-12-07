@@ -236,7 +236,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'Shape settings show a live preview of what each option changes',
+        'Shape settings show a live preview of each section, with a section list to jump between them',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

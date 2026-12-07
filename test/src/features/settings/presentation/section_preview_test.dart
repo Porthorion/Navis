@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
 
 void main() {
@@ -60,7 +61,7 @@ void main() {
 
   group('SectionPreviewScrollView', () {
     Widget host() => MaterialApp(
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      localizationsDelegates: navisLocalizationsDelegates,
       supportedLocales: AppLocalizations.supportedLocales,
       home: Scaffold(
         body: SectionPreviewScrollView(
@@ -90,7 +91,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(host());
-      // 1200 of content under a 188 band: 588 to scroll, heading C at 800.
+      // 1200 of content under a 208 band: 568 to scroll, heading C at 800.
       position(tester).jumpTo(400);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));

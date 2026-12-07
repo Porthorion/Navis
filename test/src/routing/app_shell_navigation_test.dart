@@ -10753,26 +10753,37 @@ void main() {
 
       // Heading k's offset from layout. Mid-scroll, so every section is built.
       Future<List<double>> headingOffsets(WidgetTester tester) async {
-        await jumpTo(tester, optionsScroll(tester).maxScrollExtent / 2);
-        final tops = <double>[
-          for (var i = 0; i < 5; i++)
-            tester
-                .getTopLeft(
-                  find
-                      .descendant(
-                        of: find
-                            .descendant(
-                              of: find.byType(SectionPreviewScrollView),
-                              matching: find.byType(SliverToBoxAdapter),
-                            )
-                            .at(i),
-                        matching: find.byType(Column),
-                      )
-                      .first,
-                )
-                .dy,
-        ];
+        final max = optionsScroll(tester).maxScrollExtent;
+        // Slivers are lazy: the first ones are built at 0, the last at max.
+        final tops = List<double>.filled(5, double.nan);
+        for (final at in <double>[0, max]) {
+          await jumpTo(tester, at);
+          final built = find
+              .descendant(
+                of: find.byType(SectionPreviewScrollView),
+                matching: find.byType(SliverToBoxAdapter),
+              )
+              .evaluate()
+              .map(
+                (e) => tester
+                    .getTopLeft(
+                      find
+                          .descendant(
+                            of: find.byWidget(e.widget),
+                            matching: find.byType(Column),
+                          )
+                          .first,
+                    )
+                    .dy,
+              )
+              .toList();
+          final first = at == 0 ? 0 : 5 - built.length;
+          for (var i = 0; i < built.length; i++) {
+            tops[first + i] = built[i] + at;
+          }
+        }
         await jumpTo(tester, 0);
+        expect(tops.any((t) => t.isNaN), isFalse);
         return <double>[for (final t in tops) t - tops.first];
       }
 
@@ -10805,6 +10816,75 @@ void main() {
         await jumpTo(tester, max);
         expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
         expect(find.byType(FlatPreviewStage), findsOneWidget);
+        expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 4);
+      });
+
+      testWidgets('1280x800 tabs: tapping one jumps to its section', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: AppearancePage.shape.location,
+        );
+        final tabs = find.byType(TabBar);
+        expect(tabs, findsOneWidget);
+        expect(tester.getRect(tabs).height, greaterThanOrEqualTo(48));
+        final max = optionsScroll(tester).maxScrollExtent;
+        expect(max, greaterThan(0));
+        final headings = await headingOffsets(tester);
+        // The test font is wide: the strip scrolls to the tab first.
+        final artist = find.descendant(
+          of: tabs,
+          matching: find.text(en.appearanceArtistCardShapeLabel),
+        );
+        await tester.scrollUntilVisible(
+          artist,
+          100,
+          scrollable: find
+              .descendant(of: tabs, matching: find.byType(Scrollable))
+              .first,
+        );
+        await tester.tap(artist);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(
+          optionsScroll(tester).pixels,
+          closeTo(headings[3] < max ? headings[3] : max, 0.5),
+        );
+        expect(tester.widget<TabBar>(tabs).controller!.index, 3);
+        expect(shownSections(), <String>[en.appearanceArtistCardShapeLabel]);
+      });
+
+      testWidgets('1920x1080: the frame has the section list under it', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: AppearancePage.shape.location,
+        );
+        expect(find.byType(TabBar), findsNothing);
+        final frame = tester.getRect(column());
+        expect(frame.height, kSettingsPreviewColumnHeight);
+        Finder row(int i) => find.byKey(ValueKey<String>('sectionIndicator$i'));
+        for (var i = 0; i < 5; i++) {
+          final r = tester.getRect(row(i));
+          expect(r.width, frame.width);
+          expect(r.height, 32);
+          expect(
+            r.top,
+            i == 0
+                ? frame.bottom + 16
+                : closeTo(tester.getRect(row(i - 1)).bottom, 0.5),
+          );
+        }
+        expect(optionsScroll(tester).maxScrollExtent, 0);
+        await tester.tap(row(4));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
+        expect(optionsScroll(tester).pixels, 0);
       });
 
       testWidgets('1920x1080: a touch in a page that does not scroll holds', (
@@ -10818,7 +10898,7 @@ void main() {
         expect(optionsScroll(tester).maxScrollExtent, 0);
         expect(shownSections(), <String>[en.appearanceCornerStyleLabel]);
         final gesture = await tester.startGesture(
-          tester.getCenter(find.text(en.appearanceFlatSurfacesLabel)),
+          tester.getCenter(find.text(en.appearanceFlatSurfacesLabel).first),
         );
         await tester.pump();
         expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);

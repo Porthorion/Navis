@@ -4,11 +4,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
-/// Height of the pinned preview frame.
+/// Height of the stage in the pinned preview frame.
 const double kSectionPreviewBandHeight = 188;
+
+/// The phone band's extra zone under the stage, where the dashes sit.
+const double kSectionDashZone = 20;
+
+/// The tab strip's height in the band on wider windows (what the Material
+/// tab bar asks for, so it is never a second literal).
+final double _kTabStripHeight = const TabBar(tabs: <Widget>[])
+    .preferredSize
+    .height;
 
 /// Space above the preview column: where the first option's heading text
 /// starts (its heading's top padding), so the frame lines up with the first
@@ -92,10 +102,16 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
   final GlobalKey _scrollKey = GlobalKey();
   List<GlobalKey> _keys = const <GlobalKey>[];
   List<double>? _lastHeadings;
-  // The section a touch pinned until the next scroll (see _touch).
+  // The section a touch or an indicator tap pinned until the next scroll.
   int? _held;
+  // A jump animation is running: its own scroll must not clear [_held].
+  // [_jump] numbers the jumps, so a retargeted one leaves the flag alone.
+  bool _jumping = false;
+  int _jump = 0;
   // Where the list starts under the frame: the band's height, 0 in a column.
   double _bandExtent = 0;
+  // Phone band: dashes; wider bands: tabs; column: the list below the frame.
+  bool _dashes = false;
 
   @override
   void dispose() {
@@ -132,6 +148,36 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     if (_held != i) setState(() => _held = i);
   }
 
+  /// An indicator tap or Enter: pins section [k], then scrolls its heading to
+  /// the frame's edge (clamped at the end, where [_held] keeps it shown).
+  Future<void> _jumpTo(int k) async {
+    setState(() => _held = k);
+    final position = _controller.hasClients ? _controller.position : null;
+    final headings = _readHeadings(bandHeight: _bandExtent);
+    if (position == null ||
+        headings == null ||
+        !position.hasContentDimensions) {
+      return;
+    }
+    final target = headings[k].clamp(0.0, position.maxScrollExtent);
+    final motion = MotionPolicy.of(context);
+    final id = ++_jump;
+    _jumping = true;
+    try {
+      if (motion.reduceMotion) {
+        position.jumpTo(target);
+      } else {
+        await position.animateTo(
+          target,
+          duration: motion.navigationForward,
+          curve: Curves.easeInOutCubic,
+        );
+      }
+    } finally {
+      if (mounted && id == _jump) _jumping = false;
+    }
+  }
+
   /// Scroll-independent heading offsets, read from layout; null before the
   /// sections have laid out.
   List<double>? _readHeadings({required double bandHeight}) {
@@ -151,6 +197,8 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     if (_keys.length != sections.length) {
       _keys = List<GlobalKey>.generate(sections.length, (_) => GlobalKey());
     }
+    final adaptive = resolveAdaptiveContextFor(context);
+    _dashes = adaptive.isPhoneFormFactor && !adaptive.useDesktopShell;
     final column = SettingsPaneScope.maybeOf(context)?.previewColumn;
     if (column != null) {
       return Row(
@@ -160,11 +208,33 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
           const SizedBox(width: kSettingsPaneGap),
           Padding(
             padding: const EdgeInsets.only(top: kSectionPreviewColumnTop),
-            child: SizedBox(
-              key: const ValueKey<String>('sectionPreviewFrame'),
-              width: column,
-              height: kSettingsPreviewColumnHeight,
-              child: _buildFrame(context, column: true),
+            // ponytail: scrolls only in a window too short for the frame and
+            // the list; an indicator-less column would hide the sections.
+            child: SingleChildScrollView(
+              primary: false,
+              child: SizedBox(
+                width: column,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    SizedBox(
+                      key: const ValueKey<String>('sectionPreviewFrame'),
+                      height: kSettingsPreviewColumnHeight,
+                      child: _buildFrame(context, column: true),
+                    ),
+                    const SizedBox(height: NavisSpace.md),
+                    ListenableBuilder(
+                      listenable: _controller,
+                      builder: (context, _) => _SectionList(
+                        labels: <String>[for (final s in sections) s.label],
+                        active: _activeSection(band: 0),
+                        rowHeight: adaptive.useDesktopShell ? 32 : 48,
+                        onTap: _jumpTo,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -179,7 +249,10 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
 
   Widget _scrollView({required bool banded}) {
     final sections = widget.sections;
-    _bandExtent = banded ? kSectionPreviewBandHeight : 0;
+    _bandExtent = banded
+        ? kSectionPreviewBandHeight +
+              (_dashes ? kSectionDashZone : _kTabStripHeight)
+        : 0;
     return NotificationListener<ScrollMetricsNotification>(
       // A revealed option or a resize changes the range without a scroll.
       onNotification: (_) {
@@ -190,7 +263,9 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
       },
       child: NotificationListener<ScrollUpdateNotification>(
         onNotification: (n) {
-          if (n.depth == 0 && _held != null) setState(() => _held = null);
+          if (n.depth == 0 && _held != null && !_jumping) {
+            setState(() => _held = null);
+          }
           return false;
         },
         child: CustomScrollView(
@@ -201,6 +276,7 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
               SliverPersistentHeader(
                 pinned: true,
                 delegate: _BandDelegate(
+                  extent: _bandExtent,
                   builder: (context) => _buildFrame(context, column: false),
                 ),
               ),
@@ -252,33 +328,48 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
   }
 
   Widget _band(BuildContext context, {required bool column}) {
-    // The column has no band over the list, so headings start at 0.
-    final bandHeight = column ? 0.0 : kSectionPreviewBandHeight;
     // A layout change that moves headings without a scroll (text scale, a
     // revealed option) is picked up by re-reading after the frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final fresh = _readHeadings(bandHeight: bandHeight);
+      final fresh = _readHeadings(bandHeight: _bandExtent);
       if (fresh != null && !listEquals(fresh, _lastHeadings)) {
         _lastHeadings = fresh;
         setState(() {});
       }
     });
-    final current = widget.sections[_activeSection(band: bandHeight)];
-    return _BandCell(label: current.label, stage: current.stage);
+    final sections = widget.sections;
+    final active = _activeSection(band: _bandExtent);
+    final labels = <String>[for (final s in sections) s.label];
+    final indicator = column
+        ? null
+        : _dashes
+        ? _SectionDashes(labels: labels, active: active, onTap: _jumpTo)
+        : _SectionTabs(labels: labels, active: active, onTap: _jumpTo);
+    return _BandCell(
+      label: sections[active].label,
+      stage: sections[active].stage,
+      counter: column || !_dashes
+          ? null
+          : AppLocalizations.of(context)!
+                .appearancePreviewCounter(active + 1, sections.length),
+      indicator: indicator,
+      overlayIndicator: _dashes,
+    );
   }
 }
 
 class _BandDelegate extends SliverPersistentHeaderDelegate {
-  const new({required this.builder});
+  const new({required this.extent, required this.builder});
 
+  final double extent;
   final WidgetBuilder builder;
 
   @override
-  double get minExtent => kSectionPreviewBandHeight;
+  double get minExtent => extent;
 
   @override
-  double get maxExtent => kSectionPreviewBandHeight;
+  double get maxExtent => extent;
 
   @override
   Widget build(
@@ -291,59 +382,355 @@ class _BandDelegate extends SliverPersistentHeaderDelegate {
   bool shouldRebuild(_BandDelegate oldDelegate) => true;
 }
 
-/// One frame's content: the "Preview · section" label over the stage. A new
-/// stage type fades in; the same type (Library to Artist) keeps the stage and
-/// only the label changes.
+/// One frame's content: the "Preview · section" label (and the dashes'
+/// counter) over the stage, then the indicator. A new stage type fades in; the
+/// same type (Library to Artist) keeps the stage and only the label changes.
+/// The tab strip sits under the stage; the dashes' hit boxes overlap its
+/// bottom and fill [kSectionDashZone].
 class _BandCell extends StatelessWidget {
-  const new({required this.label, required this.stage});
+  const new({
+    required this.label,
+    required this.stage,
+    this.counter,
+    this.indicator,
+    this.overlayIndicator = false,
+  });
 
   final String label;
   final Widget stage;
+  final String? counter;
+  final Widget? indicator;
+  final bool overlayIndicator;
 
   @override
   Widget build(BuildContext context) {
-    final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
+    final l10n = AppLocalizations.of(context)!;
+    final labelStyle = theme.textTheme.labelMedium?.copyWith(
+      fontWeight: FontWeight.w600,
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     // The label is the one semantic node: the stage is decorative.
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppearanceLayout.gutterOf(context),
-        vertical: NavisSpace.sm,
-      ),
-      child: MediaQuery.withClampedTextScaling(
-        maxScaleFactor: 1.5,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              l10n.appearancePreviewLabel(label),
-              style: theme.textTheme.labelMedium?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: NavisSpace.xs),
-            Expanded(
-              child: ExcludeFocus(
-                child: AbsorbPointer(
-                  child: ExcludeSemantics(
-                    child: AnimatedSwitcher(
-                      duration: MotionPolicy.of(context).tint,
-                      layoutBuilder: (current, previous) => Stack(
-                        fit: StackFit.expand,
-                        children: <Widget>[...previous, ?current],
+    final cell = SizedBox(
+      height: kSectionPreviewBandHeight,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppearanceLayout.gutterOf(context),
+          vertical: NavisSpace.sm,
+        ),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.5,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      l10n.appearancePreviewLabel(label),
+                      style: labelStyle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  if (counter != null)
+                    ExcludeSemantics(
+                      child: Text(
+                        counter!,
+                        style: labelStyle?.copyWith(
+                          fontFeatures: const <FontFeature>[
+                            FontFeature.tabularFigures(),
+                          ],
+                        ),
                       ),
-                      child: KeyedSubtree(
-                        key: ValueKey<Type>(stage.runtimeType),
-                        child: stage,
+                    ),
+                ],
+              ),
+              const SizedBox(height: NavisSpace.xs),
+              Expanded(
+                child: ExcludeFocus(
+                  child: AbsorbPointer(
+                    child: ExcludeSemantics(
+                      child: AnimatedSwitcher(
+                        duration: MotionPolicy.of(context).tint,
+                        layoutBuilder: (current, previous) => Stack(
+                          fit: StackFit.expand,
+                          children: <Widget>[...previous, ?current],
+                        ),
+                        child: KeyedSubtree(
+                          key: ValueKey<Type>(stage.runtimeType),
+                          child: stage,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (indicator == null) return cell;
+    // The band's own surface sits under the ink, so the indicator brings a
+    // transparent Material for its splashes and focus highlights.
+    final inked = Material(type: MaterialType.transparency, child: indicator);
+    if (!overlayIndicator) {
+      return Column(children: <Widget>[cell, inked]);
+    }
+    return Stack(
+      children: <Widget>[
+        Column(
+          children: <Widget>[
+            cell,
+            const SizedBox(height: kSectionDashZone),
+          ],
+        ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: _kDashHitHeight,
+          child: inked,
+        ),
+      ],
+    );
+  }
+}
+
+/// Hit height of a dash: its 20 dp zone plus 24 dp over the stage's bottom
+/// (a pinned header hit-tests only inside its own extent, so not below it).
+const double _kDashHitHeight = 44;
+
+Semantics _tabSemantics(
+  BuildContext context, {
+  required int index,
+  required int count,
+  required String label,
+  required bool selected,
+  required Widget child,
+}) => Semantics(
+  role: SemanticsRole.tab,
+  selected: selected,
+  button: true,
+  label: label,
+  hint: MaterialLocalizations.of(context)
+      .tabLabel(tabIndex: index + 1, tabCount: count),
+  child: child,
+);
+
+/// Phone indicator: one dash per section, the active one twice as wide.
+class _SectionDashes extends StatelessWidget {
+  const new({required this.labels, required this.active, required this.onTap});
+
+  final List<String> labels;
+  final int active;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    Color colorOf(int i) => i == active
+        ? scheme.primary
+        : scheme.onSurfaceVariant.withValues(alpha: i < active ? 0.40 : 0.25);
+    return Semantics(
+      role: SemanticsRole.tabBar,
+      explicitChildNodes: true,
+      child: Padding(
+        padding: EdgeInsets.symmetric(
+          horizontal: AppearanceLayout.gutterOf(context),
+        ),
+        child: Row(
+          children: <Widget>[
+            for (var i = 0; i < labels.length; i++) ...<Widget>[
+              if (i > 0) const SizedBox(width: NavisSpace.xxs),
+              Expanded(
+                flex: i == active ? 2 : 1,
+                child: _tabSemantics(
+                  context,
+                  index: i,
+                  count: labels.length,
+                  label: labels[i],
+                  selected: i == active,
+                  child: InkWell(
+                    key: ValueKey<String>('sectionIndicator$i'),
+                    onTap: () => onTap(i),
+                    child: Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Padding(
+                        // Centres the 4 dp dash in the 20 dp zone.
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: colorOf(i),
+                            borderRadius: NavisRadius.xsAll,
+                          ),
+                          child: const SizedBox(
+                            width: double.infinity,
+                            height: 4,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Indicator in the wider bands: a scrollable Material tab strip that follows
+/// the active section.
+class _SectionTabs extends StatefulWidget {
+  const new({required this.labels, required this.active, required this.onTap});
+
+  final List<String> labels;
+  final int active;
+  final ValueChanged<int> onTap;
+
+  @override
+  State<_SectionTabs> createState() => _SectionTabsState();
+}
+
+class _SectionTabsState extends State<_SectionTabs>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(
+    length: widget.labels.length,
+    initialIndex: widget.active,
+    vsync: this,
+  );
+
+  @override
+  void didUpdateWidget(_SectionTabs oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_tabs.index != widget.active) {
+      _tabs.animateTo(widget.active, duration: MotionPolicy.of(context).tint);
+    }
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelMedium
+        ?.copyWith(fontWeight: FontWeight.w600);
+    return SizedBox(
+      height: _kTabStripHeight,
+      child: DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(color: Theme.of(context).dividerColor),
+          ),
+        ),
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.5,
+          child: TabBar(
+            controller: _tabs,
+            isScrollable: true,
+            tabAlignment: TabAlignment.start,
+            padding: const EdgeInsetsDirectional.only(start: NavisSpace.md),
+            labelPadding: const EdgeInsets.symmetric(horizontal: 14),
+            labelStyle: style,
+            unselectedLabelStyle: style,
+            labelColor: scheme.onSurface,
+            unselectedLabelColor: scheme.onSurfaceVariant,
+            indicatorColor: scheme.primary,
+            indicatorSize: TabBarIndicatorSize.label,
+            dividerHeight: 0,
+            onTap: widget.onTap,
+            tabs: <Widget>[
+              for (var i = 0; i < widget.labels.length; i++)
+                Tab(
+                  key: ValueKey<String>('sectionIndicator$i'),
+                  text: widget.labels[i],
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Column indicator: the sections as a list under the frame.
+class _SectionList extends StatelessWidget {
+  const new({
+    required this.labels,
+    required this.active,
+    required this.rowHeight,
+    required this.onTap,
+  });
+
+  final List<String> labels;
+  final int active;
+  final double rowHeight;
+  final ValueChanged<int> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final style = Theme.of(context).textTheme.labelMedium
+        ?.copyWith(fontWeight: FontWeight.w600);
+    return Semantics(
+      role: SemanticsRole.tabBar,
+      explicitChildNodes: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          for (var i = 0; i < labels.length; i++)
+            _tabSemantics(
+              context,
+              index: i,
+              count: labels.length,
+              label: labels[i],
+              selected: i == active,
+              child: InkWell(
+                key: ValueKey<String>('sectionIndicator$i'),
+                onTap: () => onTap(i),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(minHeight: rowHeight),
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      border: BorderDirectional(
+                        start: BorderSide(
+                          width: 2,
+                          color: i == active
+                              ? scheme.primary
+                              : Colors.transparent,
+                        ),
+                      ),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsetsDirectional.only(start: 12),
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: ExcludeSemantics(
+                          child: Text(
+                            labels[i],
+                            style: style?.copyWith(
+                              color: i == active
+                                  ? scheme.primary
+                                  : scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }

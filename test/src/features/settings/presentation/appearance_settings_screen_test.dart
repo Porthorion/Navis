@@ -2,6 +2,7 @@ import 'package:navis/src/theme/navis_color_style.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/semantics.dart' show SemanticsRole;
 import 'package:flutter/services.dart'
     show FontLoader, LogicalKeyboardKey, rootBundle;
 import 'package:flutter_test/flutter_test.dart';
@@ -52,6 +53,19 @@ final _livePendingProvider =
       () => _LivePending(const <SetupHighlight>{}),
     );
 
+/// A [Text] with [data] that is not a tab of the section strip (which
+/// repeats the section headings in the wider bands).
+Finder pageText(String data) => find.byElementPredicate((element) {
+  final widget = element.widget;
+  if (widget is! Text || widget.data != data) return false;
+  var inTabs = false;
+  element.visitAncestorElements((ancestor) {
+    inTabs = ancestor.widget is TabBar;
+    return !inTabs;
+  });
+  return !inTabs;
+});
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -69,6 +83,7 @@ void main() {
     bool dynamicAlbumColorEnabled = false,
     AdaptiveContext? adaptiveContext,
     TextScaler textScaler = TextScaler.noScaling,
+    TextDirection textDirection = TextDirection.ltr,
     String? themeMode,
     String? colorStyle,
     bool nightScheduleEnabled = false,
@@ -174,9 +189,12 @@ void main() {
           theme: testTheme(
             theme ?? buildLightTheme(defaultColorSchemeSeedColor),
           ),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-            child: child!,
+          builder: (context, child) => Directionality(
+            textDirection: textDirection,
+            child: MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              child: child!,
+            ),
           ),
           home: adaptiveContext == null
               ? AppearanceSettingsScreen(page: page)
@@ -579,7 +597,7 @@ void main() {
     }
 
     double top(WidgetTester tester, String text) =>
-        tester.getTopLeft(find.text(text).first).dy;
+        tester.getTopLeft(pageText(text).first).dy;
 
     Future<void> expectPageOrder(
       WidgetTester tester,
@@ -597,7 +615,7 @@ void main() {
         settle: false,
       );
       for (final text in ordered) {
-        expect(find.text(text), findsOneWidget, reason: text);
+        expect(pageText(text), findsOneWidget, reason: text);
       }
       for (var i = 1; i < ordered.length; i++) {
         expect(
@@ -851,7 +869,7 @@ void main() {
         l10n.appearanceCoverArtShapeSub,
         l10n.appearanceArtistCardShapeSub,
       ]) {
-        expect(find.text(text), findsOneWidget, reason: text);
+        expect(pageText(text), findsOneWidget, reason: text);
       }
       expect(find.text('Artwork Shape'), findsNothing);
       expect(
@@ -904,7 +922,7 @@ void main() {
   group('shape preview band', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     const bandTop = 56.0;
-    const bandHeight = 188.0;
+    const bandHeight = 208.0;
 
     void phone(WidgetTester tester, {double height = 844}) {
       tester.view.physicalSize = Size(390, height);
@@ -946,74 +964,110 @@ void main() {
     double stageTop(WidgetTester tester, Type stage) =>
         tester.getTopLeft(find.byType(stage)).dy;
 
-    for (final height in <double>[844, 700]) {
-      testWidgets(
-        'scrolling shows the first and the last stage, in order, at 390x$height',
-        (tester) async {
-          phone(tester, height: height);
-          await pumpAppearance(tester, page: AppearancePage.shape);
-          final stages = <Type>[
-            ShapesPreviewStage,
-            NowPlayingArtPreviewStage,
-            ArtGridPreviewStage,
-            ArtGridPreviewStage,
-            FlatPreviewStage,
-          ];
-          final seen = <Type>[];
-          // Real user scrolling: drags never pass the extent.
-          for (var n = 0; n < 40; n++) {
-            await tester.drag(
-              find.byType(Scrollable).first,
-              const Offset(0, -80),
-            );
-            await tester.pump();
-            for (final t in stages) {
-              if (find.byType(t).evaluate().isNotEmpty && !seen.contains(t)) {
-                seen.add(t);
-              }
-            }
-          }
-          // Middle stages need their heading on the band line: the indicator
-          // (P1b phase 2) reaches them, a page that is too short may not scroll
-          // that far.
-          expect(seen.first, ShapesPreviewStage);
-          expect(seen.last, FlatPreviewStage);
-          expect(
-            seen.map(stages.indexOf).toList(),
-            isNotEmpty,
-            reason: 'only known stages',
-          );
-          expect(
-            seen.map(stages.indexOf).toList(),
-            orderedEquals(<int>[...seen.map(stages.indexOf)]..sort()),
-            reason: 'stages in order',
-          );
-          await tester.pump(const Duration(milliseconds: 250));
-          expect(find.byType(FlatPreviewStage), findsOneWidget);
-          expect(find.byType(ArtGridPreviewStage), findsNothing);
-        },
-      );
+    final sectionLabels = <String>[
+      l10n.appearanceCornerStyleLabel,
+      l10n.appearanceNpArtShapeLabel,
+      l10n.appearanceCoverArtShapeSubLabel,
+      l10n.appearanceArtistCardShapeLabel,
+      l10n.appearanceFlatSurfacesLabel,
+    ];
+    final stageTypes = <Type>[
+      ShapesPreviewStage,
+      NowPlayingArtPreviewStage,
+      ArtGridPreviewStage,
+      ArtGridPreviewStage,
+      FlatPreviewStage,
+    ];
+
+    Finder dash(int i) => find.byKey(ValueKey<String>('sectionIndicator$i'));
+
+    // The focus node InkWell puts around its child.
+    void focusDash(WidgetTester tester, int i) => Focus.of(
+      tester.element(
+        find.descendant(of: dash(i), matching: find.byType(DecoratedBox)).first,
+      ),
+    ).requestFocus();
+
+    Future<void> tapDash(WidgetTester tester, int i) async {
+      await tester.tap(dash(i));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
     }
 
-    testWidgets('Tab never focuses anything inside the band', (tester) async {
+    for (final height in <double>[844, 700]) {
+      testWidgets('every stage is reachable with the dashes at 390x$height', (
+        tester,
+      ) async {
+        phone(tester, height: height);
+        await pumpAppearance(tester, page: AppearancePage.shape);
+        for (var i = 0; i < 5; i++) {
+          await tapDash(tester, i);
+          expect(
+            find.text(l10n.appearancePreviewLabel(sectionLabels[i])),
+            findsOneWidget,
+            reason: 'section $i',
+          );
+          expect(find.byType(stageTypes[i]), findsOneWidget);
+          expect(find.text('${i + 1} / 5'), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('Tab reaches the five dashes and never the stage', (
+      tester,
+    ) async {
       phone(tester);
       await pumpAppearance(tester, page: AppearancePage.shape);
-      for (final shift in <bool>[false, true]) {
-        for (var i = 0; i < 12; i++) {
-          if (shift) {
-            await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-          }
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-          if (shift) await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-          await tester.pump();
-          final focus = FocusManager.instance.primaryFocus?.context;
-          if (focus == null) continue;
-          expect(
-            focus.findAncestorWidgetOfExactType<SliverPersistentHeader>(),
-            isNull,
-          );
+      final reached = <Key?>[];
+      for (var i = 0; i < 12; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final focus = FocusManager.instance.primaryFocus?.context;
+        if (focus?.findAncestorWidgetOfExactType<SliverPersistentHeader>() ==
+            null) {
+          break;
         }
+        reached.add(focus!.findAncestorWidgetOfExactType<InkWell>()?.key);
       }
+      expect(reached, <Key>[
+        for (var i = 0; i < 5; i++) ValueKey<String>('sectionIndicator$i'),
+      ]);
+    });
+
+    testWidgets('Enter on a focused dash jumps to its section', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      focusDash(tester, 2);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text(
+          l10n.appearancePreviewLabel(l10n.appearanceCoverArtShapeSubLabel),
+        ),
+        findsOneWidget,
+      );
+      focusDash(tester, 1);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text(l10n.appearancePreviewLabel(l10n.appearanceNpArtShapeLabel)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('focusing a dash does not move the page', (tester) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await scrollTo(tester, 120);
+      focusDash(tester, 3);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(position(tester).pixels, 120);
     });
 
     testWidgets('pins a frame under the top bar and keeps it out of the list', (
@@ -1128,6 +1182,196 @@ void main() {
       );
     });
 
+    testWidgets('five dashes: 44 tall hit boxes inside the band, active 2x', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final band = tester.getRect(bandBox());
+      final rects = <Rect>[for (var i = 0; i < 5; i++) tester.getRect(dash(i))];
+      for (final r in rects) {
+        expect(r.height, 44);
+        expect(r.bottom, band.bottom);
+        expect(band.contains(r.topLeft), isTrue);
+      }
+      expect(rects[0].width, closeTo(114, 0.5));
+      expect(rects[1].width, closeTo(57, 0.5));
+      expect(rects[0].left, 16);
+      expect(rects[4].right, 374);
+      expect(find.text('1 / 5'), findsOneWidget);
+    });
+
+    testWidgets('the end of the page reads 5 / 5 on the Flat stage', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await scrollTo(tester, position(tester).maxScrollExtent);
+      await tester.pump(fade);
+      expect(find.text('5 / 5'), findsOneWidget);
+      expect(find.byType(FlatPreviewStage), findsOneWidget);
+    });
+
+    testWidgets('tapping a dash scrolls its heading to the band, clamped', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final max = position(tester).maxScrollExtent;
+      await tapDash(tester, 1);
+      expect(position(tester).pixels, closeTo(heading(tester, 1), 0.5));
+      await tapDash(tester, 3);
+      expect(
+        position(tester).pixels,
+        closeTo(heading(tester, 3).clamp(0.0, max), 0.5),
+      );
+      expect(
+        find.text(
+          l10n.appearancePreviewLabel(l10n.appearanceArtistCardShapeLabel),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('4 / 5'), findsOneWidget);
+    });
+
+    testWidgets('Reduce Motion: a dash jumps at once with no fade', (
+      tester,
+    ) async {
+      phone(tester);
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await tester.tap(dash(1));
+      await tester.pump();
+      expect(position(tester).pixels, closeTo(heading(tester, 1), 0.5));
+      expect(find.byType(ShapesPreviewStage), findsNothing);
+      expect(find.byType(NowPlayingArtPreviewStage), findsOneWidget);
+    });
+
+    testWidgets('during an animated jump the label only shows the target', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final target = l10n.appearancePreviewLabel(
+        l10n.appearanceArtistCardShapeLabel,
+      );
+      await tester.tap(dash(3));
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(find.textContaining('Preview ·'), findsOneWidget);
+        expect(find.text(target), findsOneWidget, reason: 'frame $i');
+      }
+    });
+
+    testWidgets('a drag after a tap hands the choice back to the scroll', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await tapDash(tester, 3);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, 2000));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(position(tester).pixels, 0);
+      expect(find.text('1 / 5'), findsOneWidget);
+    });
+
+    testWidgets('a drag that starts in another section never shows its stage', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      final start = tester.getTopLeft(sectionColumn(1)) + const Offset(40, 20);
+      final gesture = await tester.startGesture(start);
+      await tester.pump();
+      for (var i = 0; i < 8; i++) {
+        await gesture.moveBy(const Offset(0, -10));
+        await tester.pump();
+        expect(find.byType(NowPlayingArtPreviewStage), findsNothing);
+      }
+      await gesture.up();
+    });
+
+    testWidgets('a Flat Surfaces reveal at the end keeps Flat shown', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      await scrollTo(tester, position(tester).maxScrollExtent);
+      await tester.tap(find.text(l10n.appearanceFlatSurfacesLabel));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(
+        find.text(
+          l10n.appearancePreviewLabel(l10n.appearanceFlatSurfacesLabel),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('semantics: a tab bar of five tabs, one selected', (
+      tester,
+    ) async {
+      phone(tester);
+      final handle = tester.ensureSemantics();
+      await pumpAppearance(tester, page: AppearancePage.shape);
+      for (var i = 0; i < 5; i++) {
+        expect(
+          tester.getSemantics(dash(i)),
+          isSemantics(
+            label: sectionLabels[i],
+            hint: 'Tab ${i + 1} of 5',
+            role: SemanticsRole.tab,
+            isButton: true,
+            hasSelectedState: true,
+            isSelected: i == 0,
+            hasTapAction: true,
+            hasFocusAction: true,
+            isFocusable: true,
+          ),
+        );
+      }
+      expect(find.bySemanticsLabel('1 / 5'), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('RTL: the first dash is the rightmost', (tester) async {
+      phone(tester);
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.shape,
+        textDirection: TextDirection.rtl,
+      );
+      expect(
+        tester.getRect(dash(0)).left,
+        greaterThan(tester.getRect(dash(1)).left),
+      );
+      expect(tester.getRect(dash(0)).right, 374);
+    });
+
+    testWidgets('text at 2.0: no overflow, the label and counter clamp', (
+      tester,
+    ) async {
+      phone(tester);
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.shape,
+        textScaler: const TextScaler.linear(2),
+      );
+      expect(tester.takeException(), isNull);
+      final band = tester.getRect(bandBox());
+      final counter = tester.getRect(find.text('1 / 5'));
+      expect(band.contains(counter.bottomRight), isTrue);
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.text('1 / 5'),
+      );
+      expect(paragraph.textScaler, const TextScaler.linear(1.5));
+    });
+
     testWidgets('golden: Light at rest', (tester) async {
       phone(tester);
       await pumpAppearance(tester, page: AppearancePage.shape);
@@ -1137,16 +1381,15 @@ void main() {
       );
     });
 
-    testWidgets('golden: Dark with the second section active', (tester) async {
+    testWidgets('golden: Dark with Library active', (tester) async {
       phone(tester);
       await pumpAppearance(
         tester,
         page: AppearancePage.shape,
         theme: buildDarkTheme(defaultColorSchemeSeedColor),
       );
-      // Library needs its dash (phase 2): its heading is past this page's end.
-      await scrollTo(tester, heading(tester, 1));
-      await tester.pump(const Duration(milliseconds: 250));
+      // Library's heading is past this page's end: its dash reaches it.
+      await tapDash(tester, 2);
       await expectLater(
         find.byType(AppearanceSettingsScreen),
         matchesGoldenFile('goldens/appearance_shape_dark_sections.png'),
@@ -1515,7 +1758,7 @@ void main() {
         tester,
         page: AppearancePage.shape,
       );
-      final finder = find.text(l10n.appearanceFlatSurfacesLabel);
+      final finder = pageText(l10n.appearanceFlatSurfacesLabel);
       await reveal(tester, finder);
       await tester.tap(finder);
       await tester.pump(const Duration(milliseconds: 100));
@@ -1558,9 +1801,9 @@ void main() {
           page: AppearancePage.shape,
           flatSurfaces: true,
         );
-        await reveal(tester, find.text(l10n.appearanceFlatSurfacesLabel));
+        await reveal(tester, pageText(l10n.appearanceFlatSurfacesLabel));
         final tops = <double>[
-          tester.getTopLeft(find.text(l10n.appearanceFlatSurfacesLabel)).dy,
+          tester.getTopLeft(pageText(l10n.appearanceFlatSurfacesLabel)).dy,
           for (final label in areaLabels) tester.getTopLeft(areaText(label)).dy,
         ];
         for (var i = 1; i < tops.length; i++) {
@@ -1570,7 +1813,7 @@ void main() {
         expect(
           tester.getTopLeft(areaText(areaLabels.first)).dx,
           greaterThan(
-            tester.getTopLeft(find.text(l10n.appearanceFlatSurfacesLabel)).dx,
+            tester.getTopLeft(pageText(l10n.appearanceFlatSurfacesLabel)).dx,
           ),
         );
       });
