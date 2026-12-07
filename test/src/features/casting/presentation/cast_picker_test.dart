@@ -1305,6 +1305,50 @@ void main() {
       },
     );
 
+    testWidgets('per-room volume works before join and leave ship', (
+      tester,
+    ) async {
+      // S5a: the receiver reports rooms and per-room volume, but join/leave
+      // (groups) has not landed yet.
+      final log = await openGroup(
+        tester,
+        script: (l) => l.sonosCapabilities = const CastCapabilities(
+          seek: true,
+          gapless: true,
+          volume: true,
+          memberVolume: true,
+        ),
+      );
+      expect(groupLabel, findsOneWidget);
+      expect(livingMember, findsOneWidget);
+      expect(memberRow, findsOneWidget);
+      expect(
+        find.descendant(of: memberRow, matching: find.byType(Slider)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: livingMember, matching: find.byType(Slider)),
+        findsOneWidget,
+      );
+      // No join/leave: no Remove buttons and no Add buttons on other rooms.
+      expect(find.byIcon(Icons.remove_circle_outline), findsNothing);
+      expect(find.byIcon(Icons.add_circle_outline), findsNothing);
+      // Members stay hidden from the device list.
+      expect(find.byKey(const ValueKey('castDevice-$kitchen')), findsNothing);
+      expect(find.byKey(const ValueKey('castDevice-$living')), findsNothing);
+      // Per-room volume still works: dragging Kitchen sets only its volume.
+      final groupBefore = log.session.volume;
+      await tester.drag(
+        find.descendant(of: memberRow, matching: find.byType(Slider)),
+        const Offset(40, 0),
+      );
+      await tester.pump();
+      expect(log.memberSent.keys, [kitchen]);
+      expect(log.memberSent[kitchen], greaterThan(0.5));
+      expect(log.groupSent, isEmpty);
+      expect(log.session.volume, groupBefore);
+    });
+
     testWidgets('a handover reorder keeps each row and its held value', (
       tester,
     ) async {

@@ -192,7 +192,7 @@ class CastSessionState {
   /// casting.
   final CastCapabilities capabilities;
 
-  /// Receiver volume, 0..1; the group volume when [CastCapabilities.groups].
+  /// Receiver volume, 0..1; the group volume while casting to a Sonos group.
   final double volume;
 
   /// Volume key step in percent points.
@@ -200,7 +200,8 @@ class CastSessionState {
   final CastStreamMode? streamMode;
   final bool queueOnReceiver;
 
-  /// The rooms of the casting group; empty unless [CastCapabilities.groups].
+  /// The rooms of the casting group; populated whenever the receiver reports
+  /// a group, including while [CastCapabilities.groups] is still false.
   final List<CastGroupMember> members;
 }
 
