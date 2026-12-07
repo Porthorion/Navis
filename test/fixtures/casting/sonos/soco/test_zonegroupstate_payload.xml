@@ -1,0 +1,7 @@
+<ZoneGroups>
+  <ZoneGroup Coordinator="RINCON_000XXX1400" ID="RINCON_000XXX1400:46">
+    <ZoneGroupMember UUID="RINCON_000XXX1400"
+        Location="http://192.168.1.101:1400/xml/device_description.xml"
+        ZoneName="Living Room"/>
+  </ZoneGroup>
+</ZoneGroups>
