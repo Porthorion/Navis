@@ -22,6 +22,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/test_theme.dart';
 
 final _tokenCopy =
@@ -168,6 +169,8 @@ void main() {
     CastDeviceKind kind = CastDeviceKind.upnp,
     String deviceId = 'tv',
     bool canCreate = true,
+    Size size = const Size(390, 844),
+    TextScaler? textScaler,
   }) async {
     fake = _KeyFake()
       ..seed = keyState
@@ -183,12 +186,19 @@ void main() {
     addTearDown(fake.dispose);
     addTearDown(fake.keyChanges.close);
     if (settings != null) await fake.write(settings);
-    setAdaptiveTestViewport(tester, const Size(390, 844));
+    final screen = CastDeviceSettingsScreen(deviceId: deviceId);
+    Widget home = screen;
+    if (textScaler != null) {
+      home = Builder(
+        builder: (context) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+          child: screen,
+        ),
+      );
+    }
+    setAdaptiveTestViewport(tester, size);
     await tester.pumpWidget(
-      ProviderScope(
-        overrides: _overrides(fake),
-        child: _app(CastDeviceSettingsScreen(deviceId: deviceId)),
-      ),
+      ProviderScope(overrides: _overrides(fake), child: _app(home)),
     );
     await tester.pumpAndSettle();
   }
@@ -534,6 +544,31 @@ void main() {
       await tester.pumpAndSettle();
       expect(listPadding().bottom, NavisSpace.md);
     });
+
+    for (final size in dockProbeSizes) {
+      testWidgets(
+        'settings scroll under the floating dock @${size.width.toInt()}',
+        (tester) async {
+          await expectPageScrollsUnderDock(
+            tester,
+            () => pump(
+              tester,
+              settings: const CastDeviceSettings(
+                deviceId: 'tv',
+                availableFlags: kUpnpCompatibilityFlags,
+              ),
+              discovered: true,
+              size: size,
+              // Fixture-only: a full UPnP form still fits the 834x1194
+              // viewport, so the scaler makes it overflow without touching
+              // app code.
+              textScaler: TextScaler.linear(1.6),
+            ),
+            size: size,
+          );
+        },
+      );
+    }
   });
 
   group('API key', () {
