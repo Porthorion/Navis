@@ -52,6 +52,7 @@ int sectionPreviewAt({
 }) {
   const eps = 0.5;
   final last = headings.length - 1;
+  if (last < 0) return 0;
   if (held != null) return held < 0 ? 0 : (held > last ? last : held);
   if (maxScroll <= eps) return 0;
   var atEdge = 0;
@@ -122,10 +123,12 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
   int _activeSection({required double band}) {
     final position = _controller.hasClients ? _controller.position : null;
     final measured = position != null && position.hasContentDimensions;
+    final headings = _readHeadings(bandHeight: band);
+    // Unreadable while the sections remount (a new count): the scroll range
+    // is still the old one, so nothing may count as scrolled to the end.
+    if (headings == null) return _held ?? 0;
     return sectionPreviewAt(
-      headings:
-          _readHeadings(bandHeight: band) ??
-          List<double>.filled(widget.sections.length, 0),
+      headings: headings,
       scroll: measured ? position.pixels : 0,
       maxScroll: measured ? position.maxScrollExtent : 0,
       visibleExtent: measured ? position.viewportDimension - band : 0,
@@ -201,43 +204,55 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     _dashes = adaptive.isPhoneFormFactor && !adaptive.useDesktopShell;
     final column = SettingsPaneScope.maybeOf(context)?.previewColumn;
     if (column != null) {
-      return Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Expanded(child: _scrollView(banded: false)),
-          const SizedBox(width: kSettingsPaneGap),
-          Padding(
-            padding: const EdgeInsets.only(top: kSectionPreviewColumnTop),
-            // ponytail: scrolls only in a window too short for the frame and
-            // the list; an indicator-less column would hide the sections.
-            child: SingleChildScrollView(
-              primary: false,
-              child: SizedBox(
-                width: column,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    SizedBox(
-                      key: const ValueKey<String>('sectionPreviewFrame'),
-                      height: kSettingsPreviewColumnHeight,
-                      child: _buildFrame(context, column: true),
+      // The section list leads the options in Tab order, as the band does.
+      return FocusTraversalGroup(
+        policy: OrderedTraversalPolicy(),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: FocusTraversalOrder(
+                order: const NumericFocusOrder(1),
+                child: _scrollView(banded: false),
+              ),
+            ),
+            const SizedBox(width: kSettingsPaneGap),
+            FocusTraversalOrder(
+              order: const NumericFocusOrder(0),
+              child: Padding(
+                padding: const EdgeInsets.only(top: kSectionPreviewColumnTop),
+                // ponytail: scrolls only in a window too short for the frame and
+                // the list; an indicator-less column would hide the sections.
+                child: SingleChildScrollView(
+                  primary: false,
+                  child: SizedBox(
+                    width: column,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        SizedBox(
+                          key: const ValueKey<String>('sectionPreviewFrame'),
+                          height: kSettingsPreviewColumnHeight,
+                          child: _buildFrame(context, column: true),
+                        ),
+                        const SizedBox(height: NavisSpace.md),
+                        ListenableBuilder(
+                          listenable: _controller,
+                          builder: (context, _) => _SectionList(
+                            labels: <String>[for (final s in sections) s.label],
+                            active: _activeSection(band: 0),
+                            rowHeight: adaptive.useDesktopShell ? 32 : 48,
+                            onTap: _jumpTo,
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: NavisSpace.md),
-                    ListenableBuilder(
-                      listenable: _controller,
-                      builder: (context, _) => _SectionList(
-                        labels: <String>[for (final s in sections) s.label],
-                        active: _activeSection(band: 0),
-                        rowHeight: adaptive.useDesktopShell ? 32 : 48,
-                        onTap: _jumpTo,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       );
     }
     return LayoutBuilder(
@@ -597,19 +612,38 @@ class _SectionTabs extends StatefulWidget {
 }
 
 class _SectionTabsState extends State<_SectionTabs>
-    with SingleTickerProviderStateMixin {
-  late final TabController _tabs = TabController(
-    length: widget.labels.length,
-    initialIndex: widget.active,
-    vsync: this,
-  );
+    with TickerProviderStateMixin {
+  late TabController _tabs;
+  // What [_tabs] was built for: its tap animation and length are final.
+  Duration? _built;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _rebuildTabs();
+  }
 
   @override
   void didUpdateWidget(_SectionTabs oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _rebuildTabs();
     if (_tabs.index != widget.active) {
       _tabs.animateTo(widget.active, duration: MotionPolicy.of(context).tint);
     }
+  }
+
+  void _rebuildTabs() {
+    final tint = MotionPolicy.of(context).tint;
+    if (_built == tint && _tabs.length == widget.labels.length) return;
+    final index = _built == null ? widget.active : _tabs.index;
+    if (_built != null) _tabs.dispose();
+    _built = tint;
+    _tabs = TabController(
+      length: widget.labels.length,
+      initialIndex: index.clamp(0, widget.labels.length - 1),
+      animationDuration: tint,
+      vsync: this,
+    );
   }
 
   @override
