@@ -39,6 +39,7 @@ import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
@@ -54,6 +55,8 @@ import 'package:navis/src/features/downloads/data/permanent_download_path_resolv
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -1447,6 +1450,120 @@ void main() {
       },
     );
 
+    testWidgets('the 72 form row is a tappable button named by the playlist', (
+      tester,
+    ) async {
+      final road = playlist('p1', 'Road Trip');
+      final handle = tester.ensureSemantics();
+      final container = await pump(
+        tester,
+        const Size(1000, 800),
+        playlists: <PlaylistsTableData>[road],
+        extra: detailOverrides(road),
+      );
+      final data = tester.getSemantics(row('p1')).getSemanticsData();
+      expect(data.label, 'Road Trip');
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      tester.semantics.tap(find.semantics.byLabel('Road Trip'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        topLocationOf(
+          container.read(appRouterProvider).routerDelegate.currentConfiguration,
+        ).path,
+        AppRoutes.playlist('p1'),
+      );
+      handle.dispose();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the 240 form row reads the name once', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+      );
+      expect(tester.getSemantics(row('p1')).label, 'Road Trip');
+      handle.dispose();
+    });
+
+    testWidgets('covers: device mosaic, server cover, mix and Trending', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          const PlaylistsTableData(
+            id: 'local:dev',
+            name: 'Device Mix',
+            owner: 'alice',
+            isLocal: true,
+            songCount: 2,
+          ),
+          const PlaylistsTableData(
+            id: 'srv',
+            name: 'Server Mix',
+            owner: 'alice',
+            isLocal: false,
+            songCount: 3,
+            coverArt: 'pl-srv',
+          ),
+        ],
+        weeklyMixes: <ListenBrainzDiscoverPlaylist>[
+          ListenBrainzDiscoverPlaylist(
+            playlist: ListenBrainzPlaylist(
+              identifier: 'exploration',
+              title: 'Weekly Exploration',
+              sourcePatch: 'weekly-exploration',
+              tracks: <ListenBrainzPlaylistTrack>[],
+            ),
+            recommendations: <ListenBrainzResolvedRecommendation>[],
+          ),
+        ],
+        extra: <Override>[
+          devicePlaylistCoverArtIdsProvider.overrideWith(
+            (ref) => Stream.value(const <String, List<String>>{
+              'local:dev': <String>['art-a', 'art-b'],
+            }),
+          ),
+        ],
+      );
+      // The device covers stream in after the first frames.
+      await tester.pump(const Duration(seconds: 1));
+      Finder inRow(String id, Type type) =>
+          find.descendant(of: row(id), matching: find.byType(type));
+      expect(
+        tester
+            .widget<PlaylistCoverMosaic>(
+              inRow('local:dev', PlaylistCoverMosaic),
+            )
+            .coverArtIds,
+        <String>['art-a', 'art-b'],
+      );
+      expect(inRow('srv', PlaylistCoverMosaic), findsNothing);
+      expect(
+        tester.widget<CoverArtImage>(inRow('srv', CoverArtImage)).coverArtId,
+        'pl-srv',
+      );
+      expect(
+        inRow(
+          'virtual:listenbrainz:weekly-exploration',
+          ListenBrainzPlaylistArtwork,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<PlaylistCoverMosaic>(
+              inRow(trendingVirtualPlaylistId, PlaylistCoverMosaic),
+            )
+            .fallbackIcon,
+        Icons.trending_up_rounded,
+      );
+    });
+
     testWidgets('autohide: a closed overlay keeps rows out of focus and a tap '
         'closes the open one', (tester) async {
       await pump(
@@ -1464,7 +1581,17 @@ void main() {
           .any((widget) => widget.excluding);
       expect(excluded(), isTrue);
       // The cover centre sits on the strip's centre line (x 36).
-      expect(tester.getCenter(row('p1')).dx, greaterThan(0));
+      expect(
+        tester
+            .getCenter(
+              find.descendant(
+                of: row('p1'),
+                matching: find.byType(PlaylistCoverThumb),
+              ),
+            )
+            .dx,
+        closeTo(36, 0.01),
+      );
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
       await mouse.addPointer(location: const Offset(900, 300));

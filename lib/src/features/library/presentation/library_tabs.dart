@@ -300,26 +300,15 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
   }) {
     final l10n = AppLocalizations.of(context)!;
     final me = ref.watch(playlistViewerProvider);
-    // Headers only tell sections apart, so a single section has none.
-    final showHeaders = items.map((item) => item.section).toSet().length > 1;
-    final rows = <Object>[];
-    PlaylistLibrarySection? previous;
-    for (final item in items) {
-      if (showHeaders && item.section != previous) rows.add(item.section);
-      previous = item.section;
-      rows.add(item);
-    }
+    final rows = playlistLibraryRows(items);
 
     final loadError = ErrorState(
       key: const ValueKey<String>('library-playlists-load-error'),
       title: l10n.playlistsLoadError,
       onRetry: _retryServerPlaylists,
     );
-    String sectionTitle(PlaylistLibrarySection section) => switch (section) {
-      PlaylistLibrarySection.yours => l10n.playlistsSectionYours,
-      PlaylistLibrarySection.madeForYou => l10n.playlistsSectionMadeForYou,
-      PlaylistLibrarySection.other => l10n.playlistsSectionOther,
-    };
+    String sectionTitle(PlaylistLibrarySection section) =>
+        playlistSectionTitle(l10n, section);
 
     return LayoutBuilder(
       builder: (context, constraints) {

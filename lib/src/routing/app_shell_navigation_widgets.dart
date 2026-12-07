@@ -536,22 +536,7 @@ class _SidebarPlaylists extends ConsumerWidget {
     // block is built.
     final itemsAsync = ref.watch(playlistLibraryItemsProvider);
     final items = itemsAsync.value ?? const <PlaylistLibraryItem>[];
-    // As in Library, sub-headings only tell sections apart.
-    final showSections = items.map((item) => item.section).toSet().length > 1;
-    final rows = <Object>[];
-    PlaylistLibrarySection? previous;
-    for (final item in items) {
-      if (showSections && !iconsOnly && item.section != previous) {
-        rows.add(item.section);
-      }
-      previous = item.section;
-      rows.add(item);
-    }
-    String sectionTitle(PlaylistLibrarySection section) => switch (section) {
-      PlaylistLibrarySection.yours => l10n.playlistsSectionYours,
-      PlaylistLibrarySection.madeForYou => l10n.playlistsSectionMadeForYou,
-      PlaylistLibrarySection.other => l10n.playlistsSectionOther,
-    };
+    final rows = playlistLibraryRows(items, headings: !iconsOnly);
     String nameOf(PlaylistLibraryItem item) =>
         item.isTrending ? l10n.homeTrendingTitle : item.name;
     Widget coverOf(PlaylistLibraryItem item, double size) {
@@ -571,6 +556,11 @@ class _SidebarPlaylists extends ConsumerWidget {
         );
       }
       return PlaylistCoverThumb(playlist: item.playlist!, size: size);
+    }
+
+    void open(PlaylistLibraryItem item) {
+      NavService.openPlaylistDetail(context, ref, item.id);
+      onOpened?.call();
     }
 
     void create() {
@@ -628,6 +618,7 @@ class _SidebarPlaylists extends ConsumerWidget {
                       child: Semantics(
                         label: nameOf(item),
                         button: true,
+                        onTap: () => open(item),
                         excludeSemantics: true,
                         child: Material(
                           key: ValueKey<String>(
@@ -637,14 +628,7 @@ class _SidebarPlaylists extends ConsumerWidget {
                           borderRadius: shape.mdAll,
                           child: InkWell(
                             borderRadius: shape.mdAll,
-                            onTap: () {
-                              NavService.openPlaylistDetail(
-                                context,
-                                ref,
-                                item.id,
-                              );
-                              onOpened?.call();
-                            },
+                            onTap: () => open(item),
                             child: SizedBox(
                               height: 40,
                               child: Center(
@@ -671,8 +655,6 @@ class _SidebarPlaylists extends ConsumerWidget {
     // header text and row labels stay clipped while closed.
     final labelInset = peekStrip ? 60.0 : 12.0;
     final headerStyle = textTheme.labelMedium?.copyWith(
-      fontSize: 13,
-      height: 18 / 13,
       fontWeight: FontWeight.w600,
       color: colorScheme.onSurfaceVariant,
     );
@@ -739,7 +721,7 @@ class _SidebarPlaylists extends ConsumerWidget {
                           return Padding(
                             padding: EdgeInsets.fromLTRB(labelInset, 12, 12, 4),
                             child: Text(
-                              sectionTitle(row),
+                              playlistSectionTitle(l10n, row),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: headerStyle?.copyWith(
@@ -759,14 +741,7 @@ class _SidebarPlaylists extends ConsumerWidget {
                             borderRadius: shape.mdAll,
                             child: InkWell(
                               borderRadius: shape.mdAll,
-                              onTap: () {
-                                NavService.openPlaylistDetail(
-                                  context,
-                                  ref,
-                                  item.id,
-                                );
-                                onOpened?.call();
-                              },
+                              onTap: () => open(item),
                               child: ConstrainedBox(
                                 constraints: const BoxConstraints(
                                   minHeight: 40,
@@ -778,9 +753,13 @@ class _SidebarPlaylists extends ConsumerWidget {
                                   ),
                                   child: Row(
                                     children: <Widget>[
-                                      SizedBox.square(
-                                        dimension: 24,
-                                        child: coverOf(item, 24),
+                                      // The row's text names it; the cover
+                                      // would read the name a second time.
+                                      ExcludeSemantics(
+                                        child: SizedBox.square(
+                                          dimension: 24,
+                                          child: coverOf(item, 24),
+                                        ),
                                       ),
                                       // Label at x 72 under auto-hide, as the
                                       // destination rows.

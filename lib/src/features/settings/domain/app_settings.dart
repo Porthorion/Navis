@@ -420,7 +420,8 @@ class AppSettingsModel {
   /// Ordered list of library page IDs, or null for default order.
   final List<String>? libraryPageOrder;
 
-  /// Desktop navigation sidebar style: 'comfortable', 'compact', or 'icons'.
+  /// Desktop navigation sidebar style: 'compact' (Default) or 'icons'; a stored
+  /// 'comfortable' (the retired Large style) reads as Default.
   final String desktopNavbarStyle;
 
   /// When true on desktop, the navigation sidebar autohides.

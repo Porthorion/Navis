@@ -89,6 +89,10 @@ import 'package:navis/src/features/library/presentation/star_sync_dispatch_provi
 import 'package:navis/src/features/library/presentation/artist_playback_controller.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/home/presentation/home_scroll_provider.dart';
+import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
+import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart'
     show downloadFolderProblemMessage;
@@ -97,10 +101,6 @@ import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
-import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
-import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
-import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
-import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/shell_offline_banner.dart';
 import 'package:navis/src/theme/motion_policy.dart';
