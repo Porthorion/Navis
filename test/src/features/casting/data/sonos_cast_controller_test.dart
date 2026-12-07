@@ -11,12 +11,15 @@ import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/station_stream_resolver.dart'
+    show StationNotCastable;
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
 import 'sonos/sonos_transcript.dart';
 import 'upnp/sonos_test_support.dart';
@@ -51,6 +54,9 @@ class HouseIo extends FakeSsdpIo {
   final fetched = <Uri>[];
   final zgsCalls = <String>[];
 
+  /// Holds topology replies (computed first, delivered when it completes).
+  Completer<void>? zgsGate;
+
   /// Holds description fetches (of [gated] rooms only, all when empty).
   Completer<void>? gate;
   final gated = <String>{};
@@ -84,6 +90,7 @@ class HouseIo extends FakeSsdpIo {
   }) async {
     zgsCalls.add(renderer.udn);
     final answer = zgs[renderer.udn];
+    await zgsGate?.future;
     if (answer is String) return answer;
     if (answer is Error) throw answer;
     throw StateError('no topology scripted');
@@ -91,6 +98,14 @@ class HouseIo extends FakeSsdpIo {
 }
 
 class _Session extends FakeSession {
+  var liveRegistrations = 0;
+
+  @override
+  Uri registerLiveUpstream(Uri uri, {void Function(String title)? onIcyTitle}) {
+    liveRegistrations++;
+    return super.registerLiveUpstream(uri, onIcyTitle: onIcyTitle);
+  }
+
   @override
   Future<CastSourceRegistration> registerQueueSource(
     IndexedAudioSource source, {
@@ -130,6 +145,7 @@ class SonosRig {
     Duration settleCap = const Duration(seconds: 2),
     Set<String> unlisted = const {},
     bool seedKitchen = false,
+    Duration poll = const Duration(hours: 1),
   }) {
     speakers = [living, kitchen, bath];
     io = HouseIo(speakers, seedKitchen ? kitchen : living)
@@ -170,6 +186,7 @@ class SonosRig {
       isIOS: isIOS,
       settleCap: settleCap,
       sonosIo: io,
+      sonosPoll: poll,
       direct: CastDirectAccess(
         serverId: () => 'acct',
         apiKey: () async => 'nds_key',
@@ -227,8 +244,8 @@ class SonosRig {
   Set<String>? factoryFlags;
   Object? factoryGena;
 
-  /// Living coordinates Living + Kitchen; Bath is alone.
-  void house({String? coordinator}) {
+  /// Living coordinates Living + Kitchen; Bath is alone (or joins them).
+  void house({String? coordinator, bool bathJoins = false}) {
     final c = coordinator ?? living.rincon;
     final payload = zgsPayload([
       (
@@ -237,9 +254,11 @@ class SonosRig {
           if (c == living.rincon) (living.rincon, 'Living', living.ip),
           (kitchen.rincon, 'Kitchen', kitchen.ip),
           if (c != living.rincon) (living.rincon, 'Living', living.ip),
+          if (bathJoins) (bath.rincon, 'Bath', bath.ip),
         ],
       ),
-      (coordinator: bath.rincon, members: [(bath.rincon, 'Bath', bath.ip)]),
+      if (!bathJoins)
+        (coordinator: bath.rincon, members: [(bath.rincon, 'Bath', bath.ip)]),
     ]);
     for (final s in speakers) {
       io.zgs[s.id] = payload;
@@ -275,12 +294,14 @@ void main() {
     Set<String> unlisted = const {},
     bool seedKitchen = false,
     int rooms = 3,
+    Duration poll = const Duration(hours: 1),
   }) async {
     final r = SonosRig(
       isIOS: isIOS,
       settleCap: settleCap,
       unlisted: unlisted,
       seedKitchen: seedKitchen,
+      poll: poll,
     );
     await r.start();
     expect(r.controller.discovery.devices, hasLength(rooms));
@@ -333,9 +354,9 @@ void main() {
     );
     expect(s.volume, 0.3);
     expect(s.capabilities.volume, isTrue);
-    // groups and per-room volume are advertised only once S5b/S5a-2 land.
+    // Groups are S5b; per-room volume is advertised with its setter.
     expect(s.capabilities.groups, isFalse);
-    expect(s.capabilities.memberVolume, isFalse);
+    expect(s.capabilities.memberVolume, isTrue);
     expect(
       s.device?.group,
       CastGroupInfo(
@@ -633,4 +654,352 @@ void main() {
       expect(r.living.t.log, isEmpty, reason: 'no sink read, no prepare');
     },
   );
+
+  group('topology poll and member volume', () {
+    const fast = Duration(milliseconds: 100);
+    const slow = Duration(milliseconds: 700);
+
+    /// The session states from now on (after the station listener's first
+    /// event, which re-emits the connect state).
+    Future<List<CastSessionState>> record(SonosRig r) async {
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final seen = <CastSessionState>[];
+      r.controller.sessionChanges.listen(seen.add);
+      return seen;
+    }
+
+    test('a: a joined room appears in members, peers and the group', () async {
+      final r = await make(poll: fast);
+      r.io.forbidden.add(r.bath.rincon);
+      await r.controller.connect(r.kitchen.id);
+      expect(r.controller.session.members, hasLength(2));
+      expect(r.peers, {'127.0.0.11', '127.0.0.12'});
+      r.io.forbidden.clear();
+      r.house(bathJoins: true);
+      await until(() => r.controller.session.members.length == 3);
+      expect(r.peers, {'127.0.0.11', '127.0.0.12', '127.0.0.13'});
+      final s = r.controller.session;
+      expect(s.members.last.deviceId, r.bath.id);
+      expect(s.device?.group?.memberIds, contains(r.bath.id));
+      expect(s.device?.group?.coordinatorId, r.living.id);
+    });
+
+    test('a: a new coordinator updates the group and the volume', () async {
+      final r = await make(poll: fast);
+      r.kitchen.t.outputFixed = true;
+      await r.controller.connect(r.kitchen.id);
+      expect(r.controller.session.capabilities.volume, isTrue);
+      r.house(coordinator: r.kitchen.rincon);
+      await until(
+        () => r.controller.session.device?.group?.coordinatorId == r.kitchen.id,
+      );
+      expect(r.controller.session.capabilities.volume, isFalse);
+      expect(r.controller.session.capabilities.memberVolume, isTrue);
+      r.kitchen.t.outputFixed = false;
+    });
+
+    test('a: the group volume follows the speakers', () async {
+      final r = await make(poll: fast);
+      await r.controller.connect(r.kitchen.id);
+      r.living.t.groupVolume = 77;
+      r.kitchen.t.volume = 41;
+      await until(() => r.controller.session.volume == 0.77);
+      await until(() => r.controller.session.members.last.volume == 0.41);
+    });
+
+    test('b: a reply held across a disconnect changes nothing', () async {
+      final r = await make(poll: fast);
+      r.io.forbidden.add(r.bath.rincon);
+      await r.controller.connect(r.kitchen.id);
+      final seen = await record(r);
+      final reads = r.io.zgsCalls.length;
+      r.io.zgsGate = Completer<void>();
+      await until(() => r.io.zgsCalls.length > reads);
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      expect(r.io.zgsCalls.length, reads + 1, reason: 'one tick in flight');
+      await r.controller.disconnect();
+      // The held reply would verify a new room, move peers and read volumes.
+      r.io.forbidden.clear();
+      r.house(bathJoins: true);
+      String snapshot() => [
+        seen.length,
+        r.session.peers.length,
+        r.io.fetched.length,
+        for (final s in r.speakers) s.t.log.length,
+      ].join(',');
+      final before = snapshot();
+      r.io.zgsGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(snapshot(), before);
+      expect(r.controller.session.status, CastStatus.idle);
+    });
+
+    test('b: dispose with a reply held is silent too', () async {
+      final r = await make(poll: fast);
+      await r.controller.connect(r.kitchen.id);
+      r.io.zgsGate = Completer<void>();
+      final reads = r.io.zgsCalls.length;
+      await until(() => r.io.zgsCalls.length > reads);
+      r.controller.dispose();
+      final peers = r.session.peers.length;
+      r.house(bathJoins: true);
+      r.io.zgsGate!.complete();
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(r.session.peers.length, peers);
+    });
+
+    test('c: a group volume write beats a poll already reading', () async {
+      final r = await make(poll: fast);
+      await r.controller.connect(r.kitchen.id);
+      final seen = await record(r);
+      r.living.t.delays['GetGroupVolume'] = slow;
+      await until(() => !r.living.t.delays.containsKey('GetGroupVolume'));
+      await r.controller.setVolume(0.8);
+      expect(r.living.t.groupVolume, 80);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      expect(seen.map((s) => s.volume), everyElement(0.8));
+      expect(r.controller.session.volume, 0.8);
+    });
+
+    test('c: a member write beats a poll already reading', () async {
+      final r = await make(poll: fast);
+      r.kitchen.t.volume = 35;
+      await r.controller.connect(r.kitchen.id);
+      final seen = await record(r);
+      r.kitchen.t.delays['GetVolume'] = slow;
+      await until(() => !r.kitchen.t.delays.containsKey('GetVolume'));
+      await r.controller.setMemberVolume(r.kitchen.id, 0.7);
+      await Future<void>.delayed(const Duration(milliseconds: 900));
+      final volumes = [
+        for (final s in seen)
+          s.members.where((m) => m.deviceId == r.kitchen.id).single.volume,
+      ];
+      expect(volumes, isNotEmpty);
+      expect(volumes, everyElement(0.7));
+    });
+
+    test('d: a member volume touches only that room', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setMemberVolume(r.kitchen.id, 1.5);
+      expect(r.kitchen.t.calls('SetVolume'), ['SetVolume:100']);
+      expect(r.living.t.calls('SetVolume'), isEmpty);
+      for (final s in r.speakers) {
+        expect(s.t.calls('SetGroupVolume'), isEmpty);
+        expect(s.t.calls('SnapshotGroupVolume'), isEmpty);
+      }
+      final members = r.controller.session.members;
+      expect(members.last.volume, 1.0);
+      expect(members.first.volume, 0.2);
+      expect(r.controller.session.volume, 0.3);
+    });
+
+    test('d: a fixed room and an unknown room are left alone', () async {
+      final r = await make();
+      r.kitchen.t.outputFixed = true;
+      await r.controller.connect(r.kitchen.id);
+      await r.controller.setMemberVolume(r.kitchen.id, 0.5);
+      await r.controller.setMemberVolume('uuid:RINCON_NOPE', 0.5);
+      await r.controller.setMemberVolume(r.bath.id, 0.5);
+      for (final s in r.speakers) {
+        expect(s.t.calls('SetVolume'), isEmpty);
+      }
+      await r.controller.disconnect();
+      await r.controller.setMemberVolume(r.living.id, 0.5);
+      expect(r.living.t.calls('SetVolume'), isEmpty);
+    });
+
+    test('d: a write that finishes after a reconnect is dropped', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.kitchen.t.holds['SetVolume'] = const Duration(milliseconds: 1500);
+      var done = false;
+      final write = r.controller
+          .setMemberVolume(r.kitchen.id, 0.9)
+          .whenComplete(() => done = true);
+      await until(() => r.kitchen.t.log.last == 'SetVolume:90');
+      await r.controller.disconnect();
+      await r.controller.connect(r.kitchen.id);
+      expect(done, isFalse, reason: 'the write is still in flight');
+      final seen = await record(r);
+      await write;
+      expect(seen, isEmpty);
+    });
+  });
+
+  group('sonos source bridge', () {
+    final sink = [
+      ProtocolInfo.tryParse('http-get:*:audio/flac:*')!,
+      ProtocolInfo.tryParse('http-get:*:audio/ogg:*')!,
+      ProtocolInfo.tryParse('http-get:*:audio/mpeg:*')!,
+    ];
+
+    AudioSource song(String format, {int? rate}) => AudioSource.uri(
+      Uri.parse('https://srv/rest/stream.view?id=$format'),
+      tag: MediaItem(
+        id: format,
+        title: format,
+        extras: {'resolvedFormat': format, 'resolvedSampleRate': rate},
+      ),
+    );
+
+    UpnpSourceBridge bridge({({bool s1})? sonos}) => UpnpSourceBridge(
+      session: null,
+      sink: sink,
+      alwaysTranscodeMp3: false,
+      plainProtocolInfo: true,
+      mp3Url: (_) => null,
+      sonos: sonos,
+    );
+
+    test('e: what a Sonos room cannot play is MP3, seek off', () {
+      final b = bridge(sonos: (s1: false));
+      for (final (format, rate) in [
+        ('flac', 96000),
+        ('flac', null),
+        ('opus', 48000),
+        ('wav', 192000),
+      ]) {
+        final m = b.map(song(format, rate: rate));
+        expect(
+          (format, rate, m.mime, m.ranged),
+          (format, rate, 'audio/mpeg', false),
+        );
+      }
+      final s1 = bridge(sonos: (s1: true)).map(song('flac', rate: 44100));
+      expect((s1.mime, s1.ranged), ('audio/mpeg', false));
+    });
+
+    test('e: S2 16/44 FLAC, MP3 and Vorbis stay as they are', () {
+      final b = bridge(sonos: (s1: false));
+      for (final (format, rate, mime) in [
+        ('flac', 44100, 'audio/flac'),
+        ('flac', 48000, 'audio/flac'),
+        ('mp3', null, 'audio/mpeg'),
+        ('ogg', 44100, 'audio/ogg'),
+      ]) {
+        final m = b.map(song(format, rate: rate));
+        expect((format, m.mime, m.ranged), (format, mime, true));
+      }
+      expect(
+        bridge(sonos: (s1: true)).map(song('mp3')).ranged,
+        isTrue,
+        reason: 'S1 plays MP3 as it is',
+      );
+    });
+
+    test('e: a bridge without Sonos is unchanged', () {
+      final m = bridge().map(song('flac', rate: 96000));
+      expect((m.mime, m.ranged), ('audio/flac', true));
+    });
+
+    test('f: a 16/44 FLAC goes through the proxy with its length', () async {
+      final dir = await Directory.systemTemp.createTemp('sonos_flac_');
+      addTearDown(() => dir.delete(recursive: true));
+      final body = List<int>.generate(6000, (i) => i % 251);
+      final file = File('${dir.path}/a.flac')..writeAsBytesSync(body);
+      final renderer = await ServerSocket.bind('127.0.0.1', 0);
+      addTearDown(renderer.close);
+      final session = await CastMediaServer.openSession(
+        renderer: InternetAddress.loopbackIPv4,
+        rendererPort: renderer.port,
+      );
+      addTearDown(session.close);
+      final b = UpnpSourceBridge(
+        session: session,
+        sink: sink,
+        alwaysTranscodeMp3: false,
+        plainProtocolInfo: true,
+        mp3Url: (_) => null,
+        sonos: (s1: false),
+      );
+      final source = AudioSource.uri(
+        Uri.file(file.path),
+        tag: const MediaItem(
+          id: 'f',
+          title: 'f',
+          extras: {'resolvedFormat': 'flac', 'resolvedSampleRate': 44100},
+        ),
+      );
+      final media = b.map(source);
+      expect(media.mime, 'audio/flac');
+      final presented = await b.present(
+        RemoteEntry(token: 1, source: source, media: media),
+      );
+      final client = HttpClient();
+      addTearDown(() => client.close(force: true));
+      final response = await (await client.getUrl(presented.url)).close();
+      final got = <int>[];
+      await response.forEach(got.addAll);
+      expect(response.statusCode, 200);
+      expect(got, body);
+      expect(response.headers.value('content-length'), '${body.length}');
+      expect(response.headers.contentType?.mimeType, 'audio/flac');
+    });
+
+    RemoteEntry station(String mime) {
+      final source = AudioSource.uri(
+        Uri.parse('http://station.example/live'),
+        tag: const MediaItem(
+          id: 'radio:1',
+          title: 'Jazz & Co',
+          extras: {'isRadio': true},
+        ),
+      );
+      return RemoteEntry(
+        token: 7,
+        source: source,
+        media: RemoteMedia(
+          url: Uri.parse('navis-source://queue/7'),
+          mime: mime,
+          ranged: false,
+          live: true,
+        ),
+      );
+    }
+
+    test(
+      'g: a station gets the broadcast DIDL; FLAC never registers',
+      () async {
+        final session = _Session();
+        final b = UpnpSourceBridge(
+          session: session,
+          sink: sink,
+          alwaysTranscodeMp3: false,
+          plainProtocolInfo: true,
+          mp3Url: (_) => null,
+          sonos: (s1: false),
+        );
+        final p = await b.present(station('audio/mpeg'));
+        expect(p.didl, contains('id="R:0/0/0"'));
+        expect(p.didl, contains('object.item.audioItem.audioBroadcast'));
+        expect(p.didl, contains('Jazz &amp; Co'));
+        expect(session.liveRegistrations, 1);
+        await expectLater(
+          b.present(station('audio/flac')),
+          throwsA(isA<StationNotCastable>()),
+        );
+        expect(session.liveRegistrations, 1);
+      },
+    );
+
+    test('g: a Sonos room plays a station as mp3radio, no takeover', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      await r.transport.load(station('audio/mpeg'), null);
+      await until(() => r.living.t.avUri.startsWith('x-rincon-mp3radio://'));
+      final meta =
+          r.living.t.bodies['SetAVTransportURI']!['CurrentURIMetaData'];
+      expect(meta, contains('id="R:0/0/0"'));
+      expect(meta, contains('audioBroadcast'));
+      final polls = r.living.t.calls('GetPositionInfo').length;
+      await until(
+        () => r.living.t.calls('GetPositionInfo').length >= polls + 2,
+        ms: 6000,
+      );
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.notices, isEmpty);
+      expect(r.living.t.calls('AddURIToQueue'), isEmpty);
+    });
+  });
 }

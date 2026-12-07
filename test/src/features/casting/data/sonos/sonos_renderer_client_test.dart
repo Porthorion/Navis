@@ -1606,6 +1606,42 @@ void main() {
       },
     );
 
+    test('a drag snapshots once; idle or a room set snapshots again', () async {
+      var now = DateTime(2026);
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => rig.c.client(),
+        now: () => now,
+      );
+      for (final v in [0.5, 0.3, 0.1, 0.0, 0.1, 0.3, 0.5, 0.3, 0.1, 0.0]) {
+        await client.setVolume(v);
+        now = now.add(const Duration(milliseconds: 200));
+      }
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(1));
+      expect(rig.c.calls('SetGroupVolume'), hasLength(10));
+      now = now.add(const Duration(seconds: 4));
+      await client.setVolume(0.2);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+      // A room moved on its own: the proportions changed, snapshot again.
+      await client.setVolume(0.3);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+      await client.setRoomVolume(_c, 0.5);
+      await client.setVolume(0.4);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(3));
+    });
+
+    test('a failed group set does not start the snapshot clock', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => rig.c.client(),
+        now: () => DateTime(2026),
+      );
+      rig.c.faults['SetGroupVolume'] = [701];
+      await expectLater(client.setVolume(0.5), throwsA(anything));
+      await client.setVolume(0.5);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+    });
+
     test('a fixed output has no volume (asked once)', () async {
       rig.c.outputFixed = true;
       await expectLater(

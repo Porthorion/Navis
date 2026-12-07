@@ -140,6 +140,7 @@ class SonosRendererClient implements RendererClient {
     required String coordinator,
     required RendererClient Function(String rincon) speaker,
     this.topology,
+    this._now = DateTime.now,
   }) : coordinator = _bare(coordinator),
        _resolve = speaker,
        _known = {_bare(coordinator)};
@@ -148,6 +149,7 @@ class SonosRendererClient implements RendererClient {
   /// topology says the group's coordinator changed.
   String coordinator;
   final RendererClient Function(String rincon) _resolve;
+  final DateTime Function() _now;
 
   /// The inner client of [rincon]; whatever the resolver throws surfaces as a
   /// [RendererException] (an unknown speaker is an `io` error, not a crash).
@@ -352,6 +354,7 @@ class SonosRendererClient implements RendererClient {
     _headTrimFaults = 0;
     _probes.clear();
     _unverified = !verified;
+    _lastGroupSet = null;
     // Unproven: what was ours stays known, so the poll that finds one of our
     // items playing there lifts [_unverified] (and a foreign queue never
     // matches our unique URLs).
@@ -890,17 +893,28 @@ class SonosRendererClient implements RendererClient {
     return (raw / 100).clamp(0.0, 1.0);
   }, safe: true);
 
+  /// When the last `SetGroupVolume` of this client succeeded; null after a
+  /// coordinator move or a room's own volume set (the proportions changed).
+  DateTime? _lastGroupSet;
+  static const _snapshotEvery = Duration(seconds: 3);
+
   /// Sets the group's volume (0..1): a snapshot first, so the speakers keep
-  /// their proportions, then `SetGroupVolume`. Note for the S5a presenter: a
+  /// their proportions, then `SetGroupVolume`. The snapshot is skipped while a
+  /// drag goes on (the last set is under [_snapshotEvery] old): a fresh one
+  /// per step would re-baseline a member that was clamped at 0 or 100. A
   /// fixed-output coordinator blocks group volume ([_requireVolume] on the
-  /// coordinator), and every call here costs a snapshot round trip.
+  /// coordinator).
   @override
   Future<void> setVolume(double fraction) => _on((c) async {
     await _requireVolume(c, coordinator);
-    await c.groupRcAction('SnapshotGroupVolume', const {});
+    final last = _lastGroupSet;
+    if (last == null || _now().difference(last) >= _snapshotEvery) {
+      await c.groupRcAction('SnapshotGroupVolume', const {});
+    }
     await c.groupRcAction('SetGroupVolume', {
       'DesiredVolume': '${(fraction.clamp(0.0, 1.0) * 100).round()}',
     });
+    _lastGroupSet = _now();
   });
 
   /// One room's own volume (0..1): its `RenderingControl`, not the group's.
@@ -913,6 +927,7 @@ class SonosRendererClient implements RendererClient {
   Future<void> setRoomVolume(String rincon, double fraction) async {
     final c = _speaker(_bare(rincon));
     await _requireVolume(c, _bare(rincon));
+    _lastGroupSet = null;
     await c.setVolume(fraction);
   }
 

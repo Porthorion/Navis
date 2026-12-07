@@ -99,20 +99,8 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/data/sonos/sonos_renderer_client.dart",
-      "name": "SonosRendererClient.setRoomVolume",
-      "reason": "deliberate: Sonos renderer client (#2, BE-13 S4b) behind NAVIS_CASTING; wired by the Sonos controller session (S5a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/sonos/sonos_renderer_client.dart",
       "name": "requireSameSonosGeneration",
-      "reason": "deliberate: Sonos renderer client (#2, BE-13 S4b) behind NAVIS_CASTING; wired by the Sonos controller session (S5a)"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/upnp/didl.dart",
-      "name": "buildBroadcastDidl",
-      "reason": "deliberate: Sonos renderer client (#2, BE-13 S4b) behind NAVIS_CASTING; wired by the Sonos controller session (S5a)"
+      "reason": "deliberate: Sonos renderer client (#2, BE-13 S4b) behind NAVIS_CASTING; wired by Sonos group operations (S5b)"
     }
   ],
   "dependencyUses": [
