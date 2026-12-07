@@ -139,6 +139,7 @@ class _IntegrationsSettingsScreenState
     // Matches About, which hides update controls where Navis cannot update
     // itself.
     final updatesAvailable = updateUiAvailable;
+    final columns = settingsColumnCount(context);
 
     return SettingsFocusScope(
       focus: widget.focus,
@@ -174,24 +175,25 @@ class _IntegrationsSettingsScreenState
               ),
               const Divider(height: NavisSpace.lg),
               _buildMixMode(context, policy),
-              for (final group in _groups.take(_leftGroups))
+              for (final (i, group) in _groups.indexed) ...[
+                // ponytail: hand-picked breaks by content weight; measure
+                // heights if the groups change. Two columns: master +
+                // Discovery | the rest. Three: master + Deezer | Last.fm +
+                // Listening History | Now Playing + App.
+                if (i == 1)
+                  const SettingsColumnBreak()
+                else if (i == 2)
+                  const SettingsColumnBreak(columns: <int>{3}),
                 ..._buildGroup(
                   context,
                   settings,
                   policy,
                   group,
                   updatesAvailable: updatesAvailable,
+                  first: i == 1 ? columns == 2 : i == 2 && columns == 3,
+                  breakBefore: i == 0 ? IntegrationService.lastFm : null,
                 ),
-              const SettingsColumnBreak(),
-              for (final (i, group) in _groups.skip(_leftGroups).indexed)
-                ..._buildGroup(
-                  context,
-                  settings,
-                  policy,
-                  group,
-                  updatesAvailable: updatesAvailable,
-                  first: i == 0 && settingsTwoColumns(context),
-                ),
+              ],
             ]),
           ),
         ),
@@ -307,6 +309,7 @@ class _IntegrationsSettingsScreenState
     _ServiceGroup group, {
     required bool updatesAvailable,
     bool first = false,
+    IntegrationService? breakBefore,
   }) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
@@ -329,10 +332,16 @@ class _IntegrationsSettingsScreenState
           ),
         ),
       ),
-      for (final service in services)
+      for (final service in services) ...[
+        if (service == breakBefore)
+          const SettingsColumnBreak(columns: <int>{3}),
         _ServiceSection(
           // The first service sits close under its group heading.
-          topPadding: service == services.first ? NavisSpace.xs : NavisSpace.lg,
+          topPadding: service == services.first
+              ? NavisSpace.xs
+              : service == breakBefore && settingsColumnCount(context) == 3
+              ? 0
+              : NavisSpace.lg,
           service: service,
           policy: policy,
           onServiceChanged: (value) => _write(
@@ -358,6 +367,7 @@ class _IntegrationsSettingsScreenState
             _ => null,
           },
         ),
+      ],
     ];
   }
 
@@ -718,10 +728,6 @@ class _ServiceGroup {
   final String Function(AppLocalizations l10n) title;
   final List<IntegrationService> services;
 }
-
-// ponytail: the right column starts at the third group; static split by
-// content weight.
-const int _leftGroups = 2;
 
 final List<_ServiceGroup> _groups = <_ServiceGroup>[
   _ServiceGroup(

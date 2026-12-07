@@ -470,12 +470,8 @@ class _PlaybackSettingsScreenState
                               ),
                         ),
                       ],
-                      const SettingsColumnBreak(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                      ),
                       _sectionHeader(
                         l10n.playbackSpeedPitchTitle,
-                        first: columnCount == 2,
                         item: SettingsSearchItem.speedPitch,
                       ),
                       if (castNoSpeed)
@@ -488,13 +484,16 @@ class _PlaybackSettingsScreenState
                         )
                       else
                         const PlaybackAdjustmentPanel(showHeader: false),
+                      // Two columns: everything before Streaming | the rest
+                      // (about 1035/760 against 660/1135 when the break sat
+                      // before Speed).
                       const SettingsColumnBreak(
-                        columns: <int>{3},
+                        columns: <int>{2, 3},
                         crossAxisAlignment: CrossAxisAlignment.start,
                       ),
                       _sectionHeader(
                         l10n.playbackSettingsStreamingSectionTitle,
-                        first: threeColumns,
+                        first: twoColumns,
                         item: SettingsSearchItem.streamingQuality,
                       ),
                       Text(
