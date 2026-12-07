@@ -667,7 +667,14 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                         title: Text(l10n.cacheSettingsClearCoverArt),
                         onTap: _clearCoverArtCache,
                       ),
-                      const Divider(),
+                      // In a column the rows inset 16 from its edges; the
+                      // rule follows them instead of reaching into the gap.
+                      Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: settingsTwoColumns(context) ? 16 : 0,
+                        ),
+                        child: const Divider(),
+                      ),
                       SettingsSearchTarget(
                         item: SettingsSearchItem.resetCache,
                         child: NavisSectionHeader(

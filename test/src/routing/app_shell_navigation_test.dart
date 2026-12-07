@@ -30,6 +30,7 @@ import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
@@ -10368,6 +10369,32 @@ void main() {
         });
       }
 
+      // The rows inset their content 16 px from the column; the divider above
+      // Reset lines up with that inset instead of running to the column edge.
+      testWidgets(
+        'Storage & Cache divider above Reset lines up with its rows',
+        (tester) async {
+          await pumpSettings(
+            tester,
+            const Size(1280, 800),
+            location: SettingsPage.cache.location,
+          );
+          await widen(tester);
+          final rows = tester.getRect(
+            find.byKey(const ValueKey('deleteAllPresets')),
+          );
+          final divider = tester.getRect(
+            find.descendant(
+              of: find.byType(SettingsColumns),
+              matching: find.byType(Divider),
+            ),
+          );
+          expect(divider.left, rows.left + 16);
+          expect(divider.right, rows.right - 16);
+          await tester.pump(const Duration(seconds: 10));
+        },
+      );
+
       testWidgets('Server stays one column at 1920', (tester) async {
         await pumpSettings(
           tester,
@@ -10664,6 +10691,78 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
         expect(label(en.appearanceCornerStyleLabel), findsNothing);
         expect(find.textContaining('Preview ·'), findsWidgets);
+      });
+
+      // The frame's labels at the scroll position (the frame is the column
+      // or the pinned band): one, or two while a section pushes the next in.
+      List<String> shownSections() {
+        final sections = <String>[
+          en.appearanceCornerStyleLabel,
+          en.appearanceNpArtShapeLabel,
+          en.appearanceCoverArtShapeSubLabel,
+          en.appearanceArtistCardShapeLabel,
+          en.appearanceFlatSurfacesLabel,
+        ];
+        return <String>[
+          for (final section in sections)
+            if (find
+                .text(en.appearancePreviewLabel(section))
+                .evaluate()
+                .isNotEmpty)
+              section,
+        ];
+      }
+
+      ScrollPosition optionsScroll(WidgetTester tester) => tester
+          .state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byType(SectionPreviewScrollView),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          )
+          .position;
+
+      // The flat surfaces stage animates forever: no pumpAndSettle.
+      Future<void> jumpTo(WidgetTester tester, double offset) async {
+        optionsScroll(tester).jumpTo(offset);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+
+      // The Cover Shape stage slides out above the band while the next one
+      // comes in; its art must not show over the title bar above the band.
+      testWidgets('the band clips a stage sliding out of its top at 960', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(960, 800),
+          location: AppearancePage.shape.location,
+        );
+        Finder clipOf(Type stage) => find.ancestor(
+          of: find.byType(stage),
+          matching: find.byType(ClipRRect),
+        );
+        final band = tester.getRect(clipOf(ShapesPreviewStage));
+        // Scroll down until Cover Shape's stage has slid above the band's top
+        // edge while Library & Carousel comes in.
+        final stage = find.byType(NowPlayingArtPreviewStage);
+        var offset = 0.0;
+        while (stage.evaluate().isEmpty ||
+            !shownSections().contains(en.appearanceCoverArtShapeSubLabel) ||
+            tester.getRect(stage).top >= band.top) {
+          offset += 5;
+          expect(offset, lessThan(optionsScroll(tester).maxScrollExtent));
+          await jumpTo(tester, offset);
+        }
+        expect(shownSections(), <String>[
+          en.appearanceNpArtShapeLabel,
+          en.appearanceCoverArtShapeSubLabel,
+        ]);
+        expect(clipOf(NowPlayingArtPreviewStage), findsOneWidget);
+        expect(tester.getRect(clipOf(NowPlayingArtPreviewStage)), band);
       });
 
       testWidgets('is a 240 column at 1280', (tester) async {

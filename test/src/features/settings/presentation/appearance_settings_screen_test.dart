@@ -656,6 +656,108 @@ void main() {
       await expectPageOrder(tester, AppearancePage.shape, shapeOrder);
     });
 
+    for (final width in <double>[390, 800]) {
+      testWidgets('Shape selectors all span the page column at $width', (
+        tester,
+      ) async {
+        tallView(tester, width: width);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.shape,
+          themeMode: 'system',
+          settle: false,
+        );
+        final corner = tester.getRect(
+          find.byKey(const ValueKey<String>('cornerStyleSelector')),
+        );
+        final art = find.byType(SegmentedButton<String>);
+        expect(art, findsNWidgets(3), reason: 'Cover, Library, Artist Card');
+        for (var i = 0; i < 3; i++) {
+          final rect = tester.getRect(art.at(i));
+          expect(rect.left, corner.left, reason: 'selector $i left');
+          expect(rect.right, corner.right, reason: 'selector $i right');
+        }
+      });
+    }
+
+    // Selectors are full width at every size, one line tall and one height:
+    // a label never wraps ("Rounde / d") and 360 dp never cuts one at 1.0x.
+    for (final page in <AppearancePage>[
+      AppearancePage.shape,
+      AppearancePage.layout,
+    ]) {
+      for (final width in <double>[360, 375, 800]) {
+        for (final scale in <double>[1, 2]) {
+          testWidgets('${page.name} selectors keep labels on one line at '
+              '$width dp, ${scale}x', (tester) async {
+            tallView(tester, width: width);
+            // The test font (Ahem) is far wider than a real one.
+            await tester.runAsync(
+              (FontLoader(
+                    'TestInter',
+                  )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf')))
+                  .load,
+            );
+            await pumpAppearance(
+              tester,
+              page: page,
+              themeMode: 'system',
+              settle: false,
+              textScaler: TextScaler.linear(scale),
+              theme: ThemeData(fontFamily: 'TestInter'),
+            );
+            final selectors = find.byWidgetPredicate(
+              (w) => w is SegmentedButton && w.segments.length > 1,
+            );
+            expect(selectors, findsWidgets);
+            final column = <double>[];
+            for (final selector in selectors.evaluate()) {
+              final rect = tester.getRect(find.byWidget(selector.widget));
+              column.add(rect.height);
+              final texts = find.descendant(
+                of: find.byWidget(selector.widget),
+                matching: find.byType(Text),
+              );
+              for (final text in texts.evaluate()) {
+                final paragraph = tester.renderObject<RenderParagraph>(
+                  find.byWidget(text.widget),
+                );
+                final label = paragraph.text.toPlainText();
+                // The unkeyed selectors are the ones G3-fix2 owns; Corner Style
+                // and Mini Player keep their older ellipsis at 360 dp.
+                if (scale == 1 && selector.widget.key == null) {
+                  expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+                }
+                final oneLine = TextPainter(
+                  text: paragraph.text,
+                  textDirection: TextDirection.ltr,
+                  textScaler: paragraph.textScaler,
+                )..layout();
+                expect(
+                  paragraph.size.height,
+                  moreOrLessEquals(oneLine.height, epsilon: 0.5),
+                  reason: '$label wrapped',
+                );
+              }
+            }
+            expect(
+              column.every((h) => h == column.first),
+              isTrue,
+              reason: 'selector heights $column',
+            );
+            // Every selector spans the same column.
+            final first = tester.getRect(selectors.first);
+            for (var i = 1; i < selectors.evaluate().length; i++) {
+              final rect = tester.getRect(selectors.at(i));
+              expect(rect.left, first.left, reason: 'selector $i left');
+              expect(rect.right, first.right, reason: 'selector $i right');
+            }
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    }
+
     testWidgets('no control of another page is on a page', (tester) async {
       final pages = {
         AppearancePage.colors: colorsOrder,

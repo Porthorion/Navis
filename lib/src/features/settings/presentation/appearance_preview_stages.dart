@@ -18,13 +18,28 @@ import 'package:navis/src/theme/navis_tokens.dart';
 // SectionPreviewScrollView or any other host.
 
 const String _sampleAlbum = 'Low Tide';
+const String _sampleAlbumArtist = 'M. Vey';
+
+/// Side of every tile in the grid stage: cards and avatars alike, so the
+/// gaps between them are the same. A card's caption has 10 px of inset each
+/// side, so this also leaves the two sample titles room to show whole.
+const double _gridTile = 80;
+
+/// Room an artist card's one-line name needs below its square avatar.
+const double _artistNameHeight = NavisSpace.xl;
 
 /// Decorative natural-size content scaled down to the frame; text scale is
 /// pinned so the drawing keeps its proportions.
 class _Stage extends StatelessWidget {
-  const new({required this.children});
+  const new({
+    required this.children,
+    this.crossAxisAlignment = CrossAxisAlignment.end,
+    this.spacing = NavisSpace.md,
+  });
 
   final List<Widget> children;
+  final CrossAxisAlignment crossAxisAlignment;
+  final double spacing;
 
   @override
   Widget build(BuildContext context) {
@@ -33,8 +48,8 @@ class _Stage extends StatelessWidget {
       child: Center(
         child: FittedBox(
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            spacing: NavisSpace.md,
+            crossAxisAlignment: crossAxisAlignment,
+            spacing: spacing,
             children: children,
           ),
         ),
@@ -167,15 +182,22 @@ class ArtGridPreviewStage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // Tiles share one side and one gap; the two groups sit a step apart.
     return _Stage(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: NavisSpace.xl,
       children: <Widget>[
         _ShapeSwitcher(
           shape: ref.watch(coverArtShapeProvider),
           child: Row(
             spacing: NavisSpace.sm,
             children: <Widget>[
-              for (final name in const <String>[_sampleAlbum, 'Slow Bloom'])
-                AlbumCardContent(name: name, artist: _artist.name, extent: 72),
+              for (final name in const <String>[_sampleAlbum, 'Sundial'])
+                AlbumCardContent(
+                  name: name,
+                  artist: _sampleAlbumArtist,
+                  extent: _gridTile,
+                ),
             ],
           ),
         ),
@@ -184,10 +206,12 @@ class ArtGridPreviewStage extends ConsumerWidget {
           child: Row(
             spacing: NavisSpace.sm,
             children: <Widget>[
-              for (var i = 0; i < 3; i++)
+              for (var i = 0; i < 2; i++)
+                // Tall enough for the avatar to fill the width above a
+                // one-line name.
                 SizedBox(
-                  width: 64,
-                  height: 92,
+                  width: _gridTile,
+                  height: _gridTile + _artistNameHeight,
                   child: ArtistCard.grid(artist: _artist),
                 ),
             ],
