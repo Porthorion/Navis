@@ -1950,11 +1950,21 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                           // bottom so the mini player strip
                                                           // never covers page content.
                                                           AnimatedPositioned(
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      280,
+                                                            key:
+                                                                const ValueKey<
+                                                                  String
+                                                                >(
+                                                                  'compactWideContentInset',
                                                                 ),
+                                                            duration:
+                                                                MotionPolicy.of(
+                                                                  context,
+                                                                ).reduceMotion
+                                                                ? Duration.zero
+                                                                : const Duration(
+                                                                    milliseconds:
+                                                                        280,
+                                                                  ),
                                                             curve:
                                                                 Curves.easeOut,
                                                             top: 0,
@@ -2138,10 +2148,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                         'railBottomMiniPlayerFade',
                                                                       ),
                                                                   duration:
-                                                                      const Duration(
-                                                                        milliseconds:
-                                                                            200,
-                                                                      ),
+                                                                      MotionPolicy.of(
+                                                                        context,
+                                                                      ).reduceMotion
+                                                                      ? Duration
+                                                                            .zero
+                                                                      : const Duration(
+                                                                          milliseconds:
+                                                                              200,
+                                                                        ),
                                                                   opacity:
                                                                       isExpanded
                                                                       ? 0
@@ -2216,11 +2231,22 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                                 ignoring:
                                                                     !isExpanded,
                                                                 child: AnimatedSlide(
-                                                                  duration:
-                                                                      const Duration(
-                                                                        milliseconds:
-                                                                            280,
+                                                                  key:
+                                                                      const ValueKey<
+                                                                        String
+                                                                      >(
+                                                                        'railNowPlayingSlide',
                                                                       ),
+                                                                  duration:
+                                                                      MotionPolicy.of(
+                                                                        context,
+                                                                      ).reduceMotion
+                                                                      ? Duration
+                                                                            .zero
+                                                                      : const Duration(
+                                                                          milliseconds:
+                                                                              280,
+                                                                        ),
                                                                   curve: Curves
                                                                       .easeOut,
                                                                   offset:
@@ -2343,9 +2369,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                                       ),
                                     ),
                                     AnimatedContainer(
-                                      duration: const Duration(
-                                        milliseconds: 260,
+                                      key: const ValueKey<String>(
+                                        'bottomNavPlayerReserve',
                                       ),
+                                      duration:
+                                          MotionPolicy.of(context).reduceMotion
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 260),
                                       curve: Curves.easeOutCubic,
                                       height: showPlayer
                                           ? ExpandablePlayerSheet
@@ -2585,6 +2615,11 @@ class _AppShellState extends ConsumerState<AppShell> {
                           progress: _playerSheetProgress,
                           enabled: showPlayer,
                           child: NavigationBar(
+                            // null keeps Flutter's default indicator motion.
+                            animationDuration:
+                                MotionPolicy.of(context).reduceMotion
+                                ? Duration.zero
+                                : null,
                             // A native iPhone tab bar is 49 pt; the Material
                             // 80 pt default looks oversized there. The widget
                             // still adds the home-indicator inset itself.

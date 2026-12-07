@@ -255,14 +255,16 @@ class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
   @override
   void didUpdateWidget(_SlideUpPlayerTransition oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final reduce = MotionPolicy.of(context).reduceMotion;
     if (widget.showPlayer) {
       _presentedChild = widget.child;
       if (!oldWidget.showPlayer) {
-        _controller.forward();
+        // The status listener still fires, so a hide clears the child.
+        reduce ? _controller.value = 1.0 : _controller.forward();
       }
     } else if (oldWidget.showPlayer) {
       _presentedChild = oldWidget.child;
-      _controller.reverse();
+      reduce ? _controller.value = 0.0 : _controller.reverse();
     }
   }
 

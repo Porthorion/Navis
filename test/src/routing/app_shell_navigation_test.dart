@@ -9593,4 +9593,255 @@ void main() {
       });
     }
   });
+
+  group('shell Reduce Motion (S1a)', () {
+    const idlePlayback = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: false,
+      processingState: AudioProcessingState.idle,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+    const ms140 = Duration(milliseconds: 140);
+
+    Future<ProviderContainer> pumpShell(
+      WidgetTester tester,
+      Size size, {
+      required bool reduce,
+      ValueNotifier<PlaybackSnapshot>? playing,
+      bool desktop = false,
+      List<Override> extra = const <Override>[],
+    }) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            playing: playing,
+            desktopRuntime: desktop,
+          ),
+          ...extra,
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    Future<void> startPlayback(
+      WidgetTester tester,
+      ValueNotifier<PlaybackSnapshot> playing,
+    ) async {
+      playing.value = _activePlayback;
+      await tester.pump();
+      await tester.pump();
+    }
+
+    double slideDy(WidgetTester tester, Finder host) => tester
+        .widget<SlideTransition>(
+          find
+              .descendant(of: host, matching: find.byType(SlideTransition))
+              .first,
+        )
+        .position
+        .value
+        .dy;
+
+    for (final reduce in [true, false]) {
+      final tag = reduce ? 'reduced' : 'normal';
+
+      testWidgets('rail Now Playing slide and strip fade ($tag)', (
+        tester,
+      ) async {
+        final container = await pumpShell(
+          tester,
+          const Size(1032, 1376),
+          reduce: reduce,
+        );
+        final slide = find.byKey(const ValueKey('railNowPlayingSlide'));
+        final fade = find.byKey(const ValueKey('railBottomMiniPlayerFade'));
+        expect(slideDy(tester, slide), 1);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pump();
+        if (reduce) {
+          expect(slideDy(tester, slide), 0);
+          final fadeWidget = tester.widget<AnimatedOpacity>(fade);
+          expect(fadeWidget.duration, Duration.zero);
+          expect(fadeWidget.opacity, 0);
+          expect(
+            tester
+                .widget<FadeTransition>(
+                  find
+                      .descendant(
+                        of: fade,
+                        matching: find.byType(FadeTransition),
+                      )
+                      .first,
+                )
+                .opacity
+                .value,
+            0,
+          );
+        } else {
+          await tester.pump(ms140);
+          expect(slideDy(tester, slide), inExclusiveRange(0, 1));
+        }
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('compact-wide content inset ($tag)', (tester) async {
+        final container = await pumpShell(
+          tester,
+          const Size(844, 390),
+          reduce: reduce,
+        );
+        final inset = find.byKey(const ValueKey('compactWideContentInset'));
+        double bottom() => tester
+            .widget<Positioned>(
+              find
+                  .descendant(of: inset, matching: find.byType(Positioned))
+                  .first,
+            )
+            .bottom!;
+        final resting = bottom();
+        expect(resting, greaterThan(0));
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pump();
+        if (reduce) {
+          expect(bottom(), 0);
+        } else {
+          await tester.pump(ms140);
+          expect(bottom(), inExclusiveRange(0, resting));
+        }
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('bottom-nav reserve and player slide ($tag)', (tester) async {
+        final playing = ValueNotifier<PlaybackSnapshot>(idlePlayback);
+        await pumpShell(
+          tester,
+          const Size(390, 844),
+          reduce: reduce,
+          playing: playing,
+        );
+        final reserve = find.byKey(const ValueKey('bottomNavPlayerReserve'));
+        final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
+        expect(tester.getSize(reserve).height, 0);
+        expect(host, findsNothing);
+
+        await startPlayback(tester, playing);
+        if (reduce) {
+          expect(tester.getSize(reserve).height, greaterThan(0));
+          expect(slideDy(tester, host), 0);
+        } else {
+          await tester.pump(const Duration(milliseconds: 130));
+          expect(tester.getSize(reserve).height, greaterThan(0));
+          expect(slideDy(tester, host), inExclusiveRange(0, 1));
+        }
+        await tester.pumpAndSettle();
+        final settled = tester.getSize(reserve).height;
+        expect(settled, greaterThan(0));
+        expect(slideDy(tester, host), 0);
+
+        playing.value = idlePlayback;
+        await tester.pump();
+        await tester.pump();
+        if (reduce) {
+          expect(host, findsNothing);
+          expect(tester.getSize(reserve).height, 0);
+        } else {
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(host, findsOneWidget);
+        }
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('NavigationBar indicator duration ($tag)', (tester) async {
+        await pumpShell(tester, const Size(390, 844), reduce: reduce);
+        expect(
+          tester
+              .widget<NavigationBar>(find.byType(NavigationBar))
+              .animationDuration,
+          reduce ? Duration.zero : isNull,
+        );
+      });
+
+      testWidgets('desktop sidebar autohide opens ($tag)', (tester) async {
+        final settings = const AppSettingsModel.defaults().copyWith(
+          desktopNavbarAutohide: true,
+        );
+        await pumpShell(
+          tester,
+          const Size(1280, 1000),
+          reduce: reduce,
+          desktop: true,
+          extra: <Override>[
+            appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          ],
+        );
+        final rail = find.byKey(const ValueKey('desktopAutohideRail'));
+        expect(tester.getSize(rail).width, 64);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(900, 300));
+        await mouse.moveTo(const Offset(30, 300));
+        await tester.pump(const Duration(milliseconds: 120));
+        await tester.pump();
+        final afterOpen = tester.getSize(rail).width;
+        if (reduce) {
+          await tester.pumpAndSettle();
+          expect(afterOpen, tester.getSize(rail).width);
+          expect(afterOpen, greaterThan(64));
+        } else {
+          await tester.pump(const Duration(milliseconds: 60));
+          final mid = tester.getSize(rail).width;
+          await tester.pumpAndSettle();
+          expect(mid, inExclusiveRange(64, tester.getSize(rail).width));
+        }
+      });
+
+      testWidgets('desktop sidebar style switch ($tag)', (tester) async {
+        final styles = StreamController<AppSettingsModel>();
+        addTearDown(styles.close);
+        const base = AppSettingsModel.defaults();
+        styles.add(base.copyWith(desktopNavbarStyle: 'compact'));
+        await pumpShell(
+          tester,
+          const Size(1280, 1000),
+          reduce: reduce,
+          desktop: true,
+          extra: <Override>[
+            appSettingsProvider.overrideWith((ref) => styles.stream),
+          ],
+        );
+        final region = find.byKey(const ValueKey('desktopSidebarRegion'));
+        final before = tester.getSize(region).width;
+        styles.add(base.copyWith(desktopNavbarStyle: 'comfortable'));
+        await tester.pump();
+        await tester.pump();
+        final afterSwitch = tester.getSize(region).width;
+        if (reduce) {
+          await tester.pumpAndSettle();
+          expect(afterSwitch, tester.getSize(region).width);
+          expect(afterSwitch, greaterThan(before));
+        } else {
+          await tester.pump(const Duration(milliseconds: 100));
+          final mid = tester.getSize(region).width;
+          await tester.pumpAndSettle();
+          expect(mid, inExclusiveRange(before, tester.getSize(region).width));
+        }
+      });
+    }
+  });
 }

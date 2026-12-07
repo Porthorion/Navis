@@ -21,6 +21,7 @@ import 'package:navis/src/routing/navigation_history_provider.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_presentation_host.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/corner_style_provider.dart';
@@ -351,6 +352,13 @@ class _AppBootstrapOverlayState extends ConsumerState<_AppBootstrapOverlay>
     if (_completionTriggered) return;
     _completionTriggered = true;
     _recoveryTimer?.cancel();
+    if (MotionPolicy.of(context).reduceMotion) {
+      // No ring fill, no hold, instant exit; the exit status listener still
+      // dismisses the overlay.
+      _ringController.value = 1;
+      _exitController.value = 1;
+      return;
+    }
     unawaited(
       _ringController.forward().then<void>((_) async {
         await Future<void>.delayed(const Duration(milliseconds: 260));

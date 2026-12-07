@@ -266,7 +266,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                       FocusTraversalOrder(
                         order: const NumericFocusOrder(10),
                         child: AnimatedContainer(
-                          duration: _animDuration,
+                          duration: MotionPolicy.of(context).reduceMotion
+                              ? Duration.zero
+                              : _animDuration,
                           curve: _animCurve,
                           width: effectiveSidebarWidth,
                           child: sidebarContent,
@@ -352,7 +354,9 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                       onExit: _onMouseExitSidebar,
                       child: AnimatedContainer(
                         key: const ValueKey<String>('desktopAutohideRail'),
-                        duration: _sidebarVisible
+                        duration: MotionPolicy.of(context).reduceMotion
+                            ? Duration.zero
+                            : _sidebarVisible
                             ? _openDuration
                             : _closeDuration,
                         curve: _animCurve,
