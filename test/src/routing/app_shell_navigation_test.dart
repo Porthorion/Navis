@@ -12043,11 +12043,10 @@ void main() {
             visibleRight = math.max(visibleRight, right);
           }
         }
-        final isRtl =
-            Directionality.of(tester.element(column())) == TextDirection.rtl;
+        // LTR only: visibleRight is the options' rightmost control edge.
         expect(visibleRight, greaterThan(options.right - NavisSpace.md - 1));
         expect(
-          isRtl ? visibleRight - frame.right : frame.left - visibleRight,
+          frame.left - visibleRight,
           kSettingsPaneGap,
           reason: 'the visible gap between options and preview is 32',
         );
