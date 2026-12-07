@@ -409,7 +409,8 @@ void main() {
   for (final (name, size, desktopHeight, tabletHeight)
       in <(String, Size, double, double)>[
         ('compact', Size(700, 640), 345, 286),
-        ('standard', Size(800, 700), 354, 352),
+        // 346: a short standard tablet pane now keeps compact spacing (S1a).
+        ('standard', Size(800, 700), 354, 346),
         ('focus player', Size(840, 400), 210, 130),
       ]) {
     for (final desktop in <bool>[true, false]) {
@@ -2043,9 +2044,10 @@ void main() {
             TargetPlatform.linux,
           ),
           (
+            // 340 = splitCoverArtMaxSize cap (the cover used to ignore it, S1a).
             '13" landscape split 1032x1032',
             Size(1032, 1032),
-            411.8,
+            340,
             true,
             false,
             false,
