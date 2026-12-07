@@ -7288,6 +7288,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
       // The 80 px rail tile at x 0 is a directional-focus candidate, so the
       // first arrow focuses it (S1a); the next arrow needs the bare shell.
+      // Known behaviour (ops S1a-phase2b-plan.md): desktop rail tiles behave the same.
       FocusManager.instance.primaryFocus?.unfocus();
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);

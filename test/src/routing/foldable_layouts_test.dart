@@ -182,7 +182,7 @@ const _phoneBoundary = (
   size: Size(700, 500),
   padding: EdgeInsets.only(bottom: 34),
 );
-// iPad landscape with the rail: the Now Playing pane is 706 and 862 wide.
+// iPad landscape with the rail: the Now Playing pane is 944 and 1100 wide.
 const _ipadLandscape = (
   size: Size(1024, 768),
   padding: EdgeInsets.only(bottom: 20),
@@ -469,7 +469,7 @@ void _expectNowPlayingControlsFit(WidgetTester tester, _Viewport viewport) {
   final bottom = viewport.size.height - viewport.padding.bottom;
   for (final icon in <IconData>[Icons.pause, Icons.queue_music_outlined]) {
     final finder = find.byIcon(icon);
-    // The split layout (a 220 px rail leaves 11" landscape 960 px) also holds
+    // The split layout (an 80 px rail leaves 11" landscape 1100 px) also holds
     // a collapsed queue panel below the screen; the control itself must fit.
     expect(finder, findsWidgets, reason: '$icon');
     final fits =
@@ -965,13 +965,13 @@ void main() {
       expect(pause, findsOneWidget);
       expect(screen.contains(tester.getCenter(pause)), isTrue);
       expect(pause.hitTestable(), findsOneWidget);
-      // The 24 px queue action (y ~ 832) lives in the collapsed queue panel
-      // (Opacity / IgnorePointer) below the screen and is excluded on purpose:
-      // the queue control that must work here is the info-grid cell (y ~ 20).
+      // The 1100 px split pane (80 px rail) keeps the action-row queue button
+      // on screen too, so two queue controls are hit-testable: the info-grid
+      // cell (y ~ 20) and the action row.
+      _expectNowPlayingControlsFit(tester, _ipadLandscapeLarge);
       final queueCell = find.byIcon(Icons.queue_music_outlined).hitTestable();
-      expect(queueCell, findsOneWidget);
-      expect(screen.contains(tester.getCenter(queueCell)), isTrue);
-      expect(tester.getCenter(queueCell).dy, lessThan(100));
+      expect(queueCell, findsNWidgets(2));
+      expect(tester.getCenter(queueCell.first).dy, lessThan(100));
     });
 
     _testApp('compact wide landscape phone still shows its transport', (
@@ -1662,19 +1662,21 @@ void main() {
       });
     }
 
-    // The Top Results section is 509 dp wide beside the rail on the Duo with
-    // its right strip, 593 without it, 666 on a 1024 iPad and 671 in the
-    // narrowest desktop window: the row layout starts at 560.
+    // The Top Results section is 649 dp wide beside the 80 px rail on the Duo
+    // with its right strip, 733 without it, 806 on a 1024 iPad, 507 in an iPad
+    // Split View pane and 671 in the narrowest desktop window: the row layout
+    // starts at 560.
     for (final (name, viewport, desktop, row)
         in <(String, _Viewport, bool, bool)>[
+          ('iPad split 507', _ipadSplitNarrow, false, false),
           (
-            'Duo landscape with the strip (509 dp)',
+            'Duo landscape with the strip (649 dp)',
             _duoLandscapeStrip,
             false,
-            false,
+            true,
           ),
-          ('Duo landscape (593 dp)', _duoLandscape, false, true),
-          ('iPad landscape 1024 (666 dp)', _ipadLandscape, false, true),
+          ('Duo landscape (733 dp)', _duoLandscape, false, true),
+          ('iPad landscape 1024 (806 dp)', _ipadLandscape, false, true),
           (
             'narrowest desktop window (671 dp)',
             (size: const Size(800, 600), padding: EdgeInsets.zero),
@@ -1736,10 +1738,22 @@ void main() {
           .first,
     );
 
-    _testApp('D6 unfolded album Play lines up with the text inset', (
+    _testApp('D6 unfolded album beside the rail uses the header row', (
       tester,
     ) async {
       await _pumpApp(tester, _duoLandscapeStrip);
+      await _go(tester, AppRoutes.album('album-1'));
+
+      expect(tester.takeException(), isNull);
+      // The 80 px rail leaves a 787 px pane, so the wide-detail header row
+      // (cover left, no hero) applies, as on desktop.
+      expect(find.byType(FlexibleSpaceBar), findsNothing);
+    });
+
+    _testApp('D6 split view album Play lines up with the text inset', (
+      tester,
+    ) async {
+      await _pumpApp(tester, _ipadSplitWide);
       await _go(tester, AppRoutes.album('album-1'));
 
       expect(tester.takeException(), isNull);
@@ -2520,9 +2534,11 @@ void main() {
 
   group('I472 Back closes lyrics after a layout switch', () {
     // Each pair builds NowPlayingScreen at a different shell site, so the old
-    // instance disposes after the new one registered its Back handler.
+    // instance disposes after the new one registered its Back handler. The
+    // iPad landscape pane is split now (always shows lyrics, no inline toggle),
+    // so the phone to rail pair uses the Duo landscape (871 px, standard).
     const switches = <(String, _Viewport, _Viewport)>[
-      ('phone to landscape rail', _phone, _ipadLandscape),
+      ('phone to landscape rail', _phone, _duoLandscape),
       ('landscape rail to phone', _ipadLandscape, _phone),
       ('phone to compact wide landscape', _phone, _phoneLandscape),
       ('compact wide landscape to phone', _phoneLandscape, _phone),
