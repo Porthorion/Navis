@@ -170,6 +170,7 @@ class _PlaybackSettingsScreenState
     _saveHandler = handler;
     _scheduleAutosave();
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
+    final twoColumns = settingsTwoColumns(context);
 
     // The scope keeps the Loudness "New" tag up for the whole visit.
     return SettingsFocusScope(
@@ -193,7 +194,7 @@ class _PlaybackSettingsScreenState
                 key: _formKey,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
+                  children: SettingsColumns.split(context, <Widget>[
                     _sectionHeader(
                       l10n.playbackSettingsQueueSectionTitle,
                       first: true,
@@ -448,8 +449,12 @@ class _PlaybackSettingsScreenState
                         ),
                       ),
                     ],
+                    const SettingsColumnBreak(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
                     _sectionHeader(
                       l10n.playbackSpeedPitchTitle,
+                      first: twoColumns,
                       item: SettingsSearchItem.speedPitch,
                     ),
                     if (castNoSpeed)
@@ -660,7 +665,7 @@ class _PlaybackSettingsScreenState
                       onPressed: _isSaving ? null : _resetDefaults,
                       child: Text(l10n.playbackSettingsResetAction),
                     ),
-                  ],
+                  ]),
                 ),
               ),
             ],

@@ -153,7 +153,7 @@ class _IntegrationsSettingsScreenState
             horizontal,
             NavisSpace.xxl,
           ),
-          children: <Widget>[
+          children: SettingsColumns.split(context, <Widget>[
             SettingsSearchTarget(
               item: SettingsSearchItem.onlineServices,
               child: NavisSwitchListTile(
@@ -170,7 +170,7 @@ class _IntegrationsSettingsScreenState
             ),
             const Divider(height: NavisSpace.lg),
             _buildMixMode(context, policy),
-            for (final group in _groups)
+            for (final group in _groups.take(_leftGroups))
               ..._buildGroup(
                 context,
                 settings,
@@ -178,7 +178,17 @@ class _IntegrationsSettingsScreenState
                 group,
                 updatesAvailable: updatesAvailable,
               ),
-          ],
+            const SettingsColumnBreak(),
+            for (final (i, group) in _groups.skip(_leftGroups).indexed)
+              ..._buildGroup(
+                context,
+                settings,
+                policy,
+                group,
+                updatesAvailable: updatesAvailable,
+                first: i == 0 && settingsTwoColumns(context),
+              ),
+          ]),
         ),
       ),
     );
@@ -291,6 +301,7 @@ class _IntegrationsSettingsScreenState
     IntegrationPolicy policy,
     _ServiceGroup group, {
     required bool updatesAvailable,
+    bool first = false,
   }) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
@@ -301,7 +312,7 @@ class _IntegrationsSettingsScreenState
     if (services.isEmpty) return const <Widget>[];
     return <Widget>[
       Padding(
-        padding: const EdgeInsets.only(top: NavisSpace.xl),
+        padding: EdgeInsets.only(top: first ? 0 : NavisSpace.xl),
         child: Semantics(
           header: true,
           child: Text(
@@ -702,6 +713,10 @@ class _ServiceGroup {
   final String Function(AppLocalizations l10n) title;
   final List<IntegrationService> services;
 }
+
+// ponytail: the right column starts at the third group; static split by
+// content weight.
+const int _leftGroups = 2;
 
 final List<_ServiceGroup> _groups = <_ServiceGroup>[
   _ServiceGroup(

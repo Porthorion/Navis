@@ -421,7 +421,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                       desktopMode ? 8 : 0,
                       16,
                     ),
-                    children: <Widget>[
+                    children: SettingsColumns.split(context, <Widget>[
                       // ---- Rolling cache section ----
                       SettingsSearchTarget(
                         item: SettingsSearchItem.rollingCache,
@@ -512,8 +512,8 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                         title: Text(l10n.cacheSettingsClearRolling),
                         onTap: _clearRollingCache,
                       ),
-                      const Divider(),
-
+                      if (!settingsTwoColumns(context)) const Divider(),
+                      const SettingsColumnBreak(),
                       // ---- Cover art cache ----
                       SettingsSearchTarget(
                         item: SettingsSearchItem.coverArtCache,
@@ -698,7 +698,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                         ),
                         onTap: _clearing ? null : _resetLibraryCache,
                       ),
-                    ],
+                    ]),
                   ),
                 ),
               ),

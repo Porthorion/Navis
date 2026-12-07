@@ -224,7 +224,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                 desktopMode ? 24 : 16,
                 16,
               ),
-              children: <Widget>[
+              children: SettingsColumns.split(context, <Widget>[
                 // ---- Sync status card ----
                 Card(
                   child: Padding(
@@ -436,7 +436,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                   ),
                   sectionGap,
                 ],
-
+                const SettingsColumnBreak(),
                 // ---- Mobile sync guardrails ----
                 SettingsSearchTarget(
                   item: SettingsSearchItem.syncMobileData,
@@ -584,7 +584,7 @@ class SyncSettingsScreen extends ConsumerWidget {
                     label: Text(l10n.commonRetry),
                   ),
                 ],
-              ],
+              ]),
             ),
           ),
         ),

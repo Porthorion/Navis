@@ -160,7 +160,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
+                      children: SettingsColumns.split(context, <Widget>[
                         // ── Server section ──────────────────────────────────────
                         NavisSectionHeader(
                           title: l10n.configurationServerSection,
@@ -304,7 +304,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                           ),
                         ],
                         sectionGap,
-
+                        const SettingsColumnBreak(),
                         if (desktopMode) ...<Widget>[
                           Wrap(
                             spacing: 12,
@@ -319,7 +319,7 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
                           sectionGap,
                           signOutAction,
                         ],
-                      ],
+                      ]),
                     ),
                   ),
                 ),

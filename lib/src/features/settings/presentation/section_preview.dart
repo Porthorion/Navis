@@ -10,6 +10,11 @@ import 'package:navis/src/theme/navis_tokens.dart';
 /// Height of the pinned preview frame.
 const double kSectionPreviewBandHeight = 188;
 
+/// Space above the preview column: where the first option's heading text
+/// starts (its heading's top padding), so the frame lines up with the first
+/// option row instead of the scroll view's top.
+const double kSectionPreviewColumnTop = NavisSpace.md;
+
 /// Below this body height (three frames) the page is a plain list: a frame
 /// would take too much of a landscape phone or a small desktop window.
 const double kSectionPreviewMinBodyHeight = 3 * kSectionPreviewBandHeight;
@@ -110,10 +115,13 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
         children: <Widget>[
           Expanded(child: _scrollView(banded: false)),
           const SizedBox(width: kSettingsPaneGap),
-          SizedBox(
-            width: column,
-            height: kSettingsPreviewColumnHeight,
-            child: _buildFrame(context, column: true),
+          Padding(
+            padding: const EdgeInsets.only(top: kSectionPreviewColumnTop),
+            child: SizedBox(
+              width: column,
+              height: kSettingsPreviewColumnHeight,
+              child: _buildFrame(context, column: true),
+            ),
           ),
         ],
       );

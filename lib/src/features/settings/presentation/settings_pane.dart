@@ -32,6 +32,11 @@ const double kSettingsOptionsMin = 480;
 /// because it sits beside the scrolling options).
 const double kSettingsPreviewColumnHeight = 260;
 
+/// A long page in a page column this wide splits into two columns, a gap
+/// of [kSettingsColumnGap] apart.
+const double kSettingsColumnsMin = 1100;
+const double kSettingsColumnGap = 48;
+
 /// Width of a single-column page in the pane, left-aligned in its column.
 const double kSettingsPageMeasure = 720;
 
@@ -130,6 +135,77 @@ class SettingsPaneScope extends InheritedWidget {
 /// there, so first-level pages leave out their back arrow.
 bool settingsInPane(BuildContext context) =>
     SettingsPaneScope.maybeOf(context) != null;
+
+/// Whether the page column is wide enough for [SettingsColumns] to split.
+bool settingsTwoColumns(BuildContext context) =>
+    (SettingsPaneScope.maybeOf(context)?.pageColumn ?? 0) >=
+    kSettingsColumnsMin;
+
+/// Marks where a long page's sections break into a second column. Put one in
+/// the children passed to [SettingsColumns.split]; [crossAxisAlignment] is
+/// the alignment of both columns.
+///
+/// ponytail: the break is hand-picked by content weight; measure heights if
+/// the pages change often.
+class SettingsColumnBreak extends SizedBox {
+  const new({this.crossAxisAlignment = CrossAxisAlignment.stretch, super.key})
+    : super.shrink();
+
+  final CrossAxisAlignment crossAxisAlignment;
+}
+
+/// Two side-by-side columns of a long page, [left] and [right]. Each is its
+/// own focus group, so Tab finishes the left column before the right.
+class SettingsColumns extends StatelessWidget {
+  const new _({
+    required this.left,
+    required this.right,
+    required this.crossAxisAlignment,
+  });
+
+  final List<Widget> left;
+  final List<Widget> right;
+  final CrossAxisAlignment crossAxisAlignment;
+
+  /// [children] as they are, or in a wide pane ([settingsTwoColumns]) one
+  /// [SettingsColumns] split at their [SettingsColumnBreak]. Narrow lists are
+  /// untouched, so a lazy `ListView` stays lazy.
+  static List<Widget> split(BuildContext context, List<Widget> children) {
+    final at = children.indexWhere((w) => w is SettingsColumnBreak);
+    if (at < 0) return children;
+    final marker = children[at] as SettingsColumnBreak;
+    if (!settingsTwoColumns(context)) {
+      return <Widget>[...children]..removeAt(at);
+    }
+    return <Widget>[
+      SettingsColumns._(
+        left: children.sublist(0, at),
+        right: children.sublist(at + 1),
+        crossAxisAlignment: marker.crossAxisAlignment,
+      ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    Widget column(List<Widget> children) => Expanded(
+      child: FocusTraversalGroup(
+        child: Column(
+          crossAxisAlignment: crossAxisAlignment,
+          children: children,
+        ),
+      ),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        column(left),
+        const SizedBox(width: kSettingsColumnGap),
+        column(right),
+      ],
+    );
+  }
+}
 
 /// The measure of a Settings page: [kSettingsPageMeasure] left-aligned in the
 /// pane (the whole page column when [fill], for a page with a preview

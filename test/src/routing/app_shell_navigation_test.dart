@@ -1429,6 +1429,8 @@ void main() {
           // rail keeps its width.
           expect(tester.getSize(sidebar).width, width);
           expect(tester.takeException(), isNull);
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
         });
       }
     });
@@ -3112,6 +3114,8 @@ void main() {
           final pageRect = await scrolledPageRect(tester);
           expect(pageRect.bottom, lessThanOrEqualTo(rect.top));
           expect(tester.takeException(), isNull);
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
         });
       }
     }
@@ -9018,6 +9022,140 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    group('two-column long pages (G3c)', () {
+      // Each column of a split page is its own focus group.
+      int groups(WidgetTester tester) => tester
+          .widgetList(
+            find.descendant(
+              of: find.byType(SettingsColumns),
+              matching: find.byWidgetPredicate(
+                (w) => w is FocusTraversalGroup && w.child is Column,
+              ),
+            ),
+          )
+          .length;
+
+      // Two pumpSettings in one test leave a timer pending: resize instead.
+      Future<void> widen(WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1920, 1080);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Playback is two columns from a 1100 page column', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: SettingsPage.playback.location,
+        );
+        expect(find.byType(SettingsColumns), findsNothing);
+        final narrowLeft = tester.getTopLeft(
+          target(SettingsSearchItem.replayGain),
+        );
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.speedPitch)).dx,
+          narrowLeft.dx,
+          reason: 'one column at 1280',
+        );
+
+        await widen(tester);
+        expect(find.byType(SettingsColumns), findsOneWidget);
+        expect(groups(tester), 2);
+        final left = tester.getRect(target(SettingsSearchItem.queue));
+        final right = tester.getRect(target(SettingsSearchItem.speedPitch));
+        expect(right.left, greaterThan(left.right));
+        expect(right.top, left.top, reason: 'columns start level');
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.replayGain)).dx,
+          left.left,
+          reason: 'ReplayGain stays in the left column',
+        );
+      });
+
+      testWidgets('a focus reveal reaches the right column', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: '${SettingsPage.playback.location}?focus=speedPitch',
+        );
+        expectRevealedInPane(tester, SettingsSearchItem.speedPitch);
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.speedPitch)).dx,
+          greaterThan(tester.getTopLeft(target(SettingsSearchItem.queue)).dx),
+        );
+      });
+
+      for (final page in <SettingsPage>[
+        SettingsPage.server,
+        SettingsPage.integrations,
+        SettingsPage.sync,
+        SettingsPage.cache,
+      ]) {
+        testWidgets('${page.name} splits at 1920 and not at 1280', (
+          tester,
+        ) async {
+          await pumpSettings(
+            tester,
+            const Size(1280, 800),
+            location: page.location,
+          );
+          expect(find.byType(SettingsColumns), findsNothing);
+          await widen(tester);
+          expect(find.byType(SettingsColumns), findsOneWidget);
+          expect(groups(tester), 2);
+          expect(tester.takeException(), isNull);
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+
+      testWidgets('Tab goes index, then the left column, then the right', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: SettingsPage.playback.location,
+        );
+        final index = fieldRect(tester);
+        final page = tester.getRect(find.byType(PlaybackSettingsScreen));
+        final middle = page.left + page.width / 2;
+        String zone() {
+          final focus = FocusManager.instance.primaryFocus;
+          final box = focus?.context?.findRenderObject();
+          if (box is! RenderBox || !box.hasSize) return 'out';
+          final x = box.localToGlobal(box.size.center(Offset.zero)).dx;
+          if (x >= index.left && x <= index.right) return 'index';
+          if (x < page.left || x > page.right) return 'out';
+          return x < middle ? 'left' : 'right';
+        }
+
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: indexField(),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .requestFocus();
+        await tester.pump();
+        final seen = <String>[zone()];
+        for (var i = 0; i < 120; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final z = zone();
+          if (z == 'out') break;
+          if (z != seen.last) seen.add(z);
+        }
+        // The page group then wraps within itself; it never goes back.
+        expect(seen.take(3), <String>['index', 'left', 'right']);
+        expect(seen, isNot(contains('out')));
+        expect(seen.skip(1), isNot(contains('index')));
+      });
+    });
+
     // The shell has its own Back button; only the pane's pages count.
     final backArrow = find.descendant(
       of: find.byType(SettingsPaneScope),
@@ -9133,7 +9271,12 @@ void main() {
         final frame = tester.getRect(column());
         final scroll = tester.getRect(find.byType(SectionPreviewScrollView));
         expect(frame.width, kSettingsPreviewColumnMax);
-        expect(frame.top, scroll.top, reason: 'top of the first option row');
+        expect(
+          frame.top,
+          tester.getTopLeft(find.text(en.appearanceCornerStyleLabel).first).dy,
+          reason: 'top of the first option row, not of the scroll view',
+        );
+        expect(frame.top, scroll.top + kSectionPreviewColumnTop);
         expect(frame.right, scroll.right, reason: 'page column edge');
         final options = tester.getRect(find.byType(CustomScrollView));
         expect(options.right, lessThanOrEqualTo(frame.left));
