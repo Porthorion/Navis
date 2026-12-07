@@ -224,6 +224,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Pages now scroll under the floating mini player, with a soft fade at '
+        'the bottom, instead of ending above it.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The mini player shows the song\'s progress as a ring around Play; '
         'choose Edge Line, Fill, Cover Ring or Off in Settings › Appearance › '
         'Layout.',

@@ -21,6 +21,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 
+import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/test_theme.dart';
 
 const _station = InternetRadioStation(
@@ -70,20 +71,24 @@ Future<void> _pumpRadio(
         theme: testTheme(),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: MediaQuery(
-          data: MediaQueryData(
-            size: size,
-            textScaler: TextScaler.linear(scale),
-          ),
-          // The default zero-sized MediaQuery would read as a short window.
-          child: _tall(
-            size,
-            AppNoticeScope(
-              notifier: notices,
-              child: Scaffold(
-                body: RadioTabContent(
-                  typeFilterQuery: query,
-                  onClearTypeFilter: onClearTypeFilter,
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQueryData(
+              size: size,
+              // The view's padding, so a dock-inset test can inject one.
+              padding: MediaQuery.paddingOf(context),
+              textScaler: TextScaler.linear(scale),
+            ),
+            // The default zero-sized MediaQuery would read as a short window.
+            child: _tall(
+              size,
+              AppNoticeScope(
+                notifier: notices,
+                child: Scaffold(
+                  body: RadioTabContent(
+                    typeFilterQuery: query,
+                    onClearTypeFilter: onClearTypeFilter,
+                  ),
                 ),
               ),
             ),
@@ -136,6 +141,25 @@ class _RadioHandler implements NavisPlaybackHandler {
 }
 
 void main() {
+  testWidgets('station list pads for the floating dock', (tester) async {
+    await expectPageScrollsUnderDock(
+      tester,
+      () => _pumpRadio(
+        tester,
+        stations: [
+          for (var i = 0; i < 30; i++)
+            InternetRadioStation(
+              id: 'st-$i',
+              name: 'Station $i',
+              streamUrl: 'https://example.com/$i',
+            ),
+        ],
+        query: '',
+        onClearTypeFilter: null,
+      ).then((_) => tester.pumpAndSettle()),
+    );
+  });
+
   testWidgets('handler-owned radio failure does not show a second notice', (
     tester,
   ) async {

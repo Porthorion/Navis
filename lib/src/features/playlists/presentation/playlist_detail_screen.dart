@@ -40,6 +40,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 class PlaylistDetailScreen extends ConsumerStatefulWidget {
   const new({required this.playlistId, super.key});
@@ -316,323 +317,344 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
           // refresh gesture only needs to finish.
         }
       },
-      child: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(
-            // Layout (this pane's width): the cover-left header row. Platform
-            // (desktopMode): window height bands, filter field, row actions.
-            child: LayoutBuilder(
-              builder: (context, paneConstraints) {
-                final paneWidth = paneConstraints.maxWidth / textScale;
-                return desktopMode ||
-                        (!adaptiveContext.isPhoneFormFactor &&
-                            !adaptiveContext.useCompactWideLandscape &&
-                            ContentLayout.wideDetail(paneWidth))
-                    ? ColoredBox(
-                        key: const ValueKey<String>(
-                          'playlist-detail-desktop-header',
-                        ),
-                        color: Theme.of(context)
-                            .colorScheme
-                            .surfaceContainerHigh,
-                        child: Padding(
-                          padding: shortHeader
-                              ? const EdgeInsets.fromLTRB(24, 12, 24, 12)
-                              : const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              _headerCover(
-                                playlist,
-                                songs,
-                                desktopMode
-                                    ? heightClass.pick<double>(
-                                        short: 140,
-                                        regular: 200,
-                                        tall: 220,
-                                      )
-                                    : (paneWidth < 960 ? 200 : 220),
-                              ),
-                              SizedBox(width: shortHeader ? 16 : 24),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: <Widget>[
-                                    Text(
-                                      playlist.name,
-                                      style: shortHeader
-                                          ? Theme.of(context)
-                                                .textTheme
-                                                .headlineSmall
-                                          : Theme.of(context)
-                                                .textTheme
-                                                .headlineMedium,
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      l10n.playlistDetailMeta(
-                                        playlist.isLocal
-                                            ? l10n.playlistsOnDevice
-                                            : playlist.owner ?? '',
-                                        visibleSongs.length,
+      child: DockInsetBuilder(
+        builder: (context, dockInset) => CustomScrollView(
+          slivers: [
+            SliverToBoxAdapter(
+              // Layout (this pane's width): the cover-left header row. Platform
+              // (desktopMode): window height bands, filter field, row actions.
+              child: LayoutBuilder(
+                builder: (context, paneConstraints) {
+                  final paneWidth = paneConstraints.maxWidth / textScale;
+                  return desktopMode ||
+                          (!adaptiveContext.isPhoneFormFactor &&
+                              !adaptiveContext.useCompactWideLandscape &&
+                              ContentLayout.wideDetail(paneWidth))
+                      ? ColoredBox(
+                          key: const ValueKey<String>(
+                            'playlist-detail-desktop-header',
+                          ),
+                          color: Theme.of(context)
+                              .colorScheme
+                              .surfaceContainerHigh,
+                          child: Padding(
+                            padding: shortHeader
+                                ? const EdgeInsets.fromLTRB(24, 12, 24, 12)
+                                : const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                _headerCover(
+                                  playlist,
+                                  songs,
+                                  desktopMode
+                                      ? heightClass.pick<double>(
+                                          short: 140,
+                                          regular: 200,
+                                          tall: 220,
+                                        )
+                                      : (paneWidth < 960 ? 200 : 220),
+                                ),
+                                SizedBox(width: shortHeader ? 16 : 24),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Text(
+                                        playlist.name,
+                                        style: shortHeader
+                                            ? Theme.of(context)
+                                                  .textTheme
+                                                  .headlineSmall
+                                            : Theme.of(context)
+                                                  .textTheme
+                                                  .headlineMedium,
                                       ),
-                                    ),
-                                    if (downloadedOnly) ...<Widget>[
-                                      const SizedBox(height: 8),
-                                      Chip(
-                                        label: Text(
-                                          l10n.libraryDownloadedOnlyFilter,
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        l10n.playlistDetailMeta(
+                                          playlist.isLocal
+                                              ? l10n.playlistsOnDevice
+                                              : playlist.owner ?? '',
+                                          visibleSongs.length,
                                         ),
-                                        avatar: const Icon(
-                                          Icons.download_done,
-                                          size: 18,
+                                      ),
+                                      if (downloadedOnly) ...<Widget>[
+                                        const SizedBox(height: 8),
+                                        Chip(
+                                          label: Text(
+                                            l10n.libraryDownloadedOnlyFilter,
+                                          ),
+                                          avatar: const Icon(
+                                            Icons.download_done,
+                                            size: 18,
+                                          ),
                                         ),
+                                      ],
+                                      SizedBox(height: shortHeader ? 8 : 16),
+                                      _playlistActions(
+                                        playlist,
+                                        visibleSongs,
+                                        compact: false,
                                       ),
                                     ],
-                                    SizedBox(height: shortHeader ? 8 : 16),
-                                    _playlistActions(
-                                      playlist,
-                                      visibleSongs,
-                                      compact: false,
-                                    ),
-                                  ],
+                                  ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      )
-                    : Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Center(
-                            child: Padding(
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                16,
-                                16,
-                                10,
-                              ),
-                              child: _headerCover(playlist, songs, 180),
+                              ],
                             ),
                           ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
-                            child: Text(
-                              playlist.name,
-                              style: Theme.of(context).textTheme.headlineSmall,
-                            ),
-                          ),
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                            child: Text(
-                              l10n.playlistDetailMeta(
-                                playlist.isLocal
-                                    ? l10n.playlistsOnDevice
-                                    : playlist.owner ?? '',
-                                visibleSongs.length,
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Center(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  16,
+                                  16,
+                                  16,
+                                  10,
+                                ),
+                                child: _headerCover(playlist, songs, 180),
                               ),
                             ),
-                          ),
-                          if (downloadedOnly)
                             Padding(
-                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                              child: Align(
-                                alignment: Alignment.centerLeft,
-                                child: Chip(
-                                  label: Text(l10n.libraryDownloadedOnlyFilter),
-                                  avatar: const Icon(
-                                    Icons.download_done,
-                                    size: 18,
-                                  ),
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                              child: Text(
+                                playlist.name,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .headlineSmall,
+                              ),
+                            ),
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                              child: Text(
+                                l10n.playlistDetailMeta(
+                                  playlist.isLocal
+                                      ? l10n.playlistsOnDevice
+                                      : playlist.owner ?? '',
+                                  visibleSongs.length,
                                 ),
                               ),
                             ),
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 12),
-                            child: _playlistActions(
-                              playlist,
-                              visibleSongs,
-                              compact: true,
-                            ),
-                          ),
-                          const SizedBox(height: 10),
-                        ],
-                      );
-              },
-            ),
-          ),
-          // Desktop filters by typing; touch gets the field (kept while a
-          // query is set so it can always be cleared).
-          if (!desktopMode && (songs.isNotEmpty || search.text.isNotEmpty))
-            SliverToBoxAdapter(
-              child: ListFilterField(
-                controller: search,
-                hint: l10n.playlistDetailFilterHint,
-                onChanged: onSearchChanged,
-                onClear: _clearFilter,
-              ),
-            ),
-          if (visibleSongs.isNotEmpty)
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
-                child: AdaptiveTrackHeader(
-                  actionExtent: desktopMode
-                      ? null
-                      : (plainList || !_canEdit ? 96 : 144),
-                ),
-              ),
-            ),
-          if (visibleSongs.isEmpty)
-            SliverPadding(
-              padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
-              sliver: SliverFillRemaining(
-                hasScrollBody: false,
-                child: isLoading
-                    // The album page's outline; a shrink-wrapped shimmer list
-                    // cannot sit in this sliver (intrinsic-height assert).
-                    ? Semantics(
-                        label: AppLocalizations.of(context)!.commonLoading,
-                        liveRegion: true,
-                        child: const ExcludeSemantics(
-                          child: Padding(
-                            padding: EdgeInsets.symmetric(
-                              horizontal: NavisSpace.md,
-                            ),
-                            child: DetailTrackListOutline(),
-                          ),
-                        ),
-                      )
-                    : filtering && songs.isNotEmpty
-                    ? FilterNoResults(
-                        query: _filterQuery,
-                        onClear: _clearFilter,
-                      )
-                    : downloadedOnly
-                    ? EmptyState(
-                        title: l10n.libraryDownloadedOnlyEmpty,
-                        subtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
-                        icon: Icons.download_done_outlined,
-                      )
-                    : EmptyState(
-                        title: l10n.playlistDetailEmptyTitle,
-                        subtitle: l10n.playlistDetailEmptySubtitle,
-                        icon: Icons.music_note_outlined,
-                      ),
-              ),
-            )
-          else if (plainList)
-            SliverPadding(
-              padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
-              sliver: SliverList(
-                delegate: SliverChildBuilderDelegate((context, index) {
-                  final entry = visibleEntries[index];
-                  final song = entry.song;
-                  return Material(
-                    type: MaterialType.transparency,
-                    child: TrackListTile(
-                      song: song,
-                      actionExtent: desktopMode ? null : 96,
-                      onTap: () => playTableSongInCollection(
-                        ref,
-                        visibleSongs,
-                        index,
-                        expandMatchFlows: true,
-                      ),
-                      onLongPress: () =>
-                          _showSongActions(song, entry.playlistIndex),
-                      onSecondaryTapDown: (details) => _showSongActions(
-                        song,
-                        entry.playlistIndex,
-                        anchor: details.globalPosition,
-                      ),
-                      downloadStatus: desktopMode
-                          ? null
-                          : SongDownloadStatusGlyph(songId: song.id),
-                      trailing: desktopMode
-                          ? DesktopSongActions(
-                              song: song,
-                              keyPrefix: 'playlist-song',
-                              onMore: (anchor) => _showSongActions(
-                                song,
-                                entry.playlistIndex,
-                                anchor: anchor,
-                              ),
-                            )
-                          : _songActionsButton(song, entry.playlistIndex),
-                    ),
-                  );
-                }, childCount: visibleEntries.length),
-              ),
-            )
-          else
-            SliverPadding(
-              padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
-              sliver: SliverReorderableList(
-                onReorderStart: (_) =>
-                    NavisHaptics.dragStart(HapticCategory.listsAndMenus),
-                onReorderEnd: (_) =>
-                    NavisHaptics.dragEnd(HapticCategory.listsAndMenus),
-                onReorderItem: (oldIndex, newIndex) => unawaited(
-                  _reorderTrack(playlist, songs, oldIndex, newIndex),
-                ),
-                itemCount: songs.length,
-                itemBuilder: (context, index) {
-                  final song = songs[index];
-                  return Material(
-                    key: ValueKey(
-                      '${widget.playlistId}-${song.id}-${rowOccurrences[index]}',
-                    ),
-                    type: MaterialType.transparency,
-                    child: TrackListTile(
-                      song: song,
-                      actionExtent: desktopMode ? null : (_canEdit ? 144 : 96),
-                      onTap: () => playTableSongInCollection(
-                        ref,
-                        songs,
-                        index,
-                        expandMatchFlows: true,
-                      ),
-                      onLongPress: () => _showSongActions(song, index),
-                      onSecondaryTapDown: (details) => _showSongActions(
-                        song,
-                        index,
-                        anchor: details.globalPosition,
-                      ),
-                      downloadStatus: desktopMode
-                          ? null
-                          : SongDownloadStatusGlyph(songId: song.id),
-                      trailing: desktopMode
-                          ? Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                DesktopSongActions(
-                                  song: song,
-                                  keyPrefix: 'playlist-song',
-                                  onMore: (anchor) => _showSongActions(
-                                    song,
-                                    index,
-                                    anchor: anchor,
+                            if (downloadedOnly)
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  12,
+                                  0,
+                                  12,
+                                  10,
+                                ),
+                                child: Align(
+                                  alignment: Alignment.centerLeft,
+                                  child: Chip(
+                                    label: Text(
+                                      l10n.libraryDownloadedOnlyFilter,
+                                    ),
+                                    avatar: const Icon(
+                                      Icons.download_done,
+                                      size: 18,
+                                    ),
                                   ),
                                 ),
-                                if (_canEdit) _reorderHandle(index),
-                              ],
-                            )
-                          : Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                _songActionsButton(song, index),
-                                if (_canEdit) _reorderHandle(index),
-                              ],
+                              ),
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                              ),
+                              child: _playlistActions(
+                                playlist,
+                                visibleSongs,
+                                compact: true,
+                              ),
                             ),
-                    ),
-                  );
+                            const SizedBox(height: 10),
+                          ],
+                        );
                 },
               ),
             ),
-          const SliverPadding(padding: EdgeInsets.only(bottom: 80)),
-        ],
+            // Desktop filters by typing; touch gets the field (kept while a
+            // query is set so it can always be cleared).
+            if (!desktopMode && (songs.isNotEmpty || search.text.isNotEmpty))
+              SliverToBoxAdapter(
+                child: ListFilterField(
+                  controller: search,
+                  hint: l10n.playlistDetailFilterHint,
+                  onChanged: onSearchChanged,
+                  onClear: _clearFilter,
+                ),
+              ),
+            if (visibleSongs.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
+                  child: AdaptiveTrackHeader(
+                    actionExtent: desktopMode
+                        ? null
+                        : (plainList || !_canEdit ? 96 : 144),
+                  ),
+                ),
+              ),
+            if (visibleSongs.isEmpty)
+              SliverPadding(
+                padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
+                sliver: SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: dockInset),
+                    child: isLoading
+                        // The album page's outline; a shrink-wrapped shimmer list
+                        // cannot sit in this sliver (intrinsic-height assert).
+                        ? Semantics(
+                            label: AppLocalizations.of(context)!.commonLoading,
+                            liveRegion: true,
+                            child: const ExcludeSemantics(
+                              child: Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: NavisSpace.md,
+                                ),
+                                child: DetailTrackListOutline(),
+                              ),
+                            ),
+                          )
+                        : filtering && songs.isNotEmpty
+                        ? FilterNoResults(
+                            query: _filterQuery,
+                            onClear: _clearFilter,
+                          )
+                        : downloadedOnly
+                        ? EmptyState(
+                            title: l10n.libraryDownloadedOnlyEmpty,
+                            subtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
+                            icon: Icons.download_done_outlined,
+                          )
+                        : EmptyState(
+                            title: l10n.playlistDetailEmptyTitle,
+                            subtitle: l10n.playlistDetailEmptySubtitle,
+                            icon: Icons.music_note_outlined,
+                          ),
+                  ),
+                ),
+              )
+            else if (plainList)
+              SliverPadding(
+                padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
+                sliver: SliverList(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final entry = visibleEntries[index];
+                    final song = entry.song;
+                    return Material(
+                      type: MaterialType.transparency,
+                      child: TrackListTile(
+                        song: song,
+                        actionExtent: desktopMode ? null : 96,
+                        onTap: () => playTableSongInCollection(
+                          ref,
+                          visibleSongs,
+                          index,
+                          expandMatchFlows: true,
+                        ),
+                        onLongPress: () =>
+                            _showSongActions(song, entry.playlistIndex),
+                        onSecondaryTapDown: (details) => _showSongActions(
+                          song,
+                          entry.playlistIndex,
+                          anchor: details.globalPosition,
+                        ),
+                        downloadStatus: desktopMode
+                            ? null
+                            : SongDownloadStatusGlyph(songId: song.id),
+                        trailing: desktopMode
+                            ? DesktopSongActions(
+                                song: song,
+                                keyPrefix: 'playlist-song',
+                                onMore: (anchor) => _showSongActions(
+                                  song,
+                                  entry.playlistIndex,
+                                  anchor: anchor,
+                                ),
+                              )
+                            : _songActionsButton(song, entry.playlistIndex),
+                      ),
+                    );
+                  }, childCount: visibleEntries.length),
+                ),
+              )
+            else
+              SliverPadding(
+                padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
+                sliver: SliverReorderableList(
+                  onReorderStart: (_) =>
+                      NavisHaptics.dragStart(HapticCategory.listsAndMenus),
+                  onReorderEnd: (_) =>
+                      NavisHaptics.dragEnd(HapticCategory.listsAndMenus),
+                  onReorderItem: (oldIndex, newIndex) => unawaited(
+                    _reorderTrack(playlist, songs, oldIndex, newIndex),
+                  ),
+                  itemCount: songs.length,
+                  itemBuilder: (context, index) {
+                    final song = songs[index];
+                    return Material(
+                      key: ValueKey(
+                        '${widget.playlistId}-${song.id}-${rowOccurrences[index]}',
+                      ),
+                      type: MaterialType.transparency,
+                      child: TrackListTile(
+                        song: song,
+                        actionExtent: desktopMode
+                            ? null
+                            : (_canEdit ? 144 : 96),
+                        onTap: () => playTableSongInCollection(
+                          ref,
+                          songs,
+                          index,
+                          expandMatchFlows: true,
+                        ),
+                        onLongPress: () => _showSongActions(song, index),
+                        onSecondaryTapDown: (details) => _showSongActions(
+                          song,
+                          index,
+                          anchor: details.globalPosition,
+                        ),
+                        downloadStatus: desktopMode
+                            ? null
+                            : SongDownloadStatusGlyph(songId: song.id),
+                        trailing: desktopMode
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  DesktopSongActions(
+                                    song: song,
+                                    keyPrefix: 'playlist-song',
+                                    onMore: (anchor) => _showSongActions(
+                                      song,
+                                      index,
+                                      anchor: anchor,
+                                    ),
+                                  ),
+                                  if (_canEdit) _reorderHandle(index),
+                                ],
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  _songActionsButton(song, index),
+                                  if (_canEdit) _reorderHandle(index),
+                                ],
+                              ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            const SliverPadding(padding: EdgeInsets.only(bottom: 80)),
+            if (visibleSongs.isNotEmpty)
+              SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+          ],
+        ),
       ),
     );
   }

@@ -27,6 +27,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
+import '../../../helpers/dock_inset_probe.dart';
 import '../../../helpers/test_database.dart';
 import '../../../helpers/reachability_fakes.dart';
 
@@ -865,6 +866,77 @@ void main() {
       await tester.pump();
 
       expect(handler.startedId, 'jazz-station');
+    });
+  });
+  group('SearchScreen under the floating dock', () {
+    Future<void> pumpPhone(
+      WidgetTester tester, {
+      required bool withQuery,
+    }) async {
+      final database = createTestDatabase();
+      final container = _createContainerWithDatabase(
+        database,
+        api: _FakeSearchApiClient((_) async => const SearchResult3()),
+        overrides: <Override>[
+          debouncedSearchProvider.overrideWith(
+            (ref) => Stream<SearchResultsState?>.value(
+              SearchResultsState(
+                result: SearchResult3(
+                  artists: <Artist>[
+                    for (var i = 0; i < 8; i++)
+                      Artist(id: 'ar$i', name: 'Artist $i'),
+                  ],
+                  albums: <Album>[
+                    for (var i = 0; i < 8; i++)
+                      Album(id: 'al$i', name: 'Album $i', artist: 'Adele'),
+                  ],
+                  songs: <Song>[
+                    for (var i = 0; i < 20; i++)
+                      Song(id: 's$i', title: 'Song $i', artist: 'Adele'),
+                  ],
+                ),
+                isWaitingForApi: false,
+                isLocalOnly: false,
+                remoteSearchFailed: false,
+                topResults: const <SearchTopResult>[],
+              ),
+            ),
+          ),
+          recentSearchesProvider.overrideWith(
+            (ref) => Stream.value(<RecentSearchesTableData>[
+              for (var i = 0; i < 30; i++)
+                RecentSearchesTableData(
+                  query: 'recent $i',
+                  searchedAt: DateTime(2026, 1, 1),
+                ),
+            ]),
+          ),
+        ],
+      );
+      addTearDown(() async {
+        container.dispose();
+        await database.close();
+      });
+      await _pumpSearchScreen(tester, container);
+      if (withQuery) await _enterSearchQuery(tester, 'adele');
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    testWidgets('results list', (tester) async {
+      if (!sqliteAvailable) return;
+      await expectPageScrollsUnderDock(
+        tester,
+        () => pumpPhone(tester, withQuery: true),
+      );
+    });
+
+    testWidgets('recent searches list', (tester) async {
+      if (!sqliteAvailable) return;
+      await expectPageScrollsUnderDock(
+        tester,
+        () => pumpPhone(tester, withQuery: false),
+      );
     });
   });
 }

@@ -5,6 +5,38 @@ import 'package:navis/src/common_widgets/notice_icon_disc.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
 void main() {
+  testWidgets('centres above the dock slot reported as bottom padding', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    Future<double> centre(double bottom) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(390, 844),
+              padding: EdgeInsets.only(bottom: bottom),
+            ),
+            child: const Scaffold(body: EmptyState(title: 'Nothing here')),
+          ),
+        ),
+      );
+      final column = find.descendant(
+        of: find.byType(EmptyState),
+        matching: find.byType(Column),
+      );
+      return tester.getCenter(column).dy;
+    }
+
+    expect(await centre(0), 422);
+    expect(await centre(76), (844 - 76) / 2);
+  });
+
   testWidgets('renders an optional user-controlled action', (tester) async {
     await tester.pumpWidget(
       const MaterialApp(

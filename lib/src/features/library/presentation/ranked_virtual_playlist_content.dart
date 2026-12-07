@@ -25,6 +25,7 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// A ranked virtual playlist page: artwork, title, a meta line, Play,
 /// Shuffle and Download, then numbered rows. The number is each track's
@@ -78,146 +79,153 @@ class RankedVirtualPlaylistContent extends ConsumerWidget {
     final heightClass = desktopHeightClassOf(context);
     final shortHeader = heightClass == DesktopHeightClass.short;
 
-    return CustomScrollView(
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: desktopMode
-              ? ColoredBox(
-                  key: ValueKey<String>('$keyPrefix-desktop-header'),
-                  color: colors.surfaceContainerHigh,
-                  child: Padding(
-                    padding: shortHeader
-                        ? const EdgeInsets.fromLTRB(24, 12, 24, 12)
-                        : const EdgeInsets.fromLTRB(24, 24, 24, 20),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.end,
-                      children: <Widget>[
-                        artworkBuilder(
-                          coverArtIds,
-                          heightClass.pick<double>(
-                            short: 140,
-                            regular: 200,
-                            tall: 260,
-                          ),
-                        ),
-                        SizedBox(width: shortHeader ? 16 : 28),
-                        Expanded(
-                          child: _PlaylistHeaderText(
-                            title: title,
-                            meta: meta,
-                            desktopMode: true,
-                            onPlay: resolvedSongs.isEmpty
-                                ? null
-                                : () => _queueSongs(ref, resolvedSongs),
-                            onShuffle: resolvedSongs.isEmpty
-                                ? null
-                                : () => _queueSongs(
-                                    ref,
-                                    resolvedSongs,
-                                    shuffle: true,
-                                  ),
-                            onDownload: resolvedSongs.isEmpty
-                                ? null
-                                : () => unawaited(
-                                    _downloadSongs(context, ref, resolvedSongs),
-                                  ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Center(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
-                        child: artworkBuilder(coverArtIds, 180),
-                      ),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                      child: _PlaylistHeaderText(
-                        title: title,
-                        meta: meta,
-                        desktopMode: false,
-                        onPlay: resolvedSongs.isEmpty
-                            ? null
-                            : () => _queueSongs(ref, resolvedSongs),
-                        onShuffle: resolvedSongs.isEmpty
-                            ? null
-                            : () => _queueSongs(
-                                ref,
-                                resolvedSongs,
-                                shuffle: true,
-                              ),
-                        onDownload: resolvedSongs.isEmpty
-                            ? null
-                            : () => unawaited(
-                                _downloadSongs(context, ref, resolvedSongs),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        if (desktopMode)
+    return DockInsetBuilder(
+      builder: (context, dockInset) => CustomScrollView(
+        slivers: <Widget>[
           SliverToBoxAdapter(
-            child: Container(
-              key: ValueKey<String>('$keyPrefix-desktop-fade'),
-              height: 28,
-              // Flat: a hard step to the solid end colour instead of a fade.
-              decoration: NavisColorStyleData.of(context).flatSurfaces
-                  ? BoxDecoration(color: colors.surface)
-                  : BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: <Color>[
-                          colors.surfaceContainerHigh,
-                          colors.surface,
+            child: desktopMode
+                ? ColoredBox(
+                    key: ValueKey<String>('$keyPrefix-desktop-header'),
+                    color: colors.surfaceContainerHigh,
+                    child: Padding(
+                      padding: shortHeader
+                          ? const EdgeInsets.fromLTRB(24, 12, 24, 12)
+                          : const EdgeInsets.fromLTRB(24, 24, 24, 20),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: <Widget>[
+                          artworkBuilder(
+                            coverArtIds,
+                            heightClass.pick<double>(
+                              short: 140,
+                              regular: 200,
+                              tall: 260,
+                            ),
+                          ),
+                          SizedBox(width: shortHeader ? 16 : 28),
+                          Expanded(
+                            child: _PlaylistHeaderText(
+                              title: title,
+                              meta: meta,
+                              desktopMode: true,
+                              onPlay: resolvedSongs.isEmpty
+                                  ? null
+                                  : () => _queueSongs(ref, resolvedSongs),
+                              onShuffle: resolvedSongs.isEmpty
+                                  ? null
+                                  : () => _queueSongs(
+                                      ref,
+                                      resolvedSongs,
+                                      shuffle: true,
+                                    ),
+                              onDownload: resolvedSongs.isEmpty
+                                  ? null
+                                  : () => unawaited(
+                                      _downloadSongs(
+                                        context,
+                                        ref,
+                                        resolvedSongs,
+                                      ),
+                                    ),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-            ),
-          ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
-            child: const AdaptiveTrackHeader(
-              numberColumnExtent: 30,
-              leadingExtent: 82,
-              actionExtent: 96,
-            ),
-          ),
-        ),
-        SliverPadding(
-          padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
-          sliver: SliverList.builder(
-            itemCount: tracks.length,
-            itemBuilder: (context, index) {
-              final track = tracks[index];
-              final song = track.resolvedSong;
-              // Unresolved rows are not in the queue: index among the rest.
-              final playIndex = song == null ? -1 : playIndexes[index]!;
-              return _RankedTopTrackRow(
-                track: track,
-                onPlay: song == null
-                    ? null
-                    : () => playSongInCollection(
-                        ref,
-                        resolvedSongs,
-                        playIndex,
-                        // Like this page's Play button.
-                        expandMatchFlows: true,
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Center(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 10),
+                          child: artworkBuilder(coverArtIds, 180),
+                        ),
                       ),
-              );
-            },
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
+                        child: _PlaylistHeaderText(
+                          title: title,
+                          meta: meta,
+                          desktopMode: false,
+                          onPlay: resolvedSongs.isEmpty
+                              ? null
+                              : () => _queueSongs(ref, resolvedSongs),
+                          onShuffle: resolvedSongs.isEmpty
+                              ? null
+                              : () => _queueSongs(
+                                  ref,
+                                  resolvedSongs,
+                                  shuffle: true,
+                                ),
+                          onDownload: resolvedSongs.isEmpty
+                              ? null
+                              : () => unawaited(
+                                  _downloadSongs(context, ref, resolvedSongs),
+                                ),
+                        ),
+                      ),
+                    ],
+                  ),
           ),
-        ),
-        const SliverPadding(padding: EdgeInsets.only(bottom: 80)),
-      ],
+          if (desktopMode)
+            SliverToBoxAdapter(
+              child: Container(
+                key: ValueKey<String>('$keyPrefix-desktop-fade'),
+                height: 28,
+                // Flat: a hard step to the solid end colour instead of a fade.
+                decoration: NavisColorStyleData.of(context).flatSurfaces
+                    ? BoxDecoration(color: colors.surface)
+                    : BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: <Color>[
+                            colors.surfaceContainerHigh,
+                            colors.surface,
+                          ],
+                        ),
+                      ),
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
+              child: const AdaptiveTrackHeader(
+                numberColumnExtent: 30,
+                leadingExtent: 82,
+                actionExtent: 96,
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: desktopMode ? desktopTrackPadding : EdgeInsets.zero,
+            sliver: SliverList.builder(
+              itemCount: tracks.length,
+              itemBuilder: (context, index) {
+                final track = tracks[index];
+                final song = track.resolvedSong;
+                // Unresolved rows are not in the queue: index among the rest.
+                final playIndex = song == null ? -1 : playIndexes[index]!;
+                return _RankedTopTrackRow(
+                  track: track,
+                  onPlay: song == null
+                      ? null
+                      : () => playSongInCollection(
+                          ref,
+                          resolvedSongs,
+                          playIndex,
+                          // Like this page's Play button.
+                          expandMatchFlows: true,
+                        ),
+                );
+              },
+            ),
+          ),
+          const SliverPadding(padding: EdgeInsets.only(bottom: 80)),
+          SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+        ],
+      ),
     );
   }
 

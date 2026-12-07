@@ -49,6 +49,7 @@ import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/theme/navis_theme.dart';
 import 'package:navis/src/utils/connectivity.dart';
 
+import '../../../../helpers/dock_inset_probe.dart';
 import '../../../../helpers/haptics_spy.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
@@ -577,6 +578,79 @@ void main() {
 
     tearDown(() async {
       await database.close();
+    });
+
+    testWidgets('phone album pads for the floating dock', (tester) async {
+      await expectPageScrollsUnderDock(
+        tester,
+        () => _pumpAlbumDetail(
+          tester,
+          database: database,
+          adaptiveContext: _mobileContext,
+          album: _albumWithSongs([
+            for (var i = 1; i <= 30; i++)
+              SongsTableData(
+                id: 'dock-$i',
+                title: 'Dock song $i',
+                artistName: 'Artist 1',
+                albumName: 'Album 1',
+                albumId: 'album-1',
+                track: i,
+                duration: 200,
+                isExternal: false,
+                isProvisional: false,
+              ),
+          ]),
+        ).then((_) => tester.pump(const Duration(seconds: 1))),
+      );
+    });
+
+    testWidgets('phone artist pads for the floating dock', (tester) async {
+      await expectPageScrollsUnderDock(tester, () async {
+        await tester.pumpWidget(
+          _buildApp(
+            child: const ArtistDetailScreen(artistId: 'artist-phone'),
+            database: database,
+            adaptiveContext: _mobileContext,
+            overrides: [
+              artistByIdProvider('artist-phone').overrideWithValue(
+                const AsyncData(
+                  ArtistsTableData(
+                    isProvisional: false,
+                    isExternal: false,
+                    id: 'artist-phone',
+                    name: 'Phone Artist',
+                    albumCount: 30,
+                  ),
+                ),
+              ),
+              artistAlbumSectionsProvider('artist-phone').overrideWithValue(
+                AsyncData(
+                  ArtistAlbumSections(
+                    albums: [
+                      for (var i = 0; i < 30; i++)
+                        AlbumsTableData(
+                          isProvisional: false,
+                          isExternal: false,
+                          id: 'pa-$i',
+                          name: 'Album $i',
+                          artistName: 'Phone Artist',
+                          artistId: 'artist-phone',
+                          year: 2000 + i,
+                          songsHydrated: true,
+                          artists: const <ArtistRef>[],
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              artistInfoProvider('artist-phone')
+                  .overrideWithValue(const AsyncData(null)),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+      });
     });
 
     testWidgets('mobile artist preview reserves both inline controls', (

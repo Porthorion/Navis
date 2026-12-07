@@ -8,6 +8,9 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/features/settings/data/settings_repository.dart';
+
+import '../../../../helpers/dock_inset_probe.dart';
+
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -1304,6 +1307,140 @@ void main() {
       await tester.tap(find.text('Artists'));
       await tester.pumpAndSettle();
       expect(find.text('No Artists Found'), findsOneWidget);
+    });
+
+    group('phone pages pad for the floating dock', () {
+      List<Object?> base({
+        List<ArtistsTableData> artists = const <ArtistsTableData>[],
+        int albumCount = 0,
+        List<AlbumsTableData> albums = const <AlbumsTableData>[],
+        List<Object?> extra = const <Object?>[],
+      }) => [
+        librarySyncControllerProvider.overrideWith(
+          () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+        ),
+        artistsProvider.overrideWithValue(AsyncData(artists)),
+        albumCountProvider.overrideWithValue(AsyncData(albumCount)),
+        pagedAlbumsProvider.overrideWith(
+          (ref, request) => Stream.value(albums.take(request.limit).toList()),
+        ),
+        ...extra,
+      ];
+
+      _testWidgetsWithCleanup('albums grid', (tester) async {
+        final albums = [
+          for (var i = 0; i < 60; i++)
+            _likedAlbum(id: 'a-$i', name: 'Album $i'),
+        ];
+        await expectPageScrollsUnderDock(
+          tester,
+          () => _pumpLibraryScreen(
+            tester,
+            overrides: base(albumCount: 60, albums: albums),
+          ),
+        );
+      });
+
+      _testWidgetsWithCleanup('artists grid', (tester) async {
+        final artists = [
+          for (var i = 0; i < 40; i++)
+            ArtistsTableData(
+              isProvisional: false,
+              isExternal: false,
+              id: 'artist-$i',
+              name: 'Artist $i',
+              albumCount: 1,
+            ),
+        ];
+        await expectPageScrollsUnderDock(tester, () async {
+          await _pumpLibraryScreen(
+            tester,
+            artistViewMode: 'grid',
+            overrides: base(artists: artists),
+          );
+          await _switchToArtistsTab(tester);
+        });
+      });
+
+      _testWidgetsWithCleanup('liked songs', (tester) async {
+        final songs = [
+          for (var i = 0; i < 30; i++)
+            _likedSong(
+              id: 'song-$i',
+              title: 'Liked song $i',
+              albumId: 'liked-0',
+              track: i + 1,
+            ),
+        ];
+        await expectPageScrollsUnderDock(tester, () async {
+          await _pumpLibraryScreen(
+            tester,
+            overrides: base(
+              extra: [
+                showLikedPageProvider.overrideWithValue(true),
+                likedAlbumsRecentProvider.overrideWithValue(
+                  const AsyncData(<AlbumsTableData>[]),
+                ),
+                likedArtistsProvider.overrideWithValue(
+                  const AsyncData(<ArtistsTableData>[]),
+                ),
+                likedSongsProvider.overrideWithValue(AsyncData(songs)),
+                likedAlbumSongsProvider.overrideWithValue(
+                  const AsyncData(<SongsTableData>[]),
+                ),
+              ],
+            ),
+          );
+          await tester.tap(find.text('Liked'));
+          await tester.pumpAndSettle();
+        });
+      });
+    });
+
+    _testWidgetsWithCleanup('an empty tab under the dock does not scroll', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(390, 844);
+      const padding = FakeViewPadding(bottom: 76);
+      tester.view.padding = padding;
+      tester.view.viewPadding = padding;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+        tester.view.resetPadding();
+        tester.view.resetViewPadding();
+      });
+      await _pumpLibraryScreen(
+        tester,
+        overrides: [
+          librarySyncControllerProvider.overrideWith(
+            () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+          ),
+          artistsProvider.overrideWithValue(
+            const AsyncData(<ArtistsTableData>[]),
+          ),
+          albumCountProvider.overrideWithValue(const AsyncData(0)),
+          pagedAlbumsProvider.overrideWith(
+            (ref, request) => Stream.value(const <AlbumsTableData>[]),
+          ),
+        ],
+      );
+
+      expect(find.text('No Albums Found'), findsOneWidget);
+      // The empty state fills the viewport above the slot: no spacer after
+      // it, so there is nothing to scroll.
+      var checked = 0;
+      for (final element in find.byType(Scrollable).evaluate()) {
+        final position = (element as StatefulElement).state is ScrollableState
+            ? (element.state as ScrollableState).position
+            : null;
+        if (position == null || position.axis != Axis.vertical) continue;
+        if (position.viewportDimension < 400) continue;
+        expect(position.maxScrollExtent, 0);
+        checked++;
+      }
+      expect(checked, greaterThan(0));
     });
 
     _testWidgetsWithCleanup(

@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
@@ -83,71 +84,73 @@ class HapticsSettingsScreen extends ConsumerWidget {
     return SettingsFocusScope(
       focus: focus,
       child: SettingsPageWidth(
-        child: ListView(
-          scrollCacheExtent: focus != null
-              ? const ScrollCacheExtent.pixels(20000)
-              : null,
-          padding: const EdgeInsets.fromLTRB(
-            NavisSpace.md,
-            NavisSpace.xs,
-            NavisSpace.md,
-            NavisSpace.xxl,
-          ),
-          children: <Widget>[
-            SettingsSearchTarget(
-              item: SettingsSearchItem.hapticsMaster,
-              child: NavisSwitchListTile(
-                key: const ValueKey<String>('haptics-master'),
-                contentPadding: EdgeInsets.zero,
-                // The master clicks for itself, whatever the preferences say,
-                // so the user feels this switch work in both directions.
-                haptic: false,
-                value: prefs.enabled,
-                onChanged: (value) {
-                  NavisHaptics.masterToggle(value);
-                  unawaited(
-                    _write(
-                      context,
-                      ref,
-                      (repository) =>
-                          repository.setHapticsEnabled(enabled: value),
-                    ),
-                  );
-                },
-                title: Text(l10n.hapticsMasterTitle),
-                subtitle: Text(l10n.hapticsMasterSubtitle),
-              ),
+        child: DockInsetBuilder(
+          builder: (context, dockInset) => ListView(
+            scrollCacheExtent: focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
+            padding: EdgeInsets.fromLTRB(
+              NavisSpace.md,
+              NavisSpace.xs,
+              NavisSpace.md,
+              NavisSpace.xxl + dockInset,
             ),
-            const Divider(height: NavisSpace.lg),
-            for (final category in HapticCategory.values)
-              // Download notifications are Android-only (DownloadNotifier).
-              if (category != HapticCategory.notifications ||
-                  defaultTargetPlatform == TargetPlatform.android)
-                _target(
-                  category,
-                  NavisSwitchListTile(
-                    key: ValueKey<String>('haptics-${category.name}'),
-                    contentPadding: EdgeInsets.zero,
-                    // The stored choice shows even while locked.
-                    value: prefs.isOn(category),
-                    onChanged: prefs.enabled
-                        ? (value) => unawaited(
-                            _write(
-                              context,
-                              ref,
-                              (repository) =>
-                                  repository.setHapticCategoryEnabled(
-                                    category,
-                                    enabled: value,
-                                  ),
-                            ),
-                          )
-                        : null,
-                    title: Text(copy[category]!.$1),
-                    subtitle: Text(copy[category]!.$2),
-                  ),
+            children: <Widget>[
+              SettingsSearchTarget(
+                item: SettingsSearchItem.hapticsMaster,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>('haptics-master'),
+                  contentPadding: EdgeInsets.zero,
+                  // The master clicks for itself, whatever the preferences say,
+                  // so the user feels this switch work in both directions.
+                  haptic: false,
+                  value: prefs.enabled,
+                  onChanged: (value) {
+                    NavisHaptics.masterToggle(value);
+                    unawaited(
+                      _write(
+                        context,
+                        ref,
+                        (repository) =>
+                            repository.setHapticsEnabled(enabled: value),
+                      ),
+                    );
+                  },
+                  title: Text(l10n.hapticsMasterTitle),
+                  subtitle: Text(l10n.hapticsMasterSubtitle),
                 ),
-          ],
+              ),
+              const Divider(height: NavisSpace.lg),
+              for (final category in HapticCategory.values)
+                // Download notifications are Android-only (DownloadNotifier).
+                if (category != HapticCategory.notifications ||
+                    defaultTargetPlatform == TargetPlatform.android)
+                  _target(
+                    category,
+                    NavisSwitchListTile(
+                      key: ValueKey<String>('haptics-${category.name}'),
+                      contentPadding: EdgeInsets.zero,
+                      // The stored choice shows even while locked.
+                      value: prefs.isOn(category),
+                      onChanged: prefs.enabled
+                          ? (value) => unawaited(
+                              _write(
+                                context,
+                                ref,
+                                (repository) =>
+                                    repository.setHapticCategoryEnabled(
+                                      category,
+                                      enabled: value,
+                                    ),
+                              ),
+                            )
+                          : null,
+                      title: Text(copy[category]!.$1),
+                      subtitle: Text(copy[category]!.$2),
+                    ),
+                  ),
+            ],
+          ),
         ),
       ),
     );

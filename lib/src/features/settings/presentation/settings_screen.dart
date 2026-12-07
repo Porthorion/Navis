@@ -5,6 +5,7 @@ import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
@@ -151,85 +152,88 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       final maxWidth = adaptiveLayoutClass == AdaptiveLayoutClass.tabletExpanded
           ? (compactWideLandscapeMode ? double.infinity : 980.0)
           : 860.0;
-      final tabletList = ListView(
-        controller: _scrollController,
-        padding: EdgeInsets.fromLTRB(
-          compactHorizontalInset,
-          12,
-          compactHorizontalInset,
-          20,
-        ),
-        children: <Widget>[
-          field,
-          if (searching)
-            results
-          else
-            for (final group in groups.entries) ...<Widget>[
-              if (compactWideLandscapeMode) ...<Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
-                  child: Text(
-                    group.key,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+      final tabletList = DockInsetBuilder(
+        builder: (context, dockInset) => ListView(
+          controller: _scrollController,
+          padding: EdgeInsets.fromLTRB(
+            compactHorizontalInset,
+            12,
+            compactHorizontalInset,
+            20 + dockInset,
+          ),
+          children: <Widget>[
+            field,
+            if (searching)
+              results
+            else
+              for (final group in groups.entries) ...<Widget>[
+                if (compactWideLandscapeMode) ...<Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
+                    child: Text(
+                      group.key,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
                   ),
-                ),
-                for (final entry in group.value)
-                  ListTile(
-                    leading: Icon(entry.icon),
-                    title: Text(entry.title),
-                    subtitle: entry.subtitle == null
-                        ? null
-                        : Text(entry.subtitle!),
-                    trailing: entry.trailing,
-                    onTap: entry.enabled
-                        ? () => _open(context, ref, entry)
-                        : null,
-                  ),
-                const SizedBox(height: 8),
-              ] else ...<Widget>[
-                Card(
-                  clipBehavior: Clip.antiAlias,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                        child: Text(
-                          group.key,
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(
-                                color: Theme.of(context)
-                                    .colorScheme
-                                    .onSurfaceVariant,
-                              ),
+                  for (final entry in group.value)
+                    ListTile(
+                      leading: Icon(entry.icon),
+                      title: Text(entry.title),
+                      subtitle: entry.subtitle == null
+                          ? null
+                          : Text(entry.subtitle!),
+                      trailing: entry.trailing,
+                      onTap: entry.enabled
+                          ? () => _open(context, ref, entry)
+                          : null,
+                    ),
+                  const SizedBox(height: 8),
+                ] else ...<Widget>[
+                  Card(
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
+                          child: Text(
+                            group.key,
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
+                                ),
+                          ),
                         ),
-                      ),
-                      for (final entry in group.value)
-                        ListTile(
-                          leading: Icon(entry.icon),
-                          title: Text(entry.title),
-                          subtitle: entry.subtitle == null
-                              ? null
-                              : Text(entry.subtitle!),
-                          trailing: entry.trailing,
-                          onTap: entry.enabled
-                              ? () => _open(context, ref, entry)
-                              : null,
-                        ),
-                    ],
+                        for (final entry in group.value)
+                          ListTile(
+                            leading: Icon(entry.icon),
+                            title: Text(entry.title),
+                            subtitle: entry.subtitle == null
+                                ? null
+                                : Text(entry.subtitle!),
+                            trailing: entry.trailing,
+                            onTap: entry.enabled
+                                ? () => _open(context, ref, entry)
+                                : null,
+                          ),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
+                  const SizedBox(height: 12),
+                ],
               ],
-            ],
-        ],
+          ],
+        ),
       );
       return Scaffold(
         appBar: AppBar(title: Text(l10n.settingsTitle)),
         body: SafeArea(
           top: false,
+          bottom: false,
           left: !compactWideLandscapeMode,
           right: !compactWideLandscapeMode,
           child: compactWideLandscapeMode
@@ -250,53 +254,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
     return Scaffold(
       body: SafeArea(
-        child: ListView(
-          controller: _scrollController,
-          padding: EdgeInsets.fromLTRB(24, desktopIconsOnly ? 20 : 16, 24, 24),
-          children: <Widget>[
-            if (desktopIconsOnly) ...<Widget>[
-              NavisSectionHeader(
-                title: l10n.settingsTitle,
-                compact: true,
-                maxLines: null,
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 2, bottom: 10),
-                child: Text(
-                  l10n.settingsDesktopWorkspaceSubtitle,
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+        bottom: false,
+        child: DockInsetBuilder(
+          builder: (context, dockInset) => ListView(
+            controller: _scrollController,
+            padding: EdgeInsets.fromLTRB(
+              24,
+              desktopIconsOnly ? 20 : 16,
+              24,
+              24 + dockInset,
+            ),
+            children: <Widget>[
+              if (desktopIconsOnly) ...<Widget>[
+                NavisSectionHeader(
+                  title: l10n.settingsTitle,
+                  compact: true,
+                  maxLines: null,
                 ),
-              ),
-              const SizedBox(height: 4),
-            ],
-            field,
-            if (searching)
-              results
-            else
-              for (final group in groups.entries) ...<Widget>[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                  padding: const EdgeInsets.only(top: 2, bottom: 10),
                   child: Text(
-                    group.key,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    l10n.settingsDesktopWorkspaceSubtitle,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ),
-                for (final entry in group.value)
-                  DesktopListRow(
-                    leading: Icon(entry.icon),
-                    title: entry.title,
-                    subtitle: entry.subtitle,
-                    trailing: entry.trailing,
-                    onTap: entry.enabled
-                        ? () => _open(context, ref, entry)
-                        : null,
-                  ),
+                const SizedBox(height: 4),
               ],
-          ],
+              field,
+              if (searching)
+                results
+              else
+                for (final group in groups.entries) ...<Widget>[
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                    child: Text(
+                      group.key,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                  for (final entry in group.value)
+                    DesktopListRow(
+                      leading: Icon(entry.icon),
+                      title: entry.title,
+                      subtitle: entry.subtitle,
+                      trailing: entry.trailing,
+                      onTap: entry.enabled
+                          ? () => _open(context, ref, entry)
+                          : null,
+                    ),
+                ],
+            ],
+          ),
         ),
       ),
     );
@@ -770,51 +782,60 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       type: MaterialType.transparency,
       child: SafeArea(
         right: false,
+        bottom: false,
         child: ListenableBuilder(
           listenable: delegate,
           builder: (context, _) {
             final selected = settingsPageAt(
               topLocationOf(delegate.currentConfiguration),
             );
-            return ListView(
-              controller: _scrollController,
-              padding: desktop
-                  ? const EdgeInsets.fromLTRB(12, 24, 12, 24)
-                  : const EdgeInsets.only(top: 16, bottom: 24),
-              children: <Widget>[
-                Padding(
-                  padding: EdgeInsetsDirectional.fromSTEB(inset, 0, 4, 8),
-                  child: Semantics(
-                    header: true,
-                    child: Text(
-                      l10n.settingsTitle,
-                      style: theme.textTheme.headlineSmall,
+            return DockInsetBuilder(
+              builder: (context, dockInset) => ListView(
+                controller: _scrollController,
+                padding: desktop
+                    ? EdgeInsets.fromLTRB(12, 24, 12, 24 + dockInset)
+                    : EdgeInsets.only(top: 16, bottom: 24 + dockInset),
+                children: <Widget>[
+                  Padding(
+                    padding: EdgeInsetsDirectional.fromSTEB(inset, 0, 4, 8),
+                    child: Semantics(
+                      header: true,
+                      child: Text(
+                        l10n.settingsTitle,
+                        style: theme.textTheme.headlineSmall,
+                      ),
                     ),
                   ),
-                ),
-                field,
-                if (searching)
-                  results
-                else
-                  for (final group in groups.entries) ...<Widget>[
-                    Padding(
-                      padding: EdgeInsetsDirectional.fromSTEB(inset, 16, 4, 6),
-                      child: Text(
-                        group.key,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                  field,
+                  if (searching)
+                    results
+                  else
+                    for (final group in groups.entries) ...<Widget>[
+                      Padding(
+                        padding: EdgeInsetsDirectional.fromSTEB(
+                          inset,
+                          16,
+                          4,
+                          6,
+                        ),
+                        child: Text(
+                          group.key,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
-                    ),
-                    for (final entry in group.value)
-                      _IndexRow(
-                        entry: entry,
-                        desktop: desktop,
-                        selected: entry.page != null && entry.page == selected,
-                        onTap: entry.enabled ? () => _open(entry) : null,
-                      ),
-                  ],
-              ],
+                      for (final entry in group.value)
+                        _IndexRow(
+                          entry: entry,
+                          desktop: desktop,
+                          selected:
+                              entry.page != null && entry.page == selected,
+                          onTap: entry.enabled ? () => _open(entry) : null,
+                        ),
+                    ],
+                ],
+              ),
             );
           },
         ),

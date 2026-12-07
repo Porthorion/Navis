@@ -17,6 +17,7 @@ import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// The Library Radio section.
 class RadioTabContent extends ConsumerStatefulWidget {
@@ -139,41 +140,44 @@ class _RadioTabContentState extends ConsumerState<RadioTabContent> {
           ],
         );
       }
-      return CustomScrollView(
-        controller: widget.scrollController,
-        physics: const AlwaysScrollableScrollPhysics(),
-        slivers: [
-          if (visibleLocal.isNotEmpty)
-            _stationSection(
-              context,
-              ref,
-              visibleLocal,
-              title: l10n.radioSectionDevice,
-              isLocal: true,
-              isAdmin: isAdmin,
-            ),
-          if (error != null)
-            SliverToBoxAdapter(
-              child: ErrorState(
-                key: const ValueKey<String>('radio-server-load-error'),
-                title: l10n.radioLoadErrorTitle,
-                message: radioErrorMessage(l10n, error),
-                onRetry: () => ref.invalidate(radioStationsProvider),
-                retryLabel: l10n.commonRetry,
+      return DockInsetBuilder(
+        builder: (context, dockInset) => CustomScrollView(
+          controller: widget.scrollController,
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
+            if (visibleLocal.isNotEmpty)
+              _stationSection(
+                context,
+                ref,
+                visibleLocal,
+                title: l10n.radioSectionDevice,
+                isLocal: true,
+                isAdmin: isAdmin,
               ),
-            ),
-          if (visibleServer.isNotEmpty)
-            _stationSection(
-              context,
-              ref,
-              visibleServer,
-              title: headed ? l10n.radioSectionServer : null,
-              isLocal: false,
-              isAdmin: isAdmin,
-            ),
-          // Keeps the last row clear of the add button.
-          const SliverToBoxAdapter(child: SizedBox(height: 72)),
-        ],
+            if (error != null)
+              SliverToBoxAdapter(
+                child: ErrorState(
+                  key: const ValueKey<String>('radio-server-load-error'),
+                  title: l10n.radioLoadErrorTitle,
+                  message: radioErrorMessage(l10n, error),
+                  onRetry: () => ref.invalidate(radioStationsProvider),
+                  retryLabel: l10n.commonRetry,
+                ),
+              ),
+            if (visibleServer.isNotEmpty)
+              _stationSection(
+                context,
+                ref,
+                visibleServer,
+                title: headed ? l10n.radioSectionServer : null,
+                isLocal: false,
+                isAdmin: isAdmin,
+              ),
+            // Keeps the last row clear of the add button.
+            const SliverToBoxAdapter(child: SizedBox(height: 72)),
+            SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+          ],
+        ),
       );
     }
 

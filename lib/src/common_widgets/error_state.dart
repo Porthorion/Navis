@@ -24,36 +24,42 @@ class ErrorState extends StatelessWidget {
     // and Retry; a short recovery hint supplies the missing next step.
     final displayedMessage =
         message ?? (onRetry == null ? null : l10n.commonErrorRecoveryHint);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            const Icon(Icons.error_outline, size: 36),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: Theme.of(context).textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            if (displayedMessage != null) ...<Widget>[
-              const SizedBox(height: 8),
+    // The shell reports the floating dock as bottom padding: centre above it.
+    return SafeArea(
+      top: false,
+      left: false,
+      right: false,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              const Icon(Icons.error_outline, size: 36),
+              const SizedBox(height: 12),
               Text(
-                displayedMessage,
-                style: Theme.of(context).textTheme.bodyMedium,
+                title,
+                style: Theme.of(context).textTheme.titleMedium,
                 textAlign: TextAlign.center,
               ),
+              if (displayedMessage != null) ...<Widget>[
+                const SizedBox(height: 8),
+                Text(
+                  displayedMessage,
+                  style: Theme.of(context).textTheme.bodyMedium,
+                  textAlign: TextAlign.center,
+                ),
+              ],
+              if (onRetry != null) ...<Widget>[
+                const SizedBox(height: 16),
+                FilledButton.tonal(
+                  style: NavisColorStyleData.tonalStyleOf(context),
+                  onPressed: onRetry,
+                  child: Text(retryLabel ?? l10n.commonRetry),
+                ),
+              ],
             ],
-            if (onRetry != null) ...<Widget>[
-              const SizedBox(height: 16),
-              FilledButton.tonal(
-                style: NavisColorStyleData.tonalStyleOf(context),
-                onPressed: onRetry,
-                child: Text(retryLabel ?? l10n.commonRetry),
-              ),
-            ],
-          ],
+          ),
         ),
       ),
     );

@@ -5,6 +5,7 @@ import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
 import 'package:navis/src/features/player/presentation/queue_current_row_centering.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/features/player/presentation/queue_unavailable_tracks.dart';
@@ -55,49 +56,53 @@ class QueueScreen extends ConsumerWidget {
             )
           : QueueCurrentRowCentering(
               currentIndex: queueCurrentIndex(playback, queueIds),
-              child: ReorderableListView.builder(
-                footer: const QueueUnavailableTracks(),
-                padding: const EdgeInsets.only(bottom: 80),
-                itemCount: queueIds.length,
-                // The row draws its own handle on desktop; phones keep long-press drag.
-                buildDefaultDragHandles: !resolveAdaptiveContextFor(context)
-                    .desktopRuntime,
-                onReorderStart: (_) =>
-                    NavisHaptics.dragStart(HapticCategory.listsAndMenus),
-                onReorderEnd: (_) =>
-                    NavisHaptics.dragEnd(HapticCategory.listsAndMenus),
-                onReorderItem: (oldIndex, newIndex) async {
-                  if (actionsDisabled) return;
-                  await reorderQueueItem(ref, oldIndex, newIndex);
-                },
-                itemBuilder: (context, index) {
-                  return QueueTrackRow(
-                    key: queueRowKey(queueIds, index),
-                    songId: queueIds[index],
-                    index: index,
-                    indicatorState: queueRowIndicatorState(
-                      playback,
-                      queueIds,
-                      index,
-                      playingIndex,
-                    ),
-                    actionsDisabled: actionsDisabled,
-                    onRemove: () => actionsDisabled
-                        ? Future.value(false)
-                        : removeQueueRowWithUndo(
-                            context,
-                            ref,
-                            index,
-                            queueIds[index],
-                          ),
-                    onTap: () async {
-                      if (actionsDisabled) return;
-                      await ref
-                          .read(queueProvider.notifier)
-                          .playFromIndex(index);
-                    },
-                  );
-                },
+              child: DockInsetBuilder(
+                builder: (context, dockInset) => ReorderableListView.builder(
+                  footer: const QueueUnavailableTracks(),
+                  padding:
+                      const EdgeInsets.only(bottom: 80) +
+                      EdgeInsets.only(bottom: dockInset),
+                  itemCount: queueIds.length,
+                  // The row draws its own handle on desktop; phones keep long-press drag.
+                  buildDefaultDragHandles: !resolveAdaptiveContextFor(context)
+                      .desktopRuntime,
+                  onReorderStart: (_) =>
+                      NavisHaptics.dragStart(HapticCategory.listsAndMenus),
+                  onReorderEnd: (_) =>
+                      NavisHaptics.dragEnd(HapticCategory.listsAndMenus),
+                  onReorderItem: (oldIndex, newIndex) async {
+                    if (actionsDisabled) return;
+                    await reorderQueueItem(ref, oldIndex, newIndex);
+                  },
+                  itemBuilder: (context, index) {
+                    return QueueTrackRow(
+                      key: queueRowKey(queueIds, index),
+                      songId: queueIds[index],
+                      index: index,
+                      indicatorState: queueRowIndicatorState(
+                        playback,
+                        queueIds,
+                        index,
+                        playingIndex,
+                      ),
+                      actionsDisabled: actionsDisabled,
+                      onRemove: () => actionsDisabled
+                          ? Future.value(false)
+                          : removeQueueRowWithUndo(
+                              context,
+                              ref,
+                              index,
+                              queueIds[index],
+                            ),
+                      onTap: () async {
+                        if (actionsDisabled) return;
+                        await ref
+                            .read(queueProvider.notifier)
+                            .playFromIndex(index);
+                      },
+                    );
+                  },
+                ),
               ),
             ),
     );

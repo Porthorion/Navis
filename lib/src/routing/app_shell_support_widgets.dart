@@ -243,6 +243,86 @@ class _BottomNavInsetPadding extends StatelessWidget {
   }
 }
 
+/// Reports the floating dock slot as bottom padding so the page can run under
+/// the card. The inset is the slot, not the sheet progress: nothing is laid
+/// out again while the player moves. A null [slot] leaves [child] untouched.
+class _ScrollUnderInset extends StatelessWidget {
+  const new({required this.slot, required this.child});
+
+  final double? slot;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final slot = this.slot;
+    if (slot == null) return child;
+    final mq = MediaQuery.of(context);
+    return MediaQuery(
+      data: mq.copyWith(
+        padding: mq.padding.copyWith(bottom: slot),
+        viewPadding: mq.viewPadding.copyWith(bottom: slot),
+      ),
+      child: child,
+    );
+  }
+}
+
+/// Fades the page into its own colour over the dock slot, so rows going under
+/// the floating card do not end in a hard edge. Paint only; it absorbs taps
+/// the card's drag surface leaves through in its gaps.
+class _DockVeil extends StatelessWidget {
+  const new({required this.height, required this.progress, super.key});
+
+  final double height;
+
+  /// Player sheet progress; the veil is gone once the card has faded.
+  final ValueNotifier<double> progress;
+
+  @override
+  Widget build(BuildContext context) {
+    final colour = Theme.of(context).scaffoldBackgroundColor;
+    return Positioned(
+      left: 0,
+      right: 0,
+      bottom: 0,
+      height: height,
+      child: ExcludeSemantics(
+        child: AbsorbPointer(
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: 0, end: 1),
+            duration: MotionPolicy.of(context).tint,
+            builder: (context, arrival, veil) =>
+                Opacity(opacity: arrival, child: veil),
+            child: ValueListenableBuilder<double>(
+              valueListenable: progress,
+              child: RepaintBoundary(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: easedFadeGradient(
+                      points: const <(double, double)>[
+                        (0, 0),
+                        (0.4, 1),
+                        (1, 1),
+                      ],
+                      color: colour,
+                    ),
+                  ),
+                ),
+              ),
+              builder: (context, value, veil) => Opacity(
+                opacity:
+                    1 -
+                    (value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0),
+                child: veil,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// The pane above the compact wide mini player strip. The strip owns the
 /// screen bottom and pads its own controls by the bottom system inset, so
 /// this pane consumes that inset once: `padding.bottom` and

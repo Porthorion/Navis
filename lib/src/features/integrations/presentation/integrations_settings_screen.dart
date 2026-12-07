@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
@@ -143,53 +144,56 @@ class _IntegrationsSettingsScreenState
       focus: widget.focus,
       child: SettingsPageWidth(
         fill: settingsTwoColumns(context),
-        child: ListView(
-          scrollCacheExtent: widget.focus != null
-              ? const ScrollCacheExtent.pixels(20000)
-              : null,
+        child: DockInsetBuilder(
+          builder: (context, dockInset) => ListView(
+            scrollCacheExtent: widget.focus != null
+                ? const ScrollCacheExtent.pixels(20000)
+                : null,
 
-          padding: EdgeInsets.fromLTRB(
-            horizontal,
-            NavisSpace.xs,
-            horizontal,
-            NavisSpace.xxl,
-          ),
-          children: SettingsColumns.split(context, <Widget>[
-            SettingsSearchTarget(
-              item: SettingsSearchItem.onlineServices,
-              child: NavisSwitchListTile(
-                key: const ValueKey<String>('integrations-master'),
-                contentPadding: EdgeInsets.zero,
-                value: settings.externalIntegrationsEnabled,
-                onChanged: (value) => _write(
-                  (repository) =>
-                      repository.setExternalIntegrationsEnabled(enabled: value),
-                ),
-                title: Text(l10n.integrationsMasterTitle),
-                subtitle: Text(l10n.integrationsMasterSubtitle),
-              ),
+            padding: EdgeInsets.fromLTRB(
+              horizontal,
+              NavisSpace.xs,
+              horizontal,
+              NavisSpace.xxl + dockInset,
             ),
-            const Divider(height: NavisSpace.lg),
-            _buildMixMode(context, policy),
-            for (final group in _groups.take(_leftGroups))
-              ..._buildGroup(
-                context,
-                settings,
-                policy,
-                group,
-                updatesAvailable: updatesAvailable,
+            children: SettingsColumns.split(context, <Widget>[
+              SettingsSearchTarget(
+                item: SettingsSearchItem.onlineServices,
+                child: NavisSwitchListTile(
+                  key: const ValueKey<String>('integrations-master'),
+                  contentPadding: EdgeInsets.zero,
+                  value: settings.externalIntegrationsEnabled,
+                  onChanged: (value) => _write(
+                    (repository) => repository.setExternalIntegrationsEnabled(
+                      enabled: value,
+                    ),
+                  ),
+                  title: Text(l10n.integrationsMasterTitle),
+                  subtitle: Text(l10n.integrationsMasterSubtitle),
+                ),
               ),
-            const SettingsColumnBreak(),
-            for (final (i, group) in _groups.skip(_leftGroups).indexed)
-              ..._buildGroup(
-                context,
-                settings,
-                policy,
-                group,
-                updatesAvailable: updatesAvailable,
-                first: i == 0 && settingsTwoColumns(context),
-              ),
-          ]),
+              const Divider(height: NavisSpace.lg),
+              _buildMixMode(context, policy),
+              for (final group in _groups.take(_leftGroups))
+                ..._buildGroup(
+                  context,
+                  settings,
+                  policy,
+                  group,
+                  updatesAvailable: updatesAvailable,
+                ),
+              const SettingsColumnBreak(),
+              for (final (i, group) in _groups.skip(_leftGroups).indexed)
+                ..._buildGroup(
+                  context,
+                  settings,
+                  policy,
+                  group,
+                  updatesAvailable: updatesAvailable,
+                  first: i == 0 && settingsTwoColumns(context),
+                ),
+            ]),
+          ),
         ),
       ),
     );

@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
@@ -283,12 +284,17 @@ class _AppearancePageBody extends ConsumerWidget {
         AppearancePage.colors => _colors(context, ref, values),
         _ => _layout(context, ref, values),
       };
-      content = ListView(
-        scrollCacheExtent: focus != null
-            ? const ScrollCacheExtent.pixels(20000)
-            : null,
-        padding: EdgeInsets.symmetric(vertical: isDesktop ? 24 : 8),
-        children: <Widget>[...children, const SizedBox(height: 8)],
+      content = DockInsetBuilder(
+        builder: (context, dockInset) => ListView(
+          scrollCacheExtent: focus != null
+              ? const ScrollCacheExtent.pixels(20000)
+              : null,
+          padding: EdgeInsets.only(
+            top: isDesktop ? 24 : 8,
+            bottom: (isDesktop ? 24 : 8) + dockInset,
+          ),
+          children: <Widget>[...children, const SizedBox(height: 8)],
+        ),
       );
     }
     return AppearanceVisitScope(

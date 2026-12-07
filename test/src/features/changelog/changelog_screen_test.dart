@@ -1,3 +1,5 @@
+import '../../../helpers/dock_inset_probe.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +192,24 @@ Future<void> _pump(
 }
 
 void main() {
+  testWidgets('phone list pads for the floating dock', (tester) async {
+    await expectPageScrollsUnderDock(
+      tester,
+      () => _pump(
+        tester,
+        versions: <ChangelogVersion>[
+          ..._versions,
+          for (var i = 1; i <= 15; i++)
+            ChangelogVersion(
+              version: '9.8.$i',
+              released: '2026-08-01',
+              entries: _entries(ChangelogEntryType.fix, 2, 'Older fix'),
+            ),
+        ],
+      ),
+    );
+  });
+
   testWidgets('a major release opens like an album', (tester) async {
     await _pump(tester, initialVersion: '9.9.0');
 

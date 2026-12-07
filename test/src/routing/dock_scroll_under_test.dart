@@ -1,0 +1,736 @@
+// Page content scrolls under the floating mini-player dock (S2d phase 1).
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/domain/server_reachability.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
+import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
+import 'package:navis/src/features/changelog/changelog_provider.dart';
+import 'package:navis/src/features/downloads/data/download_service.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
+import 'package:navis/src/features/home/presentation/home_providers.dart';
+import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
+import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
+import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/player/presentation/scrobble_dispatch_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_commands.dart';
+import 'package:navis/src/routing/desktop_window_controller.dart';
+import 'package:navis/src/utils/connectivity.dart';
+
+import '../../helpers/reachability_fakes.dart';
+import '../../helpers/test_database.dart';
+import '../../helpers/test_theme.dart';
+
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
+import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
+
+class _StaticLibrarySync extends LibrarySyncController {
+  @override
+  LibrarySyncState build() => const LibrarySyncState.idle();
+
+  @override
+  Future<LibrarySyncState> syncIfStale() async => const LibrarySyncState.idle();
+
+  @override
+  Future<LibrarySyncState> syncNow({
+    bool allowMeteredBroadOverride = false,
+  }) async => const LibrarySyncState.idle();
+}
+
+class _NoopScrobble extends ScrobbleDispatchController {
+  @override
+  int build() => 0;
+}
+
+class _IdleDownloads extends Fake implements DownloadService {
+  @override
+  Stream<DownloadFolderProblem?> get folderChanges => Stream.value(null);
+
+  @override
+  Stream<DownloadFolderProblem> get folderNotices => const Stream.empty();
+}
+
+/// Covers never load, and the real manager's database is never opened.
+class _NoCacheManager extends Fake implements CacheManager {
+  @override
+  Stream<FileResponse> getFileStream(
+    String url, {
+    String? key,
+    Map<String, String>? headers,
+    bool withProgress = false,
+  }) => StreamController<FileResponse>().stream;
+
+  @override
+  Future<FileInfo?> getFileFromCache(
+    String key, {
+    bool ignoreMemCache = false,
+  }) async => null;
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _StaticBindings extends DesktopShortcutBindingsNotifier {
+  @override
+  Map<DesktopCommandAction, DesktopShortcutBinding?> build() =>
+      defaultDesktopShortcutBindings();
+}
+
+const _playing = PlaybackSnapshot(
+  queueSongIds: <String>['song-1', 'song-2', 'song-3'],
+  currentSongId: 'song-1',
+  currentIndex: 0,
+  playing: true,
+  processingState: AudioProcessingState.ready,
+  position: Duration(seconds: 42),
+  duration: Duration(minutes: 3, seconds: 30),
+  bufferedPosition: Duration(minutes: 1),
+  shuffleMode: AudioServiceShuffleMode.none,
+  repeatMode: AudioServiceRepeatMode.none,
+);
+
+List<Override> _overrides(
+  NavisDatabase db,
+  PlaybackSnapshot? playback, {
+  bool desktopRuntime = false,
+  String miniPlayerStyle = 'floating',
+  Stream<PlaybackSnapshot>? playbackStream,
+}) => <Override>[
+  navisDatabaseProvider.overrideWithValue(db),
+  downloadServiceProvider.overrideWith((ref) => _IdleDownloads()),
+  coverArtCacheManagerProvider.overrideWithValue(_NoCacheManager()),
+  onboardingVersionProvider.overrideWithValue(
+    const AsyncData(currentOnboardingVersion),
+  ),
+  changelogToShowProvider.overrideWith((ref) async => null),
+  integrationsNoticeVisibleProvider.overrideWithValue(false),
+  initialSyncRequiredProvider.overrideWithValue(const AsyncData(false)),
+  desktopPresentationRuntimeProvider.overrideWithValue(desktopRuntime),
+  networkTypeProvider.overrideWithValue(NetworkType.wifi),
+  desktopShortcutBindingsProvider.overrideWith(_StaticBindings.new),
+  serverConfigStateProvider.overrideWithValue(
+    const AsyncData(
+      ServerConfigModel(
+        url: 'https://example.com',
+        username: 'alice',
+        password: 'secret',
+        apiVersion: '1.16.1',
+      ),
+    ),
+  ),
+  serverReachabilityControllerProvider.overrideWith(
+    () => StaticReachabilityController(
+      const ServerReachabilityState(status: ServerReachabilityStatus.online),
+    ),
+  ),
+  librarySyncControllerProvider.overrideWith(_StaticLibrarySync.new),
+  homeRecentlyPlayedProvider.overrideWithValue(
+    const AsyncData(<SongsTableData>[]),
+  ),
+  homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
+  homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+  homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
+  listenBrainzDiscoverStreamProvider.overrideWithValue(
+    const AsyncData(<ListenBrainzDiscoverPlaylist>[]),
+  ),
+  artistInfoProvider.overrideWith((ref, artistId) async => null),
+  scrobbleDispatchControllerProvider.overrideWith(_NoopScrobble.new),
+  playbackSnapshotProvider.overrideWith(
+    (ref) => playbackStream != null
+        ? playbackStream
+        : playback == null
+        ? Stream<PlaybackSnapshot>.value(const PlaybackSnapshot.idle())
+        : Stream.value(playback),
+  ),
+  lyricsProvider.overrideWith(
+    (ref, songId) async => const LyricsResolution(
+      lyrics: LyricsList(),
+      source: LyricsSource.serverPlain,
+      instrumental: false,
+    ),
+  ),
+  appSettingsProvider.overrideWithValue(
+    AsyncData(
+      const AppSettingsModel.defaults().copyWith(
+        miniPlayerStyle: miniPlayerStyle,
+      ),
+    ),
+  ),
+  showPlaylistsPageProvider.overrideWithValue(true),
+  showArtistsPageProvider.overrideWithValue(true),
+  showRadioPageProvider.overrideWithValue(true),
+];
+
+const _ratio = 3.0;
+const _veilKey = ValueKey<String>('dockScrollUnderVeil');
+
+/// Pumps the whole app; a null [playback] leaves the player idle.
+Future<ProviderContainer> _pump(
+  WidgetTester tester,
+  Size size, {
+  EdgeInsets padding = EdgeInsets.zero,
+  double gestureBottom = 0,
+  double keyboard = 0,
+  PlaybackSnapshot? playback = _playing,
+  String style = 'floating',
+  bool desktopRuntime = false,
+  bool reduceMotion = false,
+  Stream<PlaybackSnapshot>? playbackStream,
+}) async {
+  tester.view.devicePixelRatio = _ratio;
+  tester.view.physicalSize = size * _ratio;
+  _setInsets(tester, padding, keyboard);
+  tester.view.systemGestureInsets = FakeViewPadding(
+    bottom: gestureBottom * _ratio,
+  );
+  if (reduceMotion) {
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+  }
+  addTearDown(() {
+    tester.view.reset();
+    tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+  });
+  final db = createTestDatabase();
+  final container = ProviderContainer(
+    overrides: <Override>[
+      ..._overrides(
+        db,
+        playback,
+        desktopRuntime: desktopRuntime,
+        miniPlayerStyle: style,
+        playbackStream: playbackStream,
+      ),
+    ],
+  );
+  addTearDown(() async {
+    container.dispose();
+    await db.close();
+  });
+  await tester.pumpWidget(
+    UncontrolledProviderScope(container: container, child: testNavisApp),
+  );
+  await _settle(tester, 20);
+  GoRouter.of(tester.element(find.byType(Scaffold).first)).go(AppRoutes.home);
+  await _settle(tester, 15);
+  return container;
+}
+
+/// The keyboard zeroes `padding.bottom`; `viewPadding` stays.
+void _setInsets(WidgetTester tester, EdgeInsets padding, double keyboard) {
+  FakeViewPadding fake(EdgeInsets e) => FakeViewPadding(
+    left: e.left * _ratio,
+    top: e.top * _ratio,
+    right: e.right * _ratio,
+    bottom: e.bottom * _ratio,
+  );
+  tester.view.viewPadding = fake(padding);
+  tester.view.padding = fake(
+    keyboard > 0 ? padding.copyWith(bottom: 0) : padding,
+  );
+  tester.view.viewInsets = FakeViewPadding(bottom: keyboard * _ratio);
+}
+
+Future<void> _settle(WidgetTester tester, [int frames = 12]) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void _testApp(String name, Future<void> Function(WidgetTester tester) body) {
+  testWidgets(name, (tester) async {
+    try {
+      await body(tester);
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 2));
+    }
+  });
+}
+
+BuildContext _page(WidgetTester tester) =>
+    tester.element(find.byType(HomeScreen).first);
+
+double _padBottom(WidgetTester tester) =>
+    MediaQuery.paddingOf(_page(tester)).bottom;
+
+double _slot(String style, {double floor = 0}) => miniDockGeometry(
+  MiniDockStyle.fromKey(style),
+  gestureFloor: floor,
+).slotHeight;
+
+Rect _rectOfElement(WidgetTester tester, Object e) =>
+    tester.getRect(find.byElementPredicate((x) => x == e));
+
+Finder _card() => find
+    .ancestor(
+      of: find.byIcon(Icons.pause_rounded),
+      matching: find.byType(InkWell),
+    )
+    .last;
+
+/// Pushes a full-page list on the branch navigator, as a pushed detail page
+/// does. `inList` is a context inside its null-padding `ListView`.
+Future<BuildContext> _pushProbe(WidgetTester tester, {List<int>? taps}) async {
+  late BuildContext inList;
+  Navigator.of(_page(tester)).push(
+    MaterialPageRoute<void>(
+      builder: (_) => Scaffold(
+        body: ListView(
+          children: <Widget>[
+            Builder(
+              builder: (context) {
+                inList = context;
+                return const SizedBox(height: 48, child: Text('probe'));
+              },
+            ),
+            for (var i = 0; i < 30; i++)
+              ListTile(title: Text('row $i'), onTap: () => taps?.add(i)),
+          ],
+        ),
+      ),
+    ),
+  );
+  await _settle(tester, 8);
+  return inList;
+}
+
+Future<void> _openSheet(
+  WidgetTester tester,
+  BuildContext context, {
+  bool root = false,
+}) async {
+  unawaited(
+    showNavisModalSheet<void>(
+      context: context,
+      useRootNavigator: root,
+      builder: (_) => const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          ListTile(title: Text('first action')),
+          ListTile(title: Text('last action')),
+        ],
+      ),
+    ),
+  );
+  await _settle(tester, 8);
+}
+
+void main() {
+  const phone = Size(390, 844);
+  const homeBar = EdgeInsets.only(bottom: 34);
+
+  group('inset: pages read the dock slot as padding.bottom (a)', () {
+    // (name, size, padding, gesture, style, desktop, playing, expected slot)
+    final cases =
+        <(String, Size, EdgeInsets, double, String, bool, bool, double)>[
+          (
+            'floating 390x844',
+            phone,
+            homeBar,
+            0,
+            'floating',
+            false,
+            true,
+            _slot('floating'),
+          ),
+          (
+            'compact 390x844',
+            phone,
+            homeBar,
+            0,
+            'compact',
+            false,
+            true,
+            _slot('compact'),
+          ),
+          // 14 = max(48, 24) - viewPadding.bottom 34
+          (
+            'side strip, gesture inset 48',
+            const Size(466, 678),
+            const EdgeInsets.fromLTRB(0, 0, 84, 34),
+            48,
+            'floating',
+            false,
+            true,
+            _slot('floating', floor: 14),
+          ),
+          (
+            'short window 568x320',
+            const Size(568, 320),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            _slot('floating'),
+          ),
+          ('docked 390x844', phone, homeBar, 0, 'docked', false, true, 0),
+          (
+            'tablet 700x1000',
+            const Size(700, 1000),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            0,
+          ),
+          (
+            'ipad 834x1194',
+            const Size(834, 1194),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            0,
+          ),
+          (
+            'rail 1194x834',
+            const Size(1194, 834),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            0,
+          ),
+          (
+            'compact-wide 844x390',
+            const Size(844, 390),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            0,
+          ),
+          (
+            'desktop 1280x800',
+            const Size(1280, 800),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            true,
+            true,
+            0,
+          ),
+          (
+            'no playback 390x844',
+            phone,
+            homeBar,
+            0,
+            'floating',
+            false,
+            false,
+            0,
+          ),
+        ];
+    for (final c in cases) {
+      _testApp(c.$1, (tester) async {
+        await _pump(
+          tester,
+          c.$2,
+          padding: c.$3,
+          gestureBottom: c.$4,
+          style: c.$5,
+          desktopRuntime: c.$6,
+          playback: c.$7 ? _playing : null,
+        );
+        expect(tester.takeException(), isNull);
+        expect(_padBottom(tester), c.$8);
+        final viewPad = MediaQuery.viewPaddingOf(_page(tester)).bottom;
+        expect(viewPad, c.$8, reason: 'viewPadding follows');
+      });
+    }
+
+    for (final (label, size, padding, gesture)
+        in <(String, Size, EdgeInsets, double)>[
+          ('bottom tabs', phone, homeBar, 0),
+          (
+            'side strip',
+            const Size(466, 678),
+            const EdgeInsets.fromLTRB(0, 0, 84, 34),
+            48,
+          ),
+        ]) {
+      _testApp('keyboard open keeps the inset ($label) (d)', (tester) async {
+        await _pump(tester, size, padding: padding, gestureBottom: gesture);
+        final before = _padBottom(tester);
+        expect(before, greaterThan(0));
+        _setInsets(tester, padding, 300);
+        await tester.pump();
+        await _settle(tester, 8);
+        expect(_padBottom(tester), before);
+        expect(MediaQuery.viewPaddingOf(_page(tester)).bottom, before);
+      });
+    }
+  });
+
+  group('layout (b)', () {
+    for (final style in ['floating', 'compact']) {
+      _testApp('$style: page ends at the navigation bar', (tester) async {
+        await _pump(tester, phone, padding: homeBar, style: style);
+        final page = tester.getRect(find.byType(HomeScreen).first);
+        expect(page.bottom, tester.getTopLeft(find.byType(NavigationBar)).dy);
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('bottomNavPlayerReserve')))
+              .height,
+          0,
+        );
+      });
+    }
+
+    _testApp('docked: page ends at the reserve', (tester) async {
+      await _pump(tester, phone, padding: homeBar, style: 'docked');
+      final page = tester.getRect(find.byType(HomeScreen).first);
+      final reserve = tester.getRect(
+        find.byKey(const ValueKey('bottomNavPlayerReserve')),
+      );
+      expect(reserve.height, 64);
+      expect(page.bottom, reserve.top);
+    });
+  });
+
+  group('reserve animation when a track arrives', () {
+    double reserve(WidgetTester tester) => tester
+        .getSize(find.byKey(const ValueKey('bottomNavPlayerReserve')))
+        .height;
+
+    Future<StreamController<PlaybackSnapshot>> pumpIdle(
+      WidgetTester tester,
+      String style, {
+      bool reduceMotion = false,
+    }) async {
+      final controller = StreamController<PlaybackSnapshot>();
+      addTearDown(controller.close);
+      controller.add(const PlaybackSnapshot.idle());
+      await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        style: style,
+        reduceMotion: reduceMotion,
+        playbackStream: controller.stream,
+      );
+      expect(reserve(tester), 0);
+      return controller;
+    }
+
+    _testApp('docked: the reserve grows over 260 ms', (tester) async {
+      final controller = await pumpIdle(tester, 'docked');
+      controller.add(_playing);
+      // Two frames to deliver the track and start the animation.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(reserve(tester), inExclusiveRange(0, 64));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(reserve(tester), inExclusiveRange(0, 64));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(reserve(tester), 64);
+    });
+
+    _testApp('docked with reduced motion: the reserve is instant', (
+      tester,
+    ) async {
+      final controller = await pumpIdle(tester, 'docked', reduceMotion: true);
+      controller.add(_playing);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(reserve(tester), 64);
+    });
+
+    for (final style in ['floating', 'compact']) {
+      _testApp('$style: the reserve stays 0', (tester) async {
+        final controller = await pumpIdle(tester, style);
+        controller.add(_playing);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(reserve(tester), 0);
+        }
+        expect(_padBottom(tester), _slot(style));
+      });
+    }
+  });
+
+  group('veil (c)', () {
+    _testApp(
+      'floating: veil is slot tall, opaque at rest, fades with the sheet',
+      (tester) async {
+        final container = await _pump(tester, phone, padding: homeBar);
+        final veil = find.byKey(_veilKey);
+        expect(veil, findsOneWidget);
+        expect(tester.getSize(veil).height, _slot('floating'));
+        double opacity() => tester
+            .widget<Opacity>(
+              find.descendant(of: veil, matching: find.byType(Opacity)).last,
+            )
+            .opacity;
+        expect(opacity(), 1);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await _settle(tester, 15);
+        expect(opacity(), 0);
+      },
+    );
+
+    for (final (label, style, playing) in <(String, String, bool)>[
+      ('docked', 'docked', true),
+      ('no playback', 'floating', false),
+    ]) {
+      _testApp('$label: no veil', (tester) async {
+        await _pump(
+          tester,
+          phone,
+          padding: homeBar,
+          style: style,
+          playback: playing ? _playing : null,
+        );
+        expect(find.byKey(_veilKey), findsNothing);
+      });
+    }
+
+    _testApp('reduce motion: the veil arrives without a fade', (tester) async {
+      await _pump(tester, phone, padding: homeBar, reduceMotion: true);
+      final fade = tester.widget<TweenAnimationBuilder<double>>(
+        find.descendant(
+          of: find.byKey(_veilKey),
+          matching: find.byType(TweenAnimationBuilder<double>),
+        ),
+      );
+      expect(fade.duration, Duration.zero);
+    });
+  });
+
+  group('modal sheets lift above the slot (e)', () {
+    _testApp(
+      'floating: content ends at the slot top; the surface does not move',
+      (tester) async {
+        await _pump(tester, phone, padding: homeBar);
+        final inList = await _pushProbe(tester);
+        expect(
+          MediaQuery.paddingOf(inList).bottom,
+          0,
+          reason: 'the null-padding ListView consumed the caller padding',
+        );
+        final navigator = Navigator.of(inList);
+        expect(navigator, isNot(Navigator.of(inList, rootNavigator: true)));
+        await _openSheet(tester, inList);
+        final navBottom = _rectOfElement(
+          tester,
+          navigator.context as Element,
+        ).bottom;
+        expect(
+          tester.getRect(find.text('last action')).bottom,
+          lessThanOrEqualTo(navBottom - _slot('floating')),
+        );
+        expect(tester.getRect(find.byType(BottomSheet)).bottom, navBottom);
+      },
+    );
+
+    for (final (label, size, style, desktop) in <(String, Size, String, bool)>[
+      ('docked', phone, 'docked', false),
+      ('tablet', const Size(700, 1000), 'floating', false),
+      ('desktop', const Size(1280, 800), 'floating', true),
+    ]) {
+      _testApp('$label: no extra padding', (tester) async {
+        await _pump(tester, size, style: style, desktopRuntime: desktop);
+        final inList = await _pushProbe(tester);
+        await _openSheet(tester, inList);
+        final navBottom = _rectOfElement(
+          tester,
+          Navigator.of(inList).context as Element,
+        ).bottom;
+        expect(
+          tester.getRect(find.text('last action')).bottom,
+          lessThanOrEqualTo(navBottom),
+        );
+        expect(
+          navBottom - tester.getRect(find.text('last action')).bottom,
+          lessThan(24),
+          reason: 'only the tile padding, no slot',
+        );
+      });
+    }
+
+    _testApp('useRootNavigator: true gets none either', (tester) async {
+      await _pump(tester, phone, padding: homeBar);
+      final inList = await _pushProbe(tester);
+      await _openSheet(tester, inList, root: true);
+      expect(
+        844 - tester.getRect(find.text('last action')).bottom,
+        lessThan(24),
+      );
+    });
+
+    _testApp('keyboard open: sheet above the card above the keyboard', (
+      tester,
+    ) async {
+      await _pump(tester, phone, padding: homeBar);
+      final inList = await _pushProbe(tester);
+      _setInsets(tester, homeBar, 300);
+      await tester.pump();
+      await _settle(tester, 8);
+      await _openSheet(tester, inList);
+      final card = tester.getRect(_card());
+      expect(card.bottom, lessThanOrEqualTo(844 - 300));
+      expect(
+        tester.getRect(find.text('last action')).bottom,
+        lessThanOrEqualTo(card.top),
+      );
+    });
+  });
+
+  group('veil absorbs the gaps around the card (f)', () {
+    _testApp(
+      'a tap in the side and top gap misses the page row; a drag expands',
+      (tester) async {
+        final container = await _pump(tester, phone, padding: homeBar);
+        final taps = <int>[];
+        await _pushProbe(tester, taps: taps);
+        final card = tester.getRect(_card());
+        for (final gap in <Offset>[
+          Offset(card.left - 6, card.center.dy),
+          Offset(card.center.dx, card.top - 2),
+        ]) {
+          final rowUnder = find
+              .byType(ListTile)
+              .evaluate()
+              .any((e) => _rectOfElement(tester, e).contains(gap));
+          expect(rowUnder, isTrue, reason: 'a page row sits under $gap');
+          await tester.tapAt(gap);
+          await tester.pump();
+          expect(taps, isEmpty, reason: 'tap at $gap');
+          expect(container.read(playerOverlayStackProvider), isEmpty);
+        }
+        await tester.flingFrom(
+          Offset(card.left - 6, card.center.dy),
+          const Offset(0, -120),
+          1500,
+        );
+        await _settle(tester, 10);
+        expect(container.read(playerOverlayStackProvider), isNotEmpty);
+      },
+    );
+  });
+}

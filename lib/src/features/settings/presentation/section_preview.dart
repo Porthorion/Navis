@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
@@ -292,39 +293,42 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
           }
           return false;
         },
-        child: CustomScrollView(
-          key: _scrollKey,
-          controller: _controller,
-          slivers: <Widget>[
-            if (banded)
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _BandDelegate(
-                  extent: _bandExtent,
-                  builder: (context) => _buildFrame(context, column: false),
+        child: DockInsetBuilder(
+          builder: (context, dockInset) => CustomScrollView(
+            key: _scrollKey,
+            controller: _controller,
+            slivers: <Widget>[
+              if (banded)
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _BandDelegate(
+                    extent: _bandExtent,
+                    builder: (context) => _buildFrame(context, column: false),
+                  ),
                 ),
-              ),
-            for (var i = 0; i < sections.length; i++)
-              SliverToBoxAdapter(
-                // The key is on the outermost box: its parent is the sliver.
-                child: Listener(
-                  key: _keys[i],
-                  onPointerDown: (_) => _touch(i),
-                  child: Focus(
-                    canRequestFocus: false,
-                    skipTraversal: true,
-                    includeSemantics: false,
-                    onFocusChange: (focused) {
-                      if (focused) _touch(i);
-                    },
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: sections[i].children,
+              for (var i = 0; i < sections.length; i++)
+                SliverToBoxAdapter(
+                  // The key is on the outermost box: its parent is the sliver.
+                  child: Listener(
+                    key: _keys[i],
+                    onPointerDown: (_) => _touch(i),
+                    child: Focus(
+                      canRequestFocus: false,
+                      skipTraversal: true,
+                      includeSemantics: false,
+                      onFocusChange: (focused) {
+                        if (focused) _touch(i);
+                      },
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: sections[i].children,
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
+              SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+            ],
+          ),
         ),
       ),
     );

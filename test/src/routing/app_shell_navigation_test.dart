@@ -305,6 +305,11 @@ Future<void> _settleAtFrameRate(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// The bottom padding the page reads: the dock slot where the page runs under
+/// a floating card (S2d), else 0 (the Docked strip keeps a reserve instead).
+double _pageInset(WidgetTester tester) =>
+    MediaQuery.paddingOf(tester.element(find.byType(HomeScreen).first)).bottom;
+
 /// A point on the phone mini player, clear of its buttons.
 Offset _miniPlayerPoint(WidgetTester tester) =>
     Offset(120, tester.getCenter(find.byType(NavigationBar)).dy - 80 / 2 - 32);
@@ -4446,11 +4451,13 @@ void main() {
     bool expanded(ProviderContainer c) =>
         c.read(playerOverlayStackProvider).isNotEmpty;
 
-    // style: (card left, card width, height, gap above the bar, slot)
-    const table = <String, (double, double, double, double, double)>{
-      'floating': (12, 366, 64, 8, 76),
-      'docked': (0, 390, 64, 0, 64),
-      'compact': (12, 366, 56, 8, 68),
+    // style: (card left, card width, height, gap above the bar, reserve, page
+    // inset). A floating card has no reserve: the page runs under it and reads
+    // the slot as its bottom padding (S2d). Docked keeps its section.
+    const table = <String, (double, double, double, double, double, double)>{
+      'floating': (12, 366, 64, 8, 0, 76),
+      'docked': (0, 390, 64, 0, 64, 0),
+      'compact': (12, 366, 56, 8, 0, 68),
     };
     for (final MapEntry(key: style, value: t) in table.entries) {
       testWidgets('$style: card rect, bar gap and page reserve', (
@@ -4466,6 +4473,7 @@ void main() {
           t.$4,
         );
         expect(tester.getSize(reserve()).height, t.$5);
+        expect(_pageInset(tester), t.$6);
       });
 
       testWidgets(
@@ -4931,7 +4939,8 @@ void main() {
       );
       final (container, _) = await pumpDock(tester);
       expect(tester.getRect(radioStrip()).left, 12);
-      expect(tester.getSize(reserve()).height, 76);
+      expect(tester.getSize(reserve()).height, 0);
+      expect(_pageInset(tester), 76);
       expect(
         tester.widget<AnimatedContainer>(reserve()).duration,
         Duration.zero,
@@ -12262,11 +12271,15 @@ void main() {
         final reserve = find.byKey(const ValueKey('bottomNavPlayerReserve'));
         final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
         expect(tester.getSize(reserve).height, 0);
+        expect(_pageInset(tester), 0);
         expect(host, findsNothing);
 
         await startPlayback(tester, playing);
         await tester.pump(Duration(milliseconds: reduce ? 30 : 60));
-        expect(tester.getSize(reserve).height, greaterThan(0));
+        // Floating default: the page reads the slot as padding at once; the
+        // reserve (Docked only) stays 0.
+        expect(_pageInset(tester), greaterThan(0));
+        expect(tester.getSize(reserve).height, 0);
         if (reduce) {
           // 30 ms of 120: a crossfade, nothing travels, nothing staggers.
           expect(hostOpacity(tester, host), inExclusiveRange(0, 1));
@@ -12291,8 +12304,7 @@ void main() {
           expect(riseDy(tester, part), 0, reason: part);
         }
         await tester.pumpAndSettle();
-        final settled = tester.getSize(reserve).height;
-        expect(settled, greaterThan(0));
+        expect(_pageInset(tester), greaterThan(0));
 
         playing.value = idlePlayback;
         await tester.pump();
@@ -12307,6 +12319,7 @@ void main() {
         expect(host, findsNothing);
         await tester.pumpAndSettle();
         expect(tester.getSize(reserve).height, 0);
+        expect(_pageInset(tester), 0);
       });
 
       testWidgets(

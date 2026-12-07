@@ -59,6 +59,7 @@ import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// An album's page. An album the library does not hold yet, or a remote
 /// (`ext-…`) album without tracks, is fetched from the server first: the page
@@ -482,47 +483,53 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                 final tracksSliver = renderItems.isEmpty
                     ? SliverFillRemaining(
                         hasScrollBody: false,
-                        child: textFilter.isNotEmpty
-                            ? FilterNoResults(
-                                query: _filterQuery,
-                                onClear: _clearFilter,
-                              )
-                            : _showDownloadedOnly
-                            ? EmptyState(
-                                title: l10n.libraryDownloadedOnlyEmpty,
-                                subtitle:
-                                    l10n.libraryDownloadedOnlyEmptySubtitle,
-                                icon: Icons.download_done_outlined,
-                              )
-                            : _showLikedOnly
-                            ? Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: <Widget>[
-                                  EmptyState(
-                                    title:
-                                        l10n.albumDetailLikedTracksEmptyTitle,
-                                    subtitle: l10n
-                                        .albumDetailLikedTracksEmptySubtitle,
-                                    icon: Icons.favorite_border_outlined,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  FilledButton.tonal(
-                                    style: NavisColorStyleData.tonalStyleOf(
-                                      context,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: MediaQuery.paddingOf(context).bottom,
+                          ),
+                          child: textFilter.isNotEmpty
+                              ? FilterNoResults(
+                                  query: _filterQuery,
+                                  onClear: _clearFilter,
+                                )
+                              : _showDownloadedOnly
+                              ? EmptyState(
+                                  title: l10n.libraryDownloadedOnlyEmpty,
+                                  subtitle:
+                                      l10n.libraryDownloadedOnlyEmptySubtitle,
+                                  icon: Icons.download_done_outlined,
+                                )
+                              : _showLikedOnly
+                              ? Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: <Widget>[
+                                    EmptyState(
+                                      title:
+                                          l10n.albumDetailLikedTracksEmptyTitle,
+                                      subtitle: l10n
+                                          .albumDetailLikedTracksEmptySubtitle,
+                                      icon: Icons.favorite_border_outlined,
                                     ),
-                                    onPressed: () =>
-                                        setState(() => _showLikedOnly = false),
-                                    child: Text(
-                                      l10n.albumDetailShowAllTracksAction,
+                                    const SizedBox(height: 12),
+                                    FilledButton.tonal(
+                                      style: NavisColorStyleData.tonalStyleOf(
+                                        context,
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _showLikedOnly = false,
+                                      ),
+                                      child: Text(
+                                        l10n.albumDetailShowAllTracksAction,
+                                      ),
                                     ),
-                                  ),
-                                ],
-                              )
-                            : EmptyState(
-                                title: l10n.albumDetailTracksEmptyTitle,
-                                subtitle: l10n.albumDetailTracksEmptySubtitle,
-                                icon: Icons.music_note_outlined,
-                              ),
+                                  ],
+                                )
+                              : EmptyState(
+                                  title: l10n.albumDetailTracksEmptyTitle,
+                                  subtitle: l10n.albumDetailTracksEmptySubtitle,
+                                  icon: Icons.music_note_outlined,
+                                ),
+                        ),
                       )
                     : SliverList(
                         delegate: SliverChildBuilderDelegate((context, index) {
@@ -1311,406 +1318,419 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         : min(constraints.maxWidth, screenHeight * 0.45);
                     // Keep _heroExtent in sync so the scroll listener can compute progress.
                     _heroExtent = heroExtent;
-                    return CustomScrollView(
-                      controller: _scrollController,
-                      slivers: <Widget>[
-                        // Full-bleed album art with scroll-driven collapsed toolbar.
-                        SliverAppBar(
-                          key: const ValueKey<String>(
-                            'albumDetailMobileExpandedArtAppBar',
-                          ),
-                          automaticallyImplyLeading: false,
-                          pinned: true,
-                          toolbarHeight: kToolbarHeight,
-                          expandedHeight: heroExtent,
-                          backgroundColor: _searching
-                              ? mobileColors.surfaceContainerHighest
-                              : Color.lerp(
-                                  Colors.transparent,
-                                  mobileColors.surfaceContainerHighest,
-                                  _headerProgress,
-                                ),
-                          systemOverlayStyle: kNavisOverlayStyle,
-                          leading: _searching
-                              ? _buildAnimatedNavButton(
-                                  icon: Icons.close,
-                                  tooltip: MaterialLocalizations.of(context)
-                                      .closeButtonTooltip,
-                                  onPressed: _closeSearch,
-                                )
-                              : _buildAnimatedNavButton(
-                                  icon: Icons.arrow_back,
-                                  tooltip: MaterialLocalizations.of(context)
-                                      .backButtonTooltip,
-                                  onPressed: () => NavService.back(
-                                    context,
-                                    fallback: AppRoutes.library,
+                    return DockInsetBuilder(
+                      builder: (context, dockInset) => CustomScrollView(
+                        controller: _scrollController,
+                        slivers: <Widget>[
+                          // Full-bleed album art with scroll-driven collapsed toolbar.
+                          SliverAppBar(
+                            key: const ValueKey<String>(
+                              'albumDetailMobileExpandedArtAppBar',
+                            ),
+                            automaticallyImplyLeading: false,
+                            pinned: true,
+                            toolbarHeight: kToolbarHeight,
+                            expandedHeight: heroExtent,
+                            backgroundColor: _searching
+                                ? mobileColors.surfaceContainerHighest
+                                : Color.lerp(
+                                    Colors.transparent,
+                                    mobileColors.surfaceContainerHighest,
+                                    _headerProgress,
                                   ),
-                                ),
-                          actions: <Widget>[
-                            if (showSearch && !_searching)
-                              _buildAnimatedNavButton(
-                                icon: Icons.search,
-                                tooltip: searchTooltip,
-                                onPressed: _openSearch,
-                              ),
-                            if (!_searching)
-                              _buildAnimatedNavButton(
-                                icon: Icons.refresh,
-                                tooltip: l10n.detailRefreshAction,
-                                isLoading: _isRefreshingAlbum,
-                                onPressed: _isRefreshingAlbum
-                                    ? null
-                                    : _refreshAlbum,
-                              ),
-                          ],
-                          title: _searching
-                              ? _searchField(l10n)
-                              : Opacity(
-                                  opacity: toolbarTitleOpacity,
-                                  child: Text(
-                                    details.name,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
+                            systemOverlayStyle: kNavisOverlayStyle,
+                            leading: _searching
+                                ? _buildAnimatedNavButton(
+                                    icon: Icons.close,
+                                    tooltip: MaterialLocalizations.of(context)
+                                        .closeButtonTooltip,
+                                    onPressed: _closeSearch,
+                                  )
+                                : _buildAnimatedNavButton(
+                                    icon: Icons.arrow_back,
+                                    tooltip: MaterialLocalizations.of(context)
+                                        .backButtonTooltip,
+                                    onPressed: () => NavService.back(
+                                      context,
+                                      fallback: AppRoutes.library,
+                                    ),
                                   ),
+                            actions: <Widget>[
+                              if (showSearch && !_searching)
+                                _buildAnimatedNavButton(
+                                  icon: Icons.search,
+                                  tooltip: searchTooltip,
+                                  onPressed: _openSearch,
                                 ),
-                          flexibleSpace: FlexibleSpaceBar(
-                            collapseMode: CollapseMode.pin,
-                            background: Stack(
-                              fit: StackFit.expand,
-                              children: <Widget>[
-                                // Phone album pages deliberately render the artwork
-                                // as ordinary, already-composed content. Keeping a
-                                // matching Hero here would still launch an artwork
-                                // flight independently of the fade-only route.
-                                CoverArtImage(
-                                  coverArtId: details.coverArt,
-                                  revision: details.coverArtRevision ?? 0,
-                                  size: kCoverArtStandardSize,
-                                  width: double.infinity,
-                                  height: double.infinity,
-                                  isExternalSource: details.isExternal,
-                                  remoteSourceIndicatorPolicy:
-                                      RemoteSourceIndicatorPolicy.hidden,
-                                  fit: BoxFit.cover,
-                                  fadeInDuration: Duration.zero,
+                              if (!_searching)
+                                _buildAnimatedNavButton(
+                                  icon: Icons.refresh,
+                                  tooltip: l10n.detailRefreshAction,
+                                  isLoading: _isRefreshingAlbum,
+                                  onPressed: _isRefreshingAlbum
+                                      ? null
+                                      : _refreshAlbum,
                                 ),
-                                // Centred tap target for the full-size art. It leaves
-                                // the back/refresh corners alone and, being tap-only,
-                                // does not claim vertical drags.
-                                Center(
-                                  child: FractionallySizedBox(
-                                    widthFactor: 0.6,
-                                    heightFactor: 0.6,
-                                    child: Semantics(
-                                      button: true,
-                                      label: l10n.albumDetailMenuShowAlbumArt,
-                                      child: GestureDetector(
-                                        key: const ValueKey<String>(
-                                          'albumDetailMobileArtTapTarget',
-                                        ),
-                                        behavior: HitTestBehavior.opaque,
-                                        onTap: () => unawaited(
-                                          showCoverArtViewer(
-                                            context,
-                                            coverArtId: details.coverArt,
-                                            revision:
-                                                details.coverArtRevision ?? 0,
-                                            heroTag: coverArtHeroTag,
-                                            previewSize: 200,
-                                            isExternalSource:
-                                                details.isExternal,
+                            ],
+                            title: _searching
+                                ? _searchField(l10n)
+                                : Opacity(
+                                    opacity: toolbarTitleOpacity,
+                                    child: Text(
+                                      details.name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                            flexibleSpace: FlexibleSpaceBar(
+                              collapseMode: CollapseMode.pin,
+                              background: Stack(
+                                fit: StackFit.expand,
+                                children: <Widget>[
+                                  // Phone album pages deliberately render the artwork
+                                  // as ordinary, already-composed content. Keeping a
+                                  // matching Hero here would still launch an artwork
+                                  // flight independently of the fade-only route.
+                                  CoverArtImage(
+                                    coverArtId: details.coverArt,
+                                    revision: details.coverArtRevision ?? 0,
+                                    size: kCoverArtStandardSize,
+                                    width: double.infinity,
+                                    height: double.infinity,
+                                    isExternalSource: details.isExternal,
+                                    remoteSourceIndicatorPolicy:
+                                        RemoteSourceIndicatorPolicy.hidden,
+                                    fit: BoxFit.cover,
+                                    fadeInDuration: Duration.zero,
+                                  ),
+                                  // Centred tap target for the full-size art. It leaves
+                                  // the back/refresh corners alone and, being tap-only,
+                                  // does not claim vertical drags.
+                                  Center(
+                                    child: FractionallySizedBox(
+                                      widthFactor: 0.6,
+                                      heightFactor: 0.6,
+                                      child: Semantics(
+                                        button: true,
+                                        label: l10n.albumDetailMenuShowAlbumArt,
+                                        child: GestureDetector(
+                                          key: const ValueKey<String>(
+                                            'albumDetailMobileArtTapTarget',
+                                          ),
+                                          behavior: HitTestBehavior.opaque,
+                                          onTap: () => unawaited(
+                                            showCoverArtViewer(
+                                              context,
+                                              coverArtId: details.coverArt,
+                                              revision:
+                                                  details.coverArtRevision ?? 0,
+                                              heroTag: coverArtHeroTag,
+                                              previewSize: 200,
+                                              isExternalSource:
+                                                  details.isExternal,
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
                                   ),
-                                ),
-                                // Flat text over artwork keeps the art unobstructed:
-                                // no fade and no overlaid title; the title sits
-                                // under the art in the content below.
-                                if (!flatArtworkText) ...<Widget>[
-                                  Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          gradient: LinearGradient(
-                                            begin: Alignment.topCenter,
-                                            end: Alignment.bottomCenter,
-                                            colors: <Color>[
-                                              Colors.transparent,
-                                              Colors.transparent,
-                                              Theme.of(context)
-                                                  .scaffoldBackgroundColor,
-                                            ],
-                                            stops: const <double>[
-                                              0,
-                                              0.60,
-                                              0.85,
-                                            ],
+                                  // Flat text over artwork keeps the art unobstructed:
+                                  // no fade and no overlaid title; the title sits
+                                  // under the art in the content below.
+                                  if (!flatArtworkText) ...<Widget>[
+                                    Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: DecoratedBox(
+                                          decoration: BoxDecoration(
+                                            gradient: LinearGradient(
+                                              begin: Alignment.topCenter,
+                                              end: Alignment.bottomCenter,
+                                              colors: <Color>[
+                                                Colors.transparent,
+                                                Colors.transparent,
+                                                Theme.of(context)
+                                                    .scaffoldBackgroundColor,
+                                              ],
+                                              stops: const <double>[
+                                                0,
+                                                0.60,
+                                                0.85,
+                                              ],
+                                            ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                  // The title scrolls out with the lower gradient.
-                                  Positioned(
-                                    bottom: 0,
-                                    left: 0,
-                                    right: 0,
-                                    child: Opacity(
-                                      opacity: gradientScrollFade,
-                                      child: Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          16,
-                                          0,
-                                          16,
-                                          16,
-                                        ),
-                                        child: _buildMobileAlbumTitle(
-                                          title: details.name,
-                                          copyText: _copyText(details),
-                                          style: mobileTextTheme.displayMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.bold,
-                                                color: isLightTheme
-                                                    ? mobileColors.onSurface
-                                                    : Colors.white,
-                                                shadows: isLightTheme
-                                                    ? null
-                                                    : <Shadow>[
-                                                        Shadow(
-                                                          color:
-                                                              NavisColorStyleData.of(
-                                                                    context,
-                                                                  ).artworkScrim
-                                                                  .withValues(
-                                                                    alpha: 0.55,
-                                                                  ),
-                                                          blurRadius: 12,
-                                                          offset: const Offset(
-                                                            0,
-                                                            2,
+                                    // The title scrolls out with the lower gradient.
+                                    Positioned(
+                                      bottom: 0,
+                                      left: 0,
+                                      right: 0,
+                                      child: Opacity(
+                                        opacity: gradientScrollFade,
+                                        child: Padding(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            16,
+                                            0,
+                                            16,
+                                            16,
+                                          ),
+                                          child: _buildMobileAlbumTitle(
+                                            title: details.name,
+                                            copyText: _copyText(details),
+                                            style: mobileTextTheme.displayMedium
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.bold,
+                                                  color: isLightTheme
+                                                      ? mobileColors.onSurface
+                                                      : Colors.white,
+                                                  shadows: isLightTheme
+                                                      ? null
+                                                      : <Shadow>[
+                                                          Shadow(
+                                                            color:
+                                                                NavisColorStyleData.of(
+                                                                      context,
+                                                                    )
+                                                                    .artworkScrim
+                                                                    .withValues(
+                                                                      alpha:
+                                                                          0.55,
+                                                                    ),
+                                                            blurRadius: 12,
+                                                            offset:
+                                                                const Offset(
+                                                                  0,
+                                                                  2,
+                                                                ),
                                                           ),
-                                                        ),
-                                                      ],
-                                              ),
+                                                        ],
+                                                ),
+                                          ),
                                         ),
                                       ),
                                     ),
-                                  ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
                           ),
-                        ),
-                        SliverToBoxAdapter(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              if (flatArtworkText)
+                          SliverToBoxAdapter(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                if (flatArtworkText)
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      16,
+                                      16,
+                                      0,
+                                    ),
+                                    child: _buildMobileAlbumTitle(
+                                      title: details.name,
+                                      copyText: _copyText(details),
+                                      style: mobileTextTheme.displayMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                            color: mobileColors.onSurface,
+                                          ),
+                                    ),
+                                  ),
+                                // Artist names (each individually clickable)
+                                _HeaderRise(
+                                  order: 0,
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      16,
+                                      flatArtworkText ? 8 : 16,
+                                      16,
+                                      2,
+                                    ),
+                                    child: Wrap(
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      runSpacing: 2,
+                                      children: <Widget>[
+                                        ..._buildArtistChips(
+                                          context: context,
+                                          artists: _resolveArtists(details),
+                                          textStyle: mobileTextTheme.bodyLarge
+                                              ?.copyWith(
+                                                color: mobileColors.primary,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                          dimStyle: mobileTextTheme.bodyLarge
+                                              ?.copyWith(
+                                                color: mobileColors
+                                                    .onSurfaceVariant,
+                                              ),
+                                        ),
+                                        if (details.isExternal) ...<Widget>[
+                                          const SizedBox(width: 8),
+                                          const RemoteSourceIndicator(
+                                            variant:
+                                                RemoteSourceIndicatorVariant
+                                                    .chip,
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
                                 Padding(
                                   padding: const EdgeInsets.fromLTRB(
                                     16,
-                                    16,
-                                    16,
                                     0,
-                                  ),
-                                  child: _buildMobileAlbumTitle(
-                                    title: details.name,
-                                    copyText: _copyText(details),
-                                    style: mobileTextTheme.displayMedium
-                                        ?.copyWith(
-                                          fontWeight: FontWeight.bold,
-                                          color: mobileColors.onSurface,
-                                        ),
-                                  ),
-                                ),
-                              // Artist names (each individually clickable)
-                              _HeaderRise(
-                                order: 0,
-                                child: Padding(
-                                  padding: EdgeInsets.fromLTRB(
                                     16,
-                                    flatArtworkText ? 8 : 16,
-                                    16,
-                                    2,
-                                  ),
-                                  child: Wrap(
-                                    crossAxisAlignment:
-                                        WrapCrossAlignment.center,
-                                    runSpacing: 2,
-                                    children: <Widget>[
-                                      ..._buildArtistChips(
-                                        context: context,
-                                        artists: _resolveArtists(details),
-                                        textStyle: mobileTextTheme.bodyLarge
-                                            ?.copyWith(
-                                              color: mobileColors.primary,
-                                              fontWeight: FontWeight.w500,
-                                            ),
-                                        dimStyle: mobileTextTheme.bodyLarge
-                                            ?.copyWith(
-                                              color:
-                                                  mobileColors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                      if (details.isExternal) ...<Widget>[
-                                        const SizedBox(width: 8),
-                                        const RemoteSourceIndicator(
-                                          variant:
-                                              RemoteSourceIndicatorVariant.chip,
-                                        ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  8,
-                                ),
-                                child: Text(
-                                  entityCollectionSummary(
-                                    l10n,
-                                    year: details.year,
-                                    songCount: songs.length,
-                                    totalSeconds: _totalDurationSeconds(songs),
-                                  ),
-                                  style: mobileTextTheme.bodyMedium?.copyWith(
-                                    color: mobileColors.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                              _genreChips(
-                                songs,
-                                left: 16,
-                                right: 16,
-                                bottom: 8,
-                              ),
-                              // Action buttons:
-                              //   Left  — play (icon), shuffle (icon), Rate (text)
-                              //   Right — like (icon), 3-dot context menu
-                              _HeaderRise(
-                                order: 1,
-                                child: Padding(
-                                  // 16 lines Play up with the text; narrower phones
-                                  // keep 4 so the row fits.
-                                  padding: EdgeInsetsDirectional.fromSTEB(
-                                    constraints.maxWidth >= 375 ? 16 : 4,
-                                    0,
-                                    4,
                                     8,
                                   ),
-                                  child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.center,
-                                    children: <Widget>[
-                                      EntityActionBar(
-                                        compact: true,
-                                        onPlay: filteredSongs.isEmpty
-                                            ? null
-                                            : () => _queueAlbum(
-                                                filteredSongs,
-                                                shuffle: false,
-                                              ),
-                                        onShuffle: filteredSongs.isEmpty
-                                            ? null
-                                            : () => _queueAlbum(
-                                                filteredSongs,
-                                                shuffle: true,
-                                              ),
+                                  child: Text(
+                                    entityCollectionSummary(
+                                      l10n,
+                                      year: details.year,
+                                      songCount: songs.length,
+                                      totalSeconds: _totalDurationSeconds(
+                                        songs,
                                       ),
-                                      const SizedBox(width: 4),
-                                      _RatingButton(
-                                        rating: albumRating,
-                                        loading: _isUpdatingRating,
-                                        onChanged: (next) =>
-                                            unawaited(_updateAlbumRating(next)),
-                                      ),
-                                      const Spacer(),
-                                      IconButton(
-                                        tooltip: isStarred
-                                            ? l10n.actionLiked
-                                            : l10n.albumDetailStarAction,
-                                        icon: Icon(
-                                          isStarred
-                                              ? Icons.favorite
-                                              : Icons.favorite_border,
+                                    ),
+                                    style: mobileTextTheme.bodyMedium?.copyWith(
+                                      color: mobileColors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                                _genreChips(
+                                  songs,
+                                  left: 16,
+                                  right: 16,
+                                  bottom: 8,
+                                ),
+                                // Action buttons:
+                                //   Left  — play (icon), shuffle (icon), Rate (text)
+                                //   Right — like (icon), 3-dot context menu
+                                _HeaderRise(
+                                  order: 1,
+                                  child: Padding(
+                                    // 16 lines Play up with the text; narrower phones
+                                    // keep 4 so the row fits.
+                                    padding: EdgeInsetsDirectional.fromSTEB(
+                                      constraints.maxWidth >= 375 ? 16 : 4,
+                                      0,
+                                      4,
+                                      8,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: <Widget>[
+                                        EntityActionBar(
+                                          compact: true,
+                                          onPlay: filteredSongs.isEmpty
+                                              ? null
+                                              : () => _queueAlbum(
+                                                  filteredSongs,
+                                                  shuffle: false,
+                                                ),
+                                          onShuffle: filteredSongs.isEmpty
+                                              ? null
+                                              : () => _queueAlbum(
+                                                  filteredSongs,
+                                                  shuffle: true,
+                                                ),
                                         ),
-                                        color: isStarred
-                                            ? mobileColors.primary
-                                            : null,
-                                        onPressed: _isStarring
-                                            ? null
-                                            : () => _toggleStar(
-                                                isStarred: isStarred,
-                                              ),
+                                        const SizedBox(width: 4),
+                                        _RatingButton(
+                                          rating: albumRating,
+                                          loading: _isUpdatingRating,
+                                          onChanged: (next) => unawaited(
+                                            _updateAlbumRating(next),
+                                          ),
+                                        ),
+                                        const Spacer(),
+                                        IconButton(
+                                          tooltip: isStarred
+                                              ? l10n.actionLiked
+                                              : l10n.albumDetailStarAction,
+                                          icon: Icon(
+                                            isStarred
+                                                ? Icons.favorite
+                                                : Icons.favorite_border,
+                                          ),
+                                          color: isStarred
+                                              ? mobileColors.primary
+                                              : null,
+                                          onPressed: _isStarring
+                                              ? null
+                                              : () => _toggleStar(
+                                                  isStarred: isStarred,
+                                                ),
+                                        ),
+                                        _albumFilterButton(outlined: false),
+                                        IconButton(
+                                          tooltip: MaterialLocalizations.of(
+                                            context,
+                                          ).showMenuTooltip,
+                                          icon: const Icon(Icons.more_vert),
+                                          onPressed: () => unawaited(
+                                            _showMobileAlbumContextMenu(
+                                              details,
+                                              songs,
+                                              albumRating,
+                                              coverArtHeroTag,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                albumInfoAsync.when(
+                                  data: (info) {
+                                    if (info == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    final about = _aboutChildren(
+                                      l10n,
+                                      info,
+                                      titleStyle: mobileTextTheme.titleSmall,
+                                      notesStyle: mobileTextTheme.bodyMedium,
+                                    );
+                                    if (about == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        0,
+                                        12,
+                                        12,
                                       ),
-                                      _albumFilterButton(outlined: false),
-                                      IconButton(
-                                        tooltip: MaterialLocalizations.of(
-                                          context,
-                                        ).showMenuTooltip,
-                                        icon: const Icon(Icons.more_vert),
-                                        onPressed: () => unawaited(
-                                          _showMobileAlbumContextMenu(
-                                            details,
-                                            songs,
-                                            albumRating,
-                                            coverArtHeroTag,
+                                      child: Card(
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(12),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: about,
                                           ),
                                         ),
                                       ),
-                                    ],
-                                  ),
+                                    );
+                                  },
+                                  loading: () => const SizedBox.shrink(),
+                                  error: (_, _) => const SizedBox.shrink(),
                                 ),
-                              ),
-                              albumInfoAsync.when(
-                                data: (info) {
-                                  if (info == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  final about = _aboutChildren(
-                                    l10n,
-                                    info,
-                                    titleStyle: mobileTextTheme.titleSmall,
-                                    notesStyle: mobileTextTheme.bodyMedium,
-                                  );
-                                  if (about == null) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      12,
-                                      0,
-                                      12,
-                                      12,
-                                    ),
-                                    child: Card(
-                                      child: Padding(
-                                        padding: const EdgeInsets.all(12),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: about,
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                                loading: () => const SizedBox.shrink(),
-                                error: (_, _) => const SizedBox.shrink(),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                        tracksSliver,
-                        const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                      ],
+                          tracksSliver,
+                          const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                          if (renderItems.isNotEmpty)
+                            SliverToBoxAdapter(
+                              child: SizedBox(height: dockInset),
+                            ),
+                        ],
+                      ),
                     );
                   },
                 );

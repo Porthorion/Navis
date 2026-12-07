@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
 import 'dart:async';
@@ -150,175 +151,182 @@ class _ServerSettingsScreenState extends ConsumerState<ServerSettingsScreen> {
             return SettingsFocusScope(
               focus: widget.focus,
               child: SafeArea(
+                bottom: false,
                 child: SettingsPageWidth(
-                  child: SingleChildScrollView(
-                    padding: EdgeInsets.fromLTRB(
-                      desktopMode ? 24 : 16,
-                      desktopMode ? 24 : 16,
-                      desktopMode ? 24 : 16,
-                      16,
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: SettingsColumns.split(context, <Widget>[
-                        // ── Server section ──────────────────────────────────────
-                        NavisSectionHeader(
-                          title: l10n.configurationServerSection,
-                          compact: true,
-                          maxLines: null,
-                          padding: const EdgeInsetsDirectional.only(
-                            start: 4,
-                            bottom: 2,
+                  child: DockInsetBuilder(
+                    builder: (context, dockInset) => SingleChildScrollView(
+                      padding: EdgeInsets.fromLTRB(
+                        desktopMode ? 24 : 16,
+                        desktopMode ? 24 : 16,
+                        desktopMode ? 24 : 16,
+                        16 + dockInset,
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: SettingsColumns.split(context, <Widget>[
+                          // ── Server section ──────────────────────────────────────
+                          NavisSectionHeader(
+                            title: l10n.configurationServerSection,
+                            compact: true,
+                            maxLines: null,
+                            padding: const EdgeInsetsDirectional.only(
+                              start: 4,
+                              bottom: 2,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
+                          const SizedBox(height: 8),
 
-                        // Connection info card
-                        SettingsSearchTarget(
-                          item: SettingsSearchItem.serverConnection,
-                          child: Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(16),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: <Widget>[
-                                  Text(
-                                    l10n.serverSettingsCurrentConnection,
-                                    style: theme.textTheme.titleMedium,
-                                  ),
-                                  const SizedBox(height: 12),
-                                  if (config.alternateUrl == null)
-                                    _ServerInfoRow(
-                                      label: l10n.serverSettingsUrlLabel,
-                                      value: config.url,
-                                    )
-                                  else
-                                    for (final role in const [
-                                      ServerAddressRole.internal,
-                                      ServerAddressRole.external,
-                                    ])
+                          // Connection info card
+                          SettingsSearchTarget(
+                            item: SettingsSearchItem.serverConnection,
+                            child: Card(
+                              child: Padding(
+                                padding: const EdgeInsets.all(16),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    Text(
+                                      l10n.serverSettingsCurrentConnection,
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    if (config.alternateUrl == null)
                                       _ServerInfoRow(
-                                        label:
-                                            role == ServerAddressRole.internal
-                                            ? l10n.loginRoleHome
-                                            : l10n.loginRoleOutside,
-                                        value: urlFor(config, role),
-                                        badges: <Widget>[
-                                          if (role == activeRole)
-                                            _AddressStatusChip(
-                                              label: l10n
-                                                  .serverSettingsAddressInUse,
-                                              icon: Icons.link,
-                                              tonal: true,
-                                            ),
-                                          if (_addressStatus[role]
-                                              case final status?)
-                                            _AddressStatusChip(
-                                              label: switch (status) {
-                                                AddressProbeStatus.ok =>
-                                                  l10n.serverSettingsAddressReachable,
-                                                AddressProbeStatus.authFailed =>
-                                                  l10n.serverSettingsAddressSignInFailed,
-                                                AddressProbeStatus
-                                                    .differentServer =>
-                                                  l10n.serverSettingsAddressDifferentServer,
-                                                AddressProbeStatus.unverified =>
-                                                  l10n.serverSettingsAddressUnverified,
-                                                _ =>
-                                                  l10n.serverSettingsAddressNotReachable,
-                                              },
-                                              icon:
-                                                  status ==
-                                                      AddressProbeStatus.ok
-                                                  ? Icons.check_circle_outline
-                                                  : Icons.error_outline,
-                                              isError:
-                                                  status ==
-                                                  AddressProbeStatus.authFailed,
-                                            ),
-                                        ],
-                                      ),
-                                  _ServerInfoRow(
-                                    label: l10n.serverSettingsUsernameLabel,
-                                    value: config.username,
-                                  ),
-                                  if (config.name != null)
+                                        label: l10n.serverSettingsUrlLabel,
+                                        value: config.url,
+                                      )
+                                    else
+                                      for (final role in const [
+                                        ServerAddressRole.internal,
+                                        ServerAddressRole.external,
+                                      ])
+                                        _ServerInfoRow(
+                                          label:
+                                              role == ServerAddressRole.internal
+                                              ? l10n.loginRoleHome
+                                              : l10n.loginRoleOutside,
+                                          value: urlFor(config, role),
+                                          badges: <Widget>[
+                                            if (role == activeRole)
+                                              _AddressStatusChip(
+                                                label: l10n
+                                                    .serverSettingsAddressInUse,
+                                                icon: Icons.link,
+                                                tonal: true,
+                                              ),
+                                            if (_addressStatus[role]
+                                                case final status?)
+                                              _AddressStatusChip(
+                                                label: switch (status) {
+                                                  AddressProbeStatus.ok =>
+                                                    l10n.serverSettingsAddressReachable,
+                                                  AddressProbeStatus
+                                                      .authFailed =>
+                                                    l10n.serverSettingsAddressSignInFailed,
+                                                  AddressProbeStatus
+                                                      .differentServer =>
+                                                    l10n.serverSettingsAddressDifferentServer,
+                                                  AddressProbeStatus
+                                                      .unverified =>
+                                                    l10n.serverSettingsAddressUnverified,
+                                                  _ =>
+                                                    l10n.serverSettingsAddressNotReachable,
+                                                },
+                                                icon:
+                                                    status ==
+                                                        AddressProbeStatus.ok
+                                                    ? Icons.check_circle_outline
+                                                    : Icons.error_outline,
+                                                isError:
+                                                    status ==
+                                                    AddressProbeStatus
+                                                        .authFailed,
+                                              ),
+                                          ],
+                                        ),
                                     _ServerInfoRow(
-                                      label: l10n.serverSettingsNameLabel,
-                                      value: config.name!,
+                                      label: l10n.serverSettingsUsernameLabel,
+                                      value: config.username,
                                     ),
-                                  _ServerInfoRow(
-                                    label: l10n.serverSettingsApiVersionLabel,
-                                    value: config.apiVersion,
-                                  ),
-                                  _ServerInfoRow(
-                                    label: l10n.serverSettingsAuthModeLabel,
-                                    value: config.useLegacyAuth
-                                        ? l10n.serverSettingsAuthModeLegacy
-                                        : l10n.serverSettingsAuthModeToken,
-                                  ),
-                                  Align(
-                                    alignment: AlignmentDirectional.centerStart,
-                                    child: TextButton(
-                                      style: TextButton.styleFrom(
-                                        minimumSize: const Size(0, 48),
-                                        padding: EdgeInsets.zero,
+                                    if (config.name != null)
+                                      _ServerInfoRow(
+                                        label: l10n.serverSettingsNameLabel,
+                                        value: config.name!,
                                       ),
-                                      onPressed: _isBusy
-                                          ? null
-                                          : () => _editSecondAddress(config),
-                                      child: Text(
-                                        config.alternateUrl == null
-                                            ? l10n.serverSettingsAddSecondAddress
-                                            : l10n.serverSettingsEditSecondAddress,
+                                    _ServerInfoRow(
+                                      label: l10n.serverSettingsApiVersionLabel,
+                                      value: config.apiVersion,
+                                    ),
+                                    _ServerInfoRow(
+                                      label: l10n.serverSettingsAuthModeLabel,
+                                      value: config.useLegacyAuth
+                                          ? l10n.serverSettingsAuthModeLegacy
+                                          : l10n.serverSettingsAuthModeToken,
+                                    ),
+                                    Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: TextButton(
+                                        style: TextButton.styleFrom(
+                                          minimumSize: const Size(0, 48),
+                                          padding: EdgeInsets.zero,
+                                        ),
+                                        onPressed: _isBusy
+                                            ? null
+                                            : () => _editSecondAddress(config),
+                                        child: Text(
+                                          config.alternateUrl == null
+                                              ? l10n.serverSettingsAddSecondAddress
+                                              : l10n.serverSettingsEditSecondAddress,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        if (isInsecureRemoteHttpUrl(config.url)) ...<Widget>[
-                          const SizedBox(height: 8),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Icon(
-                                Icons.lock_open_outlined,
-                                size: 16,
-                                color: cs.tertiary,
-                              ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  config.useLegacyAuth
-                                      ? l10n.serverSettingsHttpLegacyReminder
-                                      : l10n.serverSettingsHttpReminder,
-                                  style: theme.textTheme.bodySmall?.copyWith(
-                                    color: cs.onSurfaceVariant,
+                          if (isInsecureRemoteHttpUrl(config.url)) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Icon(
+                                  Icons.lock_open_outlined,
+                                  size: 16,
+                                  color: cs.tertiary,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    config.useLegacyAuth
+                                        ? l10n.serverSettingsHttpLegacyReminder
+                                        : l10n.serverSettingsHttpReminder,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: cs.onSurfaceVariant,
+                                    ),
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                        ],
-                        sectionGap,
-                        if (desktopMode) ...<Widget>[
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 8,
-                            children: <Widget>[
-                              testConnectionAction,
-                              signOutAction,
-                            ],
-                          ),
-                        ] else ...<Widget>[
-                          testConnectionAction,
+                              ],
+                            ),
+                          ],
                           sectionGap,
-                          signOutAction,
-                        ],
-                      ]),
+                          if (desktopMode) ...<Widget>[
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 8,
+                              children: <Widget>[
+                                testConnectionAction,
+                                signOutAction,
+                              ],
+                            ),
+                          ] else ...<Widget>[
+                            testConnectionAction,
+                            sectionGap,
+                            signOutAction,
+                          ],
+                        ]),
+                      ),
                     ),
                   ),
                 ),

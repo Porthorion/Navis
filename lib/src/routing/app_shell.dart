@@ -105,6 +105,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/routing/navigation_history_provider.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/shell_offline_banner.dart';
+import 'package:navis/src/theme/eased_fade.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -1248,6 +1249,10 @@ class _AppShellState extends ConsumerState<AppShell> {
           )
         : 0.0;
     final dockGeometry = miniDockGeometry(dockStyle, gestureFloor: dockFloor);
+    // A floating card sits over the page: the page runs under it and reads the
+    // slot as its bottom padding. The Docked strip keeps a section of its own.
+    final scrollUnder =
+        phoneDock && dockStyle != MiniDockStyle.docked && showPlayer;
     // The compact wide strip also grows by the real bottom inset (a home
     // indicator, a Duo status strip) so its content stays above it.
     final compactMiniPlayerBottomInset = useCompactWideLandscape
@@ -2379,36 +2384,56 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 child: Column(
                                   children: <Widget>[
                                     Expanded(
-                                      // Pages clear a right system strip or a
-                                      // notch here, once; the player sheet
-                                      // below keeps the real padding and runs
-                                      // edge to edge.
-                                      child: SafeArea(
-                                        top: false,
-                                        bottom: false,
-                                        child: ShellOfflineBannerFrame(
-                                          child:
-                                              NotificationListener<
-                                                NavigationNotification
-                                              >(
-                                                // Absorb branch-level NavigationNotification so
-                                                // canHandlePop:false from the branch navigator
-                                                // never reaches the Router and sets
-                                                // setFrameworkHandlesBack(false) on Android 14+.
-                                                onNotification: (_) => true,
+                                      child: Stack(
+                                        fit: StackFit.expand,
+                                        children: <Widget>[
+                                          _ScrollUnderInset(
+                                            slot: scrollUnder
+                                                ? dockGeometry.slotHeight
+                                                : null,
+                                            // Pages clear a right system strip
+                                            // or a notch here, once; the player
+                                            // sheet below keeps the real
+                                            // padding and runs edge to edge.
+                                            child: SafeArea(
+                                              top: false,
+                                              bottom: false,
+                                              child: ShellOfflineBannerFrame(
                                                 child:
-                                                    NavigatorPopHandler<
-                                                      Object?
+                                                    NotificationListener<
+                                                      NavigationNotification
                                                     >(
-                                                      enabled: true,
-                                                      onPopWithResult:
-                                                          (result) {
-                                                            _handleShellBack();
-                                                          },
-                                                      child: navigationShell,
+                                                      // Absorb branch-level NavigationNotification so
+                                                      // canHandlePop:false from the branch navigator
+                                                      // never reaches the Router and sets
+                                                      // setFrameworkHandlesBack(false) on Android 14+.
+                                                      onNotification: (_) =>
+                                                          true,
+                                                      child:
+                                                          NavigatorPopHandler<
+                                                            Object?
+                                                          >(
+                                                            enabled: true,
+                                                            onPopWithResult:
+                                                                (result) {
+                                                                  _handleShellBack();
+                                                                },
+                                                            child:
+                                                                navigationShell,
+                                                          ),
                                                     ),
                                               ),
-                                        ),
+                                            ),
+                                          ),
+                                          if (scrollUnder)
+                                            _DockVeil(
+                                              key: const ValueKey<String>(
+                                                'dockScrollUnderVeil',
+                                              ),
+                                              height: dockGeometry.slotHeight,
+                                              progress: _playerSheetProgress,
+                                            ),
+                                        ],
                                       ),
                                     ),
                                     AnimatedContainer(
@@ -2420,7 +2445,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                           ? Duration.zero
                                           : const Duration(milliseconds: 260),
                                       curve: Curves.easeOutCubic,
-                                      height: showPlayer
+                                      height: showPlayer && !scrollUnder
                                           ? dockGeometry.slotHeight
                                           : 0.0,
                                     ),

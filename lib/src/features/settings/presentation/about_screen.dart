@@ -1,3 +1,4 @@
+import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 
@@ -144,56 +145,58 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
 
           return SettingsFocusScope(
             focus: widget.focus,
-            child: ListView(
-              scrollCacheExtent: widget.focus != null
-                  ? const ScrollCacheExtent.pixels(20000)
-                  : null,
-              padding: EdgeInsets.fromLTRB(
-                desktopMode ? 24 : 0,
-                24,
-                desktopMode ? 24 : 0,
-                24,
-              ),
-              children: <Widget>[
-                if (useDesktopColumns)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: <Widget>[
-                      Expanded(
-                        flex: 5,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            identity,
-                            const SizedBox(height: 24),
-                            _buildDataUsageSection(context),
-                          ],
+            child: DockInsetBuilder(
+              builder: (context, dockInset) => ListView(
+                scrollCacheExtent: widget.focus != null
+                    ? const ScrollCacheExtent.pixels(20000)
+                    : null,
+                padding: EdgeInsets.fromLTRB(
+                  desktopMode ? 24 : 0,
+                  24,
+                  desktopMode ? 24 : 0,
+                  24 + dockInset,
+                ),
+                children: <Widget>[
+                  if (useDesktopColumns)
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Expanded(
+                          flex: 5,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              identity,
+                              const SizedBox(height: 24),
+                              _buildDataUsageSection(context),
+                            ],
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 40),
-                      Expanded(
-                        flex: 4,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            information,
-                            updates,
-                            const _AboutLegal(),
-                          ],
+                        const SizedBox(width: 40),
+                        Expanded(
+                          flex: 4,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              information,
+                              updates,
+                              const _AboutLegal(),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  )
-                else ...<Widget>[
-                  identity,
-                  const SizedBox(height: 24),
-                  _buildDataUsageSection(context),
-                  const SizedBox(height: 12),
-                  information,
-                  updates,
-                  const _AboutLegal(),
+                      ],
+                    )
+                  else ...<Widget>[
+                    identity,
+                    const SizedBox(height: 24),
+                    _buildDataUsageSection(context),
+                    const SizedBox(height: 12),
+                    information,
+                    updates,
+                    const _AboutLegal(),
+                  ],
                 ],
-              ],
+              ),
             ),
           );
         },

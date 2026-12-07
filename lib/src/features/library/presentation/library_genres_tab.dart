@@ -323,58 +323,66 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
             math.max(1.0, MediaQuery.textScalerOf(context).scale(14) / 14);
         return Stack(
           children: <Widget>[
-            ScrollablePositionedList.builder(
-              itemCount: _items.length,
-              itemScrollController: widget.itemScrollController,
-              itemPositionsListener: _positionsListener,
-              physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.only(
-                bottom: 16,
-                right: _letterStart.isEmpty
-                    ? 0
-                    : 28 + sectionRailEndGap(context),
-              ),
-              itemBuilder: (context, index) {
-                final item = _items[index];
-                if (item.genres.isEmpty) {
+            DockInsetBuilder(
+              builder: (context, dockInset) => ScrollablePositionedList.builder(
+                itemCount: _items.length,
+                itemScrollController: widget.itemScrollController,
+                itemPositionsListener: _positionsListener,
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding:
+                    (EdgeInsets.only(
+                      bottom: 16,
+                      right: _letterStart.isEmpty
+                          ? 0
+                          : 28 + sectionRailEndGap(context),
+                    )) +
+                    EdgeInsets.only(bottom: dockInset),
+                itemBuilder: (context, index) {
+                  final item = _items[index];
+                  if (item.genres.isEmpty) {
+                    return Padding(
+                      padding: EdgeInsetsDirectional.fromSTEB(side, 12, 16, 4),
+                      child: Text(
+                        item.letter,
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    );
+                  }
+                  if (grid == null) {
+                    return _buildGenreRow(l10n, item.genres.single);
+                  }
                   return Padding(
-                    padding: EdgeInsetsDirectional.fromSTEB(side, 12, 16, 4),
-                    child: Text(
-                      item.letter,
-                      style: theme.textTheme.titleMedium,
+                    padding: EdgeInsetsDirectional.only(
+                      start: side,
+                      bottom: grid.gap,
                     ),
-                  );
-                }
-                if (grid == null) {
-                  return _buildGenreRow(l10n, item.genres.single);
-                }
-                return Padding(
-                  padding: EdgeInsetsDirectional.only(
-                    start: side,
-                    bottom: grid.gap,
-                  ),
-                  child: Row(
-                    children: <Widget>[
-                      for (var i = 0; i < item.genres.length; i++) ...<Widget>[
-                        if (i > 0) SizedBox(width: grid.gap),
-                        SizedBox(
-                          width: grid.extent,
-                          height: cardHeight,
-                          child: _GenreCard(
-                            genre: item.genres[i],
-                            subtitle: _genreCounts(l10n, item.genres[i]),
-                            onTap: () => NavService.openGenreDetail(
-                              context,
-                              ref,
-                              item.genres[i].key,
+                    child: Row(
+                      children: <Widget>[
+                        for (
+                          var i = 0;
+                          i < item.genres.length;
+                          i++
+                        ) ...<Widget>[
+                          if (i > 0) SizedBox(width: grid.gap),
+                          SizedBox(
+                            width: grid.extent,
+                            height: cardHeight,
+                            child: _GenreCard(
+                              genre: item.genres[i],
+                              subtitle: _genreCounts(l10n, item.genres[i]),
+                              onTap: () => NavService.openGenreDetail(
+                                context,
+                                ref,
+                                item.genres[i].key,
+                              ),
                             ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
-                  ),
-                );
-              },
+                    ),
+                  );
+                },
+              ),
             ),
             if (_letterStart.isNotEmpty) ...<Widget>[
               Positioned(
