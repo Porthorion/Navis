@@ -1799,6 +1799,47 @@ void main() {
       expect(rig.d.crossfade, isTrue);
     });
 
+    test('a restore waits for the handover write, so the next client sees '
+        'the speaker as it was', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      rig.d
+        ..playMode = 'NORMAL'
+        ..crossfade = true;
+      final client = rig.client;
+      await client.prepare();
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      rig.d.holds['SetCrossfadeMode'] = const Duration(milliseconds: 300);
+      final moving = client.positionInfo();
+      while (!rig.d.log.contains('SetCrossfadeMode:0')) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await client.restore();
+      // Nothing of the old client reaches the speaker after its restore.
+      final writes = rig.d.calls('SetCrossfadeMode').length;
+      expect(rig.d.crossfade, isTrue);
+      final next = SonosRendererClient(
+        coordinator: _d,
+        speaker: (id) => rig.speakers[id]!,
+        topology: rig.topology,
+      );
+      await next.prepare();
+      expect(rig.d.crossfade, isFalse, reason: 'normalised for the new client');
+      await next.restore();
+      expect(rig.d.crossfade, isTrue);
+      expect(rig.d.calls('SetCrossfadeMode'), hasLength(writes + 2));
+      await moving;
+      await settle(rig.all);
+      expect(rig.d.crossfade, isTrue);
+      expect(rig.d.calls('SetCrossfadeMode'), hasLength(writes + 2));
+    });
+
     test('nothing changed, nothing written back', () async {
       await rig.client.prepare();
       await rig.client.restore();

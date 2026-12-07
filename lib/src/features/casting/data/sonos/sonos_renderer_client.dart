@@ -202,6 +202,11 @@ class SonosRendererClient implements RendererClient {
   var _editing = false;
   Future<void>? _trim;
 
+  /// The settings writes in flight: [restore] waits for them, so a write that
+  /// overtook it is given back before the restore (and the controller's
+  /// settling that covers it) is over.
+  Future<void>? _normalising;
+
   /// Bumped by every coordinator move and by [restore]: an edit that started
   /// under an older one sends nothing more.
   var _gen = 0;
@@ -964,7 +969,17 @@ class SonosRendererClient implements RendererClient {
   /// (followed: a member's refusal retries on the real one), or on exactly
   /// [only]. The old value is remembered for the speaker that was written,
   /// the first time only, and only when it was changed.
-  Future<void> _normalise({String? only}) async {
+  Future<void> _normalise({String? only}) {
+    final all = Future.wait([?_normalising, _normaliseRun(only)])
+        .then<void>((_) {});
+    late final Future<void> tracked;
+    tracked = all.whenComplete(() {
+      if (identical(_normalising, tracked)) _normalising = null;
+    });
+    return _normalising = tracked;
+  }
+
+  Future<void> _normaliseRun(String? only) async {
     for (final s in _settings) {
       try {
         Future<void> swap(RendererClient c) async {
@@ -1009,6 +1024,9 @@ class SonosRendererClient implements RendererClient {
     _closed = true;
     _gen++;
     await _trim;
+    // A write that overtook this restore gives its old value back itself
+    // (best effort, bounded like the other calls).
+    await _normalising?.timeout(const Duration(seconds: 2), onTimeout: () {});
     final saved = {
       for (final e in _saved.entries) e.key: {...e.value},
     };
