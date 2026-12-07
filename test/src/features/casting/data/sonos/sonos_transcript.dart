@@ -55,6 +55,10 @@ class SonosTranscript {
   /// speaker moving between two of the client's calls.
   final after = <String, void Function()>{};
 
+  /// Time to hold the reply of an action (one shot): a client with a shorter
+  /// timeout gives up first.
+  final delays = <String, Duration>{};
+
   var _inflight = 0;
   var requests = 0;
 
@@ -155,6 +159,8 @@ class SonosTranscript {
         return;
       }
       after[name]?.call();
+      final delay = delays.remove(name);
+      if (delay != null) await Future<void>.delayed(delay);
       request.response.write(
         '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
         '<s:Body><u:${name}Response xmlns:u="$type">'
@@ -162,6 +168,8 @@ class SonosTranscript {
         '</u:${name}Response></s:Body></s:Envelope>',
       );
       await request.response.close();
+    } on Exception {
+      // The client gave up on a delayed reply and closed the socket.
     } finally {
       _inflight--;
     }
