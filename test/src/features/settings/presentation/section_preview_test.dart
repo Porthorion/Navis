@@ -1,70 +1,299 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 void main() {
-  // Three sections: A and B show the same surface, C another.
-  const headings = <double>[0, 400, 800];
-  const surfaces = <Object>['a', 'b', 'b'];
+  // Phone 390x844: headings from under the band, 536 visible, 472 to scroll.
+  const phone = <double>[0, 154, 308, 446, 584];
 
-  ({int index, double progress, bool labelOnly}) at(
+  int at(
     double scroll, {
-    bool reduced = false,
-    List<Object> s = surfaces,
+    List<double> headings = phone,
+    double max = 472,
+    double visible = 536,
+    int? held,
   }) => sectionPreviewAt(
     headings: headings,
-    surfaces: s,
     scroll: scroll,
-    reduced: reduced,
+    maxScroll: max,
+    visibleExtent: visible,
+    held: held,
   );
 
-  test('rest at scroll 0', () {
-    final r = at(0);
-    expect((r.index, r.progress), (0, 0.0));
+  test('phone table: heading rule, end rule, overscroll', () {
+    expect(at(0), 0);
+    expect(at(153.6), 1, reason: 'eps 0.5');
+    expect(at(153), 0);
+    expect(at(340), 2);
+    expect(at(471), 3);
+    expect(at(472), 4, reason: 'the end shows the last section');
+    expect(at(520), 4, reason: 'bounce past max');
+    expect(at(-40), 0);
   });
 
-  test('heading one row below the band: not started', () {
-    final r = at(400 - 56);
-    expect((r.index, r.progress), (0, 0.0));
+  test('1280x800: end -> Flat although its heading is below the fold', () {
+    const d = <double>[0, 150, 300, 430, 560];
+    expect(at(486, headings: d, max: 486, visible: 404), 4);
   });
 
-  test('heading half a row below: halfway', () {
-    final r = at(400 - 28);
-    expect((r.index, r.progress), (0, 0.5));
-    expect(r.labelOnly, isFalse);
+  test('end rule shows the last section that has room, never below rule 4', () {
+    const d = <double>[0, 100, 200, 300, 900];
+    // Flat starts 400 below the fold: not enough room, Artist is last visible.
+    expect(at(100, headings: d, max: 100, visible: 400), 3);
+    // The heading is on the band line, so rule 4's section is shown even
+    // when too little room is left below it.
+    const e = <double>[0, 100, 200, 300, 400];
+    expect(at(300, headings: e, max: 300, visible: 10), 3);
   });
 
-  test('touching: next section, progress 0', () {
-    final r = at(400);
-    expect((r.index, r.progress), (1, 0.0));
+  test('a page that does not scroll: first, or the held one', () {
+    expect(at(0, max: 0), 0);
+    expect(at(0, max: 0, held: 3), 3);
   });
 
-  test('exact reverse holds 0.5 on the way back', () {
-    expect(at(372).progress, 0.5);
-    at(500);
-    expect(at(372).progress, 0.5);
-    expect(at(372).index, 0);
+  test('no headings: section 0, whatever is held', () {
+    expect(at(0, headings: const <double>[], held: 3), 0);
+    expect(at(0, headings: const <double>[]), 0);
   });
 
-  test('same surface reports labelOnly and still scrubs', () {
-    final r = at(800 - 14);
-    expect(r.index, 1);
-    expect(r.progress, 0.75);
-    expect(r.labelOnly, isTrue);
+  test('held wins, clamped to the range', () {
+    expect(at(472, held: 1), 1);
+    expect(at(0, held: 9), 4);
+    expect(at(0, held: -2), 0);
   });
 
-  test('reduced motion: progress 0, swap at d == 0', () {
-    expect(at(399.99, reduced: true).index, 0);
-    expect(at(399.99, reduced: true).progress, 0.0);
-    expect(at(400, reduced: true).index, 1);
+  group('SectionPreviewScrollView', () {
+    Widget host() => MaterialApp(
+      localizationsDelegates: navisLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: Scaffold(
+        body: SectionPreviewScrollView(
+          sections: <PreviewSection>[
+            for (final (label, stage) in <(String, Widget)>[
+              ('A', const _StageOne()),
+              ('B', const _StageTwo()),
+              ('C', const _StageTwo()),
+            ])
+              PreviewSection(
+                label: label,
+                stage: stage,
+                children: const <Widget>[SizedBox(height: 400)],
+              ),
+          ],
+        ),
+      ),
+    );
+
+    ScrollPosition position(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+    testWidgets('the same stage type keeps its element, only the label moves', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(400, 800);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(host());
+      // 1200 of content under a 208 band: 568 to scroll, heading C at 800.
+      position(tester).jumpTo(400);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+      final stage = tester.element(find.byType(_StageTwo));
+      expect(find.text('Preview · B'), findsOneWidget);
+      position(tester).jumpTo(position(tester).maxScrollExtent);
+      await tester.pump();
+      expect(find.text('Preview · C'), findsOneWidget, reason: 'end rule');
+      expect(find.text('Preview · B'), findsNothing);
+      expect(tester.element(find.byType(_StageTwo)), same(stage));
+      expect(find.byType(_StageTwo), findsOneWidget, reason: 'no fade');
+    });
   });
 
-  test('overscroll keeps section 0', () {
-    final r = at(-40);
-    expect((r.index, r.progress), (0, 0.0));
-  });
+  group('indicator', () {
+    Widget app({
+      int count = 5,
+      bool reduce = false,
+      double? column,
+      FocusNode? option,
+      List<Type>? probes,
+    }) {
+      Widget body = SectionPreviewScrollView(
+        sections: <PreviewSection>[
+          for (var i = 0; i < count; i++)
+            PreviewSection(
+              label: String.fromCharCode(65 + i),
+              stage: probes == null
+                  ? const _StageOne()
+                  : switch (i) {
+                      0 => _Probe<int>(probes),
+                      1 => _Probe<String>(probes),
+                      2 => _Probe<bool>(probes),
+                      3 => _Probe<double>(probes),
+                      _ => _Probe<num>(probes),
+                    },
+              children: <Widget>[
+                if (i == 0)
+                  TextButton(
+                    focusNode: option,
+                    onPressed: () {},
+                    child: const Text('option'),
+                  ),
+                const SizedBox(height: 400),
+              ],
+            ),
+        ],
+      );
+      if (column != null) {
+        body = SettingsPaneScope(
+          pageColumn: 500,
+          previewColumn: column,
+          child: body,
+        );
+      }
+      return MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+          child: child!,
+        ),
+        home: Scaffold(body: Material(child: body)),
+      );
+    }
 
-  test('last section has no next: progress 0, not labelOnly', () {
-    final r = at(2000);
-    expect((r.index, r.progress, r.labelOnly), (2, 0.0, false));
+    void wide(WidgetTester tester) {
+      tester.view.physicalSize = const Size(1200, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+
+    TabController tabs(WidgetTester tester) =>
+        tester.widget<TabBar>(find.byType(TabBar)).controller!;
+
+    testWidgets('a tab tap animates only while motion is allowed', (
+      tester,
+    ) async {
+      wide(tester);
+      await tester.pumpWidget(app());
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('sectionIndicator2')));
+      await tester.pump();
+      expect(tabs(tester).indexIsChanging, isTrue, reason: 'motion on');
+      await tester.pumpAndSettle();
+
+      await tester.pumpWidget(app(reduce: true));
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('sectionIndicator3')));
+      await tester.pump();
+      expect(tabs(tester).indexIsChanging, isFalse, reason: 'reduced motion');
+      expect(tabs(tester).index, 3);
+    });
+
+    testWidgets('fewer sections re-pump without an exception', (tester) async {
+      wide(tester);
+      await tester.pumpWidget(app());
+      await tester.pump();
+      await tester.pumpWidget(app(count: 4));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tabs(tester).length, 4);
+      expect(
+        find.byKey(const ValueKey<String>('sectionIndicator4')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a held section beyond a smaller count is clamped', (
+      tester,
+    ) async {
+      wide(tester);
+      await tester.pumpWidget(app());
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('sectionIndicator4')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(count: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tabs(tester).length, 3);
+    });
+
+    testWidgets('unreadable headings never show the last section', (
+      tester,
+    ) async {
+      wide(tester);
+      final mounted = <Type>[];
+      await tester.pumpWidget(app(probes: mounted));
+      await tester.pumpAndSettle();
+      mounted.clear();
+      // New keys: the frame after the count changes has no readable headings
+      // while the scroll range is still the old one. No other section than
+      // the first may be shown, even for a frame.
+      await tester.pumpWidget(app(count: 4, probes: mounted));
+      await tester.pumpAndSettle();
+      expect(mounted, isNot(contains(double)));
+      expect(find.text('Preview · A'), findsOneWidget);
+    });
+
+    testWidgets('column: the first Tab lands on the section list', (
+      tester,
+    ) async {
+      wide(tester);
+      final option = FocusNode();
+      addTearDown(option.dispose);
+      await tester.pumpWidget(app(column: 300, option: option));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      final focused = FocusManager.instance.primaryFocus!.context!;
+      expect(option.hasFocus, isFalse);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('sectionIndicator0')),
+          matching: find.byElementPredicate((e) => e == focused),
+        ),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      expect(option.hasFocus, isFalse, reason: 'list rows come first');
+    });
   });
+}
+
+class _StageOne extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+}
+
+class _Probe<T> extends StatefulWidget {
+  const new(this.log);
+
+  final List<Type> log;
+
+  @override
+  State<_Probe<T>> createState() => _ProbeState<T>();
+}
+
+class _ProbeState<T> extends State<_Probe<T>> {
+  @override
+  void initState() {
+    super.initState();
+    widget.log.add(T);
+  }
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
+}
+
+class _StageTwo extends StatelessWidget {
+  const new();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.expand();
 }

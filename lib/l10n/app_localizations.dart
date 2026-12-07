@@ -8325,6 +8325,12 @@ abstract class AppLocalizations {
   /// **'Preview · {section}'**
   String appearancePreviewLabel(String section);
 
+  /// Position of the shown section among the page's sections, beside the preview label.
+  ///
+  /// In en, this message translates to:
+  /// **'{index} / {count}'**
+  String appearancePreviewCounter(int index, int count);
+
   /// No description provided for @appearancePreviewButton.
   ///
   /// In en, this message translates to:

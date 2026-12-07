@@ -1822,13 +1822,24 @@ target-selection rules.
     **Shape**: five sections, each with a preview stage: Corner Style, Now
     Playing Art, Library & Carousel Art, Artist Card Art and Flat Surfaces with
     its three area switches revealed while Flat is on. The page is a
-    `SectionPreviewScrollView` (`section_preview.dart`): one 188 px frame pinned
-    under the top bar, no band in the list. Scrolling one 56 px row pushes the
-    next section's stage up into the frame (`sectionPreviewAt` is the pure
-    position function; consecutive sections with the same stage class only
-    crossfade the label; Reduce Motion swaps at the edge). Headings are read
-    from layout, so text scale and the Flat reveal are covered. Below a 564 px
-    body (three frames) the same slivers render as a plain list. The stages
+    `SectionPreviewScrollView` (`section_preview.dart`): one frame pinned
+    under the top bar (188 px stage plus the indicator: a 20 px dash zone on
+    phones, the 48 px Material tab strip on wider windows), no band in the
+    list. The frame shows the stage of the section `sectionPreviewAt` picks and
+    fades to the next (`MotionPolicy.tint`, instant under Reduce Motion;
+    sections with the same stage class only change the label). The pure rule:
+    a pinned `held` section wins; a page that does not scroll shows the first;
+    at the end the last section whose heading has 48 px showing (never above
+    the edge rule's); otherwise the last heading at the frame's edge. `held`
+    is set by an indicator tap or Enter, by a pointer-down or focus in a
+    section only on a non-scrolling page or in the active section, and cleared
+    by any scroll that is not its own jump. The indicator is five dashes plus
+    an "n / 5" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
+    `TabBar` tabs in every other band and a list under the column; tapping
+    animates the heading to the edge (`MotionPolicy.navigationForward`, a jump
+    under Reduce Motion), clamped at the end. Headings are read from layout, so text
+    scale and the Flat reveal are covered. Below a 564 px body the same slivers
+    render as a plain list. The stages
     (`appearance_preview_stages.dart`) are scroll-agnostic, so later pages and
     the wide layout reuse them. The Flat Now Playing tile gets its tint from
     `NowPlayingBackdrop.previewTint`. `app.dart` sets
@@ -1896,7 +1907,7 @@ target-selection rules.
     back arrows go away) and `SettingsPageWidth` (720 left-aligned in the pane,
     centred 1040 outside). A Settings page pushed from another tab (cast picker,
     ReplayGain chip) is full width over that tab and Back returns. The section
-    preview is a band under body width `kSettingsPreviewBandBelow` (1000) and a
+    preview is a band under body width `kSettingsPreviewBandBelow` (1100, the body width: the window minus the navigation) and a
     pinned column (240-360) beside the options from it, its top level with the
     first option row (`kSectionPreviewColumnTop`). Playback, Integrations, Sync
     and Storage & Cache split into two columns from a page column of

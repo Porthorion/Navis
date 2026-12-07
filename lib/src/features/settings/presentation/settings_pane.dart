@@ -19,8 +19,9 @@ const double kSettingsPaneGap = 32;
 const double kSettingsPaneMaxWidth = 1440;
 
 /// Below this body width (the window minus the navigation) a page's section
-/// preview is a band above the options; from it, a column beside them.
-const double kSettingsPreviewBandBelow = 1000;
+/// preview is a band above the options; from it, a column beside them. A
+/// 1280 desktop with the full sidebar (body 1040) gets the band.
+const double kSettingsPreviewBandBelow = 1100;
 
 /// Narrowest and widest the preview column gets; options keep at least
 /// [kSettingsOptionsMin] beside it.

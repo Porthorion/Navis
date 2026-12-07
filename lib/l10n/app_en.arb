@@ -2475,6 +2475,18 @@
       }
     }
   },
+  "appearancePreviewCounter": "{index} / {count}",
+  "@appearancePreviewCounter": {
+    "description": "Position of the shown section among the page's sections, beside the preview label.",
+    "placeholders": {
+      "index": {
+        "type": "int"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "appearancePreviewButton": "Button",
   "appearancePreviewSheet": "Sheet Corner",
   "appearancePreviewCard": "Card",

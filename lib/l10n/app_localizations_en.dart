@@ -5272,6 +5272,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String appearancePreviewCounter(int index, int count) {
+    return '$index / $count';
+  }
+
+  @override
   String get appearancePreviewButton => 'Button';
 
   @override
