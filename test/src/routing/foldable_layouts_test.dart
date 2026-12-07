@@ -25,6 +25,7 @@ import 'package:navis/src/features/downloads/data/permanent_download_path_resolv
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -1514,8 +1515,11 @@ void main() {
         final left = tester
             .getRect(find.byElementPredicate((x) => x == first))
             .left;
-        // The page's 16 dp margin, with no inset added by the rail's side.
-        expect(left - rail.right, 16);
+        // Settings is two-pane here (touch gate: non-phone, width >= 744):
+        // the leftmost text is the floating index's title, the touch gutter
+        // from the rail plus the index's own 4 dp title inset
+        // (`_SettingsIndexPane`, touch). No notch inset is added on top.
+        expect(left - rail.right, kSettingsPaneTouchGutter + 4);
         final context = first;
         expect(MediaQuery.paddingOf(context).left, 0);
         expect(MediaQuery.paddingOf(context).right, 0);
