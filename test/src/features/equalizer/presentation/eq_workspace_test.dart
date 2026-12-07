@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' show FakeViewPadding;
 
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
