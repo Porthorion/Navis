@@ -1042,6 +1042,32 @@ void main() {
       });
     }
 
+    test('a position read answered by the old coordinator never proves a '
+        'move to a foreign one ours', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      rig.household = [
+        _grp(_e, [_e, _c]),
+      ];
+      rig.e
+        ..queue.add('x-sonos-spotify:z')
+        ..track = 1
+        ..state = 'PLAYING'
+        ..avUri = 'x-rincon-queue:$_e#0';
+      rig.c
+        ..faults['Play'] = [701]
+        // A delay, not a hold: the reply reflects the state before the move.
+        ..delays['GetPositionInfo'] = const Duration(milliseconds: 400);
+      final read = client.positionInfo();
+      await expectLater(client.play(), _kind(RendererErrorKind.transient));
+      expect(client.coordinator, _e, reason: 'followed, not proven ours');
+      await read;
+      await expectLater(client.play(), _kind(RendererErrorKind.io));
+      expect(rig.e.calls('Play'), isEmpty);
+      await settle(rig.all);
+    });
+
     test('a stop refused on a coordinator not proven ours is not a stop we '
         'asked for', () async {
       rig.household = [
