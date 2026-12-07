@@ -126,7 +126,9 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     final headings = _readHeadings(bandHeight: band);
     // Unreadable while the sections remount (a new count): the scroll range
     // is still the old one, so nothing may count as scrolled to the end.
-    if (headings == null) return _held ?? 0;
+    if (headings == null) {
+      return (_held ?? 0).clamp(0, widget.sections.length - 1);
+    }
     return sectionPreviewAt(
       headings: headings,
       scroll: measured ? position.pixels : 0,

@@ -207,6 +207,20 @@ void main() {
       );
     });
 
+    testWidgets('a held section beyond a smaller count is clamped', (
+      tester,
+    ) async {
+      wide(tester);
+      await tester.pumpWidget(app());
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('sectionIndicator4')));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(app(count: 3));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tabs(tester).length, 3);
+    });
+
     testWidgets('unreadable headings never show the last section', (
       tester,
     ) async {
