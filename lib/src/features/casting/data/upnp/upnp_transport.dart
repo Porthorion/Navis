@@ -40,6 +40,11 @@ typedef UpnpPresentation = ({Uri url, String didl});
 /// renderer cannot play the source.
 typedef UpnpPresenter = Future<UpnpPresentation> Function(RemoteEntry entry);
 
+const _seekTolerance = Duration(seconds: 2);
+const _seekRetryGap = Duration(milliseconds: 300);
+const _seekVerifyWindow = Duration(seconds: 3);
+const _seekTries = 3;
+
 class _Held {
   const new(this.entry, this.didl);
 
@@ -358,7 +363,7 @@ class UpnpTransport implements RemoteTransport {
         if (await _waitPlaying()) {
           _playingSeen = true;
           _reducer.seek(start, now: _now());
-          await _seek(start);
+          await _seekVerified(start);
           if (_disposed) return;
         }
         if (_disposed) return;
@@ -902,7 +907,7 @@ class UpnpTransport implements RemoteTransport {
       _playingSeen = true;
       if (at > Duration.zero && cur.entry.media.ranged) {
         _reducer.seek(at, now: _now());
-        await _seek(at);
+        await _seekVerified(at);
       }
     } on RendererException {
       return false;
@@ -930,16 +935,49 @@ class UpnpTransport implements RemoteTransport {
   }
 
   /// Seek, retried once (701 right after Play); still refused, play on from
-  /// the start.
-  Future<void> _seek(Duration position) async {
+  /// the start. True when the renderer accepted the Seek.
+  Future<bool> _seek(Duration position) async {
     for (var attempt = 0; attempt < 2 && !_disposed; attempt++) {
       try {
         await _c(_client.seek(position));
-        return;
+        return true;
       } on RendererException catch (e) {
-        if (e.kind == RendererErrorKind.notImplemented || attempt == 1) return;
+        if (e.kind == RendererErrorKind.notImplemented || attempt == 1) {
+          return false;
+        }
         await Future<void>.delayed(const Duration(milliseconds: 500));
       }
+    }
+    return false;
+  }
+
+  /// [_seek] plus a readback: some renderers (gmrender) report PLAYING before
+  /// they can seek and drop a Seek sent then with a success answer. Repeats
+  /// while the position is short of [target], a few tries within
+  /// [_seekVerifyWindow]. No retries without a readback (Seek refused, no
+  /// position) or when the position did not change since the previous try (a
+  /// renderer stuck at 0:00:00 would only rebuffer).
+  Future<void> _seekVerified(Duration target) async {
+    final end = _now() + _seekVerifyWindow;
+    Duration? previous;
+    for (var tries = 1; ; tries++) {
+      if (!await _seek(target) || _disposed) return;
+      final Duration? landed;
+      try {
+        landed = (await _c(_client.positionInfo())).position;
+      } on RendererException {
+        return;
+      }
+      if (landed == null ||
+          landed >= target - _seekTolerance ||
+          landed == previous ||
+          tries >= _seekTries ||
+          _now() >= end) {
+        return;
+      }
+      previous = landed;
+      await Future<void>.delayed(_seekRetryGap);
+      if (_disposed) return;
     }
   }
 }

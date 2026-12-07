@@ -56,6 +56,13 @@ class ScriptedRenderer implements RendererClient {
   /// A call does not answer until its gate completes.
   final gates = <String, Completer<void>>{};
 
+  /// The next this-many Seeks answer success but are dropped (gmrender right
+  /// after Play: PLAYING before it can seek).
+  var dropSeeks = 0;
+
+  /// GetPositionInfo always reads 0:00:00 though Seeks are honored.
+  var zeroPosition = false;
+
   /// GetPositionInfo answers NOT_IMPLEMENTED RelTime: no position.
   var nullPosition = false;
 
@@ -125,6 +132,10 @@ class ScriptedRenderer implements RendererClient {
   @override
   Future<void> seek(Duration p) async {
     await _act('seek', '${p.inSeconds}');
+    if (dropSeeks > 0) {
+      dropSeeks--;
+      return;
+    }
     position = p;
   }
 
@@ -132,7 +143,7 @@ class ScriptedRenderer implements RendererClient {
   Future<RendererPosition> positionInfo() async {
     await _act('positionInfo');
     return (
-      position: nullPosition ? null : position,
+      position: nullPosition ? null : (zeroPosition ? Duration.zero : position),
       duration: duration,
       trackUri: trackUri,
     );
@@ -611,6 +622,110 @@ void main() {
       expect(rig.count('stop'), 1);
       expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
     }, withGena: true);
+
+    rigTest('a dropped start Seek is repeated before the Pause', (rig) {
+      rig.r.dropSeeks = 1;
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 30),
+        play: false,
+      );
+      rig.seconds(3);
+      expect(rig.cmds, [
+        'setUri:${rig.u(1)}',
+        'play',
+        'seek:30',
+        'seek:30',
+        'pause',
+      ]);
+      expect(rig.r.position, const Duration(seconds: 30));
+      final seeks = rig.r.callTimes['seek']!;
+      expect(seeks[1] - seeks[0], const Duration(milliseconds: 300));
+    });
+
+    rigTest('a dropped start Seek while playing lands near the start', (rig) {
+      rig.r.dropSeeks = 1;
+      rig.load(1, next: null, position: const Duration(seconds: 30));
+      rig.pump(const Duration(milliseconds: 400));
+      expect(rig.count('seek'), 2);
+      expect(rig.r.position, const Duration(seconds: 30));
+    });
+
+    rigTest('a dropped recovery Seek is repeated', (rig) {
+      rig.load(1, next: null);
+      rig.seconds(41);
+      rig.r.stalled = true;
+      final stalledAt = rig.r.position.inSeconds;
+      rig.r.dropSeeks = 1;
+      rig.seconds(14);
+      expect(rig.count('stop'), 1);
+      expect(rig.r.calls.where((c) => c == 'seek:$stalledAt').length, 2);
+      expect(rig.r.position.inSeconds, stalledAt);
+    });
+
+    rigTest('a Seek that is always dropped: an unchanged readback ends it', (
+      rig,
+    ) {
+      rig.r.stalled = true;
+      rig.r.dropSeeks = 100;
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 30),
+        play: false,
+      );
+      rig.seconds(6);
+      expect(rig.count('seek'), 2);
+      expect(rig.cmds.last, 'pause');
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('a renderer that always reads 0:00:00: two Seeks, then Pause', (
+      rig,
+    ) {
+      rig.r.zeroPosition = true;
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 30),
+        play: false,
+      );
+      rig.seconds(6);
+      expect(rig.count('seek'), 2);
+      expect(rig.cmds.last, 'pause');
+    });
+
+    rigTest('slow readbacks: the 3 s window stops the retries', (rig) {
+      rig.r.dropSeeks = 100;
+      rig.r.delays['positionInfo'] = const Duration(milliseconds: 1500);
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 30),
+        play: false,
+      );
+      rig.seconds(6); // the playing position keeps changing between readbacks
+      expect(rig.count('seek'), 2);
+      expect(
+        rig.r.callTimes['pause']!.first <= const Duration(milliseconds: 3400),
+        isTrue,
+      );
+    });
+
+    rigTest('no position to verify with: one Seek, no retry', (rig) {
+      rig.r.nullPosition = true;
+      rig.r.dropSeeks = 1;
+      rig.load(
+        1,
+        next: null,
+        position: const Duration(seconds: 30),
+        play: false,
+      );
+      rig.seconds(3);
+      expect(rig.count('seek'), 1);
+      expect(rig.cmds.last, 'pause');
+    });
 
     rigTest('recovery Seek waits for PLAYING; 701 is retried once', (rig) {
       rig.load(1, next: null);
