@@ -293,11 +293,14 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       SettingsPaneScope.maybeOf(context)?.pageColumn ??
       MediaQuery.sizeOf(context).width;
 
-  /// Whether the presets panel fits beside the chart. A window needs 1200; in
-  /// the pane the page column was already measured by [_wide].
+  /// Whether the presets panel fits beside the chart: a window of 1200, or a
+  /// page column [_wide] enough to hold it beside the chart. Otherwise the
+  /// presets open in a sheet.
   bool _libraryRoom() =>
       resolveAdaptiveContextFor(context).desktopWide &&
-      (settingsInPane(context) || MediaQuery.sizeOf(context).width >= 1200);
+      (settingsInPane(context)
+          ? _wide(_pageWidth())
+          : MediaQuery.sizeOf(context).width >= 1200);
 
   @override
   Widget build(BuildContext context) {

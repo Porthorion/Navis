@@ -451,6 +451,18 @@ class SettingsFocusScope extends StatefulWidget {
 
 class _SettingsFocusScopeState extends State<SettingsFocusScope> {
   bool _consumed = false;
+  int _generation = 0;
+
+  @override
+  void didUpdateWidget(SettingsFocusScope oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // The page stays open under a new `focus` (a search result shown in the
+    // two-pane page): its targets are told, and the new one reveals.
+    if (widget.focus != null && widget.focus != oldWidget.focus) {
+      _consumed = false;
+      _generation++;
+    }
+  }
 
   bool consume(SettingsSearchItem item) {
     if (_consumed || widget.focus != item) return false;
@@ -459,16 +471,24 @@ class _SettingsFocusScopeState extends State<SettingsFocusScope> {
 
   @override
   Widget build(BuildContext context) =>
-      _ScopeMarker(state: this, child: widget.child);
+      _ScopeMarker(state: this, generation: _generation, child: widget.child);
 }
 
 class _ScopeMarker extends InheritedWidget {
-  const new({required this.state, required super.child});
+  const new({
+    required this.state,
+    required this.generation,
+    required super.child,
+  });
 
   final _SettingsFocusScopeState state;
 
+  /// Changes when the page's `focus` does, to tell the targets under it.
+  final int generation;
+
   @override
-  bool updateShouldNotify(_ScopeMarker oldWidget) => false;
+  bool updateShouldNotify(_ScopeMarker oldWidget) =>
+      generation != oldWidget.generation;
 }
 
 /// Wraps one indexed row. When its page was opened on [item] it scrolls the
@@ -487,12 +507,16 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
   Timer? _timer;
   bool _lit = false;
 
+  // Runs on mount and whenever the page gets a new `focus`.
   @override
-  void initState() {
-    super.initState();
-    final scope = context.getInheritedWidgetOfExactType<_ScopeMarker>()?.state;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = context
+        .dependOnInheritedWidgetOfExactType<_ScopeMarker>()
+        ?.state;
     if (scope == null || !scope.consume(widget.item)) return;
     _lit = true;
+    _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 2500), () {
       if (mounted) setState(() => _lit = false);
     });

@@ -8994,6 +8994,10 @@ void main() {
       expect(isTinted(tester, SettingsSearchItem.replayGain), isFalse);
     });
 
+    // Offstage copies count: a pushed second page would be one.
+    Finder playbacks() =>
+        find.byType(PlaybackSettingsScreen, skipOffstage: false);
+
     testWidgets('two results in a row on the open page both reveal', (
       tester,
     ) async {
@@ -9010,13 +9014,13 @@ void main() {
       }
 
       await openResult('replay', 'ReplayGain');
-      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expect(playbacks(), findsOneWidget);
       expectRevealedInPane(tester, SettingsSearchItem.replayGain);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       // The same page is open: the second result still scrolls and tints.
       await openResult('lyrics', 'Lyrics');
-      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expect(playbacks(), findsOneWidget);
       expectRevealedInPane(tester, SettingsSearchItem.lyrics);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
@@ -9245,7 +9249,7 @@ void main() {
             )
             .first,
       );
-      expect(list.width, kSettingsPageMeasure);
+      expect(list.width, 720);
       expect(
         list.left,
         fieldRect(tester).right + kSettingsPaneGap,
@@ -9281,6 +9285,38 @@ void main() {
         final options = tester.getRect(find.byType(CustomScrollView));
         expect(options.right, lessThanOrEqualTo(frame.left));
         expect(options.width, 736);
+      });
+
+      testWidgets('column follows the scroll, headings counted from 0', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 520),
+          location: AppearancePage.shape.location,
+        );
+        Finder label(String section) => find.descendant(
+          of: column(),
+          matching: find.text(en.appearancePreviewLabel(section)),
+        );
+        expect(label(en.appearanceCornerStyleLabel), findsOneWidget);
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: find.byType(SectionPreviewScrollView),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        expect(position.maxScrollExtent, greaterThan(0));
+        position.jumpTo(position.maxScrollExtent);
+        // The flat surfaces stage animates forever: no pumpAndSettle.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(label(en.appearanceCornerStyleLabel), findsNothing);
+        expect(find.textContaining('Preview ·'), findsWidgets);
       });
 
       testWidgets('is a 240 column at 1280', (tester) async {
@@ -9391,5 +9427,145 @@ void main() {
       expect(location(container), AppRoutes.home);
       expect(find.byType(CastDeviceSettingsScreen), findsNothing);
     });
+
+    testWidgets('a result on the Playback page that is open adds no copy', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: SettingsPage.playback.location,
+      );
+      expect(playbacks(), findsOneWidget);
+      await tester.enterText(indexField(), 'replay');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: indexList(),
+              matching: find.textContaining('ReplayGain'),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(playbacks(), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.replayGain);
+    });
+
+    testWidgets('tapping the selected row does not navigate', (tester) async {
+      final container = await pumpSettings(tester, const Size(1280, 800));
+      final router = container.read(appRouterProvider);
+      expect(location(container), AppRoutes.settings);
+      await tapRow(tester, en.settingsPlaybackTitle);
+      expect(location(container), AppRoutes.settings);
+      expect(router.canPop(), isFalse);
+
+      await tapRow(tester, en.settingsSyncTitle);
+      final stack = router.routerDelegate.currentConfiguration.matches.length;
+      await tapRow(tester, en.settingsSyncTitle);
+      expect(router.routerDelegate.currentConfiguration.matches.length, stack);
+      expect(location(container), SettingsPage.sync.location);
+    });
+
+    testWidgets('the index is not built until Settings is opened', (
+      tester,
+    ) async {
+      final container = await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: AppRoutes.home,
+      );
+      expect(find.byType(SettingsPaneScope, skipOffstage: false), findsNothing);
+      expect(find.byType(ListFilterField, skipOffstage: false), findsNothing);
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      expect(indexField(), findsOneWidget);
+    });
+
+    group('Appearance > Shape across the band and column modes', () {
+      Future<void> resize(WidgetTester tester, Size size) async {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$size');
+        expect(find.byType(SectionPreviewScrollView), findsOneWidget);
+      }
+
+      testWidgets('1920 -> 1063 -> 1920 keeps one scroll view', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: AppearancePage.shape.location,
+        );
+        await resize(tester, const Size(1063, 800));
+        await resize(tester, const Size(1920, 1080));
+      });
+
+      // 960 -> 1920 would also widen the sidebar from its icon rail, whose
+      // header overflows mid-animation (not Settings): start with the full one.
+      testWidgets('1100 -> 1920 keeps one scroll view', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1100, 720),
+          location: AppearancePage.shape.location,
+        );
+        await resize(tester, const Size(1920, 1080));
+      });
+    });
+
+    group('text at 2.0 in every Settings page', () {
+      for (final width in <double>[950, 1100, 1280]) {
+        testWidgets('has no overflow at $width wide', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final container = await pumpSettings(
+            tester,
+            Size(width, 800),
+            extra: <Override>[
+              eqCapabilitiesProvider.overrideWithValue(
+                EqCapabilities.available,
+              ),
+              equalizerProvider.overrideWith(FakeEqController.new),
+              castingEnabledProvider.overrideWithValue(true),
+            ],
+          );
+          // The text of a layout error names the widget that overflowed.
+          String? thrown() => switch (tester.takeException()) {
+            null => null,
+            final FlutterError e => e.toStringDeep(),
+            final e => '$e',
+          };
+          expect(thrown(), isNull, reason: 'root');
+          final router = container.read(appRouterProvider);
+          for (final location in <String>[
+            for (final page in SettingsPage.values) page.location,
+            for (final page in AppearancePage.values) page.location,
+          ]) {
+            router.go(location);
+            await tester.pumpAndSettle();
+            expect(thrown(), isNull, reason: location);
+          }
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+    });
+
+    for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
+      testWidgets('the Equalizer preset picker opens at $size', (tester) async {
+        await pumpSettings(
+          tester,
+          size,
+          extra: <Override>[
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(FakeEqController.new),
+          ],
+          location: SettingsPage.equalizer.location,
+        );
+        await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+        await tester.pumpAndSettle();
+        // The library's title is shown by the side panel and by the sheet.
+        expect(find.text(en.eqPresets), findsOneWidget);
+      });
+    }
   });
 }

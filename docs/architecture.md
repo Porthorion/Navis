@@ -1887,10 +1887,12 @@ target-selection rules.
     `kSettingsPaneMaxWidth` 1440, gutter 32 or 48 on desktop >= 1200) beside the
     branch navigator, which sits under a `SettingsPaneScope` (`pageColumn`,
     `previewColumn` from `settingsPaneLayout`). `/settings` itself shows Playback
-    (the index is never drawn twice); index taps `go` through
-    `NavService.showSettingsPage` (flushing Equalizer edits first), search results
-    still push so the reveal runs on a fresh page, and `settingsPageAt` picks the
-    selected row from the top route. Pages read `settingsInPane` (first-level
+    (the index is never drawn twice); index taps and search results `go`
+    through `NavService.showSettingsLocation` (the page replaces the open one,
+    so no second copy of a page is alive; a result's `focus` on the open page
+    reveals through `SettingsFocusScope`; tapping the selected row does nothing),
+    and `settingsPageAt` picks the selected row from the top route. The index is
+    built once the Settings branch has been shown, not at app start. Pages read `settingsInPane` (first-level
     back arrows go away) and `SettingsPageWidth` (720 left-aligned in the pane,
     centred 1040 outside). A Settings page pushed from another tab (cast picker,
     ReplayGain chip) is full width over that tab and Back returns. The section

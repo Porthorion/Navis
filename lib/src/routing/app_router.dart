@@ -354,7 +354,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                   child: TickerMode(
                     enabled: index == current,
                     child: index == ShellBranch.settings.index
-                        ? SettingsPaneShell(child: child)
+                        ? SettingsPaneShell(
+                            active: index == current,
+                            child: child,
+                          )
                         : child,
                   ),
                 ),

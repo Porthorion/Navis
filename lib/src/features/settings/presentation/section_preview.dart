@@ -80,6 +80,9 @@ class SectionPreviewScrollView extends StatefulWidget {
 
 class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
   final ScrollController _controller = ScrollController();
+  // One scroll view, whichever layout holds it: crossing the band/column line
+  // moves it (and its offset) instead of attaching the controller twice.
+  final GlobalKey _scrollKey = GlobalKey();
   List<GlobalKey> _keys = const <GlobalKey>[];
   List<double>? _lastHeadings;
 
@@ -136,6 +139,7 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
   Widget _scrollView({required bool banded}) {
     final sections = widget.sections;
     return CustomScrollView(
+      key: _scrollKey,
       controller: _controller,
       slivers: <Widget>[
         if (banded)

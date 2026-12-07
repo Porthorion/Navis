@@ -258,28 +258,29 @@ abstract final class NavService {
     _drillIn(context, ref, page.location);
   }
 
-  /// Show a Settings page in the right pane of two-pane Settings.
+  /// Show the Settings page at [location] (a page, or an item's page with its
+  /// `focus`) in the right pane of two-pane Settings.
   ///
   /// The page replaces the one that is open (`go`, so the stack is always the
   /// root and the page and one Back returns to the root), unlike
-  /// [openSettingsPage], which pushes. Leaving the Equalizer persists its
-  /// edits first, because its own back button is skipped.
-  static Future<void> showSettingsPage(
+  /// [openSettingsPage], which pushes. The page that is already shown stays;
+  /// a new `focus` on it reveals that row.
+  static void showSettingsLocation(
     BuildContext context,
     WidgetRef ref,
-    SettingsPage page,
-  ) async {
+    String location,
+  ) {
     clearExitPrompt();
-    final router = GoRouter.of(context);
-    final leavingEqualizer =
-        topLocationOf(router.routerDelegate.currentConfiguration).path ==
-        AppRoutes.equalizer;
-    if (leavingEqualizer) {
-      await ref.read(equalizerProvider.notifier).flushEdits();
-      if (!context.mounted) return;
-    }
-    _prepareForNavigation(context, ref);
-    _navigateVisibly(context, ref, (router) => router.go(page.location));
+    final top = topLocationOf(
+      GoRouter.of(context).routerDelegate.currentConfiguration,
+    ).path;
+    // The pane shows Playback at the Settings root.
+    final shown = top == AppRoutes.settings
+        ? SettingsPage.playback.location
+        : top;
+    final uri = Uri.parse(location);
+    if (!uri.hasQuery && uri.path == shown) return;
+    _navigateVisibly(context, ref, (router) => router.go(location));
   }
 
   /// Open one Appearance page (Colors, Layout or Shape) from its root.

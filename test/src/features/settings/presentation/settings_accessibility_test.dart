@@ -105,7 +105,7 @@ void main() {
           GoRoute(
             path: AppRoutes.settings,
             builder: (context, state) =>
-                const SettingsPaneShell(child: SettingsScreen()),
+                const SettingsPaneShell(active: true, child: SettingsScreen()),
           ),
         ],
       );

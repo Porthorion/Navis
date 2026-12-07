@@ -90,29 +90,7 @@ class DesktopSettingsScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               SettingsSearchTarget(
                 item: SettingsSearchItem.miniPlayer,
-                child: ListTile(
-                  leading: const Icon(Icons.picture_in_picture_alt_outlined),
-                  title: Text(l10n.desktopMiniPlayerTitle),
-                  subtitle: Text(l10n.desktopMiniPlayerDescription),
-                  trailing: FilledButton.tonal(
-                    style: NavisColorStyleData.tonalStyleOf(context),
-                    onPressed:
-                        windowController.isApplyingMode ||
-                            (windowController.isMiniPlayerMode &&
-                                !windowController.desktopViewAvailable)
-                        ? null
-                        : () => unawaited(
-                            windowController.setMiniPlayerMode(
-                              !windowController.isMiniPlayerMode,
-                            ),
-                          ),
-                    child: Text(
-                      windowController.isMiniPlayerMode
-                          ? l10n.desktopReturnToView
-                          : l10n.desktopMiniPlayerOpen,
-                    ),
-                  ),
-                ),
+                child: _MiniPlayerTile(controller: windowController),
               ),
               const Divider(),
               SettingsSearchTarget(
@@ -174,6 +152,54 @@ class DesktopSettingsScreen extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// The Mini Player row. Large text moves its button under the text, so the
+/// tile keeps room for the title in a narrow pane.
+class _MiniPlayerTile extends StatelessWidget {
+  const new({required this.controller});
+
+  final DesktopWindowController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final button = FilledButton.tonal(
+      style: NavisColorStyleData.tonalStyleOf(context),
+      onPressed:
+          controller.isApplyingMode ||
+              (controller.isMiniPlayerMode && !controller.desktopViewAvailable)
+          ? null
+          : () => unawaited(
+              controller.setMiniPlayerMode(!controller.isMiniPlayerMode),
+            ),
+      child: Text(
+        controller.isMiniPlayerMode
+            ? l10n.desktopReturnToView
+            : l10n.desktopMiniPlayerOpen,
+      ),
+    );
+    final below = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        ListTile(
+          leading: const Icon(Icons.picture_in_picture_alt_outlined),
+          title: Text(l10n.desktopMiniPlayerTitle),
+          subtitle: Text(l10n.desktopMiniPlayerDescription),
+          trailing: below ? null : button,
+        ),
+        if (below)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(72, 0, 16, 12),
+              child: button,
+            ),
+          ),
+      ],
     );
   }
 }

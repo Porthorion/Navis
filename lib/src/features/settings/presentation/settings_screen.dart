@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
@@ -438,8 +436,9 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
 }
 
 /// The search field, its results and whether a query is typed, shared by the
-/// Settings list and the two-pane index. A result opens by pushing, so the
-/// query is still there on back and a result on the open page reveals again.
+/// Settings list and the two-pane index. In the list a result opens by
+/// pushing, so the query is still there on back; in the pane it replaces the
+/// open page (the index and its query stay in view) and reveals its row.
 ({Widget field, Widget results, bool searching}) _settingsSearchParts({
   required BuildContext context,
   required WidgetRef ref,
@@ -470,12 +469,25 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   final hits = !searching
       ? const <SettingsSearchHit>[]
       : searchSettings(query, settingsSearchEntries(categories, l10n));
+  final inPane = settingsInPane(context);
   void open(SettingsSearchHit hit) {
     final item = hit.entry.item;
     if (item != null) {
-      NavService.openSettingsTarget(context, ref, item);
+      if (inPane) {
+        NavService.showSettingsLocation(
+          context,
+          ref,
+          AppRoutes.settingsFocus(item),
+        );
+      } else {
+        NavService.openSettingsTarget(context, ref, item);
+      }
     } else if (hit.entry.page case final page?) {
-      NavService.openSettingsPage(context, ref, page);
+      if (inPane) {
+        NavService.showSettingsLocation(context, ref, page.location);
+      } else {
+        NavService.openSettingsPage(context, ref, page);
+      }
     } else {
       NavService.openOnboardingReview(context, ref);
     }
@@ -544,30 +556,35 @@ void _scrollToTop(BuildContext context, ScrollController controller) {
 /// [child] is the Settings branch's navigator. It keeps its state when the
 /// window crosses the gate, so the open page survives a resize.
 class SettingsPaneShell extends StatefulWidget {
-  const new({required this.child, super.key});
+  const new({required this.child, required this.active, super.key});
 
   final Widget child;
+
+  /// Whether the Settings branch is the one on screen. The index is built
+  /// once it has been, so its providers do not start with the app.
+  final bool active;
 
   @override
   State<SettingsPaneShell> createState() => _SettingsPaneShellState();
 }
 
 class _SettingsPaneShellState extends State<SettingsPaneShell> {
-  // Moves the navigator between the two layouts without rebuilding its pages.
-  final _childKey = GlobalKey();
+  bool _visited = false;
 
   @override
   Widget build(BuildContext context) {
+    _visited |= widget.active;
     final adaptive = resolveAdaptiveContextFor(context);
     final window = MediaQuery.sizeOf(context);
     final desktopShell = adaptive.useDesktopShell;
-    final child = KeyedSubtree(key: _childKey, child: widget.child);
-    if (!settingsTwoPane(
-      desktopShell: desktopShell,
-      phoneFormFactor: adaptive.isPhoneFormFactor,
-      landscape: MediaQuery.orientationOf(context) == Orientation.landscape,
-      windowWidth: window.width,
-    )) {
+    final child = widget.child;
+    if (!_visited ||
+        !settingsTwoPane(
+          desktopShell: desktopShell,
+          phoneFormFactor: adaptive.isPhoneFormFactor,
+          landscape: MediaQuery.orientationOf(context) == Orientation.landscape,
+          windowWidth: window.width,
+        )) {
       return child;
     }
     return LayoutBuilder(
@@ -672,7 +689,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
     if (page == null) {
       NavService.openOnboardingReview(context, ref);
     } else {
-      unawaited(NavService.showSettingsPage(context, ref, page));
+      NavService.showSettingsLocation(context, ref, page.location);
     }
   }
 
