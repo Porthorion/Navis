@@ -30,6 +30,7 @@ import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
@@ -9090,8 +9091,18 @@ void main() {
         );
       });
 
+      // The scrollable of the page inside its SettingsPageWidth.
+      Rect pageRect(WidgetTester tester) => tester.getRect(
+        find
+            .descendant(
+              of: find.byType(SettingsPageWidth),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+
       for (final page in <SettingsPage>[
-        SettingsPage.server,
+        SettingsPage.playback,
         SettingsPage.integrations,
         SettingsPage.sync,
         SettingsPage.cache,
@@ -9109,10 +9120,123 @@ void main() {
           expect(find.byType(SettingsColumns), findsOneWidget);
           expect(groups(tester), 2);
           expect(tester.takeException(), isNull);
+          // The split page takes the whole page column, in even halves.
+          final pc = tester
+              .widget<SettingsPaneScope>(find.byType(SettingsPaneScope))
+              .pageColumn;
+          final page0 = pageRect(tester);
+          expect(page0.width, closeTo(pc, 1), reason: 'fills the column');
+          final cols = tester.getRect(find.byType(SettingsColumns));
+          expect(cols.width, greaterThanOrEqualTo(pc - 64));
+          final rects = find
+              .descendant(
+                of: find.byType(SettingsColumns),
+                matching: find.byWidgetPredicate(
+                  (w) => w is FocusTraversalGroup && w.child is Column,
+                ),
+              )
+              .evaluate()
+              .map((e) => tester.getRect(find.byWidget(e.widget)))
+              .toList();
+          expect(rects[0].width, closeTo(rects[1].width, 1));
+          expect(rects[1].right, greaterThanOrEqualTo(page0.right - 32));
           // Some pages hold a short timer (probes, reveal tint).
           await tester.pump(const Duration(seconds: 10));
         });
       }
+
+      testWidgets('Server stays one column at 1920', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: SettingsPage.server.location,
+        );
+        expect(find.byType(SettingsColumns), findsNothing);
+        final card = tester.getRect(
+          target(SettingsSearchItem.serverConnection),
+        );
+        expect(card.width, lessThanOrEqualTo(kSettingsPageMeasure));
+        final test = find.text(en.serverSettingsTestConnection);
+        expect(tester.getTopLeft(test).dy, greaterThan(card.bottom));
+        expect(
+          tester
+              .getTopLeft(
+                find.ancestor(of: test, matching: find.byType(FilledButton)),
+              )
+              .dx,
+          closeTo(card.left, 1),
+        );
+        await tester.pump(const Duration(seconds: 10));
+      });
+
+      testWidgets('single-column pages keep the 720 measure at 1920', (
+        tester,
+      ) async {
+        final container = await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: SettingsPage.downloads.location,
+        );
+        void expectMeasure() {
+          expect(
+            pageRect(tester).width,
+            lessThanOrEqualTo(kSettingsPageMeasure),
+          );
+          expect(
+            pageRect(tester).left,
+            tester.getTopLeft(find.byType(SettingsPageWidth)).dx,
+          );
+        }
+
+        expectMeasure();
+        container.read(appRouterProvider).go(SettingsPage.interface.location);
+        await tester.pumpAndSettle();
+        expectMeasure();
+        await tester.pump(const Duration(seconds: 10));
+      });
+
+      for (final (name, size, desktop) in <(String, Size, bool)>[
+        ('desktop 1000', const Size(1000, 800), true),
+        ('touch 1194', const Size(1194, 834), false),
+      ]) {
+        for (final page in <SettingsPage>[
+          SettingsPage.playback,
+          SettingsPage.cache,
+        ]) {
+          testWidgets('${page.name} keeps the 720 measure at $name', (
+            tester,
+          ) async {
+            await pumpSettings(
+              tester,
+              size,
+              desktop: desktop,
+              location: page.location,
+            );
+            expect(find.byType(SettingsColumns), findsNothing);
+            final r = pageRect(tester);
+            expect(r.width, lessThanOrEqualTo(kSettingsPageMeasure));
+            expect(
+              r.left,
+              tester.getTopLeft(find.byType(SettingsPageWidth)).dx,
+            );
+            await tester.pump(const Duration(seconds: 10));
+          });
+        }
+      }
+
+      testWidgets('Playback at 1920 and 2.0x text does not overflow', (
+        tester,
+      ) async {
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: SettingsPage.playback.location,
+        );
+        expect(find.byType(SettingsColumns), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
 
       testWidgets('Tab goes index, then the left column, then the right', (
         tester,
@@ -9239,12 +9363,12 @@ void main() {
       await pumpSettings(
         tester,
         const Size(1920, 1080),
-        location: SettingsPage.sync.location,
+        location: SettingsPage.interface.location,
       );
       final list = tester.getRect(
         find
             .descendant(
-              of: find.byType(SyncSettingsScreen),
+              of: find.byType(InterfaceSettingsScreen),
               matching: find.byType(ListView),
             )
             .first,

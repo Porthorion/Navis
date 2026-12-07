@@ -177,6 +177,7 @@ class _PlaybackSettingsScreenState
       focus: widget.focus,
       child: AppearanceVisitScope(
         child: SettingsPageWidth(
+          fill: twoColumns,
           child: ListView(
             // The form builds once the settings load, so a target mounts
             // after the async load.

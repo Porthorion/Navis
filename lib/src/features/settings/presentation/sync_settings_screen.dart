@@ -213,6 +213,7 @@ class SyncSettingsScreen extends ConsumerWidget {
         child: SettingsFocusScope(
           focus: focus,
           child: SettingsPageWidth(
+            fill: settingsTwoColumns(context),
             child: ListView(
               scrollCacheExtent: focus != null
                   ? const ScrollCacheExtent.pixels(20000)

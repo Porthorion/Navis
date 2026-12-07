@@ -1898,12 +1898,13 @@ target-selection rules.
     ReplayGain chip) is full width over that tab and Back returns. The section
     preview is a band under body width `kSettingsPreviewBandBelow` (1000) and a
     pinned column (240-360) beside the options from it, its top level with the
-    first option row (`kSectionPreviewColumnTop`). Playback, Server, Integrations,
-    Sync and Storage & Cache split into two columns from a page column of
+    first option row (`kSectionPreviewColumnTop`). Playback, Integrations, Sync
+    and Storage & Cache split into two columns from a page column of
     `kSettingsColumnsMin` (1100): `SettingsColumns.split` turns the children
     around one `SettingsColumnBreak` into two columns (each a
     `FocusTraversalGroup`, so Tab finishes the left before the right; the index is
-    a group of its own, ahead of the page); narrower panes keep today's lists.
+    a group of its own, ahead of the page); the split page takes the whole page column (`SettingsPageWidth.fill`);
+    narrower panes keep today's lists.
   - Settings and setup share the option widgets and one `AppearanceOptionSet`
     (`appearance_options.dart`), whose `AppearanceOptionKind` order (OLED,
     Fine-Tune Colors, Night Schedule, Flat Surfaces, Corner Style, Density,
