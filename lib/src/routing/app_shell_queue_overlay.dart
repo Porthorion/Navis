@@ -404,7 +404,11 @@ class _QueueOverlayState extends State<_QueueOverlay>
                 Align(
                   alignment: Alignment.bottomRight,
                   child: Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+                    // N0: window-level on the rail layout, so clear the system
+                    // insets (zero on desktop, where this is unchanged).
+                    padding:
+                        const EdgeInsets.all(12) +
+                        MediaQuery.viewPaddingOf(context),
                     child: ConstrainedBox(
                       constraints: BoxConstraints(
                         minWidth: 320,

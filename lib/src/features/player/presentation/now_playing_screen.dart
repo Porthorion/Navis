@@ -481,11 +481,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       mediaQuery.viewPadding.bottom,
       mediaQuery.padding.bottom,
     );
+    // N0: the wide page is window-level (over the rail), so it takes the
+    // bottom inset the shell pane's SafeArea used to supply (0 on desktop).
     final bottomSafeInset = effectiveWideMode
-        ? 0.0
+        ? mediaQuery.viewPadding.bottom
         : math.max(androidBottomInsetFloor, inheritedBottomInset);
     final resolvedBottomSafeInset = effectiveWideMode
-        ? 0.0
+        ? mediaQuery.viewPadding.bottom
         : math.max(
             bottomSafeInset,
             math.max(

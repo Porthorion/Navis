@@ -134,6 +134,12 @@ const _duoLandscape = (
   size: Size(951, 669),
   padding: EdgeInsets.only(bottom: 21),
 );
+// A rail window just under the 920 px split breakpoint: Now Playing, now
+// window-wide (N0), keeps the standard layout with its inline lyrics toggle.
+const _railStandard = (
+  size: Size(871, 669),
+  padding: EdgeInsets.only(bottom: 21),
+);
 // Unfolded landscape with the status strip on the right (I27b): the rail was
 // 270 + 84 wide. The bottom inset is the measured home indicator band.
 const _duoLandscapeStrip = (
@@ -1242,7 +1248,9 @@ void main() {
       expect(rail.width, 80);
     });
 
-    // D3: a collapsed Now Playing overlay is clipped to the pane.
+    // D3: a collapsed Now Playing overlay paints nothing into the window.
+    // N0: it is a window-level layer now, so its clip is the whole window and
+    // the collapsed page sits fully below it (it used to clip to the pane).
     _testApp('D3 collapsed Now Playing does not paint into the bottom inset', (
       tester,
     ) async {
@@ -1256,7 +1264,8 @@ void main() {
           .evaluate()
           .map((e) => tester.getRect(find.byElementPredicate((x) => x == e)))
           .map((r) => r.bottom);
-      expect(bottoms, contains(669 - 34));
+      expect(bottoms, contains(669));
+      expect(tester.getRect(find.byType(NowPlayingScreen)).top, 669);
     });
   });
 
@@ -2641,13 +2650,14 @@ void main() {
     // Each pair builds NowPlayingScreen at a different shell site, so the old
     // instance disposes after the new one registered its Back handler. The
     // iPad landscape pane is split now (always shows lyrics, no inline toggle),
-    // so the phone to rail pair uses the Duo landscape (871 px, standard).
+    // so the phone to rail pair uses a rail window under the split breakpoint
+    // (N0: Now Playing is window-wide, 871 px, standard).
     const switches = <(String, _Viewport, _Viewport)>[
-      ('phone to landscape rail', _phone, _duoLandscape),
+      ('phone to landscape rail', _phone, _railStandard),
       ('landscape rail to phone', _ipadLandscape, _phone),
       ('phone to compact wide landscape', _phone, _phoneLandscape),
       ('compact wide landscape to phone', _phoneLandscape, _phone),
-      ('folded to unfolded', _duoFolded, _duoLandscape),
+      ('folded to unfolded', _duoFolded, _railStandard),
     ];
 
     for (final (name, from, to) in switches) {
