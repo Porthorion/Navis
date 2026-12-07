@@ -103,6 +103,9 @@ class SonosRendererClient implements RendererClient {
 
   @override
   Future<void> setUri(String uri, String didl) async {
+    // A poll's head trim runs off the transport lane: it must land before
+    // the queue is rebuilt, or it removes the new item.
+    await _trim;
     _onlyCurrent = false;
     _transients = 0;
     _headTrimRefused = false;

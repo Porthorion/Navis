@@ -522,6 +522,26 @@ void main() {
       expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(2));
     });
 
+    test('a load waits for a poll head trim still in flight', () async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..track = 2
+        ..holds['RemoveTrackRangeFromQueue'] = const Duration(
+          milliseconds: 400,
+        );
+      await client.positionInfo(); // starts the background head trim
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await client.setUri('http://lan/z', 'didl');
+      await client.setNext('http://lan/y', 'didl');
+      // A trim that reached the speaker after the load would have removed z.
+      await client.setNext('http://lan/w', 'didl');
+      expect(rig.c.queue, ['http://lan/z', 'http://lan/w']);
+      await settle(rig.all);
+    });
+
     test('a timeout during the head trim propagates as timeout', () async {
       final client = SonosRendererClient(
         coordinator: _c,

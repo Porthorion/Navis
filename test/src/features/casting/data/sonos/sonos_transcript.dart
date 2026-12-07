@@ -59,6 +59,10 @@ class SonosTranscript {
   /// timeout gives up first.
   final delays = <String, Duration>{};
 
+  /// One-shot hold before the action is applied (models a request that
+  /// reaches the speaker late).
+  final holds = <String, Duration>{};
+
   var _inflight = 0;
   var requests = 0;
 
@@ -151,6 +155,8 @@ class SonosTranscript {
       var out = const <String, String>{};
       try {
         if (fault != null) throw _Fault(fault);
+        final hold = holds.remove(name);
+        if (hold != null) await Future<void>.delayed(hold);
         out = _apply(name, args);
       } on _Fault catch (f) {
         request.response.statusCode = 500;
