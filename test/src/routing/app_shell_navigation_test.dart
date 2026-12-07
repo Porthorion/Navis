@@ -3325,9 +3325,14 @@ void main() {
       UncontrolledProviderScope(container: container, child: testNavisApp),
     );
     await tester.pumpAndSettle();
+    // Installed before the first tap: a haptic fired with no mock handler
+    // fails asynchronously with MissingPluginException, which can land after
+    // a later install and flip NavisHaptics._channelMissing, sending dragEnd
+    // to the framework fallback instead of the spy.
+    final spy = HapticsSpy.install(tester);
     await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
     await tester.pumpAndSettle();
-    final spy = HapticsSpy.install(tester);
+    await spy.take(tester);
 
     await tester.tapAt(const Offset(360, 40));
     await tester.pump(const Duration(milliseconds: 30));

@@ -308,6 +308,7 @@ void main() {
         NavisColorStyle.neutral,
         NavisColorStyle.pastel,
         NavisColorStyle.immersive,
+        NavisColorStyle.night,
       ]) {
         final themes = <String, ThemeData>{
           'light': buildLightTheme(seed, style: style),
