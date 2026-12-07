@@ -112,6 +112,7 @@ List<Override> _overrides(
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
   String miniPlayerStyle = 'floating',
+  Stream<PlaybackSnapshot>? playbackStream,
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
   downloadServiceProvider.overrideWith((ref) => _IdleDownloads()),
@@ -153,7 +154,9 @@ List<Override> _overrides(
   artistInfoProvider.overrideWith((ref, artistId) async => null),
   scrobbleDispatchControllerProvider.overrideWith(_NoopScrobble.new),
   playbackSnapshotProvider.overrideWith(
-    (ref) => playback == null
+    (ref) => playbackStream != null
+        ? playbackStream
+        : playback == null
         ? Stream<PlaybackSnapshot>.value(const PlaybackSnapshot.idle())
         : Stream.value(playback),
   ),
@@ -190,6 +193,7 @@ Future<ProviderContainer> _pump(
   String style = 'floating',
   bool desktopRuntime = false,
   bool reduceMotion = false,
+  Stream<PlaybackSnapshot>? playbackStream,
 }) async {
   tester.view.devicePixelRatio = _ratio;
   tester.view.physicalSize = size * _ratio;
@@ -213,6 +217,7 @@ Future<ProviderContainer> _pump(
         playback,
         desktopRuntime: desktopRuntime,
         miniPlayerStyle: style,
+        playbackStream: playbackStream,
       ),
     ],
   );
@@ -505,6 +510,68 @@ void main() {
       expect(reserve.height, 64);
       expect(page.bottom, reserve.top);
     });
+  });
+
+  group('reserve animation when a track arrives', () {
+    double reserve(WidgetTester tester) => tester
+        .getSize(find.byKey(const ValueKey('bottomNavPlayerReserve')))
+        .height;
+
+    Future<StreamController<PlaybackSnapshot>> pumpIdle(
+      WidgetTester tester,
+      String style, {
+      bool reduceMotion = false,
+    }) async {
+      final controller = StreamController<PlaybackSnapshot>();
+      addTearDown(controller.close);
+      controller.add(const PlaybackSnapshot.idle());
+      await _pump(
+        tester,
+        phone,
+        padding: homeBar,
+        style: style,
+        reduceMotion: reduceMotion,
+        playbackStream: controller.stream,
+      );
+      expect(reserve(tester), 0);
+      return controller;
+    }
+
+    _testApp('docked: the reserve grows over 260 ms', (tester) async {
+      final controller = await pumpIdle(tester, 'docked');
+      controller.add(_playing);
+      // Two frames to deliver the track and start the animation.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 30));
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(reserve(tester), inExclusiveRange(0, 64));
+      await tester.pump(const Duration(milliseconds: 150));
+      expect(reserve(tester), inExclusiveRange(0, 64));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(reserve(tester), 64);
+    });
+
+    _testApp('docked with reduced motion: the reserve is instant', (
+      tester,
+    ) async {
+      final controller = await pumpIdle(tester, 'docked', reduceMotion: true);
+      controller.add(_playing);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(reserve(tester), 64);
+    });
+
+    for (final style in ['floating', 'compact']) {
+      _testApp('$style: the reserve stays 0', (tester) async {
+        final controller = await pumpIdle(tester, style);
+        controller.add(_playing);
+        for (var i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(reserve(tester), 0);
+        }
+        expect(_padBottom(tester), _slot(style));
+      });
+    }
   });
 
   group('veil (c)', () {
