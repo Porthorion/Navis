@@ -9,6 +9,10 @@ import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_band_inspector.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_graph_geometry.dart';
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:navis/src/theme/navis_theme.dart';
+
 import '../../../../helpers/test_database.dart';
 import 'eq_test_harness.dart';
 
@@ -27,6 +31,7 @@ Offset _handle(WidgetTester tester, EqFilter filter) {
 }
 
 void main() {
+  _addBandRowFits();
   testWidgets('phone page keeps its action bar above the floating dock', (
     tester,
   ) async {
@@ -590,4 +595,50 @@ void main() {
     );
     semantics.dispose();
   }, skip: !sqliteAvailable);
+}
+
+void _addBandRowFits() {
+  // Settings > Equalizer on a 1280 desktop with the full sidebar: the page
+  // column is 711 wide and the player bar leaves 596 (800) or 516 (720) under
+  // the app bar. Real font, desktop density. The 652 page shows the row
+  // without scrolling; the 572 page scrolls the inspector to it.
+  for (final (height, scrolls) in const [(652.0, false), (572.0, true)]) {
+    testWidgets('Add Band row is fully visible on a 711x$height page', (
+      tester,
+    ) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+      try {
+        await (FontLoader(
+          navisFontFamily,
+        )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load();
+        await mount(
+          tester,
+          size: Size(711, height),
+          desktop: true,
+          theme: buildLightTheme(Colors.indigo),
+          configuration: EqConfiguration(
+            mode: EqMode.advanced,
+            filters: [
+              for (var i = 0; i < 10; i++)
+                EqFilter(frequencyHz: 100.0 * (i + 1), gainDb: 1),
+            ],
+          ),
+        );
+        final list = find.byKey(const ValueKey('eq-band-controls'));
+        final addBand = find.byKey(const ValueKey('eq-add-band'));
+        if (scrolls) {
+          await tester.dragUntilVisible(addBand, list, const Offset(0, -50));
+          await tester.drag(list, const Offset(0, -500));
+          await tester.pumpAndSettle();
+        }
+        final row = tester.getRect(addBand);
+        final inspector = tester.getRect(list);
+        expect(row.bottom, lessThanOrEqualTo(inspector.bottom));
+        expect(row.top, greaterThanOrEqualTo(inspector.top));
+        expect(tester.takeException(), isNull);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
 }

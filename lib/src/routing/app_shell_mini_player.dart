@@ -230,6 +230,9 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
   ConsumerState<_MiniPlayerStrip> createState() => _MiniPlayerStripState();
 }
 
+/// The Cover Ring's box overshoots the cover on each side by this much.
+const double _kCoverRingOvershoot = 3;
+
 class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
   static const double _expandSwipeDistance = 56;
   // Skip on a flick (px/s) or a slow drag past this distance; the only way to
@@ -329,6 +332,21 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final playFill = colorStyle.playButtonFill(cs);
     final onPlayFill = colorStyle.onPlayButtonFill(cs);
     final miniPlayerColor = oled ? cs.surface : cs.surfaceContainerHigh;
+    // The docked phone strip only (not the flat rail or tablet strip).
+    final dockedPhoneRing =
+        widget.progressStyle == MiniProgressStyle.coverRing &&
+        !isRadio &&
+        !widget.wide &&
+        !flattenWideStyle;
+    // The strip's background runs edge to edge; its buttons stay clear of a
+    // right system strip. The Cover Ring's outer edge sits at the 12 page
+    // margin: its box overshoots the cover by [_kCoverRingOvershoot].
+    final dockedPadding =
+        EdgeInsets.fromLTRB(12, 7, 4 + rightSystemInsetFor(context), 6).add(
+          EdgeInsetsDirectional.only(
+            start: dockedPhoneRing ? _kCoverRingOvershoot : 0,
+          ),
+        );
     final isPlaying = playback.playing;
     // Without Previous before it, Play sits right against the text.
     final playFollowsText = !widget.showSkipButtons || isRadio;
@@ -540,14 +558,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
                                 Padding(
-                                  padding: EdgeInsets.only(
-                                    left: 12,
-                                    // The strip's background runs edge to edge; its
-                                    // buttons stay clear of a right system strip.
-                                    right: 4 + rightSystemInsetFor(context),
-                                    top: 7,
-                                    bottom: 6,
-                                  ),
+                                  padding: dockedPadding,
                                   child: _portraitRow(context, compact: false),
                                 ),
                                 if (!flattenWideStyle &&
@@ -625,12 +636,16 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final cs = Theme.of(context).colorScheme;
     final alpha = miniProgressFillAlpha(Theme.of(context).brightness);
     final direction = Directionality.of(context);
+    // Only the docked dark strip needs a solid edge to stay visible.
+    final opaqueEdge =
+        widget.dockStyle == MiniDockStyle.docked &&
+        Theme.of(context).brightness == Brightness.dark;
     return _MiniProgressPaint(
       playback: widget.playback,
       painterFor: (value) => MiniProgressFillPainter(
         value: value,
         color: cs.primary.withValues(alpha: alpha),
-        edge: cs.primary.withValues(alpha: 0.7),
+        edge: cs.primary.withValues(alpha: opaqueEdge ? 1 : 0.7),
         textDirection: direction,
       ),
     );
@@ -790,7 +805,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                 art,
                 _ringOverlay(
                   context,
-                  box: slot + 6,
+                  box: slot + 2 * _kCoverRingOvershoot,
                   cornerRadius: miniCoverRingRadius(
                     ref.watch(nowPlayingArtShapeProvider),
                     slot - 4,

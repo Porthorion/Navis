@@ -16,7 +16,7 @@ import 'package:flutter/foundation.dart'
         debugPrint,
         defaultTargetPlatform,
         describeIdentity;
-import 'package:flutter/rendering.dart' show debugPrintLayouts;
+import 'package:flutter/rendering.dart' show RenderBox, debugPrintLayouts;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5191,6 +5191,28 @@ void main() {
           expect(painters<MiniProgressRingPainter>(), findsNothing);
         });
       }
+
+      testWidgets('docked cover ring sits 12 from the screen edge', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: 'docked', progress: 'coverRing');
+        final box = tester.getRect(painters<MiniProgressRingPainter>());
+        expect(box.left, 12);
+      });
+
+      testWidgets('rail docked cover ring keeps its 9 px strip inset', (
+        tester,
+      ) async {
+        await pumpDock(
+          tester,
+          style: 'docked',
+          progress: 'coverRing',
+          size: const Size(1194, 834),
+        );
+        final box = tester.getRect(painters<MiniProgressRingPainter>());
+        final strip = tester.getRect(radioStrip());
+        expect(box.left - strip.left, 12 - 3);
+      });
 
       testWidgets('cover ring of a circle cover is a circle', (tester) async {
         await pumpDock(tester, progress: 'coverRing', shape: 'circle');
@@ -12006,7 +12028,28 @@ void main() {
         expect(frame.top, scroll.top + kSectionPreviewColumnTop);
         final options = tester.getRect(find.byType(CustomScrollView));
         expect(options.width, kSettingsPageMeasure);
-        expect(frame.left, options.right + kSettingsPaneGap);
+        // The options keep a gutter inside their box: the visible edge is the
+        // rightmost control inside it.
+        final controls = find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byWidgetPredicate((w) => w is RenderObjectWidget),
+        );
+        var visibleRight = options.left;
+        for (final element in controls.evaluate()) {
+          final box = element.renderObject;
+          if (box is! RenderBox || !box.hasSize || box.size.isEmpty) continue;
+          final right = box.localToGlobal(Offset.zero).dx + box.size.width;
+          if (right < options.right) {
+            visibleRight = math.max(visibleRight, right);
+          }
+        }
+        // LTR only: visibleRight is the options' rightmost control edge.
+        expect(visibleRight, greaterThan(options.right - NavisSpace.md - 1));
+        expect(
+          frame.left - visibleRight,
+          kSettingsPaneGap,
+          reason: 'the visible gap between options and preview is 32',
+        );
         expect(frame.right, lessThan(scroll.right), reason: 'slack on the end');
       });
 

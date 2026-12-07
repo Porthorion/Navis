@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/rendering.dart';
@@ -226,7 +228,14 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
                 ),
               ),
             ),
-            const SizedBox(width: kSettingsPaneGap),
+            // The options' own gutter sits inside their box, so the visible
+            // gap is kSettingsPaneGap.
+            SizedBox(
+              width: math.max(
+                0,
+                kSettingsPaneGap - AppearanceLayout.gutterOf(context),
+              ),
+            ),
             FocusTraversalOrder(
               order: const NumericFocusOrder(0),
               child: Padding(
