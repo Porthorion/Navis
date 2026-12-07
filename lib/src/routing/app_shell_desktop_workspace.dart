@@ -84,7 +84,7 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
   // Hover intent: the pointer must rest on the strip this long before the
   // rail opens, so crossing it on the way elsewhere does nothing.
   static const Duration _openDelay = Duration(milliseconds: 120);
-  static const double _collapsedWidth = 64;
+  static const double _collapsedWidth = 72;
   static const Duration _collapseDelay = Duration(milliseconds: 500);
   static const Duration _navExpandHoldDuration = Duration(milliseconds: 1600);
 
@@ -193,12 +193,12 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
     final colors = Theme.of(context).colorScheme;
     final autohide = widget.navbarAutohide;
     // Under auto-hide the rail is always laid out expanded and clipped to the
-    // 64 px strip while closed, so icons never move between the two states.
+    // 72 px strip while closed, so icons never move between the two states.
+    // The stored style is only icons or not: `comfortable` (the retired Large
+    // style) reads as Default.
     final sidebarIconsOnly = widget.navbarStyle == 'icons';
     final peekStrip = autohide && !sidebarIconsOnly;
-    final effectiveNavbarStyle = sidebarIconsOnly
-        ? 'icons'
-        : widget.navbarStyle;
+    final effectiveNavbarStyle = sidebarIconsOnly ? 'icons' : 'compact';
     final effectiveSidebarWidth = sidebarIconsOnly
         ? _collapsedWidth
         : widget.sidebarWidth;
@@ -215,37 +215,46 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
           key: const ValueKey<String>('desktopSidebarRegion'),
           width: effectiveSidebarWidth,
           child: Padding(
-            padding: sidebarIconsOnly || peekStrip
-                ? const EdgeInsets.fromLTRB(4, 12, 4, 12)
-                : const EdgeInsets.fromLTRB(14, 12, 14, 12),
-            child: _RailSidebar(
-              navbarStyle: effectiveNavbarStyle,
-              selectedIndex: widget.selectedIndex,
-              onDestinationSelected: (index) {
-                widget.onDestinationSelected(index);
-                // After the callback: it also raises the expand request
-                // that keyboard navigation uses to flash the rail open.
-                _closeAfterSelection();
-              },
-              destinations: widget.destinations,
-              // Auto-hide leaves the section links to the Library page, so
-              // the tiles below them never move.
-              showLibrarySubNavigation:
-                  widget.showLibrarySubNavigation && !autohide,
-              peekStrip: peekStrip,
-              peekCollapsed: !_sidebarVisible,
-              largeTiles: widget.navbarStyle == 'comfortable',
-              allowScrollableRail: widget.allowScrollableRail,
-              selectedLibrarySection: widget.selectedLibrarySection,
-              visibleLibrarySections: widget.visibleLibrarySections,
-              onLibrarySectionSelected: (section) {
-                widget.onLibrarySectionSelected(section);
-                _closeAfterSelection();
-              },
-              navbarAutohide: widget.navbarAutohide,
-              onToggleAutohide: widget.onToggleAutohide,
-              librarySectionsFit: widget.librarySectionsFit,
-              showHistoryControls: true,
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
+            // Laid out at the target width and clipped by the animated region,
+            // so a width change (setting, 1100 crossing) slides the rows in or
+            // out instead of squeezing them into an overflow.
+            child: ClipRect(
+              child: OverflowBox(
+                alignment: Alignment.topLeft,
+                minWidth: effectiveSidebarWidth - 24,
+                maxWidth: effectiveSidebarWidth - 24,
+                child: _RailSidebar(
+                  navbarStyle: effectiveNavbarStyle,
+                  selectedIndex: widget.selectedIndex,
+                  onDestinationSelected: (index) {
+                    widget.onDestinationSelected(index);
+                    // After the callback: it also raises the expand request
+                    // that keyboard navigation uses to flash the rail open.
+                    _closeAfterSelection();
+                  },
+                  destinations: widget.destinations,
+                  // Auto-hide leaves the section links to the Library page, so
+                  // the tiles below them never move.
+                  showLibrarySubNavigation:
+                      widget.showLibrarySubNavigation && !autohide,
+                  peekStrip: peekStrip,
+                  peekCollapsed: !_sidebarVisible,
+                  allowScrollableRail: widget.allowScrollableRail,
+                  selectedLibrarySection: widget.selectedLibrarySection,
+                  visibleLibrarySections: widget.visibleLibrarySections,
+                  onLibrarySectionSelected: (section) {
+                    widget.onLibrarySectionSelected(section);
+                    _closeAfterSelection();
+                  },
+                  navbarAutohide: widget.navbarAutohide,
+                  onToggleAutohide: widget.onToggleAutohide,
+                  librarySectionsFit: widget.librarySectionsFit,
+                  showHistoryControls: true,
+                  showPlaylists: true,
+                  onPlaylistOpened: _closeAfterSelection,
+                ),
+              ),
             ),
           ),
         ),
@@ -343,6 +352,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
               if (autohide)
                 // The one rail instance floats over the page; the Row above
                 // only reserves its collapsed slot.
+                // ponytail: Positioned(left: 0), Alignment.centerLeft and the
+                // Offset(6, 0) shadow are LTR-only; fix when an RTL locale lands.
                 Positioned(
                   left: 0,
                   top: 0,

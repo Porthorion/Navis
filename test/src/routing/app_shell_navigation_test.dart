@@ -38,6 +38,8 @@ import 'package:navis/src/features/settings/presentation/sync_settings_screen.da
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/models/listenbrainz_playlist.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
@@ -53,6 +55,9 @@ import 'package:navis/src/features/downloads/data/permanent_download_path_resolv
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
@@ -353,6 +358,8 @@ List<Override> _authenticatedShellOverrides({
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
   bool instrumental = false,
+  List<ListenBrainzDiscoverPlaylist> weeklyMixes =
+      const <ListenBrainzDiscoverPlaylist>[],
 }) {
   return <Override>[
     changelogToShowProvider.overrideWith((ref) async => null),
@@ -392,7 +399,7 @@ List<Override> _authenticatedShellOverrides({
     homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
     homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
     listenBrainzDiscoverStreamProvider.overrideWithValue(
-      const AsyncData(<ListenBrainzDiscoverPlaylist>[]),
+      AsyncData(weeklyMixes),
     ),
     artistInfoProvider.overrideWith((ref, artistId) async => null),
     scrobbleDispatchControllerProvider.overrideWith(
@@ -1066,16 +1073,16 @@ void main() {
 
     final rail = find.byKey(const ValueKey<String>('desktopAutohideRail'));
     expect(rail, findsOneWidget);
-    expect(tester.getSize(rail).width, 64);
+    expect(tester.getSize(rail).width, 72);
     final home = find.descendant(
       of: rail,
       matching: find.byIcon(Icons.home_rounded),
     );
     expect(home, findsOneWidget);
     // The rail is laid out expanded and clipped: its label exists but lies
-    // beyond the 64 px strip.
+    // beyond the 72 px strip.
     final label = find.descendant(of: rail, matching: find.text('Home'));
-    expect(tester.getRect(label).left, greaterThanOrEqualTo(64));
+    expect(tester.getRect(label).left, greaterThanOrEqualTo(72));
     expect(tester.takeException(), isNull);
   });
 
@@ -1109,20 +1116,658 @@ void main() {
     final sidebar = find.byKey(const ValueKey<String>('desktopSidebarRegion'));
     final home = find.descendant(of: sidebar, matching: find.text('Home'));
 
-    testWidgets('Default is 220 px wide with regular labels', (tester) async {
-      await pump(tester, 'compact');
-      expect(tester.getSize(sidebar).width, 220);
-      expect(tester.widget<Text>(home).style?.fontSize, 16);
+    for (final style in <String>['compact', 'comfortable']) {
+      testWidgets(
+        '$style is the 240 sidebar with 14 sp labels and 40 px rows',
+        (tester) async {
+          await pump(tester, style);
+          expect(tester.getSize(sidebar).width, 240);
+          expect(tester.widget<Text>(home).style?.fontSize, 14);
+          final tile = tester.getSize(
+            find.byKey(const ValueKey('railNavTile-0')),
+          );
+          expect(tile.height, 40);
+          expect(tile.width, 216, reason: '12 px inset each side');
+          // Icon centre x = 12 + 12 + 12: the middle of the 72 strip.
+          expect(
+            tester
+                .getCenter(
+                  find.descendant(
+                    of: sidebar,
+                    matching: find.byIcon(Icons.home_rounded),
+                  ),
+                )
+                .dx,
+            36,
+          );
+        },
+      );
+    }
+
+    testWidgets('Icons is the 72 rail with 48 x 44 tiles', (tester) async {
+      await pump(tester, 'icons');
+      expect(tester.getSize(sidebar).width, 72);
+      final tile = tester.getSize(find.byKey(const ValueKey('railNavTile-0')));
+      expect(tile, const Size(48, 44));
+    });
+  });
+
+  group('desktop sidebar Playlists (S3a)', () {
+    PlaylistsTableData playlist(String id, String name, {String? owner}) =>
+        PlaylistsTableData(
+          id: id,
+          name: name,
+          owner: owner ?? 'alice',
+          isLocal: false,
+          songCount: 3,
+        );
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      List<PlaylistsTableData> playlists = const <PlaylistsTableData>[],
+      bool showPlaylists = true,
+      bool autohide = false,
+      double textScale = 1,
+      List<Override> extra = const <Override>[],
+      List<ListenBrainzDiscoverPlaylist> weeklyMixes =
+          const <ListenBrainzDiscoverPlaylist>[],
+    }) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final settings = const AppSettingsModel.defaults().copyWith(
+        desktopNavbarAutohide: autohide,
+        showPlaylistsPage: showPlaylists,
+      );
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            desktopRuntime: true,
+            weeklyMixes: weeklyMixes,
+          ),
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          playlistListProvider.overrideWith((ref) => Stream.value(playlists)),
+          ...extra,
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      // Weekly mix covers animate for as long as they are shown.
+      if (weeklyMixes.isEmpty) {
+        await tester.pumpAndSettle();
+      } else {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
+      return container;
+    }
+
+    // The detail page a tapped row opens needs its streams stubbed, or the
+    // test never tears down.
+    List<Override> detailOverrides(PlaylistsTableData p) => <Override>[
+      playlistByIdProvider(p.id).overrideWith((ref) => Stream.value(p)),
+      playlistSongsProvider(p.id)
+          .overrideWith((ref) => Stream.value(const <SongsTableData>[])),
+      playlistDetailSyncProvider(p.id).overrideWith((ref) async {}),
+    ];
+
+    final list = find.byKey(const ValueKey<String>('desktopSidebarPlaylists'));
+    final newButton = find.byKey(
+      const ValueKey<String>('desktopSidebarNewPlaylist'),
+    );
+    Finder row(String id) =>
+        find.byKey(ValueKey<String>('desktopSidebarPlaylist-$id'));
+    final anyRow = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'desktopSidebarPlaylist-',
+          ),
+    );
+    final rail = find.byKey(const ValueKey<String>('desktopAutohideRail'));
+
+    testWidgets('lists yours then others, each by name', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          playlist('z', 'Zed'),
+          playlist('a', 'Alpha', owner: 'bob'),
+          playlist('m', 'Mid'),
+        ],
+      );
+      expect(list, findsOneWidget);
+      final ys = <double>[
+        for (final id in <String>['m', 'z', 'a']) tester.getTopLeft(row(id)).dy,
+      ];
+      expect(ys[0], lessThan(ys[1]));
+      expect(ys[1], lessThan(ys[2]));
+      expect(tester.getSize(row('m')).height, 40);
+      expect(find.text('Playlists'), findsWidgets);
     });
 
-    testWidgets('Large is a fixed 260 px with bigger labels and 52 px tiles', (
+    testWidgets('plus opens the create dialog', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+      );
+      await tester.tap(newButton);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('server mixes list under Made for You, as in Library', (
       tester,
     ) async {
-      await pump(tester, 'comfortable');
-      expect(tester.getSize(sidebar).width, 260);
-      expect(tester.widget<Text>(home).style?.fontSize, 18);
-      final tile = tester.getSize(find.byKey(const ValueKey('railNavTile-0')));
-      expect(tile.height, greaterThanOrEqualTo(52));
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          playlist('z', 'Zed'),
+          playlist('a', 'Alpha', owner: 'bob'),
+        ],
+        weeklyMixes: <ListenBrainzDiscoverPlaylist>[
+          ListenBrainzDiscoverPlaylist(
+            playlist: ListenBrainzPlaylist(
+              identifier: 'exploration',
+              title: 'Weekly Exploration',
+              sourcePatch: 'weekly-exploration',
+              tracks: <ListenBrainzPlaylistTrack>[],
+            ),
+            recommendations: <ListenBrainzResolvedRecommendation>[],
+          ),
+        ],
+      );
+      final mix = row('virtual:listenbrainz:weekly-exploration');
+      expect(mix, findsOneWidget);
+      expect(find.text('Made for You'), findsOneWidget);
+      final ys = <double>[
+        tester.getTopLeft(row('z')).dy,
+        tester.getTopLeft(mix).dy,
+        tester.getTopLeft(row('a')).dy,
+      ];
+      expect(ys[0], lessThan(ys[1]));
+      expect(ys[1], lessThan(ys[2]));
+      expect(
+        tester.getTopLeft(find.text('Made for You')).dy,
+        allOf(greaterThan(ys[0]), lessThan(ys[1])),
+      );
+    });
+
+    testWidgets('a row opens its playlist', (tester) async {
+      final road = playlist('p1', 'Road Trip');
+      final container = await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[road],
+        extra: detailOverrides(road),
+      );
+      await tester.tap(row('p1'));
+      await tester.pump(const Duration(milliseconds: 400));
+      final router = container.read(appRouterProvider);
+      expect(
+        topLocationOf(router.routerDelegate.currentConfiguration).path,
+        AppRoutes.playlist('p1'),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('300 playlists build lazily and never move the nav tiles', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          for (var i = 0; i < 300; i++)
+            playlist('p$i', 'Playlist ${i.toString().padLeft(3, '0')}'),
+        ],
+      );
+      expect(anyRow.evaluate().length, lessThan(40));
+      final tile = tester.getTopLeft(
+        find.byKey(const ValueKey('railNavTile-0')),
+      );
+      await tester.drag(list, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('railNavTile-0'))),
+        tile,
+      );
+      expect(row('p0'), findsNothing);
+    });
+
+    testWidgets('no playlists shows one muted row and the plus', (
+      tester,
+    ) async {
+      // Signed-in profiles also list Trending Now; none of that here.
+      await pump(
+        tester,
+        const Size(1280, 900),
+        extra: <Override>[
+          playlistLibraryItemsProvider.overrideWithValue(
+            const AsyncData(<PlaylistLibraryItem>[]),
+          ),
+        ],
+      );
+      expect(find.text('No Playlists Yet'), findsOneWidget);
+      expect(newButton, findsOneWidget);
+      expect(anyRow, findsNothing);
+    });
+
+    testWidgets('Page Visibility off hides the whole block', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+        showPlaylists: false,
+      );
+      expect(list, findsNothing);
+      expect(newButton, findsNothing);
+      expect(find.text('No Playlists Yet'), findsNothing);
+    });
+
+    // Library sections show inline only while Library is the open branch.
+    Future<void> openLibrary(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    final section = find.byKey(const ValueKey('railLibrarySection-albums'));
+    final many = <PlaylistsTableData>[
+      for (var i = 0; i < 300; i++) playlist('p$i', 'P$i'),
+    ];
+
+    for (final (height, sectionsFit) in <(double, bool)>[
+      (900, true),
+      (480, false),
+    ]) {
+      testWidgets('300 playlists never change whether Library sections fit '
+          '(${height.toInt()} high)', (tester) async {
+        await pump(tester, Size(1280, height), playlists: many);
+        await openLibrary(tester);
+        expect(section.evaluate().isNotEmpty, sectionsFit);
+      });
+    }
+
+    testWidgets('the block is omitted when not even one row fits', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 300),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+      );
+      expect(list, findsNothing);
+      expect(newButton, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('2.0x text at 1280x800 does not overflow', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        playlists: <PlaylistsTableData>[
+          for (var i = 0; i < 20; i++) playlist('p$i', 'Playlist number $i'),
+        ],
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'the 72 icon form shows 28 px covers with tooltips and a plus',
+      (tester) async {
+        await pump(
+          tester,
+          const Size(1000, 800),
+          playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+        );
+        expect(tester.getSize(row('p1')), const Size(48, 40));
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is NavisTooltip && widget.message == 'Road Trip',
+          ),
+          findsOneWidget,
+        );
+        expect(newButton, findsOneWidget);
+        expect(tester.getSize(newButton).width, 48);
+        expect(find.text('Road Trip'), findsNothing);
+      },
+    );
+
+    testWidgets('the 72 form row is a tappable button named by the playlist', (
+      tester,
+    ) async {
+      final road = playlist('p1', 'Road Trip');
+      final handle = tester.ensureSemantics();
+      final container = await pump(
+        tester,
+        const Size(1000, 800),
+        playlists: <PlaylistsTableData>[road],
+        extra: detailOverrides(road),
+      );
+      final data = tester.getSemantics(row('p1')).getSemanticsData();
+      expect(data.label, 'Road Trip');
+      expect(data.hasAction(SemanticsAction.tap), isTrue);
+      tester.semantics.tap(find.semantics.byLabel('Road Trip'));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        topLocationOf(
+          container.read(appRouterProvider).routerDelegate.currentConfiguration,
+        ).path,
+        AppRoutes.playlist('p1'),
+      );
+      handle.dispose();
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('the 240 form row reads the name once', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+      );
+      expect(tester.getSemantics(row('p1')).label, 'Road Trip');
+      handle.dispose();
+    });
+
+    testWidgets('covers: device mosaic, server cover, mix and Trending', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          const PlaylistsTableData(
+            id: 'local:dev',
+            name: 'Device Mix',
+            owner: 'alice',
+            isLocal: true,
+            songCount: 2,
+          ),
+          const PlaylistsTableData(
+            id: 'srv',
+            name: 'Server Mix',
+            owner: 'alice',
+            isLocal: false,
+            songCount: 3,
+            coverArt: 'pl-srv',
+          ),
+        ],
+        weeklyMixes: <ListenBrainzDiscoverPlaylist>[
+          ListenBrainzDiscoverPlaylist(
+            playlist: ListenBrainzPlaylist(
+              identifier: 'exploration',
+              title: 'Weekly Exploration',
+              sourcePatch: 'weekly-exploration',
+              tracks: <ListenBrainzPlaylistTrack>[],
+            ),
+            recommendations: <ListenBrainzResolvedRecommendation>[],
+          ),
+        ],
+        extra: <Override>[
+          devicePlaylistCoverArtIdsProvider.overrideWith(
+            (ref) => Stream.value(const <String, List<String>>{
+              'local:dev': <String>['art-a', 'art-b'],
+            }),
+          ),
+        ],
+      );
+      // The device covers stream in after the first frames.
+      await tester.pump(const Duration(seconds: 1));
+      Finder inRow(String id, Type type) =>
+          find.descendant(of: row(id), matching: find.byType(type));
+      expect(
+        tester
+            .widget<PlaylistCoverMosaic>(
+              inRow('local:dev', PlaylistCoverMosaic),
+            )
+            .coverArtIds,
+        <String>['art-a', 'art-b'],
+      );
+      expect(inRow('srv', PlaylistCoverMosaic), findsNothing);
+      expect(
+        tester.widget<CoverArtImage>(inRow('srv', CoverArtImage)).coverArtId,
+        'pl-srv',
+      );
+      expect(
+        inRow(
+          'virtual:listenbrainz:weekly-exploration',
+          ListenBrainzPlaylistArtwork,
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<PlaylistCoverMosaic>(
+              inRow(trendingVirtualPlaylistId, PlaylistCoverMosaic),
+            )
+            .fallbackIcon,
+        Icons.trending_up_rounded,
+      );
+    });
+
+    testWidgets('autohide: a closed overlay keeps rows out of focus and a tap '
+        'closes the open one', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        autohide: true,
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+        extra: detailOverrides(playlist('p1', 'Road Trip')),
+      );
+      expect(tester.getSize(rail).width, 72);
+      bool excluded() => tester
+          .widgetList<ExcludeFocus>(
+            find.ancestor(of: row('p1'), matching: find.byType(ExcludeFocus)),
+          )
+          .any((widget) => widget.excluding);
+      expect(excluded(), isTrue);
+      // The cover centre sits on the strip's centre line (x 36).
+      expect(
+        tester
+            .getCenter(
+              find.descendant(
+                of: row('p1'),
+                matching: find.byType(PlaylistCoverThumb),
+              ),
+            )
+            .dx,
+        closeTo(36, 0.01),
+      );
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(900, 300));
+      await mouse.moveTo(const Offset(30, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 240);
+      expect(excluded(), isFalse);
+      await tester.tap(row('p1'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
+    });
+  });
+
+  group('desktop sidebar 1100 gate (S3a)', () {
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      bool reduce = false,
+      String style = 'compact',
+      bool autohide = false,
+    }) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final settings = const AppSettingsModel.defaults().copyWith(
+        desktopNavbarStyle: style,
+        desktopNavbarAutohide: autohide,
+      );
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    final sidebar = find.byKey(const ValueKey<String>('desktopSidebarRegion'));
+    final rail = find.byKey(const ValueKey<String>('desktopAutohideRail'));
+
+    int branch(WidgetTester tester) => tester
+        .widget<StatefulNavigationShell>(find.byType(StatefulNavigationShell))
+        .currentIndex;
+
+    Future<void> ctrl2(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    for (final (size, autohide) in <(Size, bool)>[
+      (const Size(1280, 900), false),
+      (const Size(1000, 800), false),
+      (const Size(1280, 900), true),
+    ]) {
+      testWidgets('Ctrl+2 opens Library at ${size.width.toInt()}'
+          '${autohide ? ' with auto-hide' : ''}', (tester) async {
+        await pump(tester, size, autohide: autohide);
+        expect(branch(tester), 0);
+        await ctrl2(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(branch(tester), 1);
+        if (autohide) {
+          // The keyboard expand request flashes the overlay open for 1.6 s.
+          expect(tester.getSize(rail).width, greaterThan(72));
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+          expect(tester.getSize(rail).width, 72);
+        }
+      });
+    }
+
+    testWidgets('autohide below 1100 is an inert 72 rail', (tester) async {
+      await pump(tester, const Size(1000, 800), autohide: true);
+      expect(tester.getSize(rail).width, 72);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(900, 300));
+      await mouse.moveTo(const Offset(30, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
+    });
+
+    testWidgets('resizing below 1100 while the overlay is open leaves an inert '
+        '72 rail', (tester) async {
+      await pump(tester, const Size(1280, 900), autohide: true);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(900, 300));
+      await mouse.moveTo(const Offset(30, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 240);
+
+      tester.view.physicalSize = const Size(1000, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
+      await mouse.moveTo(const Offset(900, 300));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('1099 is icons, 1100 is the full sidebar', (tester) async {
+      await pump(tester, const Size(1099, 800));
+      expect(tester.getSize(sidebar).width, 72);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 240);
+    });
+
+    testWidgets('800x600 is always icons and the page starts at 73', (
+      tester,
+    ) async {
+      await pump(tester, const Size(800, 600));
+      expect(tester.getSize(sidebar).width, 72);
+      expect(
+        tester.getRect(find.byType(DesktopNavigationPresentationScope)).left,
+        73,
+      );
+    });
+
+    testWidgets('resizing 1280 -> 1099 -> 1280 keeps the branch and Library '
+        'section', (tester) async {
+      final container = await pump(tester, const Size(1280, 900));
+      await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('railLibrarySection-liked')));
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      expect(tester.getSize(sidebar).width, 240);
+
+      tester.view.physicalSize = const Size(1099, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 72);
+      expect(find.byType(TabBar), findsOneWidget);
+
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 240);
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      expect(
+        find.byKey(const ValueKey('railLibrarySection-liked')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Reduce Motion: crossing 1100 settles in one pump', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 900), reduce: true);
+      tester.view.physicalSize = const Size(1099, 900);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getSize(sidebar).width, 72);
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getSize(sidebar).width, 240);
     });
   });
 
@@ -1162,7 +1807,7 @@ void main() {
     ) async {
       await pumpDesktop(tester, autohide: true);
       final pageBefore = tester.getRect(page);
-      expect(pageBefore.left, 65, reason: '64 rail slot + 1 divider, no inset');
+      expect(pageBefore.left, 73, reason: '72 rail slot + 1 divider, no inset');
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
@@ -1171,7 +1816,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
       expect(tester.getRect(page), pageBefore);
       expect(
         DesktopNavigationPresentationScope.iconsOnlyOf(
@@ -1192,7 +1837,7 @@ void main() {
       await mouse.moveTo(const Offset(31, 300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
 
       await mouse.moveTo(
         tester.getCenter(find.byKey(const ValueKey('railNavTile-1'))),
@@ -1203,7 +1848,7 @@ void main() {
       await mouse.up();
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
       expect(tester.takeException(), isNull);
     });
 
@@ -1218,7 +1863,7 @@ void main() {
       final lock = find.byKey(const ValueKey('desktopNavbarAutohideToggle'));
       final iconCollapsed = tester.getCenter(icon);
       final lockCollapsed = tester.getCenter(lock);
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
@@ -1226,11 +1871,11 @@ void main() {
       await mouse.moveTo(const Offset(30, 300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
 
       expect(tester.getCenter(icon), iconCollapsed);
       expect(tester.getCenter(lock), lockCollapsed);
-      expect(iconCollapsed.dx, 32);
+      expect(iconCollapsed.dx, 36);
     });
 
     testWidgets('turning auto-hide off and on leaves the rail closed', (
@@ -1266,7 +1911,7 @@ void main() {
       await mouse.moveTo(const Offset(30, 300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
 
       // Auto-hide off while the pointer is over the rail, then away, then on.
       settings.add(base.copyWith(desktopNavbarAutohide: false));
@@ -1278,7 +1923,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
     });
 
     testWidgets('off-strip controls are out of focus and semantics closed', (
@@ -1317,7 +1962,7 @@ void main() {
       await mouse.moveTo(const Offset(900, 300));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
     });
 
     testWidgets('the rail keeps its labels while it slides closed', (
@@ -1342,13 +1987,13 @@ void main() {
       final label = find.descendant(of: rail, matching: find.text('Home'));
       // Mid-close the clip is between the strip and the full rail, and the
       // label is still laid out: it slides out instead of vanishing.
-      expect(tester.getSize(rail).width, greaterThan(64));
-      expect(tester.getSize(rail).width, lessThan(282));
+      expect(tester.getSize(rail).width, greaterThan(72));
+      expect(tester.getSize(rail).width, lessThan(240));
       expect(label, findsOneWidget);
 
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, 64);
-      expect(tester.getRect(label).left, greaterThanOrEqualTo(64));
+      expect(tester.getSize(rail).width, 72);
+      expect(tester.getRect(label).left, greaterThanOrEqualTo(72));
     });
 
     group('diagnostics rail hover target', () {
@@ -1401,14 +2046,14 @@ void main() {
 
       testWidgets('opens the auto-hide rail', (tester) async {
         final controller = await pumpWithController(tester, autohide: true);
-        expect(tester.getSize(rail).width, 64);
+        expect(tester.getSize(rail).width, 72);
 
         // The tile is laid out wider than the strip; the aim must still land
-        // inside the visible 64 px. Rail tiles have no tooltip, so the
+        // inside the visible 72 px. Rail tiles have no tooltip, so the
         // return value is not the signal: the rail opening is.
         await hover(tester, controller, 'rail');
 
-        expect(tester.getSize(rail).width, greaterThan(64));
+        expect(tester.getSize(rail).width, greaterThan(72));
         await hover(tester, controller, null);
         expect(tester.takeException(), isNull);
       });
@@ -1442,7 +2087,7 @@ void main() {
     ) async {
       await pumpDesktop(tester, autohide: false);
       final railWidth = tester.getSize(sidebar).width;
-      expect(railWidth, greaterThan(64));
+      expect(railWidth, greaterThan(72));
       expect(tester.getRect(page).left, railWidth + 1);
     });
   });
@@ -2845,22 +3490,41 @@ void main() {
         await pump(tester, const Size(900, 500), style: style);
         expect(tester.getSize(region).width, closeTo(198, 0.01));
         expect(find.text('Home'), findsWidgets);
+        // S3a pin: the phone tall-landscape _RailSidebar (non-desktop branch)
+        // keeps its 52 px tiles and 16 sp labels, whatever the desktop style.
+        expect(
+          tester.getSize(find.byKey(const ValueKey('railNavTile-0'))).height,
+          52,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find
+                    .descendant(
+                      of: find.byKey(const ValueKey('railNavTile-0')),
+                      matching: find.text('Home'),
+                    )
+                    .first,
+              )
+              .style
+              ?.fontSize,
+          16,
+        );
       });
     }
 
-    testWidgets('desktop keeps forcing icons below 1008 px', (tester) async {
+    testWidgets('desktop keeps forcing icons below 1100 px', (tester) async {
+      final region = find.byKey(const ValueKey('desktopSidebarRegion'));
       await pump(
         tester,
         const Size(900, 800),
         style: 'comfortable',
         desktopRuntime: true,
       );
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('desktopSidebarRegion')))
-            .width,
-        64,
-      );
+      expect(tester.getSize(region).width, 72);
+      tester.view.physicalSize = const Size(1050, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(region).width, 72);
     });
 
     testWidgets('resizing across 840 swaps the rail and the bottom bar', (
@@ -10449,7 +11113,7 @@ void main() {
           ],
         );
         final rail = find.byKey(const ValueKey('desktopAutohideRail'));
-        expect(tester.getSize(rail).width, 64);
+        expect(tester.getSize(rail).width, 72);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
         await mouse.addPointer(location: const Offset(900, 300));
@@ -10460,12 +11124,12 @@ void main() {
         if (reduce) {
           await tester.pumpAndSettle();
           expect(afterOpen, tester.getSize(rail).width);
-          expect(afterOpen, greaterThan(64));
+          expect(afterOpen, greaterThan(72));
         } else {
           await tester.pump(const Duration(milliseconds: 60));
           final mid = tester.getSize(rail).width;
           await tester.pumpAndSettle();
-          expect(mid, inExclusiveRange(64, tester.getSize(rail).width));
+          expect(mid, inExclusiveRange(72, tester.getSize(rail).width));
         }
       });
 
@@ -10485,19 +11149,27 @@ void main() {
         );
         final region = find.byKey(const ValueKey('desktopSidebarRegion'));
         final before = tester.getSize(region).width;
+        expect(before, 240);
+        // Default and the retired Large style are the same 240 sidebar.
         styles.add(base.copyWith(desktopNavbarStyle: 'comfortable'));
+        await tester.pump();
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(tester.getSize(region).width, 240);
+        styles.add(base.copyWith(desktopNavbarStyle: 'icons'));
         await tester.pump();
         await tester.pump();
         final afterSwitch = tester.getSize(region).width;
         if (reduce) {
           await tester.pumpAndSettle();
           expect(afterSwitch, tester.getSize(region).width);
-          expect(afterSwitch, greaterThan(before));
+          expect(afterSwitch, 72);
         } else {
           await tester.pump(const Duration(milliseconds: 100));
           final mid = tester.getSize(region).width;
           await tester.pumpAndSettle();
-          expect(mid, inExclusiveRange(before, tester.getSize(region).width));
+          expect(mid, inExclusiveRange(72, before));
+          expect(tester.getSize(region).width, 72);
         }
       });
     }

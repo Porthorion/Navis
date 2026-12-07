@@ -8529,12 +8529,6 @@ abstract class AppLocalizations {
   /// **'Navigation Style'**
   String get desktopNavbarStyleLabel;
 
-  /// No description provided for @desktopNavbarStyleLarge.
-  ///
-  /// In en, this message translates to:
-  /// **'Large'**
-  String get desktopNavbarStyleLarge;
-
   /// No description provided for @desktopNavbarStyleDefault.
   ///
   /// In en, this message translates to:
@@ -8546,6 +8540,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Icons'**
   String get desktopNavbarStyleIcons;
+
+  /// No description provided for @desktopNavbarStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Windows narrower than 1100 points always show icons.'**
+  String get desktopNavbarStyleSub;
 
   /// No description provided for @desktopNavbarAutohideLabel.
   ///

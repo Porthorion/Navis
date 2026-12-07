@@ -3185,6 +3185,11 @@ Desktop uses a separate classification:
 | 1008–1599 dp | `standardDesktop` |
 | ≥1600 dp | `ultraWideDesktop` |
 
+The desktop sidebar has its own gate and does not follow these classes: the
+shell (`_kDesktopFullSidebarFrom`, 1100 dp, in `app_shell.dart`) shows the 240
+sidebar from 1100 dp and the 72 icon rail below it, so `DesktopLayoutClass`
+keeps driving only the pages that already read it.
+
 Desktop window height has its own bands (`DesktopHeightClass`, from
 `resolveDesktopHeightClass` / `desktopHeightClassOf`; constants
 `kDesktopShortHeightBelow` 760 and `kDesktopTallHeightFrom` 960). `tall`
@@ -3354,9 +3359,11 @@ sidebar reports after layout.
 The desktop workspace gives pages the whole area beside the rail: it adds no
 inset of its own, so each page owns its gutter (24 px, `NavisSpace.xl`; the
 lyrics overlay is full-bleed). Sidebar styles are stored as `compact` (shown
-as Default, 220 px, the default), `comfortable` (Large, a fixed 260 px with
-18 sp labels and 52 px tiles) and `icons`; schema 109 moved profiles still on
-the old `comfortable` default to `compact` once.
+as Default, the default), `comfortable` (the retired Large style, read as
+Default) and `icons`. A Default sidebar is 240 px wide with 40 px rows from
+1100 dp and a 72 px icon rail (48x44 tiles) below it; `icons` is always the
+rail. Schema 109 moved profiles still on the old `comfortable` default to
+`compact` once.
 
 The tablet rail (touch, standard rail, shortest side >= 600 dp, from 840 dp
 wide) is `_TouchRail`, a fixed 80 px column: four destinations (Home, Library,
@@ -3371,14 +3378,31 @@ bottom-nav player slides and fades, the compact-wide inset, the bottom-nav
 reserve, the NavigationBar indicator, the desktop sidebar width/autohide and
 the startup ring and exit.
 
-With auto-hide the layout always reserves the 64 px icon strip and
+With auto-hide the layout always reserves the 72 px icon strip and
 `DesktopNavigationPresentationScope.iconsOnly` stays true. The rail is laid out
 expanded and clipped to the strip while closed (icons, lock and tiles never
 move between the states; Back/Forward and the labels start past the strip, and
 Library section links are left to the Library page). Hovering for 120 ms, or the
 keyboard expand request, widens the clip over the page (220 ms open, 180 ms
 close) with a right-edge shadow, so pages never reflow. It closes when the
-pointer leaves and as soon as a destination or Library section is chosen.
+pointer leaves and as soon as a destination, Library section or playlist is
+chosen (the new-playlist button closes it before its dialog opens). Rows past
+the strip are kept out of focus and semantics while it is closed, so Tab never
+walks into hidden rows.
+
+Under the destinations the desktop sidebar lists playlists while Page
+Visibility shows Playlists (`_SidebarPlaylists`): the same list as
+Library › Playlists (`playlistLibraryItemsProvider`, watched only while the block
+is built: yours, the server's weekly and Trending mixes under "Made for You",
+then others', with the Library section sub-headings when more than one group
+shows), under a "Playlists" header with a new-playlist button, then a lazy list that scrolls on
+its own beneath the fixed destinations. Playlist rows use `PlaylistCoverThumb` (shared
+with Library › Playlists), mixes their Library covers, and open the playlist through
+`NavService.openPlaylistDetail`. The 72 rail shows 28 px covers with tooltips and
+a pinned "+" tile. Loading and error keep the last rows with no spinner; an empty
+profile shows the "No Playlists Yet" row. The block only takes the room the
+destinations and inline Library sections leave over; it never counts toward
+`librarySectionsFit`, and a scrolling rail or too little room omits it.
 
 ### Offline banner and the top inset
 

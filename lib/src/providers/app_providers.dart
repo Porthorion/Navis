@@ -3514,8 +3514,9 @@ final densityProvider = Provider<NavisDensity>((ref) {
   return settings.density;
 });
 
-/// Desktop navigation sidebar style: 'compact' (Default), 'comfortable'
-/// (Large) or 'icons'.
+/// Desktop navigation sidebar style: 'compact' (Default) or 'icons'; a stored
+/// 'comfortable' (the retired Large style) passes through and the shell reads
+/// it as Default.
 final desktopNavbarStyleProvider = Provider<String>((ref) {
   final settings =
       ref.watch(appSettingsProvider).asData?.value ??

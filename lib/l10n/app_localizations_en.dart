@@ -5383,13 +5383,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get desktopNavbarStyleLabel => 'Navigation Style';
 
   @override
-  String get desktopNavbarStyleLarge => 'Large';
-
-  @override
   String get desktopNavbarStyleDefault => 'Default';
 
   @override
   String get desktopNavbarStyleIcons => 'Icons';
+
+  @override
+  String get desktopNavbarStyleSub =>
+      'Windows narrower than 1100 points always show icons.';
 
   @override
   String get desktopNavbarAutohideLabel => 'Collapse Sidebar';

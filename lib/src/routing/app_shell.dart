@@ -89,6 +89,10 @@ import 'package:navis/src/features/library/presentation/star_sync_dispatch_provi
 import 'package:navis/src/features/library/presentation/artist_playback_controller.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/home/presentation/home_scroll_provider.dart';
+import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
+import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart'
     show downloadFolderProblemMessage;
@@ -128,6 +132,10 @@ class AppShell extends ConsumerStatefulWidget {
   @override
   ConsumerState<AppShell> createState() => _AppShellState();
 }
+
+/// Desktop windows at least this wide (points) get the full 240 sidebar;
+/// narrower ones always get the 72 icon rail.
+const double _kDesktopFullSidebarFrom = 1100;
 
 class _AppShellState extends ConsumerState<AppShell> {
   static const int _kQueueCoverArtPrefetchAheadCount = 6;
@@ -1104,7 +1112,6 @@ class _AppShellState extends ConsumerState<AppShell> {
         );
     final isPhoneFormFactor = adaptiveContext.isPhoneFormFactor;
     final useDesktopShell = adaptiveContext.useDesktopShell;
-    final desktopLayoutClass = adaptiveContext.desktopLayoutClass;
     final useCompactWideLandscape = adaptiveContext.useCompactWideLandscape;
     final useStandardRailNavigation = adaptiveContext.useStandardRailNavigation;
     final useRailNavigation = adaptiveContext.useRailNavigation;
@@ -1146,22 +1153,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     final configuredNavbarStyle = desktopRuntime
         ? ref.watch(desktopNavbarStyleProvider)
         : 'comfortable';
-    // The narrow-window icons rail is a desktop-window rule: a tablet in Split
-    // View below 1008 px keeps the style the user chose.
-    final navbarStyle =
-        desktopRuntime &&
-            desktopLayoutClass == DesktopLayoutClass.compactDesktop
+    // Desktop windows narrower than 1100 points always show the 72 point icon
+    // rail, whatever the style: a shell-local gate, so DesktopLayoutClass (and
+    // the pages that read it) keep their own thresholds. A tablet in Split
+    // View keeps the style the user chose.
+    final navbarStyle = desktopRuntime && screenWidth < _kDesktopFullSidebarFrom
         ? 'icons'
         : configuredNavbarStyle;
     final navbarAutohide =
         desktopRuntime && ref.watch(desktopNavbarAutohideProvider);
-    final desktopSidebarWidth = switch (navbarStyle) {
-      'compact' => 220.0,
-      'icons' => 64.0,
-      // Large: a fixed width, with bigger labels and taller targets in the
-      // tiles instead of empty space.
-      _ => 260.0,
-    };
+    final desktopSidebarWidth = navbarStyle == 'icons' ? 72.0 : 240.0;
     if (desktopRuntime && _lastReportedDesktopViewport != mediaSize) {
       _lastReportedDesktopViewport = mediaSize;
       WidgetsBinding.instance.addPostFrameCallback((_) {

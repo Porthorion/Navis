@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -26,6 +27,34 @@ const String listenBrainzWeeklyJamsVirtualPlaylistId =
 const String trendingVirtualPlaylistId = NavService.trendingPlaylistId;
 
 enum PlaylistLibrarySection { yours, madeForYou, other }
+
+String playlistSectionTitle(
+  AppLocalizations l10n,
+  PlaylistLibrarySection section,
+) => switch (section) {
+  PlaylistLibrarySection.yours => l10n.playlistsSectionYours,
+  PlaylistLibrarySection.madeForYou => l10n.playlistsSectionMadeForYou,
+  PlaylistLibrarySection.other => l10n.playlistsSectionOther,
+};
+
+/// The list rows: each item, with a [PlaylistLibrarySection] heading before
+/// its group. Headings only tell sections apart, so a single section has none
+/// (nor does a list with [headings] off).
+List<Object> playlistLibraryRows(
+  List<PlaylistLibraryItem> items, {
+  bool headings = true,
+}) {
+  final showHeadings =
+      headings && items.map((item) => item.section).toSet().length > 1;
+  final rows = <Object>[];
+  PlaylistLibrarySection? previous;
+  for (final item in items) {
+    if (showHeadings && item.section != previous) rows.add(item.section);
+    previous = item.section;
+    rows.add(item);
+  }
+  return rows;
+}
 
 /// A row of Library › Playlists, grouped by ownership or virtual source.
 class PlaylistLibraryItem {

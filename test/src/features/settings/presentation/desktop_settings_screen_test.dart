@@ -9,7 +9,9 @@ import 'package:navis/src/features/settings/presentation/desktop_settings_screen
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/features/settings/presentation/desktop_navbar_settings.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 
@@ -106,7 +108,10 @@ void main() {
       expect(find.text('Mini Player'), findsOneWidget);
       expect(find.text('Keep Mini Player on Top'), findsOneWidget);
       expect(find.text(l10n.desktopNavbarSectionLabel), findsOneWidget);
-      expect(find.text(l10n.desktopNavbarStyleLarge), findsOneWidget);
+      expect(find.text(l10n.desktopNavbarStyleDefault), findsOneWidget);
+      expect(find.text(l10n.desktopNavbarStyleIcons), findsOneWidget);
+      expect(find.text('Large'), findsNothing);
+      expect(find.text(l10n.desktopNavbarStyleSub), findsOneWidget);
       expect(find.text(l10n.desktopNavbarAutohideLabel), findsOneWidget);
       expect(controller.isMiniPlayerMode, isFalse);
       expect(tester.getSize(find.byType(ListView)).width, 1040);
@@ -130,4 +135,68 @@ void main() {
       expect(find.text('shortcuts page'), findsOneWidget);
     },
   );
+
+  group('DesktopNavbarSettings (S3a)', () {
+    Future<(Color?, Color?)> pumpAndRead(
+      WidgetTester tester,
+      String style,
+      List<String> taps,
+    ) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: DesktopNavbarSettings(
+              currentStyle: style,
+              onStyleChanged: taps.add,
+            ),
+          ),
+        ),
+      );
+      Color? fill(String label) => tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, label))
+          .style
+          ?.backgroundColor
+          ?.resolve(<WidgetState>{});
+      return (
+        fill(l10n.desktopNavbarStyleDefault),
+        fill(l10n.desktopNavbarStyleIcons),
+      );
+    }
+
+    testWidgets('a stored Large style reads as Default and tapping Default '
+        'writes compact', (tester) async {
+      final taps = <String>[];
+      final (defaultFill, iconsFill) = await pumpAndRead(
+        tester,
+        'comfortable',
+        taps,
+      );
+      final context = tester.element(find.byType(DesktopNavbarSettings));
+      final selected = NavisColorStyleData.of(context)
+          .tonalControlFill(Theme.of(context).colorScheme);
+      expect(defaultFill, selected);
+      expect(iconsFill, isNot(selected));
+
+      await tester.tap(find.text(l10n.desktopNavbarStyleDefault));
+      await tester.tap(find.text(l10n.desktopNavbarStyleIcons));
+      expect(taps, <String>['compact', 'icons']);
+    });
+
+    testWidgets('Icons selected when stored', (tester) async {
+      final (defaultFill, iconsFill) = await pumpAndRead(
+        tester,
+        'icons',
+        <String>[],
+      );
+      expect(iconsFill, isNot(defaultFill));
+      final context = tester.element(find.byType(DesktopNavbarSettings));
+      expect(
+        iconsFill,
+        NavisColorStyleData.of(context)
+            .tonalControlFill(Theme.of(context).colorScheme),
+      );
+    });
+  });
 }
