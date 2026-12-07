@@ -1,0 +1,370 @@
+// ignore_for_file: type_annotate_public_apis, missing_whitespace_between_adjacent_strings, XML is written as adjacent literals.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:upnp_client/upnp_client.dart' show Device;
+import 'package:xml/xml.dart';
+
+import '../upnp/sonos_test_support.dart';
+
+String _time(int seconds) =>
+    '${seconds ~/ 3600}:${(seconds ~/ 60 % 60).toString().padLeft(2, '0')}:'
+    '${(seconds % 60).toString().padLeft(2, '0')}';
+
+/// One Sonos speaker over loopback HTTP, scripted by the test: a queue, the
+/// `Track` pointer and a transport, answering the AVTransport and
+/// ContentDirectory actions the client uses with the wire shapes of the public
+/// captures (1-based `Track` and queue indexes, `x-rincon-queue:<bare id>#0`,
+/// 804 on `RemoveAllTracksFromQueue` of an empty queue). It is a transcript,
+/// not a household: grouping and topology are not modelled. The two behaviours
+/// the plan marks inferred are switches ([updateIdEnforced], [headTrimRefused])
+/// and the tests run under both.
+class SonosTranscript {
+  new(this.rincon, {this.room = 'Room'});
+
+  final String rincon;
+  final String room;
+  late final HttpServer _server;
+
+  /// Every SOAP call as `Action` or `Action:detail`, in order.
+  final log = <String>[];
+  final bodies = <String, Map<String, String>>{};
+
+  // Transport state.
+  final queue = <String>[];
+  var track = 1;
+  var state = 'STOPPED';
+  var position = 0;
+  var duration = 180;
+  var avUri = '';
+  var updateId = 10;
+
+  /// A queue edit carrying a stale non-zero `UpdateID` answers 701.
+  var updateIdEnforced = false;
+
+  /// Removing items before the playing one answers 701 instead of renumbering.
+  var headTrimRefused = false;
+
+  /// Faults to answer for an action, consumed in order.
+  final faults = <String, List<int>>{};
+
+  /// Runs after an action was applied and before its reply: models the
+  /// speaker moving between two of the client's calls.
+  final after = <String, void Function()>{};
+
+  var _inflight = 0;
+  var requests = 0;
+
+  Future<void> start() async {
+    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    unawaited(_server.forEach(_handle));
+  }
+
+  Future<void> stop() => _server.close(force: true);
+
+  Uri get location =>
+      Uri.parse('http://127.0.0.1:${_server.port}/xml/device_description.xml');
+
+  /// The inner per-speaker client, built like production builds it.
+  RendererClient client() =>
+      sonosSpeakerClient(sonosRoot(rincon, room, location));
+
+  Device get root => sonosRoot(rincon, room, location);
+
+  bool get idle => _inflight == 0;
+
+  List<String> calls(String action) =>
+      log.where((c) => c == action || c.startsWith('$action:')).toList();
+
+  // ---- the speaker moves on its own --------------------------------------
+
+  /// The queue flips to the next item at the end of the current one.
+  void flip() {
+    track++;
+    position = 0;
+  }
+
+  /// A button press on the speaker (or the Sonos app) moves the pointer.
+  void press({required bool next}) {
+    track = (track + (next ? 1 : -1)).clamp(1, queue.length);
+    position = 0;
+  }
+
+  /// The Sonos app replaced the queue with something that is not ours.
+  void foreignQueue(String uri) {
+    queue
+      ..clear()
+      ..add(uri);
+    track = 1;
+    position = 0;
+    avUri = 'x-rincon-queue:$rincon#0';
+    state = 'PLAYING';
+  }
+
+  void tick() {
+    if (state == 'PLAYING') position++;
+  }
+
+  // ---- HTTP ---------------------------------------------------------------
+
+  Future<void> _handle(HttpRequest request) async {
+    _inflight++;
+    requests++;
+    try {
+      final body = await utf8.decodeStream(request);
+      final action = XmlDocument.parse(body).descendantElements
+          .firstWhere((e) => e.name.local == 'Body')
+          .childElements
+          .first;
+      final name = action.name.local;
+      final type = request.headers
+          .value('soapaction')!
+          .replaceAll('"', '')
+          .split('#')
+          .first;
+      final args = {
+        for (final c in action.childElements) c.name.local: c.innerText,
+      };
+      final detail = switch (name) {
+        'Seek' => '${args['Unit']} ${args['Target']}',
+        'SetAVTransportURI' => args['CurrentURI'],
+        'AddURIToQueue' =>
+          '${args['EnqueuedURI']} @${args['DesiredFirstTrackNumberEnqueued']}',
+        'RemoveTrackRangeFromQueue' =>
+          '${args['StartingIndex']}+${args['NumberOfTracks']}',
+        _ => null,
+      };
+      log.add(detail == null ? name : '$name:$detail');
+      bodies[name] = args;
+      final scripted = faults[name];
+      int? fault;
+      if (scripted != null && scripted.isNotEmpty) {
+        fault = scripted.removeAt(0);
+      }
+      var out = const <String, String>{};
+      try {
+        if (fault != null) throw _Fault(fault);
+        out = _apply(name, args);
+      } on _Fault catch (f) {
+        request.response.statusCode = 500;
+        request.response.write(_fault(f.code));
+        await request.response.close();
+        return;
+      }
+      after[name]?.call();
+      request.response.write(
+        '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+        '<s:Body><u:${name}Response xmlns:u="$type">'
+        '${[for (final e in out.entries) '<${e.key}>${const HtmlEscape(HtmlEscapeMode.element).convert(e.value)}</${e.key}>'].join()}'
+        '</u:${name}Response></s:Body></s:Envelope>',
+      );
+      await request.response.close();
+    } finally {
+      _inflight--;
+    }
+  }
+
+  String _fault(int code) =>
+      '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/">'
+      '<s:Body><s:Fault><faultcode>s:Client</faultcode>'
+      '<faultstring>UPnPError</faultstring><detail>'
+      '<UPnPError xmlns="urn:schemas-upnp-org:control-1-0">'
+      '<errorCode>$code</errorCode><errorDescription>x</errorDescription>'
+      '</UPnPError></detail></s:Fault></s:Body></s:Envelope>';
+
+  void _checkUpdateId(Map<String, String> args) {
+    final id = int.tryParse(args['UpdateID'] ?? '') ?? 0;
+    if (updateIdEnforced && id != 0 && id != updateId) throw _Fault(701);
+  }
+
+  Map<String, String> _apply(String name, Map<String, String> args) {
+    switch (name) {
+      case 'RemoveAllTracksFromQueue':
+        if (queue.isEmpty) throw _Fault(804);
+        queue.clear();
+        updateId++;
+        return const {};
+      case 'AddURIToQueue':
+        final desired = int.parse(args['DesiredFirstTrackNumberEnqueued']!);
+        final at = desired == 0 || desired > queue.length
+            ? queue.length
+            : desired - 1;
+        queue.insert(at, args['EnqueuedURI']!);
+        if (at + 1 <= track && queue.length > 1) track++;
+        updateId++;
+        return {
+          'FirstTrackNumberEnqueued': '${at + 1}',
+          'NumTracksAdded': '1',
+          'NewQueueLength': '${queue.length}',
+          'NewUpdateID': '$updateId',
+        };
+      case 'RemoveTrackRangeFromQueue':
+        _checkUpdateId(args);
+        final start = int.parse(args['StartingIndex']!);
+        final count = int.parse(args['NumberOfTracks']!);
+        if (start < 1 || start + count - 1 > queue.length) throw _Fault(402);
+        if (start < track && headTrimRefused) throw _Fault(701);
+        queue.removeRange(start - 1, start - 1 + count);
+        if (start < track) track = (track - count).clamp(1, 1 << 20);
+        updateId++;
+        return {'NewUpdateID': '$updateId'};
+      case 'SetAVTransportURI':
+        avUri = args['CurrentURI']!;
+        position = 0;
+        return const {};
+      case 'Seek':
+        if (args['Unit'] == 'TRACK_NR') {
+          track = int.parse(args['Target']!);
+          position = 0;
+        } else {
+          final p = args['Target']!.split(':').map(int.parse).toList();
+          position = p[0] * 3600 + p[1] * 60 + p[2];
+        }
+        return const {};
+      case 'Play':
+        state = 'PLAYING';
+        return const {};
+      case 'Pause':
+        state = 'PAUSED_PLAYBACK';
+        return const {};
+      case 'Stop':
+        state = 'STOPPED';
+        return const {};
+      case 'GetTransportInfo':
+        return {
+          'CurrentTransportState': state,
+          'CurrentTransportStatus': 'OK',
+          'CurrentSpeed': '1',
+        };
+      case 'GetPositionInfo':
+        return {
+          'Track': '$track',
+          'TrackDuration': _time(duration),
+          'TrackMetaData': '',
+          'TrackURI': track >= 1 && track <= queue.length
+              ? queue[track - 1]
+              : '',
+          'RelTime': _time(position),
+          'AbsTime': 'NOT_IMPLEMENTED',
+          'RelCount': '2147483647',
+          'AbsCount': '2147483647',
+        };
+      case 'GetMediaInfo':
+        return {
+          'NrTracks': '${queue.length}',
+          'MediaDuration': 'NOT_IMPLEMENTED',
+          'CurrentURI': avUri,
+          'CurrentURIMetaData': '',
+          'NextURI': '',
+          'NextURIMetaData': '',
+          'PlayMedium': 'NETWORK',
+          'RecordMedium': 'NOT_IMPLEMENTED',
+          'WriteStatus': 'NOT_IMPLEMENTED',
+        };
+      case 'Browse':
+        final start = int.parse(args['StartingIndex']!);
+        final count = int.parse(args['RequestedCount']!);
+        final items = [
+          for (
+            var i = start;
+            i < queue.length && (count == 0 || i < start + count);
+            i++
+          )
+            i,
+        ];
+        return {
+          'Result':
+              '<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" '
+              'xmlns:dc="http://purl.org/dc/elements/1.1/" '
+              'xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/">'
+              '${[for (final i in items) '<item id="Q:0/${i + 1}" parentID="Q:0" restricted="true"><dc:title>t</dc:title><upnp:class>object.item.audioItem.musicTrack</upnp:class><res protocolInfo="http-get:*:audio/mpeg:*">${const HtmlEscape(HtmlEscapeMode.element).convert(queue[i])}</res></item>'].join()}'
+              '</DIDL-Lite>',
+          'NumberReturned': '${items.length}',
+          'TotalMatches': '${queue.length}',
+          'UpdateID': '$updateId',
+        };
+    }
+    throw _Fault(401);
+  }
+}
+
+class _Fault implements Exception {
+  new(this.code);
+  final int code;
+}
+
+/// Manual time for a transport whose renderer is a real socket (fake_async
+/// cannot pump sockets): [advance] moves the clock and fires due timers, then
+/// waits until [transcripts] are quiet.
+class ManualTime {
+  Duration now = Duration.zero;
+  final _timers = <_ManualTimer>[];
+  var _seq = 0;
+
+  /// Timers due at the same instant fire newest first (default: oldest).
+  var newestFirst = false;
+
+  Timer timer(Duration d, void Function() cb) {
+    final t = _ManualTimer(now + d, cb, ++_seq);
+    _timers.add(t);
+    return t;
+  }
+
+  Future<void> advance(Duration d, List<SonosTranscript> transcripts) async {
+    final target = now + d;
+    for (;;) {
+      final due = _timers.where((t) => t.active && t.at <= target).toList()
+        ..sort((a, b) {
+          final byTime = a.at.compareTo(b.at);
+          return byTime != 0
+              ? byTime
+              : (newestFirst ? b.seq - a.seq : a.seq - b.seq);
+        });
+      if (due.isEmpty) break;
+      final t = due.first;
+      now = t.at > now ? t.at : now;
+      t
+        ..active = false
+        ..cb();
+      await settle(transcripts);
+    }
+    now = target;
+    await settle(transcripts);
+  }
+}
+
+/// Waits (real time) until no transcript got a request for two checks.
+Future<void> settle(List<SonosTranscript> transcripts) async {
+  var stable = 0;
+  var last = -1;
+  while (stable < 3) {
+    await Future<void>.delayed(const Duration(milliseconds: 8));
+    final seen = transcripts.fold<int>(0, (a, t) => a + t.requests);
+    final idle = transcripts.every((t) => t.idle);
+    if (idle && seen == last) {
+      stable++;
+    } else {
+      stable = 0;
+    }
+    last = seen;
+  }
+}
+
+class _ManualTimer implements Timer {
+  new(this.at, this.cb, this.seq);
+
+  final Duration at;
+  final void Function() cb;
+  final int seq;
+  bool active = true;
+
+  @override
+  void cancel() => active = false;
+  @override
+  bool get isActive => active;
+  @override
+  int get tick => 0;
+}
