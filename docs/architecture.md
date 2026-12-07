@@ -3280,15 +3280,30 @@ keeps driving only the pages that already read it.
 
 Desktop window height has its own bands (`DesktopHeightClass`, from
 `resolveDesktopHeightClass` / `desktopHeightClassOf`; constants
-`kDesktopShortHeightBelow` 760 and `kDesktopTallHeightFrom` 960). `tall`
-(≥ 960 dp) is the original sizing. The persistent player bar
-(`DesktopPlaybackProgress.playerHeight`) is 84 dp in `short` and 100 dp in
-`regular` (never below what the text scale needs; short also uses 36 dp
-transport and action buttons and a 36 dp mute button), and the album,
+`kDesktopShortHeightBelow` 760 and `kDesktopTallHeightFrom` 960). The album,
 playlist and artist headers use smaller covers (album 140 / 200 / 260,
 playlist 140 / 200 / 220, artist hero capped at 200 / 300 / 420). The album
 header is the first sliver of the page's scroll view, so it scrolls away with
-the tracks. Phone and tablet layouts ignore the height band.
+the tracks. Phone and tablet layouts ignore the height band, and the desktop
+player bar no longer reads it.
+
+The persistent desktop player bar spans the window bottom and is built from
+three clusters inside a group of `min(width - 32, 1440)` dp centred in the
+window. `desktopPlayerBarClusters(width, actions:)` (`desktop_layout.dart`, pure)
+returns the group, centre and side widths, the right cluster width, the
+transport slot width and whether the right cluster fits one row; `actions` is
+the action-row button count (6 with casting, else 5). Left: 48 dp cover and the
+title / artist text, with a 12 dp end gap so it never runs flush against the
+transport. Centre: seven transport slots (EQ, Instant Mix, previous, Play, next,
+repeat, speed; radio keeps EQ, Play and Stop on slots 1, 4 and 7), 40 dp tall,
+over the seek row, so Play sits on the window axis. Right: the actions and the
+volume control, flush to the group end. At 1204 dp and wider (1124 without
+casting) the right cluster is one row (actions at 40 dp, then mute and a 96 dp
+slider); below that it is two rows (actions at 32 dp over a dense mute and
+slider row of 36 dp). Every width from 700 up satisfies `right <= side`.
+`DesktopPlaybackProgress.playerHeight` is the bar height: 72 dp at text scale 1
+in every band, growing only when the text scale needs more room; the right
+cluster then centres vertically. Below 700 dp wide the bar is not built.
 
 ### Shell Composition
 

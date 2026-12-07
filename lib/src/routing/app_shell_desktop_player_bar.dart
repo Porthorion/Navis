@@ -965,8 +965,12 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         SizedBox(
                           width: clusters.side,
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              vertical: verticalInset,
+                            // 12 px end gap: the text never runs flush against
+                            // the first transport slot at the narrowest widths.
+                            padding: const EdgeInsetsDirectional.only(
+                              top: verticalInset,
+                              bottom: verticalInset,
+                              end: 12,
                             ),
                             child: Row(
                               children: <Widget>[

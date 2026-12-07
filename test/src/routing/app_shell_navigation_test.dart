@@ -2713,6 +2713,8 @@ void main() {
           ),
           appSettingsProvider.overrideWithValue(AsyncData(settings)),
           castingEnabledProvider.overrideWithValue(casting),
+          // The golden's real async lets the platform channel activate.
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
           eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
           equalizerProvider.overrideWith(FakeEqController.new),
         ],
@@ -2838,6 +2840,66 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final (size, casting) in const <(Size, bool)>[
+      (Size(700, 600), true),
+      (Size(800, 600), false),
+    ]) {
+      for (final direction in TextDirection.values) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()} '
+            'casting ${casting ? 'on' : 'off'} $direction: the title text '
+            'keeps 12 px from the first transport slot', (tester) async {
+          await pumpBar(
+            tester,
+            size,
+            casting: casting,
+            playback: radio,
+            direction: direction,
+          );
+          final g = desktopPlayerBarClusters(
+            size.width,
+            actions: casting ? 6 : 5,
+          );
+          final ltr = direction == TextDirection.ltr;
+          final groupStart = (size.width - g.group) / 2;
+          final play = tester
+              .getCenter(byKey('desktopPlayerPlayPauseButton'))
+              .dx;
+          final first = ltr ? play - g.slot * 3.5 : play + g.slot * 3.5;
+          // A marquee lays its text out wider than the box that clips it, so
+          // each text is cut to its clip and Expanded ancestors.
+          final texts = find
+              .descendant(of: bar, matching: find.byType(Text))
+              .evaluate()
+              .map((e) {
+                var r = tester.getRect(find.byWidget(e.widget));
+                e.visitAncestorElements((a) {
+                  if (a.widget is ClipRect || a.widget is Expanded) {
+                    r = r.intersect(tester.getRect(find.byWidget(a.widget)));
+                  }
+                  return a.widget.key !=
+                      const ValueKey<String>('desktopPlayerBar');
+                });
+                return r;
+              })
+              // Only the left cluster: everything before the centre starts.
+              .where(
+                (r) => ltr
+                    ? r.left < groupStart + g.side
+                    : r.right > groupStart + g.side + g.centre,
+              )
+              .toList();
+          expect(texts, isNotEmpty);
+          for (final r in texts) {
+            if (ltr) {
+              expect(r.right, lessThanOrEqualTo(first - 12 + 0.5));
+            } else {
+              expect(r.left, greaterThanOrEqualTo(first + 12 - 0.5));
+            }
+          }
+        });
+      }
+    }
+
     testWidgets('RTL 1280 mirrors the clusters and keeps Play on the axis', (
       tester,
     ) async {
@@ -2924,6 +2986,22 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(milliseconds: 201));
+      });
+    }
+
+    for (final (name, size, casting, playback)
+        in <(String, Size, bool, PlaybackSnapshot)>[
+          ('1024x768_casting', const Size(1024, 768), true, _activePlayback),
+          ('2560x1440', const Size(2560, 1440), false, _activePlayback),
+          ('radio_1280x800', const Size(1280, 800), false, radio),
+        ]) {
+      testWidgets('player bar golden $name', (tester) async {
+        await pumpBar(tester, size, casting: casting, playback: playback);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          bar,
+          matchesGoldenFile('goldens/desktop_player_bar_$name.png'),
+        );
       });
     }
 
