@@ -196,12 +196,14 @@ class UpnpTransport implements RemoteTransport {
     return true;
   }
 
-  /// Clone diagnostics only: unregisters the current entry so the renderer's
-  /// next GET fails. False when nothing is loaded.
+  /// Clone diagnostics only: unregisters the current and queued next entries
+  /// so the renderer's next GET fails. False when nothing is loaded.
   bool revokeCurrent() {
     final cur = _cur;
     if (cur == null) return false;
     _unregister(cur.url);
+    final nxt = _nxt;
+    if (nxt != null) _unregister(nxt.url);
     return true;
   }
 
