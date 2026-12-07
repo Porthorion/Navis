@@ -1837,9 +1837,9 @@ target-selection rules.
     the scheduled style when the app resumes.
   - Settings › Home & Library (`interface_settings_screen.dart`) holds everything
     else: Song Titles (Keep
-    Song Versions Visible), Home Sections, Page Visibility and the navigation
-    style: Sidebar on tablets (style only; phones have none; desktop Navigation
-    lives on the Desktop page), then Language last. Each is an always-open section under an
+    Song Versions Visible), Home Sections and Page Visibility, then Language
+    last (no navigation style: touch tablets use the fixed 80 px rail; desktop
+    Navigation lives on the Desktop page). Each is an always-open section under an
     `AppearanceHeading`; the page has no dropdowns
     (`SettingsCollapsibleGroup` remains for setup only).
     Page rule: Appearance = `AppearanceSnapshot` fields + Looks + Auto
