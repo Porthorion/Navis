@@ -334,8 +334,7 @@ class UpnpDiscovery {
   /// speaker a single room. [refetch] are hand-added speakers the search may
   /// not see: their description is fetched (inside the budget) so their
   /// topology is asked again. [invisible] gets the invisible members (subs,
-  /// surrounds) of the asked speakers' groups, [read] every member of the
-  /// topologies read. Never throws.
+  /// surrounds) and [read] every member of the topologies read. Never throws.
   Future<List<_Room>> _rooms(
     Iterable<FoundRenderer> found, {
     required Set<String> invisible,
@@ -450,19 +449,16 @@ class UpnpDiscovery {
       );
     }
     for (final g in topology.groups) {
-      if (g.members.any((m) => m.uuid == queried)) {
-        final hidden = [
-          for (final m in g.members)
-            if (m.invisible) 'uuid:${m.uuid}',
-        ];
-        covered.addAll(hidden);
-        invisible.addAll(hidden);
-      }
+      // Hidden whatever the group (search order picks the asked speaker);
+      // covered only in the asked speaker's own groups.
+      final hidden = [
+        for (final m in g.members)
+          if (m.invisible) 'uuid:${m.uuid}',
+      ];
+      invisible.addAll(hidden);
+      if (g.members.any((m) => m.uuid == queried)) covered.addAll(hidden);
+      read.addAll([for (final m in g.members) 'uuid:${m.uuid}']);
     }
-    read.addAll([
-      for (final g in topology.groups)
-        for (final m in g.members) 'uuid:${m.uuid}',
-    ]);
     covered.addAll([
       for (final r in resolved)
         if (r != null) r.id,

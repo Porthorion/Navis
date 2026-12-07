@@ -1180,6 +1180,34 @@ void main() {
       });
     });
 
+    test('S6: a sub in another group of a read household stays hidden', () {
+      final split = zgsPayload([
+        (coordinator: a, members: [(a, 'Living', '192.168.1.11')]),
+        (
+          coordinator: c,
+          members: [
+            (c, 'Office', '192.168.1.14'),
+            ('RINCON_S01400', '~Sub', '192.168.1.13'),
+          ],
+        ),
+      ]);
+      io
+        ..scans = [
+          [room(c, '192.168.1.14')],
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = split
+        ..zgs['uuid:$c'] = split
+        ..descriptions[loc('192.168.1.11')] = room(a, '192.168.1.11')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        async.elapse(d.scanInterval);
+        io.notify.add(alive('uuid:RINCON_S01400', '192.168.1.13'));
+        async.flushMicrotasks();
+        expect(io.fetched.where((u) => u.host == '192.168.1.13'), isEmpty);
+      });
+    });
+
     test('S6: a member no longer invisible is listed after a rescan', () {
       io
         ..scans = [
