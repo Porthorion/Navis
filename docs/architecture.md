@@ -3391,11 +3391,13 @@ the strip are kept out of focus and semantics while it is closed, so Tab never
 walks into hidden rows.
 
 Under the destinations the desktop sidebar lists playlists while Page
-Visibility shows Playlists (`_SidebarPlaylists`, `playlistListProvider`: yours,
-then others', each by name; weekly and Trending mixes are not listed): a
-"Playlists" header with a new-playlist button, then a lazy list that scrolls on
-its own beneath the fixed destinations. Rows use `PlaylistCoverThumb` (shared
-with Library › Playlists) and open the playlist through
+Visibility shows Playlists (`_SidebarPlaylists`): the same list as
+Library › Playlists (`playlistLibraryItemsProvider`, watched only while the block
+is built: yours, the server's weekly and Trending mixes under "Made for You",
+then others', with the Library section sub-headings when more than one group
+shows), under a "Playlists" header with a new-playlist button, then a lazy list that scrolls on
+its own beneath the fixed destinations. Playlist rows use `PlaylistCoverThumb` (shared
+with Library › Playlists), mixes their Library covers, and open the playlist through
 `NavService.openPlaylistDetail`. The 72 rail shows 28 px covers with tooltips and
 a pinned "+" tile. Loading and error keep the last rows with no spinner; an empty
 profile shows the "No Playlists Yet" row. The block only takes the room the

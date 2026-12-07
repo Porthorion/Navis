@@ -38,6 +38,7 @@ import 'package:navis/src/features/settings/presentation/sync_settings_screen.da
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
@@ -354,6 +355,8 @@ List<Override> _authenticatedShellOverrides({
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
   bool instrumental = false,
+  List<ListenBrainzDiscoverPlaylist> weeklyMixes =
+      const <ListenBrainzDiscoverPlaylist>[],
 }) {
   return <Override>[
     changelogToShowProvider.overrideWith((ref) async => null),
@@ -393,7 +396,7 @@ List<Override> _authenticatedShellOverrides({
     homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
     homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
     listenBrainzDiscoverStreamProvider.overrideWithValue(
-      const AsyncData(<ListenBrainzDiscoverPlaylist>[]),
+      AsyncData(weeklyMixes),
     ),
     artistInfoProvider.overrideWith((ref, artistId) async => null),
     scrobbleDispatchControllerProvider.overrideWith(
@@ -1164,6 +1167,8 @@ void main() {
       bool autohide = false,
       double textScale = 1,
       List<Override> extra = const <Override>[],
+      List<ListenBrainzDiscoverPlaylist> weeklyMixes =
+          const <ListenBrainzDiscoverPlaylist>[],
     }) async {
       tester.platformDispatcher.textScaleFactorTestValue = textScale;
       addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -1179,7 +1184,10 @@ void main() {
       );
       final container = _createContainerWithDatabase(
         overrides: <Override>[
-          ..._authenticatedShellOverrides(desktopRuntime: true),
+          ..._authenticatedShellOverrides(
+            desktopRuntime: true,
+            weeklyMixes: weeklyMixes,
+          ),
           appSettingsProvider.overrideWithValue(AsyncData(settings)),
           playlistListProvider.overrideWith((ref) => Stream.value(playlists)),
           ...extra,
@@ -1188,7 +1196,13 @@ void main() {
       await tester.pumpWidget(
         UncontrolledProviderScope(container: container, child: testNavisApp),
       );
-      await tester.pumpAndSettle();
+      // Weekly mix covers animate for as long as they are shown.
+      if (weeklyMixes.isEmpty) {
+        await tester.pumpAndSettle();
+      } else {
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 1));
+      }
       return container;
     }
 
@@ -1250,6 +1264,44 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
 
+    testWidgets('server mixes list under Made for You, as in Library', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          playlist('z', 'Zed'),
+          playlist('a', 'Alpha', owner: 'bob'),
+        ],
+        weeklyMixes: <ListenBrainzDiscoverPlaylist>[
+          ListenBrainzDiscoverPlaylist(
+            playlist: ListenBrainzPlaylist(
+              identifier: 'exploration',
+              title: 'Weekly Exploration',
+              sourcePatch: 'weekly-exploration',
+              tracks: <ListenBrainzPlaylistTrack>[],
+            ),
+            recommendations: <ListenBrainzResolvedRecommendation>[],
+          ),
+        ],
+      );
+      final mix = row('virtual:listenbrainz:weekly-exploration');
+      expect(mix, findsOneWidget);
+      expect(find.text('Made for You'), findsOneWidget);
+      final ys = <double>[
+        tester.getTopLeft(row('z')).dy,
+        tester.getTopLeft(mix).dy,
+        tester.getTopLeft(row('a')).dy,
+      ];
+      expect(ys[0], lessThan(ys[1]));
+      expect(ys[1], lessThan(ys[2]));
+      expect(
+        tester.getTopLeft(find.text('Made for You')).dy,
+        allOf(greaterThan(ys[0]), lessThan(ys[1])),
+      );
+    });
+
     testWidgets('a row opens its playlist', (tester) async {
       final road = playlist('p1', 'Road Trip');
       final container = await pump(
@@ -1296,7 +1348,16 @@ void main() {
     testWidgets('no playlists shows one muted row and the plus', (
       tester,
     ) async {
-      await pump(tester, const Size(1280, 900));
+      // Signed-in profiles also list Trending Now; none of that here.
+      await pump(
+        tester,
+        const Size(1280, 900),
+        extra: <Override>[
+          playlistLibraryItemsProvider.overrideWithValue(
+            const AsyncData(<PlaylistLibraryItem>[]),
+          ),
+        ],
+      );
       expect(find.text('No Playlists Yet'), findsOneWidget);
       expect(newButton, findsOneWidget);
       expect(anyRow, findsNothing);

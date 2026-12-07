@@ -531,15 +531,48 @@ class _SidebarPlaylists extends ConsumerWidget {
     final colorScheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final shape = NavisShapeData.of(context);
-    final playlists = ref.watch(
-      playlistListProvider.select((async) => async.value),
-    );
-    final me = ref.watch(playlistViewerProvider);
-    final split = splitPlaylistsByOwnership(
-      playlists ?? const <PlaylistsTableData>[],
-      me,
-    );
-    final ordered = <PlaylistsTableData>[...split.yours, ...split.others];
+    // The Library › Playlists list: yours, then the server's mixes (weekly,
+    // Trending) under Made for You, then others'. Watched only while this
+    // block is built.
+    final itemsAsync = ref.watch(playlistLibraryItemsProvider);
+    final items = itemsAsync.value ?? const <PlaylistLibraryItem>[];
+    // As in Library, sub-headings only tell sections apart.
+    final showSections = items.map((item) => item.section).toSet().length > 1;
+    final rows = <Object>[];
+    PlaylistLibrarySection? previous;
+    for (final item in items) {
+      if (showSections && !iconsOnly && item.section != previous) {
+        rows.add(item.section);
+      }
+      previous = item.section;
+      rows.add(item);
+    }
+    String sectionTitle(PlaylistLibrarySection section) => switch (section) {
+      PlaylistLibrarySection.yours => l10n.playlistsSectionYours,
+      PlaylistLibrarySection.madeForYou => l10n.playlistsSectionMadeForYou,
+      PlaylistLibrarySection.other => l10n.playlistsSectionOther,
+    };
+    String nameOf(PlaylistLibraryItem item) =>
+        item.isTrending ? l10n.homeTrendingTitle : item.name;
+    Widget coverOf(PlaylistLibraryItem item, double size) {
+      final virtual = item.virtualPlaylist;
+      if (virtual != null) {
+        return ListenBrainzPlaylistArtwork(playlist: virtual, size: size);
+      }
+      if (item.isTrending) {
+        return PlaylistCoverMosaic(
+          coverArtIds: <String>[
+            ...?item.trendingTracks
+                ?.map((track) => track.resolvedSong?.coverArt)
+                .nonNulls,
+          ],
+          size: size,
+          fallbackIcon: Icons.trending_up_rounded,
+        );
+      }
+      return PlaylistCoverThumb(playlist: item.playlist!, size: size);
+    }
+
     void create() {
       onOpened?.call();
       unawaited(showCreatePlaylistDialog(context, ref));
@@ -585,20 +618,20 @@ class _SidebarPlaylists extends ConsumerWidget {
               child: ListView.builder(
                 key: const ValueKey<String>('desktopSidebarPlaylists'),
                 padding: EdgeInsets.zero,
-                itemCount: ordered.length,
+                itemCount: rows.length,
                 itemBuilder: (context, index) {
-                  final playlist = ordered[index];
+                  final item = rows[index] as PlaylistLibraryItem;
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: NavisTooltip(
-                      message: playlist.name,
+                      message: nameOf(item),
                       child: Semantics(
-                        label: playlist.name,
+                        label: nameOf(item),
                         button: true,
                         excludeSemantics: true,
                         child: Material(
                           key: ValueKey<String>(
-                            'desktopSidebarPlaylist-${playlist.id}',
+                            'desktopSidebarPlaylist-${item.id}',
                           ),
                           color: Colors.transparent,
                           borderRadius: shape.mdAll,
@@ -608,16 +641,16 @@ class _SidebarPlaylists extends ConsumerWidget {
                               NavService.openPlaylistDetail(
                                 context,
                                 ref,
-                                playlist.id,
+                                item.id,
                               );
                               onOpened?.call();
                             },
                             child: SizedBox(
                               height: 40,
                               child: Center(
-                                child: PlaylistCoverThumb(
-                                  playlist: playlist,
-                                  size: 28,
+                                child: SizedBox.square(
+                                  dimension: 28,
+                                  child: coverOf(item, 28),
                                 ),
                               ),
                             ),
@@ -682,7 +715,7 @@ class _SidebarPlaylists extends ConsumerWidget {
             ),
           ),
           Expanded(
-            child: ordered.isEmpty && playlists != null
+            child: items.isEmpty && itemsAsync.hasValue
                 ? Align(
                     alignment: Alignment.topLeft,
                     child: Padding(
@@ -699,14 +732,28 @@ class _SidebarPlaylists extends ConsumerWidget {
                     child: ListView.builder(
                       key: const ValueKey<String>('desktopSidebarPlaylists'),
                       padding: EdgeInsets.zero,
-                      itemCount: ordered.length,
+                      itemCount: rows.length,
                       itemBuilder: (context, index) {
-                        final playlist = ordered[index];
+                        final row = rows[index];
+                        if (row is PlaylistLibrarySection) {
+                          return Padding(
+                            padding: EdgeInsets.fromLTRB(labelInset, 12, 12, 4),
+                            child: Text(
+                              sectionTitle(row),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: headerStyle?.copyWith(
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          );
+                        }
+                        final item = row as PlaylistLibraryItem;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Material(
                             key: ValueKey<String>(
-                              'desktopSidebarPlaylist-${playlist.id}',
+                              'desktopSidebarPlaylist-${item.id}',
                             ),
                             color: Colors.transparent,
                             borderRadius: shape.mdAll,
@@ -716,7 +763,7 @@ class _SidebarPlaylists extends ConsumerWidget {
                                 NavService.openPlaylistDetail(
                                   context,
                                   ref,
-                                  playlist.id,
+                                  item.id,
                                 );
                                 onOpened?.call();
                               },
@@ -731,16 +778,16 @@ class _SidebarPlaylists extends ConsumerWidget {
                                   ),
                                   child: Row(
                                     children: <Widget>[
-                                      PlaylistCoverThumb(
-                                        playlist: playlist,
-                                        size: 24,
+                                      SizedBox.square(
+                                        dimension: 24,
+                                        child: coverOf(item, 24),
                                       ),
                                       // Label at x 72 under auto-hide, as the
                                       // destination rows.
                                       SizedBox(width: peekStrip ? 24 : 12),
                                       Expanded(
                                         child: Text(
-                                          playlist.name,
+                                          nameOf(item),
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: textTheme.labelLarge?.copyWith(

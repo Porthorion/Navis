@@ -275,7 +275,7 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
-        'On desktop the sidebar is 240 points wide and lists your playlists, '
+        'On desktop the sidebar is 240 points wide and lists your playlists and mixes, '
         'with a button for a new one. Windows narrower than 1100 points show '
         'icons. The Large sidebar style is gone',
         type: ChangelogEntryType.improvement,
