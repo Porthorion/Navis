@@ -10026,7 +10026,7 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 500));
         expect(label(en.appearanceCornerStyleLabel), findsNothing);
-        expect(label(en.appearanceFlatSurfacesLabel), findsOneWidget);
+        expect(find.textContaining('Preview ·'), findsWidgets);
       });
 
       // The frame's labels at the scroll position (the frame is the column
@@ -10067,38 +10067,6 @@ void main() {
         await tester.pump(const Duration(milliseconds: 500));
       }
 
-      // Every section's stage shows in order on the way down, and the last
-      // one at the end, wherever the window is tall enough for the whole
-      // page to nearly fit.
-      for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
-        testWidgets('every stage shows in order down to Flat at $size', (
-          tester,
-        ) async {
-          await pumpSettings(
-            tester,
-            size,
-            location: AppearancePage.shape.location,
-          );
-          final max = optionsScroll(tester).maxScrollExtent;
-          expect(max, greaterThan(0));
-          final order = <String>[];
-          for (var offset = 0.0; offset < max + 20; offset += 20) {
-            await jumpTo(tester, offset.clamp(0, max));
-            // While one section pushes the next in, the later one counts.
-            final shown = shownSections().last;
-            if (order.isEmpty || order.last != shown) order.add(shown);
-          }
-          expect(order, <String>[
-            en.appearanceCornerStyleLabel,
-            en.appearanceNpArtShapeLabel,
-            en.appearanceCoverArtShapeSubLabel,
-            en.appearanceArtistCardShapeLabel,
-            en.appearanceFlatSurfacesLabel,
-          ]);
-          expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
-        });
-      }
-
       // The Cover Shape stage slides out above the band while the next one
       // comes in; its art must not show over the title bar above the band.
       testWidgets('the band clips a stage sliding out of its top at 960', (
@@ -10131,62 +10099,6 @@ void main() {
         ]);
         expect(clipOf(NowPlayingArtPreviewStage), findsOneWidget);
         expect(tester.getRect(clipOf(NowPlayingArtPreviewStage)), band);
-      });
-
-      testWidgets('the end of the page is Flat in column and band alike', (
-        tester,
-      ) async {
-        Future<void> expectEndIsFlat(Size size) async {
-          tester.view.physicalSize = size;
-          // The Flat stage animates forever: no pumpAndSettle.
-          await tester.pump();
-          await tester.pump(const Duration(seconds: 1));
-          expect(tester.takeException(), isNull, reason: '$size');
-          await jumpTo(tester, optionsScroll(tester).maxScrollExtent);
-          expect(shownSections(), <String>[
-            en.appearanceFlatSurfacesLabel,
-          ], reason: '$size');
-        }
-
-        await pumpSettings(
-          tester,
-          const Size(1920, 1080),
-          location: AppearancePage.shape.location,
-        );
-        // Column, band (page column under 1000), column again: the blank
-        // tail is rebuilt for each layout.
-        for (final size in const <Size>[
-          Size(1920, 1080),
-          Size(1063, 800),
-          Size(1920, 1080),
-          Size(1280, 800),
-        ]) {
-          await expectEndIsFlat(size);
-        }
-      });
-
-      testWidgets('the last section growing keeps Flat reachable', (
-        tester,
-      ) async {
-        final container = await pumpSettings(
-          tester,
-          const Size(1280, 800),
-          location: AppearancePage.shape.location,
-        );
-        final dao = container.read(navisDatabaseProvider).appSettingsDao;
-        await dao.updateFlatSurfaces(enabled: false);
-        await tester.pump();
-        await jumpTo(tester, optionsScroll(tester).maxScrollExtent);
-        final before = optionsScroll(tester).maxScrollExtent;
-        expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
-        await dao.updateFlatSurfaces(enabled: true);
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 500));
-        await jumpTo(tester, optionsScroll(tester).maxScrollExtent);
-        expect(shownSections(), <String>[en.appearanceFlatSurfacesLabel]);
-        // The last heading still sits at the end: the tail made room for
-        // the growth instead of leaving it stale.
-        expect(optionsScroll(tester).maxScrollExtent, before);
       });
 
       testWidgets('is a 240 column at 1280', (tester) async {

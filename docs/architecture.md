@@ -1828,9 +1828,7 @@ target-selection rules.
     position function; consecutive sections with the same stage class only
     crossfade the label; Reduce Motion swaps at the edge). Headings are read
     from layout, so text scale and the Flat reveal are covered. Below a 564 px
-    body (three frames) the same slivers render as a plain list. Band and
-    two-pane column alike end in blank room so the last heading can reach the
-    frame's edge and every stage, Flat last, can show; a plain list has none. The stages
+    body (three frames) the same slivers render as a plain list. The stages
     (`appearance_preview_stages.dart`) are scroll-agnostic, so later pages and
     the wide layout reuse them. The Flat Now Playing tile gets its tint from
     `NowPlayingBackdrop.previewTint`. `app.dart` sets
