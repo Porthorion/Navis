@@ -1232,7 +1232,7 @@ void main() {
             .first,
       );
       expect(rail.left, 0);
-      expect(rail.width, 220);
+      expect(rail.width, 80);
     });
 
     // D3: a collapsed Now Playing overlay is clipped to the pane.
@@ -1295,7 +1295,7 @@ void main() {
 
       final rail = railBox(tester);
       expect(rail.left, 0);
-      expect(rail.width, 220);
+      expect(rail.width, 80);
       expect(
         tester.getRect(find.byType(TabBarView)).right,
         lessThanOrEqualTo(951 - 84),
@@ -1605,28 +1605,19 @@ void main() {
       }
     }
 
-    /// The rail has room for the Library sections: they show inline, the page
-    /// has no tab bar, and every section label is on one line.
+    /// Touch layouts have no rail sub-links (S1a): the page shows its TabBar.
     void expectSectionsInline(WidgetTester tester) {
-      expect(find.byType(TabBar), findsNothing);
-      final sections = find.byWidgetPredicate(
-        (w) =>
-            w.key is ValueKey<String> &&
-            (w.key! as ValueKey<String>).value.startsWith(
-              'railLibrarySection-',
-            ),
+      expect(find.byType(TabBar), findsOneWidget);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'railLibrarySection-',
+              ),
+        ),
+        findsNothing,
       );
-      expect(sections, findsWidgets);
-      for (final element in sections.evaluate()) {
-        final text = find.descendant(
-          of: find.byElementPredicate((e) => e == element),
-          matching: find.byType(Text),
-        );
-        expectOneLine(
-          tester.renderObject<RenderParagraph>(text.first),
-          (text.evaluate().first.widget as Text).data,
-        );
-      }
     }
 
     bool scrollable(WidgetTester tester) =>
