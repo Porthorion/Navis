@@ -219,6 +219,34 @@ void main() {
     });
   });
 
+  group('cappedRendererCall', () {
+    test('types failures and caps the call for any caller', () async {
+      const cap = Duration(milliseconds: 50);
+      Future<RendererException> failed(Future<void> Function() f) async {
+        try {
+          await cappedRendererCall('X', cap, f);
+        } on RendererException catch (e) {
+          return e;
+        }
+        fail('expected a RendererException');
+      }
+
+      expect(await cappedRendererCall('X', cap, () async => 7), 7);
+      expect(
+        (await failed(() => Completer<void>().future)).kind,
+        RendererErrorKind.timeout,
+      );
+      expect(
+        (await failed(() => throw UPnPException(errorCode: 401))).kind,
+        RendererErrorKind.notImplemented,
+      );
+      expect(
+        (await failed(() => throw const FormatException())).kind,
+        RendererErrorKind.io,
+      );
+    });
+  });
+
   test('a renderer without services fails typed as notImplemented', () async {
     fake.noServices = true;
     final bare = RendererClient(fake.renderer());

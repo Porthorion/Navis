@@ -36,6 +36,40 @@ typedef RendererMedia = ({String? currentUri, String? nextUri});
 /// Renderer replies can echo a whole HTML page; keep the head of it.
 String _capped(String s) => s.length <= 500 ? s : s.substring(0, 500);
 
+/// Runs [call] for [action] under [timeout] and fails only as a
+/// [RendererException]: SOAP faults by UPnP error code, a stall as
+/// [RendererErrorKind.timeout], anything else as io. Shared by every renderer
+/// client.
+Future<T> cappedRendererCall<T>(
+  String action,
+  Duration timeout,
+  Future<T> Function() call,
+) async {
+  try {
+    return await call().timeout(timeout);
+  } on RendererException {
+    rethrow;
+  } on UPnPException catch (e) {
+    throw RendererException(
+      switch (e.errorCode) {
+        401 || 602 => RendererErrorKind.notImplemented,
+        501 || 701 => RendererErrorKind.transient,
+        _ => RendererErrorKind.rejected,
+      },
+      action,
+      code: e.errorCode,
+    );
+  } on TimeoutException {
+    throw RendererException(RendererErrorKind.timeout, action);
+  } on Exception catch (e) {
+    throw RendererException(
+      RendererErrorKind.io,
+      action,
+      message: _capped(redactCredentialQueryParameters(e.toString())),
+    );
+  }
+}
+
 typedef _VolumeRange = ({int min, int max, int step});
 const _defaultRange = (min: 0, max: 100, step: 1);
 
@@ -104,31 +138,8 @@ class RendererClient {
   AvTransportService _av(String action) =>
       _service(_renderer.avTransport, action);
 
-  Future<T> _call<T>(String action, Future<T> Function() call) async {
-    try {
-      return await call().timeout(timeout);
-    } on RendererException {
-      rethrow;
-    } on UPnPException catch (e) {
-      throw RendererException(
-        switch (e.errorCode) {
-          401 || 602 => RendererErrorKind.notImplemented,
-          501 || 701 => RendererErrorKind.transient,
-          _ => RendererErrorKind.rejected,
-        },
-        action,
-        code: e.errorCode,
-      );
-    } on TimeoutException {
-      throw RendererException(RendererErrorKind.timeout, action);
-    } on Exception catch (e) {
-      throw RendererException(
-        RendererErrorKind.io,
-        action,
-        message: _capped(redactCredentialQueryParameters(e.toString())),
-      );
-    }
-  }
+  Future<T> _call<T>(String action, Future<T> Function() call) =>
+      cappedRendererCall(action, timeout, call);
 
   Future<void> setUri(String uri, String didl) => _call(
     'SetAVTransportURI',
