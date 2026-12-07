@@ -213,6 +213,8 @@ class _RailSidebar extends ConsumerWidget {
     this.showHistoryControls = false,
     this.peekStrip = false,
     this.peekCollapsed = false,
+    this.showPlaylists = false,
+    this.onPlaylistOpened,
   });
 
   final List<_ShellDestination> destinations;
@@ -246,6 +248,14 @@ class _RailSidebar extends ConsumerWidget {
   /// clipped away, so it is also kept out of focus and semantics.
   final bool peekCollapsed;
 
+  /// Lists the playlists under the destinations (desktop forms only, and only
+  /// while Page Visibility shows Playlists).
+  final bool showPlaylists;
+
+  /// Called when a playlist row or the new-playlist button is used, so the
+  /// auto-hide overlay can close.
+  final VoidCallback? onPlaylistOpened;
+
   Widget _autohideButton(BuildContext context) {
     return SizedBox(
       width: 40,
@@ -278,6 +288,8 @@ class _RailSidebar extends ConsumerWidget {
     // outer inset (given by the workspace), 40 px rows, 2 px gaps. Any other
     // style is the phone tall-landscape rail and keeps its original tiles.
     final desktopForm = iconsOnly || compact;
+    final playlistsOn =
+        desktopForm && showPlaylists && ref.watch(showPlaylistsPageProvider);
     return Padding(
       padding: desktopForm
           ? EdgeInsets.zero
@@ -438,7 +450,44 @@ class _RailSidebar extends ConsumerWidget {
                   ],
                 ];
 
-                final navRegion = useScrollableRail
+                // Playlists take what the destinations (and, inline, the
+                // Library sections) leave over; they never count towards
+                // `librarySectionsFit`. Too little room, or a scrolling rail,
+                // omits the block.
+                final playlistRowHeight = iconsOnly
+                    ? 42.0
+                    : math.max<double>(
+                            40,
+                            lineHeight(textTheme.labelLarge, scaled: true) + 16,
+                          ) +
+                          2;
+                final playlistBlockGap = iconsOnly ? 20.0 : 12.0;
+                final playlistHeaderHeight = iconsOnly ? 0.0 : 40.0;
+                final showPlaylistBlock =
+                    playlistsOn &&
+                    !useScrollableRail &&
+                    navViewportHeight - visibleNavContentHeight >=
+                        playlistBlockGap +
+                            playlistHeaderHeight +
+                            playlistRowHeight;
+
+                final navRegion = showPlaylistBlock
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          ...navTiles,
+                          SizedBox(height: playlistBlockGap),
+                          Expanded(
+                            child: _SidebarPlaylists(
+                              iconsOnly: iconsOnly,
+                              peekStrip: peekStrip,
+                              peekCollapsed: peekCollapsed,
+                              onOpened: onPlaylistOpened,
+                            ),
+                          ),
+                        ],
+                      )
+                    : useScrollableRail
                     ? SingleChildScrollView(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -453,6 +502,263 @@ class _RailSidebar extends ConsumerWidget {
                 return navRegion;
               },
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The sidebar's Playlists block: yours, then others', with a new-playlist
+/// button. Lazy and scrolling on its own; loading and error keep the last rows
+/// (silent self-healing), so there is no spinner or notice.
+class _SidebarPlaylists extends ConsumerWidget {
+  const new({
+    required this.iconsOnly,
+    required this.peekStrip,
+    required this.peekCollapsed,
+    required this.onOpened,
+  });
+
+  final bool iconsOnly;
+  final bool peekStrip;
+  final bool peekCollapsed;
+  final VoidCallback? onOpened;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final shape = NavisShapeData.of(context);
+    final playlists = ref.watch(
+      playlistListProvider.select((async) => async.value),
+    );
+    final me = ref.watch(playlistViewerProvider);
+    final split = splitPlaylistsByOwnership(
+      playlists ?? const <PlaylistsTableData>[],
+      me,
+    );
+    final ordered = <PlaylistsTableData>[...split.yours, ...split.others];
+    void create() {
+      onOpened?.call();
+      unawaited(showCreatePlaylistDialog(context, ref));
+    }
+
+    // Under auto-hide the closed overlay clips everything past the 72 strip;
+    // the covers that still show are decoration until it opens.
+    Widget hideWhileClosed(Widget child) => ExcludeFocus(
+      excluding: peekCollapsed,
+      child: ExcludeSemantics(excluding: peekCollapsed, child: child),
+    );
+
+    if (iconsOnly) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          NavisTooltip(
+            message: l10n.playlistsCreateAction,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 2),
+              child: Material(
+                key: const ValueKey<String>('desktopSidebarNewPlaylist'),
+                color: Colors.transparent,
+                borderRadius: shape.mdAll,
+                child: InkWell(
+                  borderRadius: shape.mdAll,
+                  onTap: create,
+                  child: SizedBox(
+                    height: 40,
+                    child: Icon(
+                      Icons.add,
+                      size: 24,
+                      semanticLabel: l10n.playlistsCreateAction,
+                      color: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: FocusTraversalGroup(
+              child: ListView.builder(
+                key: const ValueKey<String>('desktopSidebarPlaylists'),
+                padding: EdgeInsets.zero,
+                itemCount: ordered.length,
+                itemBuilder: (context, index) {
+                  final playlist = ordered[index];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: NavisTooltip(
+                      message: playlist.name,
+                      child: Semantics(
+                        label: playlist.name,
+                        button: true,
+                        excludeSemantics: true,
+                        child: Material(
+                          key: ValueKey<String>(
+                            'desktopSidebarPlaylist-${playlist.id}',
+                          ),
+                          color: Colors.transparent,
+                          borderRadius: shape.mdAll,
+                          child: InkWell(
+                            borderRadius: shape.mdAll,
+                            onTap: () {
+                              NavService.openPlaylistDetail(
+                                context,
+                                ref,
+                                playlist.id,
+                              );
+                              onOpened?.call();
+                            },
+                            child: SizedBox(
+                              height: 40,
+                              child: Center(
+                                child: PlaylistCoverThumb(
+                                  playlist: playlist,
+                                  size: 28,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    // Under auto-hide the label column starts at x 72 (strip edge): the
+    // header text and row labels stay clipped while closed.
+    final labelInset = peekStrip ? 60.0 : 12.0;
+    final headerStyle = textTheme.labelMedium?.copyWith(
+      fontSize: 13,
+      height: 18 / 13,
+      fontWeight: FontWeight.w600,
+      color: colorScheme.onSurfaceVariant,
+    );
+    return hideWhileClosed(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          SizedBox(
+            height: 40,
+            child: Row(
+              children: <Widget>[
+                SizedBox(width: labelInset),
+                Expanded(
+                  child: Text(
+                    l10n.navPlaylists,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: headerStyle,
+                  ),
+                ),
+                SizedBox(
+                  width: 40,
+                  height: 40,
+                  child: IconButton(
+                    key: const ValueKey<String>('desktopSidebarNewPlaylist'),
+                    icon: const Icon(Icons.add, size: 24),
+                    tooltip: l10n.playlistsCreateAction,
+                    onPressed: create,
+                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(40, 40),
+                      maximumSize: const Size(40, 40),
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(borderRadius: shape.mdAll),
+                      foregroundColor: colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: ordered.isEmpty && playlists != null
+                ? Align(
+                    alignment: Alignment.topLeft,
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(labelInset, 10, 12, 10),
+                      child: Text(
+                        l10n.playlistsEmpty,
+                        style: headerStyle?.copyWith(
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                  )
+                : FocusTraversalGroup(
+                    child: ListView.builder(
+                      key: const ValueKey<String>('desktopSidebarPlaylists'),
+                      padding: EdgeInsets.zero,
+                      itemCount: ordered.length,
+                      itemBuilder: (context, index) {
+                        final playlist = ordered[index];
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 2),
+                          child: Material(
+                            key: ValueKey<String>(
+                              'desktopSidebarPlaylist-${playlist.id}',
+                            ),
+                            color: Colors.transparent,
+                            borderRadius: shape.mdAll,
+                            child: InkWell(
+                              borderRadius: shape.mdAll,
+                              onTap: () {
+                                NavService.openPlaylistDetail(
+                                  context,
+                                  ref,
+                                  playlist.id,
+                                );
+                                onOpened?.call();
+                              },
+                              child: ConstrainedBox(
+                                constraints: const BoxConstraints(
+                                  minHeight: 40,
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
+                                  ),
+                                  child: Row(
+                                    children: <Widget>[
+                                      PlaylistCoverThumb(
+                                        playlist: playlist,
+                                        size: 24,
+                                      ),
+                                      // Label at x 72 under auto-hide, as the
+                                      // destination rows.
+                                      SizedBox(width: peekStrip ? 24 : 12),
+                                      Expanded(
+                                        child: Text(
+                                          playlist.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: textTheme.labelLarge?.copyWith(
+                                            fontWeight: FontWeight.w500,
+                                            color: colorScheme.onSurface,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
           ),
         ],
       ),

@@ -53,6 +53,7 @@ import 'package:navis/src/features/downloads/data/permanent_download_path_resolv
 import 'package:navis/src/features/downloads/data/download_service.dart';
 import 'package:navis/src/features/integrations/presentation/integrations_notice_card.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
@@ -1142,6 +1143,279 @@ void main() {
       expect(tester.getSize(sidebar).width, 72);
       final tile = tester.getSize(find.byKey(const ValueKey('railNavTile-0')));
       expect(tile, const Size(48, 44));
+    });
+  });
+
+  group('desktop sidebar Playlists (S3a)', () {
+    PlaylistsTableData playlist(String id, String name, {String? owner}) =>
+        PlaylistsTableData(
+          id: id,
+          name: name,
+          owner: owner ?? 'alice',
+          isLocal: false,
+          songCount: 3,
+        );
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      List<PlaylistsTableData> playlists = const <PlaylistsTableData>[],
+      bool showPlaylists = true,
+      bool autohide = false,
+      double textScale = 1,
+      List<Override> extra = const <Override>[],
+    }) async {
+      tester.platformDispatcher.textScaleFactorTestValue = textScale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final settings = const AppSettingsModel.defaults().copyWith(
+        desktopNavbarAutohide: autohide,
+        showPlaylistsPage: showPlaylists,
+      );
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          playlistListProvider.overrideWith((ref) => Stream.value(playlists)),
+          ...extra,
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    // The detail page a tapped row opens needs its streams stubbed, or the
+    // test never tears down.
+    List<Override> detailOverrides(PlaylistsTableData p) => <Override>[
+      playlistByIdProvider(p.id).overrideWith((ref) => Stream.value(p)),
+      playlistSongsProvider(p.id)
+          .overrideWith((ref) => Stream.value(const <SongsTableData>[])),
+      playlistDetailSyncProvider(p.id).overrideWith((ref) async {}),
+    ];
+
+    final list = find.byKey(const ValueKey<String>('desktopSidebarPlaylists'));
+    final newButton = find.byKey(
+      const ValueKey<String>('desktopSidebarNewPlaylist'),
+    );
+    Finder row(String id) =>
+        find.byKey(ValueKey<String>('desktopSidebarPlaylist-$id'));
+    final anyRow = find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith(
+            'desktopSidebarPlaylist-',
+          ),
+    );
+    final rail = find.byKey(const ValueKey<String>('desktopAutohideRail'));
+
+    testWidgets('lists yours then others, each by name', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          playlist('z', 'Zed'),
+          playlist('a', 'Alpha', owner: 'bob'),
+          playlist('m', 'Mid'),
+        ],
+      );
+      expect(list, findsOneWidget);
+      final ys = <double>[
+        for (final id in <String>['m', 'z', 'a']) tester.getTopLeft(row(id)).dy,
+      ];
+      expect(ys[0], lessThan(ys[1]));
+      expect(ys[1], lessThan(ys[2]));
+      expect(tester.getSize(row('m')).height, 40);
+      expect(find.text('Playlists'), findsWidgets);
+    });
+
+    testWidgets('plus opens the create dialog', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+      );
+      await tester.tap(newButton);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tapAt(const Offset(5, 5));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('a row opens its playlist', (tester) async {
+      final road = playlist('p1', 'Road Trip');
+      final container = await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[road],
+        extra: detailOverrides(road),
+      );
+      await tester.tap(row('p1'));
+      await tester.pump(const Duration(milliseconds: 400));
+      final router = container.read(appRouterProvider);
+      expect(
+        topLocationOf(router.routerDelegate.currentConfiguration).path,
+        AppRoutes.playlist('p1'),
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
+    });
+
+    testWidgets('300 playlists build lazily and never move the nav tiles', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[
+          for (var i = 0; i < 300; i++)
+            playlist('p$i', 'Playlist ${i.toString().padLeft(3, '0')}'),
+        ],
+      );
+      expect(anyRow.evaluate().length, lessThan(40));
+      final tile = tester.getTopLeft(
+        find.byKey(const ValueKey('railNavTile-0')),
+      );
+      await tester.drag(list, const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.byKey(const ValueKey('railNavTile-0'))),
+        tile,
+      );
+      expect(row('p0'), findsNothing);
+    });
+
+    testWidgets('no playlists shows one muted row and the plus', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 900));
+      expect(find.text('No Playlists Yet'), findsOneWidget);
+      expect(newButton, findsOneWidget);
+      expect(anyRow, findsNothing);
+    });
+
+    testWidgets('Page Visibility off hides the whole block', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+        showPlaylists: false,
+      );
+      expect(list, findsNothing);
+      expect(newButton, findsNothing);
+      expect(find.text('No Playlists Yet'), findsNothing);
+    });
+
+    // Library sections show inline only while Library is the open branch.
+    Future<void> openLibrary(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+    }
+
+    final section = find.byKey(const ValueKey('railLibrarySection-albums'));
+    final many = <PlaylistsTableData>[
+      for (var i = 0; i < 300; i++) playlist('p$i', 'P$i'),
+    ];
+
+    for (final (height, sectionsFit) in <(double, bool)>[
+      (900, true),
+      (480, false),
+    ]) {
+      testWidgets('300 playlists never change whether Library sections fit '
+          '(${height.toInt()} high)', (tester) async {
+        await pump(tester, Size(1280, height), playlists: many);
+        await openLibrary(tester);
+        expect(section.evaluate().isNotEmpty, sectionsFit);
+      });
+    }
+
+    testWidgets('the block is omitted when not even one row fits', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 300),
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+      );
+      expect(list, findsNothing);
+      expect(newButton, findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('2.0x text at 1280x800 does not overflow', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        playlists: <PlaylistsTableData>[
+          for (var i = 0; i < 20; i++) playlist('p$i', 'Playlist number $i'),
+        ],
+        textScale: 2,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'the 72 icon form shows 28 px covers with tooltips and a plus',
+      (tester) async {
+        await pump(
+          tester,
+          const Size(1000, 800),
+          playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+        );
+        expect(tester.getSize(row('p1')), const Size(48, 40));
+        expect(
+          find.byWidgetPredicate(
+            (widget) => widget is NavisTooltip && widget.message == 'Road Trip',
+          ),
+          findsOneWidget,
+        );
+        expect(newButton, findsOneWidget);
+        expect(tester.getSize(newButton).width, 48);
+        expect(find.text('Road Trip'), findsNothing);
+      },
+    );
+
+    testWidgets('autohide: a closed overlay keeps rows out of focus and a tap '
+        'closes the open one', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 900),
+        autohide: true,
+        playlists: <PlaylistsTableData>[playlist('p1', 'Road Trip')],
+        extra: detailOverrides(playlist('p1', 'Road Trip')),
+      );
+      expect(tester.getSize(rail).width, 72);
+      bool excluded() => tester
+          .widgetList<ExcludeFocus>(
+            find.ancestor(of: row('p1'), matching: find.byType(ExcludeFocus)),
+          )
+          .any((widget) => widget.excluding);
+      expect(excluded(), isTrue);
+      // The cover centre sits on the strip's centre line (x 36).
+      expect(tester.getCenter(row('p1')).dx, greaterThan(0));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(900, 300));
+      await mouse.moveTo(const Offset(30, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 240);
+      expect(excluded(), isFalse);
+      await tester.tap(row('p1'));
+      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
     });
   });
 

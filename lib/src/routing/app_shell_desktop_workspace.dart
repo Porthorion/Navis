@@ -251,6 +251,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                   onToggleAutohide: widget.onToggleAutohide,
                   librarySectionsFit: widget.librarySectionsFit,
                   showHistoryControls: true,
+                  showPlaylists: true,
+                  onPlaylistOpened: _closeAfterSelection,
                 ),
               ),
             ),

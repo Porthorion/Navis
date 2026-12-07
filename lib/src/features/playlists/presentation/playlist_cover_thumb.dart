@@ -1,0 +1,39 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwork.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
+
+/// A square playlist cover: a device playlist tiles its songs' covers; a
+/// server one keeps the server's own (Navidrome renders its mosaic).
+class PlaylistCoverThumb extends ConsumerWidget {
+  const new({super.key, required this.playlist, required this.size});
+
+  final PlaylistsTableData playlist;
+  final double size;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final deviceCovers =
+        (playlist.isLocal
+            ? ref.watch(devicePlaylistCoverArtIdsProvider).value
+            : null)?[playlist.id] ??
+        const <String>[];
+    return SizedBox(
+      width: size,
+      height: size,
+      child: deviceCovers.isNotEmpty
+          ? PlaylistCoverMosaic(coverArtIds: deviceCovers, size: size)
+          : CoverArtImage(
+              coverArtId: playlist.coverArt,
+              size: 48,
+              width: size,
+              height: size,
+              shape: ArtworkShapeRole.cover,
+              semanticLabel: playlist.name,
+            ),
+    );
+  }
+}
