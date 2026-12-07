@@ -729,6 +729,12 @@ void main() {
           .read(navisDatabaseProvider)
           .appSettingsDao
           .updateArtistViewMode('grid');
+      // The alphabet rail runs under a Floating tablet card until the tablet
+      // page branches are padded (S2c phase 3): pin the strip it was written for.
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateMiniPlayerStyle('docked');
       await _go(tester, AppRoutes.librarySection('artists'));
       await _settle(tester);
 

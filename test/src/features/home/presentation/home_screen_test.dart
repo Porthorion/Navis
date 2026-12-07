@@ -1038,24 +1038,28 @@ void main() {
     await database.close();
   });
 
-  testWidgets('phone Home pads for the floating dock', (tester) async {
-    await expectPageScrollsUnderDock(
+  for (final size in dockProbeSizes)
+    testWidgets('Home pads for the floating dock @${size.width.toInt()}', (
       tester,
-      () => _pumpRandomSectionHome(
+    ) async {
+      await expectPageScrollsUnderDock(
         tester,
-        randomAlbums: const <HomeRandomShowcaseItem>[],
-        database: database,
-        sectionOrder: const [
-          HomeSectionIds.likedTracks,
-          HomeSectionIds.recentlyAdded,
-        ],
-        homeLikedSongs: [
-          for (var i = 0; i < 20; i++)
-            _songRow(id: 'dock-$i', title: 'Dock song $i', albumId: 'al'),
-        ],
-      ),
-    );
-  });
+        () => _pumpRandomSectionHome(
+          tester,
+          randomAlbums: const <HomeRandomShowcaseItem>[],
+          database: database,
+          sectionOrder: const [
+            HomeSectionIds.likedTracks,
+            HomeSectionIds.recentlyAdded,
+          ],
+          homeLikedSongs: [
+            for (var i = 0; i < 80; i++)
+              _songRow(id: 'dock-$i', title: 'Dock song $i', albumId: 'al'),
+          ],
+        ),
+        size: size,
+      );
+    });
 
   group('weekly detail phone header', () {
     const appBarKey = ValueKey<String>('albumDetailMobileExpandedArtAppBar');

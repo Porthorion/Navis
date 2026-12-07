@@ -271,16 +271,27 @@ class _ScrollUnderInset extends StatelessWidget {
 /// the floating card do not end in a hard edge. Paint only; it absorbs taps
 /// the card's drag surface leaves through in its gaps.
 class _DockVeil extends StatelessWidget {
-  const new({required this.height, required this.progress, super.key});
+  const new({required this.height, this.progress, super.key});
 
   final double height;
 
-  /// Player sheet progress; the veil is gone once the card has faded.
-  final ValueNotifier<double> progress;
+  /// Player sheet progress; the veil is gone once the card has faded. Null
+  /// where the caller fades the veil itself (the rail).
+  final ValueNotifier<double>? progress;
 
   @override
   Widget build(BuildContext context) {
     final colour = Theme.of(context).scaffoldBackgroundColor;
+    final veil = RepaintBoundary(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          gradient: easedFadeGradient(
+            points: const <(double, double)>[(0, 0), (0.4, 1), (1, 1)],
+            color: colour,
+          ),
+        ),
+      ),
+    );
     return Positioned(
       left: 0,
       right: 0,
@@ -293,29 +304,19 @@ class _DockVeil extends StatelessWidget {
             duration: MotionPolicy.of(context).tint,
             builder: (context, arrival, veil) =>
                 Opacity(opacity: arrival, child: veil),
-            child: ValueListenableBuilder<double>(
-              valueListenable: progress,
-              child: RepaintBoundary(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: easedFadeGradient(
-                      points: const <(double, double)>[
-                        (0, 0),
-                        (0.4, 1),
-                        (1, 1),
-                      ],
-                      color: colour,
-                    ),
-                  ),
+            child: switch (progress) {
+              final progress? => ValueListenableBuilder<double>(
+                valueListenable: progress,
+                child: veil,
+                builder: (context, value, veil) => Opacity(
+                  opacity:
+                      1 -
+                      (value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0),
+                  child: veil,
                 ),
               ),
-              builder: (context, value, veil) => Opacity(
-                opacity:
-                    1 -
-                    (value / ExpandablePlayerSheet.edgeFade).clamp(0.0, 1.0),
-                child: veil,
-              ),
-            ),
+              _ => veil,
+            },
           ),
         ),
       ),

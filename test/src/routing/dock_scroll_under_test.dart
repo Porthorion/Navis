@@ -272,10 +272,12 @@ BuildContext _page(WidgetTester tester) =>
 double _padBottom(WidgetTester tester) =>
     MediaQuery.paddingOf(_page(tester)).bottom;
 
-double _slot(String style, {double floor = 0}) => miniDockGeometry(
-  MiniDockStyle.fromKey(style),
-  gestureFloor: floor,
-).slotHeight;
+double _slot(String style, {double floor = 0, double? paneWidth}) =>
+    miniDockGeometry(
+      MiniDockStyle.fromKey(style),
+      gestureFloor: floor,
+      paneWidth: paneWidth,
+    ).slotHeight;
 
 Rect _rectOfElement(WidgetTester tester, Object e) =>
     tester.getRect(find.byElementPredicate((x) => x == e));
@@ -392,7 +394,7 @@ void main() {
             'floating',
             false,
             true,
-            0,
+            _slot('floating', paneWidth: 700),
           ),
           (
             'ipad 834x1194',
@@ -400,6 +402,26 @@ void main() {
             EdgeInsets.zero,
             0,
             'floating',
+            false,
+            true,
+            _slot('floating', paneWidth: 834),
+          ),
+          (
+            'ipad compact 834x1194',
+            const Size(834, 1194),
+            EdgeInsets.zero,
+            0,
+            'compact',
+            false,
+            true,
+            _slot('compact', paneWidth: 834),
+          ),
+          (
+            'ipad docked 834x1194',
+            const Size(834, 1194),
+            EdgeInsets.zero,
+            0,
+            'docked',
             false,
             true,
             0,
@@ -412,7 +434,67 @@ void main() {
             'floating',
             false,
             true,
+            _slot('floating', paneWidth: 1194),
+          ),
+          (
+            'rail 1376x1032',
+            const Size(1376, 1032),
+            EdgeInsets.zero,
             0,
+            'floating',
+            false,
+            true,
+            _slot('floating', paneWidth: 1376),
+          ),
+          (
+            'rail 1024x768',
+            const Size(1024, 768),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            _slot('floating', paneWidth: 1024),
+          ),
+          (
+            'rail 1032x1376',
+            const Size(1032, 1376),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            _slot('floating', paneWidth: 1032),
+          ),
+          (
+            'rail compact 1194x834',
+            const Size(1194, 834),
+            EdgeInsets.zero,
+            0,
+            'compact',
+            false,
+            true,
+            _slot('compact', paneWidth: 1194),
+          ),
+          (
+            'rail docked 1194x834',
+            const Size(1194, 834),
+            EdgeInsets.zero,
+            0,
+            'docked',
+            false,
+            true,
+            0,
+          ),
+          (
+            'phone-class rail 900x500',
+            const Size(900, 500),
+            EdgeInsets.zero,
+            0,
+            'floating',
+            false,
+            true,
+            _slot('floating', paneWidth: 900),
           ),
           (
             'compact-wide 844x390',
@@ -648,9 +730,26 @@ void main() {
       },
     );
 
+    _testApp('tablet floating 834x1194: content ends at the slot top', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(834, 1194));
+      final inList = await _pushProbe(tester);
+      await _openSheet(tester, inList);
+      final navBottom = _rectOfElement(
+        tester,
+        Navigator.of(inList).context as Element,
+      ).bottom;
+      expect(
+        tester.getRect(find.text('last action')).bottom,
+        lessThanOrEqualTo(navBottom - _slot('floating', paneWidth: 834)),
+      );
+      expect(tester.getRect(find.byType(BottomSheet)).bottom, navBottom);
+    });
+
     for (final (label, size, style, desktop) in <(String, Size, String, bool)>[
       ('docked', phone, 'docked', false),
-      ('tablet', const Size(700, 1000), 'floating', false),
+      ('tablet docked', const Size(700, 1000), 'docked', false),
       ('desktop', const Size(1280, 800), 'floating', true),
     ]) {
       _testApp('$label: no extra padding', (tester) async {

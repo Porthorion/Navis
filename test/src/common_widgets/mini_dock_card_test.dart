@@ -50,6 +50,85 @@ void main() {
     });
   });
 
+  group('miniDockGeometry with a paneWidth (tablet)', () {
+    List<double> row(MiniDockGeometry g) => [
+      g.cardHeight,
+      g.coverExtent,
+      g.side,
+      g.top,
+      g.bottom,
+      g.slotHeight,
+    ];
+
+    test('floating is 72 tall with a 56 cover, 4/16 margins, 92 slot', () {
+      expect(row(miniDockGeometry(MiniDockStyle.floating, paneWidth: 600)), [
+        72,
+        56,
+        24,
+        4,
+        16,
+        92,
+      ]);
+    });
+
+    test('compact keeps 56 / 40 with 4/16 margins, 76 slot', () {
+      expect(row(miniDockGeometry(MiniDockStyle.compact, paneWidth: 600)), [
+        56,
+        40,
+        24,
+        4,
+        16,
+        76,
+      ]);
+    });
+
+    test('side is 24 up to 808, then centres a 760 card', () {
+      double side(double w) =>
+          miniDockGeometry(MiniDockStyle.floating, paneWidth: w).side;
+      expect(side(600), 24);
+      expect(side(808), 24);
+      expect(side(834), 37);
+      expect(side(1296), 268);
+    });
+
+    test('the gesture floor lifts past 16 only', () {
+      final low = miniDockGeometry(
+        MiniDockStyle.floating,
+        paneWidth: 834,
+        gestureFloor: 8,
+      );
+      expect((low.bottom, low.slotHeight), (16.0, 92.0));
+      final high = miniDockGeometry(
+        MiniDockStyle.floating,
+        paneWidth: 834,
+        gestureFloor: 24,
+      );
+      expect((high.bottom, high.slotHeight), (24.0, 100.0));
+    });
+
+    test('docked ignores the pane width', () {
+      expect(row(miniDockGeometry(MiniDockStyle.docked, paneWidth: 834)), [
+        64,
+        48,
+        0,
+        0,
+        0,
+        64,
+      ]);
+    });
+
+    test('a null paneWidth is the unchanged phone geometry', () {
+      expect(row(miniDockGeometry(MiniDockStyle.floating)), [
+        64,
+        48,
+        12,
+        4,
+        8,
+        76,
+      ]);
+    });
+  });
+
   group('miniDockCardRadius is the art radius plus the 8 px inset', () {
     test('floating (48 px cover)', () {
       expect(miniDockCardRadius('square', 48), 8);

@@ -1211,12 +1211,13 @@ class _AppShellState extends ConsumerState<AppShell> {
         screenWidth >= kAdaptiveExpandedWidth &&
         !isPhoneFormFactor;
     final allowScrollableRail = !isPhoneFormFactor && !useCompactWideLandscape;
-    final useWideMiniPlayerStyle = screenWidth >= 960;
-    // Only the phone bottom-sheet strip takes a dock style and a progress
-    // variant; every other strip stays the docked bar with its Edge Line.
-    final phoneDock =
-        isPhoneFormFactor && !useDesktopShell && !useRailNavigation;
-    final dockStyle = phoneDock
+    // Only touch layouts (phone, bottom-nav tablet, touch rail) take a dock
+    // style and a progress variant; every other strip stays the docked bar
+    // with its Edge Line.
+    final touchDock = !useDesktopShell && !useCompactWideLandscape;
+    // A tablet or rail card is taller, wider-margined and shows skip and Queue.
+    final wideDock = touchDock && (useRailNavigation || !isPhoneFormFactor);
+    final dockStyle = touchDock
         ? MiniDockStyle.fromKey(
             ref.watch(
               appSettingsProvider.select(
@@ -1225,7 +1226,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           )
         : MiniDockStyle.docked;
-    final dockProgress = phoneDock
+    final dockProgress = touchDock
         ? MiniProgressStyle.fromKey(
             ref.watch(
               appSettingsProvider.select(
@@ -1248,11 +1249,55 @@ class _AppShellState extends ConsumerState<AppShell> {
                 mediaViewPadding.bottom,
           )
         : 0.0;
-    final dockGeometry = miniDockGeometry(dockStyle, gestureFloor: dockFloor);
+    final dockGeometry = miniDockGeometry(
+      dockStyle,
+      gestureFloor: dockFloor,
+      paneWidth: wideDock ? screenWidth : null,
+    );
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
     final scrollUnder =
-        phoneDock && dockStyle != MiniDockStyle.docked && showPlayer;
+        touchDock && dockStyle != MiniDockStyle.docked && showPlayer;
+    // The rail's mini player: the same strip for the Docked bar and the card.
+    final railFadeDuration = MotionPolicy.of(context).reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    Widget railFade(Widget child) => AnimatedOpacity(
+      key: const ValueKey<String>('railBottomMiniPlayerFade'),
+      duration: railFadeDuration,
+      opacity: isExpanded ? 0 : 1,
+      child: IgnorePointer(
+        ignoring: isExpanded,
+        child: ExcludeFocus(
+          excluding: isExpanded,
+          child: ExcludeSemantics(excluding: isExpanded, child: child),
+        ),
+      ),
+    );
+    Widget railStrip({
+      required bool flatten,
+      required bool skip,
+      required bool verticalExpand,
+    }) => _MiniPlayerStrip(
+      playback: playback,
+      flattenWideStyle: flatten,
+      wide: wideDock,
+      showSkipButtons: skip,
+      enableVerticalExpandGesture: verticalExpand,
+      songTitle: songTitle,
+      songArtist: songArtist,
+      coverArtId: coverArtId,
+      coverArtUrl: coverArtUrl,
+      isExternalSource: isExternalSource,
+      isRadio: playback.isRadioMode,
+      radioArtUrl: playback.radioStation?.nowPlayingArtUrl,
+      dockStyle: dockStyle,
+      progressStyle: dockProgress,
+      onTap: () {
+        NavService.dismissKeyboard(context);
+        ref.read(playerOverlayStackProvider.notifier).expand();
+      },
+    );
     // The compact wide strip also grows by the real bottom inset (a home
     // indicator, a Duo status strip) so its content stays above it.
     final compactMiniPlayerBottomInset = useCompactWideLandscape
@@ -2179,91 +2224,77 @@ class _AppShellState extends ConsumerState<AppShell> {
                                                     ? Stack(
                                                         children: <Widget>[
                                                           Positioned.fill(
-                                                            // The player lives in a strip pinned under the page,
-                                                            // not in the rail. Now Playing slides over both, so the
-                                                            // page keeps its 64 px reserve while it is open.
+                                                            // The player lives under the page, not in the rail.
+                                                            // Now Playing slides over both. Floating and Compact
+                                                            // cards float over the page (it scrolls under them);
+                                                            // Docked keeps its strip in a Column of its own.
                                                             child: Column(
                                                               children: <Widget>[
                                                                 Expanded(
                                                                   child:
-                                                                      navigationShell,
-                                                                ),
-                                                                AnimatedOpacity(
-                                                                  key:
-                                                                      const ValueKey<
-                                                                        String
-                                                                      >(
-                                                                        'railBottomMiniPlayerFade',
-                                                                      ),
-                                                                  duration:
-                                                                      MotionPolicy.of(
-                                                                        context,
-                                                                      ).reduceMotion
-                                                                      ? Duration
-                                                                            .zero
-                                                                      : const Duration(
-                                                                          milliseconds:
-                                                                              200,
-                                                                        ),
-                                                                  opacity:
-                                                                      isExpanded
-                                                                      ? 0
-                                                                      : 1,
-                                                                  child: IgnorePointer(
-                                                                    ignoring:
-                                                                        isExpanded,
-                                                                    child: ExcludeFocus(
-                                                                      excluding:
-                                                                          isExpanded,
-                                                                      child: ExcludeSemantics(
-                                                                        excluding:
-                                                                            isExpanded,
-                                                                        // Grows past 64 px at large text scale (the page above is
-                                                                        // Expanded, so it shrinks).
-                                                                        child: ConstrainedBox(
-                                                                          key:
-                                                                              const ValueKey<
-                                                                                String
-                                                                              >(
-                                                                                'railBottomMiniPlayer',
+                                                                      scrollUnder
+                                                                      ? Stack(
+                                                                          fit: StackFit
+                                                                              .expand,
+                                                                          children: <Widget>[
+                                                                            _ScrollUnderInset(
+                                                                              slot: dockGeometry.slotHeight,
+                                                                              child: navigationShell,
+                                                                            ),
+                                                                            // Same fade as the card, so the
+                                                                            // veil is gone under Now Playing.
+                                                                            Positioned.fill(
+                                                                              child: AnimatedOpacity(
+                                                                                duration: railFadeDuration,
+                                                                                opacity: isExpanded ? 0 : 1,
+                                                                                child: Stack(
+                                                                                  children: <Widget>[_DockVeil(key: const ValueKey<String>('dockScrollUnderVeil'), height: dockGeometry.slotHeight)],
+                                                                                ),
                                                                               ),
-                                                                          constraints: const BoxConstraints(
-                                                                            minHeight:
-                                                                                kMiniPlayerHeight,
+                                                                            ),
+                                                                            Positioned(
+                                                                              left: 0,
+                                                                              right: 0,
+                                                                              bottom: 0,
+                                                                              child: railFade(
+                                                                                SizedBox(
+                                                                                  key: const ValueKey<String>(
+                                                                                    'railBottomMiniPlayer',
+                                                                                  ),
+                                                                                  height: dockGeometry.slotHeight,
+                                                                                  child: railStrip(flatten: false, skip: dockStyle == MiniDockStyle.floating, verticalExpand: true),
+                                                                                ),
+                                                                              ),
+                                                                            ),
+                                                                          ],
+                                                                        )
+                                                                      : navigationShell,
+                                                                ),
+                                                                if (!scrollUnder)
+                                                                  railFade(
+                                                                    // Grows past 64 px at large text scale (the page above is
+                                                                    // Expanded, so it shrinks).
+                                                                    ConstrainedBox(
+                                                                      key:
+                                                                          const ValueKey<
+                                                                            String
+                                                                          >(
+                                                                            'railBottomMiniPlayer',
                                                                           ),
-                                                                          child: _MiniPlayerStrip(
-                                                                            playback:
-                                                                                playback,
-                                                                            flattenWideStyle:
-                                                                                true,
-                                                                            showSkipButtons:
-                                                                                true,
-                                                                            songTitle:
-                                                                                songTitle,
-                                                                            songArtist:
-                                                                                songArtist,
-                                                                            coverArtId:
-                                                                                coverArtId,
-                                                                            coverArtUrl:
-                                                                                coverArtUrl,
-                                                                            isExternalSource:
-                                                                                isExternalSource,
-                                                                            isRadio:
-                                                                                playback.isRadioMode,
-                                                                            radioArtUrl:
-                                                                                playback.radioStation?.nowPlayingArtUrl,
-                                                                            onTap: () {
-                                                                              NavService.dismissKeyboard(
-                                                                                context,
-                                                                              );
-                                                                              ref.read(playerOverlayStackProvider.notifier).expand();
-                                                                            },
-                                                                          ),
-                                                                        ),
+                                                                      constraints: const BoxConstraints(
+                                                                        minHeight:
+                                                                            kMiniPlayerHeight,
+                                                                      ),
+                                                                      child: railStrip(
+                                                                        flatten:
+                                                                            true,
+                                                                        skip:
+                                                                            true,
+                                                                        verticalExpand:
+                                                                            true,
                                                                       ),
                                                                     ),
                                                                   ),
-                                                                ),
                                                               ],
                                                             ),
                                                           ),
@@ -2514,10 +2545,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             ? const SizedBox.shrink()
                                             : _MiniPlayerStrip(
                                                 playback: playback,
-                                                flattenWideStyle:
-                                                    useWideMiniPlayerStyle,
+                                                // Bottom-nav tablets are below
+                                                // 840 dp: never the flat wide
+                                                // strip, skip buttons on the
+                                                // Floating card only.
+                                                flattenWideStyle: false,
+                                                wide: wideDock,
                                                 showSkipButtons:
-                                                    useWideMiniPlayerStyle,
+                                                    wideDock &&
+                                                    dockStyle ==
+                                                        MiniDockStyle.floating,
                                                 enableVerticalExpandGesture:
                                                     false,
                                                 songTitle: songTitle,

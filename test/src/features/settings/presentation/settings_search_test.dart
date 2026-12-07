@@ -11,7 +11,7 @@ final _l10n = lookupAppLocalizations(const Locale('en'));
 /// platform is tested on the screen itself (settings_search_screen_test).
 List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
-  bool phoneDock = true,
+  bool touchDock = true,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
     for (final page in pages)
@@ -30,7 +30,7 @@ List<SettingsSearchEntry> _entries(
       ),
   ],
   _l10n,
-  phoneDock: phoneDock,
+  touchDock: touchDock,
 );
 
 const _phone = <SettingsPage>{
@@ -59,7 +59,7 @@ void main() {
     expect(hit.entry.item, SettingsSearchItem.miniPlayerStyle);
     expect(hit.entry.title, 'Mini Player Style');
     expect(
-      searchSettings('floating', _entries(_phone, phoneDock: false)),
+      searchSettings('floating', _entries(_phone, touchDock: false)),
       isEmpty,
     );
   });
@@ -69,7 +69,7 @@ void main() {
     expect(hit.entry.item, SettingsSearchItem.miniPlayerProgress);
     expect(hit.entry.title, 'Mini Player Progress');
     expect(
-      searchSettings('edge line', _entries(_phone, phoneDock: false)),
+      searchSettings('edge line', _entries(_phone, touchDock: false)),
       isEmpty,
     );
   });

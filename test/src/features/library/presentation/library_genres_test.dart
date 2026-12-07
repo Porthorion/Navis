@@ -298,26 +298,30 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('Genres list pads for the floating dock', (tester) async {
-    await expectPageScrollsUnderDock(tester, () async {
-      await tester.pumpWidget(
-        _app(<Object?>[
-          ..._commonOverrides(
-            genres: [
-              for (var i = 0; i < 40; i++)
-                GenreSummary(
-                  key: 'genre-$i',
-                  name: 'Genre $i',
-                  songCount: i + 1,
-                  albumCount: 1,
-                ),
-            ],
-          ),
-        ]),
-      );
-      await tester.pumpAndSettle();
-    });
-  });
+  for (final size in dockProbeSizes)
+    testWidgets(
+      'Genres list pads for the floating dock @${size.width.toInt()}',
+      (tester) async {
+        await expectPageScrollsUnderDock(tester, () async {
+          await tester.pumpWidget(
+            _app(<Object?>[
+              ..._commonOverrides(
+                genres: [
+                  for (var i = 0; i < 40; i++)
+                    GenreSummary(
+                      key: 'genre-$i',
+                      name: 'Genre $i',
+                      songCount: i + 1,
+                      albumCount: 1,
+                    ),
+                ],
+              ),
+            ]),
+          );
+          await tester.pumpAndSettle();
+        }, size: size);
+      },
+    );
 
   group('wide windows', () {
     Finder card(String key) => find.byKey(ValueKey<String>('genre-row-$key'));
@@ -917,33 +921,41 @@ void main() {
       ]);
     });
 
-    testWidgets('songs tab pads for the floating dock', (tester) async {
-      await expectPageScrollsUnderDock(tester, () async {
-        await seedSongs(tester, 'Rock', 40);
-        await pumpReal(tester, key: 'rock', songsTab: true);
-      });
-    });
+    for (final size in dockProbeSizes)
+      testWidgets(
+        'songs tab pads for the floating dock @${size.width.toInt()}',
+        (tester) async {
+          await expectPageScrollsUnderDock(tester, () async {
+            await seedSongs(tester, 'Rock', 40);
+            await pumpReal(tester, key: 'rock', songsTab: true);
+          }, size: size);
+        },
+      );
 
-    testWidgets('albums tab pads for the floating dock', (tester) async {
-      await expectPageScrollsUnderDock(tester, () async {
-        await tester.runAsync(() async {
-          await _db.libraryDao.upsertAlbums([
-            for (var n = 1; n <= 30; n++)
-              AlbumsTableCompanion.insert(id: 'dk-al$n', name: 'Dock $n'),
-          ]);
-          await _db.libraryDao.upsertSongs([
-            for (var n = 1; n <= 30; n++)
-              SongsTableCompanion.insert(
-                id: 'dk-$n',
-                title: 'Dock song $n',
-                albumId: Value('dk-al$n'),
-                genres: Value<List<String>?>(const ['Dock']),
-              ),
-          ]);
-        });
-        await pumpReal(tester, key: 'dock');
-      });
-    });
+    for (final size in dockProbeSizes)
+      testWidgets(
+        'albums tab pads for the floating dock @${size.width.toInt()}',
+        (tester) async {
+          await expectPageScrollsUnderDock(tester, () async {
+            await tester.runAsync(() async {
+              await _db.libraryDao.upsertAlbums([
+                for (var n = 1; n <= 30; n++)
+                  AlbumsTableCompanion.insert(id: 'dk-al$n', name: 'Dock $n'),
+              ]);
+              await _db.libraryDao.upsertSongs([
+                for (var n = 1; n <= 30; n++)
+                  SongsTableCompanion.insert(
+                    id: 'dk-$n',
+                    title: 'Dock song $n',
+                    albumId: Value('dk-al$n'),
+                    genres: Value<List<String>?>(const ['Dock']),
+                  ),
+              ]);
+            });
+            await pumpReal(tester, key: 'dock');
+          }, size: size);
+        },
+      );
 
     double top(WidgetTester tester, Finder finder) =>
         tester.getTopLeft(finder).dy;

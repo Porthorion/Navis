@@ -35,12 +35,18 @@ typedef MiniDockGeometry = ({
   double slotHeight,
 });
 
+/// Widest tablet card; a pane wider than this plus the side margins centres it.
+const double kTabletDockMaxWidth = 760;
+
 /// The geometry of [style]. [gestureFloor] is the extra bottom clearance a
 /// floating card needs where no navigation bar covers the system gesture
-/// area; docked ignores it.
+/// area; docked ignores it. A non-null [paneWidth] is a tablet (wide) card:
+/// taller, 16 px above the bar and at most [kTabletDockMaxWidth] wide,
+/// centred in the pane.
 MiniDockGeometry miniDockGeometry(
   MiniDockStyle style, {
   double gestureFloor = 0,
+  double? paneWidth,
 }) {
   if (style == MiniDockStyle.docked) {
     return (
@@ -53,13 +59,17 @@ MiniDockGeometry miniDockGeometry(
     );
   }
   final compact = style == MiniDockStyle.compact;
-  final card = compact ? 56.0 : 64.0;
+  final wide = paneWidth != null;
+  final card = compact ? 56.0 : (wide ? 72.0 : 64.0);
   const top = 4.0;
-  final bottom = math.max<double>(8, gestureFloor);
+  final bottom = math.max<double>(wide ? 16 : 8, gestureFloor);
   return (
     cardHeight: card,
-    coverExtent: compact ? 40 : 48,
-    side: 12,
+    coverExtent: compact ? 40 : (wide ? 56 : 48),
+    // 24 is ContentLayout.padding at >= 600.
+    side: wide
+        ? math.max<double>(24, (paneWidth - kTabletDockMaxWidth) / 2)
+        : 12,
     top: top,
     bottom: bottom,
     slotHeight: card + top + bottom,
