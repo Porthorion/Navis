@@ -208,6 +208,50 @@ void main() {
     expect(url, isNull);
   });
 
+  group('raw actions (Sonos queue calls)', () {
+    test(
+      'avAction sends InstanceID first, then the arguments in order',
+      () async {
+        fake.responses['AddURIToQueue'] = '<NewUpdateID>7</NewUpdateID>';
+
+        final out = await client.avAction('AddURIToQueue', {
+          'EnqueuedURI': 'http://x/a',
+          'DesiredFirstTrackNumberEnqueued': '1',
+        });
+
+        expect(out['NewUpdateID'], '7');
+        expect(fake.args['AddURIToQueue']!.keys, [
+          'InstanceID',
+          'EnqueuedURI',
+          'DesiredFirstTrackNumberEnqueued',
+        ]);
+        expect(fake.args['AddURIToQueue']!['InstanceID'], '0');
+      },
+    );
+
+    test('avAction keeps the origin rule and the typed errors', () async {
+      fake.avControl = 'http://203.0.113.9/av/control';
+      final off = await failure0(
+        () => RendererClient(fake.renderer()).avAction('Seek', const {}),
+      );
+      expect(off.kind, RendererErrorKind.io);
+      expect(fake.calls, isEmpty);
+
+      fake.avControl = '/av/control';
+      fake.faults['RemoveAllTracksFromQueue'] = 804;
+      final fault = await failure0(
+        () => client.avAction('RemoveAllTracksFromQueue', const {}),
+      );
+      expect((fault.kind, fault.code), (RendererErrorKind.rejected, 804));
+    });
+
+    test('browse without a ContentDirectory is notImplemented', () async {
+      final e = await failure0(() => client.browse(const {}));
+      expect(e.kind, RendererErrorKind.notImplemented);
+      expect(fake.calls, isEmpty);
+    });
+  });
+
   group('controlURL stays on the description scheme, host and port', () {
     for (final (name, control) in [
       ('another host', 'http://203.0.113.9/av/control'),

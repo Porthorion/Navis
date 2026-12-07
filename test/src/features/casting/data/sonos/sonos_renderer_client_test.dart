@@ -1,0 +1,760 @@
+// ignore_for_file: type_annotate_public_apis, the rig is test-local.
+import 'dart:async';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+
+import 'sonos_transcript.dart';
+
+const _c = 'RINCON_AAA01400';
+const _m = 'RINCON_BBB01400';
+const _s = Duration(seconds: 1);
+
+/// A real [UpnpTransport] (so the real `AdvanceReducer`) over a
+/// [SonosRendererClient] whose coordinator speaks through a [SonosTranscript].
+class Rig {
+  final c = SonosTranscript(_c, room: 'Living');
+  final m = SonosTranscript(_m, room: 'Kitchen');
+  final time = ManualTime();
+  final events = <RemoteTransportEvent>[];
+  final persisted = <bool>[];
+  final presented = <int, List<String>>{};
+  var ampersand = false;
+  var _seq = 0;
+  late final SonosRendererClient client;
+  late final UpnpTransport t;
+
+  List<SonosTranscript> get all => [c, m];
+
+  Future<void> start() async {
+    await c.start();
+    await m.start();
+    final cc = c.client();
+    final mc = m.client();
+    client = SonosRendererClient(
+      coordinator: _c,
+      speaker: (id) => id == _c ? cc : mc,
+    );
+    t = UpnpTransport(
+      client: client,
+      present: (entry) async {
+        final url = Uri.parse(
+          ampersand
+              ? 'http://lan/t${entry.token}?a=1&b=${++_seq}'
+              : 'http://lan/t${entry.token}/${++_seq}',
+        );
+        (presented[entry.token] ??= []).add(url.toString());
+        return (url: url, didl: 'didl${entry.token}');
+      },
+      unregister: (_) {},
+      flags: const {'poll_only', 'plain_protocol_info'},
+      persistSupportsSetNext: ({required supported}) =>
+          persisted.add(supported),
+      clock: () => time.now,
+      timer: time.timer,
+    );
+    t.events.listen(events.add);
+  }
+
+  Future<void> stop() async {
+    unawaited(t.dispose());
+    await settle(all);
+    await c.stop();
+    await m.stop();
+  }
+
+  String u(int token) => presented[token]!.last;
+
+  RemoteEntry entry(int token, {int seconds = 180}) => RemoteEntry(
+    token: token,
+    source: AudioSource.uri(Uri.parse('http://origin/$token.mp3')),
+    media: RemoteMedia(
+      url: Uri.parse('placeholder:$token'),
+      mime: 'audio/mpeg',
+      duration: Duration(seconds: seconds),
+      ranged: true,
+      live: false,
+    ),
+  );
+
+  Future<void> load(int token, {int? next = 2, int seconds = 180}) async {
+    c.duration = seconds;
+    unawaited(
+      t.load(entry(token, seconds: seconds), next == null ? null : entry(next)),
+    );
+    await settle(all);
+  }
+
+  /// One second of speaker time and transport time, [n] times.
+  Future<void> tick(int n) async {
+    for (var i = 0; i < n; i++) {
+      c.tick();
+      await time.advance(_s, all);
+    }
+  }
+
+  /// Load, first poll (pushes the next), readback.
+  Future<void> playing({int? next = 2, int seconds = 180}) async {
+    await load(1, next: next, seconds: seconds);
+    await tick(3);
+  }
+
+  List<T> ev<T extends RemoteTransportEvent>() =>
+      events.whereType<T>().toList();
+
+  /// The playing track flipped on the speaker and the transport saw it.
+  Future<void> flipped() async {
+    c.flip();
+    await tick(3);
+  }
+
+  Future<void> setNext(int token) async {
+    unawaited(t.setNext(entry(token)));
+    await settle(all);
+  }
+
+  void expectHealthy() {
+    expect(persisted, isEmpty, reason: 'SetNext was never disabled');
+    expect(t.setNextSupported, isTrue);
+    expect(ev<RemoteExternalTakeover>(), isEmpty);
+    expect(ev<RemoteFailed>(), isEmpty);
+  }
+}
+
+/// The two behaviours the plan marks inferred, both variants.
+final _variants = [
+  for (final enforced in [false, true])
+    for (final refused in [false, true]) (enforced: enforced, refused: refused),
+];
+
+void main() {
+  late Rig rig;
+
+  setUp(() async {
+    rig = Rig();
+    await rig.start();
+  });
+
+  tearDown(() async {
+    // Only the coordinator is ever spoken to.
+    expect(rig.m.requests, 0);
+    await rig.stop();
+  });
+
+  group('load', () {
+    test('a queue of one, Seek TRACK_NR 1, bare wire ids', () async {
+      await rig.load(1, next: null);
+      expect(rig.c.log, [
+        'RemoveAllTracksFromQueue',
+        'AddURIToQueue:${rig.u(1)} @1',
+        'SetAVTransportURI:x-rincon-queue:$_c#0',
+        'Seek:TRACK_NR 1',
+        'Play',
+      ]);
+      expect(rig.c.queue, [rig.u(1)]);
+      expect(rig.c.avUri, isNot(contains('uuid:')));
+      expect(rig.c.bodies['SetAVTransportURI']!['CurrentURIMetaData'], '');
+    });
+
+    test('an old queue is flushed first', () async {
+      rig.c.queue.addAll(['x-sonos-spotify:old1', 'x-sonos-spotify:old2']);
+      await rig.load(1, next: null);
+      expect(rig.c.queue, [rig.u(1)]);
+    });
+
+    test('setUri, setNext(empty), play: no queue edit, no fault', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => rig.c.client(),
+      );
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('', '');
+      await client.play();
+      expect(rig.c.log, [
+        'RemoveAllTracksFromQueue',
+        'AddURIToQueue:http://lan/a @1',
+        'SetAVTransportURI:x-rincon-queue:$_c#0',
+        'Seek:TRACK_NR 1',
+        'Play',
+      ]);
+      expect(rig.c.queue, ['http://lan/a']);
+      final media = await client.mediaInfo();
+      expect(media.currentUri, 'http://lan/a');
+      expect(media.nextUri, '');
+    });
+
+    test('seek is REL_TIME on the coordinator', () async {
+      await rig.playing();
+      unawaited(rig.t.seek(const Duration(minutes: 1, seconds: 5)));
+      await settle(rig.all);
+      expect(rig.c.log.last, 'Seek:REL_TIME 0:01:05');
+    });
+  });
+
+  group('setNext', () {
+    for (final amp in [false, true]) {
+      test('readback finds the next URL, no NextRefused (amp: $amp)', () async {
+        rig.ampersand = amp;
+        await rig.playing();
+        expect(rig.c.queue, [rig.u(1), rig.u(2)]);
+        expect(
+          rig.c.calls('AddURIToQueue').last,
+          'AddURIToQueue:${rig.u(2)} @2',
+        );
+        final media = await rig.client.mediaInfo();
+        expect(media.currentUri, rig.u(1));
+        expect(media.nextUri, rig.u(2));
+        rig.expectHealthy();
+      });
+    }
+
+    test('readback just after a flip reads empty: not a refusal', () async {
+      await rig.load(1);
+      rig.c.position = 20;
+      await rig.tick(1); // the poll pushes the next
+      rig.c.flip();
+      // The readback (newest timer) runs before the next poll has seen the
+      // flip: it reads the new current and an empty next.
+      rig.time.newestFirst = true;
+      await rig.tick(1);
+      expect(rig.persisted, isEmpty);
+      rig.time.newestFirst = false;
+      await rig.tick(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      rig.expectHealthy();
+    });
+
+    test('a natural flip is one RemoteAdvanced', () async {
+      await rig.playing();
+      await rig.tick(10);
+      await rig.flipped();
+      await rig.tick(5);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.t.advances, 1);
+      rig.expectHealthy();
+    });
+
+    for (final v in _variants) {
+      test(
+        'after an advance the queue is exactly [current, next] '
+        '(updateId enforced: ${v.enforced}, head trim refused: ${v.refused})',
+        () async {
+          rig.c
+            ..updateIdEnforced = v.enforced
+            ..headTrimRefused = v.refused;
+          await rig.playing();
+          await rig.tick(5);
+          await rig.flipped();
+          await rig.setNext(3);
+          await rig.tick(2);
+          if (v.refused) {
+            // The speaker keeps what it will not trim; the add still lands
+            // behind the playing item.
+            expect(rig.c.queue, [rig.u(1), rig.u(2), rig.u(3)]);
+            expect(rig.c.track, 2);
+          } else {
+            expect(rig.c.queue, [rig.u(2), rig.u(3)]);
+            expect(rig.c.track, 1);
+            expect(
+              rig.c.calls('RemoveTrackRangeFromQueue'),
+              ['1+1'].map((r) => 'RemoveTrackRangeFromQueue:$r'),
+            );
+          }
+          expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+          rig.expectHealthy();
+        },
+      );
+    }
+
+    test(
+      'a speaker that answers 701 every time gets SetNext switched off',
+      () async {
+        await rig.playing();
+        rig.c.faults['RemoveTrackRangeFromQueue'] = List.filled(
+          20,
+          701,
+          growable: true,
+        );
+        await rig.setNext(3);
+        await rig.tick(10);
+        expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(3));
+        expect(rig.t.setNextSupported, isFalse);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      },
+    );
+
+    test('the near-end replaced next removes the stale tail, adds nothing, '
+        'and is queued after a seek back', () async {
+      await rig.playing(seconds: 30);
+      rig.c.position = 26;
+      await rig.setNext(3);
+      expect(rig.c.queue, [rig.u(1)]);
+      expect(rig.c.calls('AddURIToQueue'), hasLength(2));
+      await rig.tick(1);
+      expect(rig.c.calls('AddURIToQueue'), hasLength(2));
+      unawaited(rig.t.seek(const Duration(seconds: 5)));
+      await settle(rig.all);
+      await rig.tick(3);
+      expect(rig.c.queue, [rig.u(1), rig.u(3)]);
+      rig.expectHealthy();
+    });
+
+    test(
+      'the near-end replaced next: the speaker never plays the old one',
+      () async {
+        await rig.playing(seconds: 30);
+        rig.c.position = 26;
+        await rig.setNext(3);
+        await rig.tick(4); // the end of the only item
+        rig.c
+          ..state = 'STOPPED'
+          ..position = 0;
+        await rig.tick(5);
+        expect(
+          rig.ev<RemoteAdvanced>().map((e) => e.token),
+          isNot(contains(2)),
+        );
+        expect(rig.c.queue, isNot(contains(rig.u(2))));
+      },
+    );
+
+    test('the same next again edits nothing', () async {
+      await rig.playing();
+      final before = rig.c.log.length;
+      await rig.client.setNext(rig.u(2), 'didl2');
+      expect(rig.c.calls('AddURIToQueue'), hasLength(2));
+      expect(
+        rig.c.log.skip(before).where((c) => c.startsWith('Remove')),
+        isEmpty,
+      );
+      expect(rig.c.queue, [rig.u(1), rig.u(2)]);
+    });
+
+    test('a replaced next removes the old tail first', () async {
+      await rig.playing();
+      await rig.setNext(3);
+      await rig.tick(3);
+      expect(rig.c.queue, [rig.u(1), rig.u(3)]);
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), [
+        'RemoveTrackRangeFromQueue:2+1',
+      ]);
+      rig.expectHealthy();
+    });
+
+    test(
+      'pointer moves between the trims: abort, playing item stays',
+      () async {
+        await rig.playing();
+        // The flip, before any poll saw it (a poll would trim the head).
+        rig.c
+          ..flip()
+          ..queue.add('http://lan/stale');
+        rig.c.after['RemoveTrackRangeFromQueue'] = () {
+          rig.c.after.remove('RemoveTrackRangeFromQueue');
+          rig.c.press(next: false);
+        };
+        await rig.setNext(3);
+        // Only the stale tail went; the head and the item that was playing
+        // stay, the add never happened, and it was a retry, not a refusal.
+        expect(rig.c.queue, [rig.u(1), rig.u(2)]);
+        expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(1));
+        expect(rig.c.calls('AddURIToQueue'), hasLength(2));
+        rig.expectHealthy();
+      },
+    );
+
+    test(
+      'near the end the next is deferred and ends as a manual load',
+      () async {
+        await rig.load(1, seconds: 6);
+        await rig.tick(5);
+        expect(rig.c.calls('AddURIToQueue'), hasLength(1));
+        expect(rig.c.queue, [rig.u(1)]);
+        // The queue ends: Sonos stops at the end of the only item.
+        rig.c
+          ..state = 'STOPPED'
+          ..position = 0;
+        await rig.tick(4);
+        expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+        expect(rig.c.queue, [rig.u(2)]);
+        expect(rig.c.state, 'PLAYING');
+        rig.expectHealthy();
+      },
+    );
+
+    test('repeat-one: two URLs of one song advance twice', () async {
+      await rig.playing();
+      await rig.flipped();
+      await rig.setNext(3);
+      await rig.tick(2);
+      await rig.flipped();
+      await rig.tick(2);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2, 3]);
+      rig.expectHealthy();
+    });
+  });
+
+  group('the speaker moves', () {
+    test('Next on the speaker is one advance', () async {
+      await rig.playing();
+      await rig.tick(4);
+      rig.c.press(next: true);
+      await rig.tick(4);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      rig.expectHealthy();
+    });
+
+    test(
+      'Previous after a trim restarts the current track, no takeover',
+      () async {
+        await rig.playing();
+        await rig.flipped();
+        await rig.setNext(3);
+        await rig.tick(3);
+        expect(rig.c.queue, [rig.u(2), rig.u(3)]);
+        rig.c.press(next: false);
+        await rig.tick(15);
+        expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+        rig.expectHealthy();
+      },
+    );
+
+    test('Previous on the last track after a flip: no takeover', () async {
+      await rig.playing();
+      await rig.flipped();
+      await rig.tick(3);
+      expect(rig.c.queue, [rig.u(2)]);
+      expect(rig.c.track, 1);
+      rig.c.press(next: false);
+      await rig.tick(15);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      rig.expectHealthy();
+    });
+
+    test('a foreign queue is an external takeover', () async {
+      await rig.playing();
+      rig.c.foreignQueue('x-sonos-spotify:abc');
+      await rig.tick(5);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+  });
+
+  group('client edge cases', () {
+    SonosRendererClient direct() =>
+        SonosRendererClient(coordinator: _c, speaker: (id) => rig.c.client());
+
+    test('pointer moves between the two trims: nothing else removed', () async {
+      final client = direct();
+      rig.c
+        ..queue.addAll(['http://lan/a', 'http://lan/b', 'http://lan/c'])
+        ..track = 2
+        ..state = 'PLAYING';
+      rig.c.after['RemoveTrackRangeFromQueue'] = () {
+        rig.c.after.remove('RemoveTrackRangeFromQueue');
+        rig.c.press(next: false);
+      };
+      await expectLater(
+        client.setNext('http://lan/d', 'didl'),
+        throwsA(
+          isA<RendererException>().having(
+            (e) => e.kind,
+            'kind',
+            RendererErrorKind.io,
+          ),
+        ),
+      );
+      // Only the tail (c) went; the head (a) and the item playing at the
+      // time (b) were not touched after the pointer moved.
+      expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
+      expect(rig.c.calls('AddURIToQueue'), isEmpty);
+    });
+
+    test('a stale UpdateID (701) is a retry (io), not a refusal', () async {
+      final client = direct();
+      rig.c
+        ..queue.addAll(['http://lan/a', 'http://lan/b'])
+        ..track = 1
+        ..faults['RemoveTrackRangeFromQueue'] = [701];
+      await expectLater(
+        client.setNext('http://lan/c', 'didl'),
+        throwsA(
+          isA<RendererException>().having(
+            (e) => e.kind,
+            'kind',
+            RendererErrorKind.io,
+          ),
+        ),
+      );
+    });
+
+    test('other faults keep their kind', () async {
+      final client = direct();
+      rig.c
+        ..queue.addAll(['http://lan/a'])
+        ..track = 1
+        ..faults['AddURIToQueue'] = [402];
+      await expectLater(
+        client.setNext('http://lan/c', 'didl'),
+        throwsA(
+          isA<RendererException>().having(
+            (e) => e.kind,
+            'kind',
+            RendererErrorKind.rejected,
+          ),
+        ),
+      );
+    });
+
+    test('UpdateIDs chain between two removes (enforced)', () async {
+      final client = direct();
+      rig.c
+        ..updateIdEnforced = true
+        ..queue.addAll(['http://lan/a', 'http://lan/b', 'http://lan/stale'])
+        ..track = 2
+        ..state = 'PLAYING';
+      await client.setNext('http://lan/d', 'didl');
+      expect(rig.c.queue, ['http://lan/b', 'http://lan/d']);
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(2));
+    });
+
+    test('a load waits for a poll head trim still in flight', () async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..track = 2
+        ..holds['RemoveTrackRangeFromQueue'] = const Duration(
+          milliseconds: 400,
+        );
+      await client.positionInfo(); // starts the background head trim
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await client.setUri('http://lan/z', 'didl');
+      await client.setNext('http://lan/y', 'didl');
+      // A trim that reached the speaker after the load would have removed z.
+      await client.setNext('http://lan/w', 'didl');
+      expect(rig.c.queue, ['http://lan/z', 'http://lan/w']);
+      await settle(rig.all);
+    });
+
+    test('a poll never trims a queue someone else loaded', () async {
+      final client = direct();
+      rig.c
+        ..queue.addAll(['http://lan/x1', 'http://lan/x2', 'http://lan/x3'])
+        ..track = 3
+        ..state = 'PLAYING';
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(rig.c.queue, ['http://lan/x1', 'http://lan/x2', 'http://lan/x3']);
+      await settle(rig.all);
+    });
+
+    test('a queue edit waits for a poll head trim still in flight', () async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..track = 2
+        ..holds['RemoveTrackRangeFromQueue'] = const Duration(
+          milliseconds: 300,
+        );
+      await client.positionInfo(); // starts the background head trim
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await client.setNext('http://lan/c', 'didl');
+      // Past the held trim: a late remove would have taken b.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(rig.c.queue, ['http://lan/b', 'http://lan/c']);
+      await settle(rig.all);
+    });
+
+    test(
+      'a next whose add reply timed out is still trimmed after the flip',
+      () async {
+        final client = SonosRendererClient(
+          coordinator: _c,
+          speaker: (_) => sonosSpeakerClient(
+            rig.c.root,
+            timeout: const Duration(milliseconds: 80),
+          ),
+        );
+        rig.c.state = 'PLAYING';
+        await client.setUri('http://lan/a', 'didl');
+        rig.c.delays['AddURIToQueue'] = const Duration(milliseconds: 300);
+        await expectLater(
+          client.setNext('http://lan/b', 'didl'),
+          throwsA(isA<RendererException>()),
+        );
+        await client.setNext('http://lan/b', 'didl'); // already queued
+        rig.c.flip();
+        await client.positionInfo();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(rig.c.queue, ['http://lan/b']);
+        await settle(rig.all);
+      },
+    );
+
+    Future<SonosRendererClient> flippedToLast() async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip();
+      return client;
+    }
+
+    Future<void> poll(SonosRendererClient client) async {
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+
+    test('one stray fault on the poll head trim is retried', () async {
+      final client = await flippedToLast();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701];
+      await poll(client);
+      await poll(client);
+      expect(rig.c.queue, ['http://lan/b']);
+    });
+
+    test('two faults in a row on the head trim are a refusal', () async {
+      final client = await flippedToLast();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701, 701];
+      for (var i = 0; i < 3; i++) {
+        await poll(client);
+      }
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(2));
+      expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
+    });
+
+    test('failed queue reads never count as head trim refusals', () async {
+      final client = await flippedToLast();
+      rig.c.faults['Browse'] = [501, 501];
+      await poll(client);
+      await poll(client);
+      await poll(client);
+      expect(rig.c.queue, ['http://lan/b']);
+    });
+
+    test('a setNext head trim success resets the fault count', () async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701];
+      await poll(client); // one stray fault
+      await client.setNext('http://lan/c', 'didl'); // head trim succeeds
+      expect(rig.c.queue, ['http://lan/b', 'http://lan/c']);
+      rig.c.flip();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701];
+      await poll(client); // a single fault again: not a refusal
+      await poll(client);
+      expect(rig.c.queue, ['http://lan/c']);
+    });
+
+    test('a speaker move during the poll head trim leaves the head', () async {
+      final client = await flippedToLast();
+      rig.c.after['Browse'] = () {
+        rig.c.after.remove('Browse');
+        rig.c.press(next: false);
+      };
+      await poll(client);
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), isEmpty);
+      expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
+    });
+
+    test('a timeout during the head trim propagates as timeout', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => sonosSpeakerClient(
+          rig.c.root,
+          timeout: const Duration(milliseconds: 50),
+        ),
+      );
+      rig.c
+        ..queue.addAll(['http://lan/a', 'http://lan/b'])
+        ..track = 2
+        ..state = 'PLAYING'
+        ..delays['RemoveTrackRangeFromQueue'] = const Duration(
+          milliseconds: 400,
+        );
+      await expectLater(
+        client.setNext('http://lan/d', 'didl'),
+        throwsA(
+          isA<RendererException>().having(
+            (e) => e.kind,
+            'kind',
+            RendererErrorKind.timeout,
+          ),
+        ),
+      );
+      await settle(rig.all);
+    });
+
+    test(
+      'the pointer moves between the head trim and the add: no add',
+      () async {
+        final client = direct();
+        rig.c
+          ..queue.addAll(['http://lan/a', 'http://lan/b'])
+          ..track = 2
+          ..state = 'PLAYING';
+        rig.c.after['RemoveTrackRangeFromQueue'] = () {
+          rig.c
+            ..queue.add('http://lan/z')
+            ..track = 2;
+        };
+        await expectLater(
+          client.setNext('http://lan/d', 'didl'),
+          throwsA(
+            isA<RendererException>().having(
+              (e) => e.kind,
+              'kind',
+              RendererErrorKind.io,
+            ),
+          ),
+        );
+        expect(rig.c.calls('AddURIToQueue'), isEmpty);
+      },
+    );
+
+    test('near the end: the stale tail goes, nothing is added, io', () async {
+      final client = direct();
+      rig.c
+        ..queue.addAll(['http://lan/a', 'http://lan/b'])
+        ..track = 1
+        ..duration = 30
+        ..position = 26
+        ..state = 'PLAYING';
+      await expectLater(
+        client.setNext('http://lan/c', 'didl'),
+        throwsA(
+          isA<RendererException>()
+              .having((e) => e.kind, 'kind', RendererErrorKind.io)
+              .having((e) => e.message, 'message', contains('near end')),
+        ),
+      );
+      expect(rig.c.queue, ['http://lan/a']);
+      expect(rig.c.calls('AddURIToQueue'), isEmpty);
+    });
+
+    test('a uuid: coordinator id is stripped on the wire', () async {
+      final client = SonosRendererClient(
+        coordinator: 'uuid:$_c',
+        speaker: (_) => rig.c.client(),
+      );
+      await client.setUri('http://lan/a', 'didl');
+      expect(rig.c.avUri, 'x-rincon-queue:$_c#0');
+    });
+
+    test('RemoveAll 804 on an empty queue is success', () async {
+      await direct().setUri('http://lan/a', 'didl');
+      expect(rig.c.queue, ['http://lan/a']);
+    });
+  });
+}

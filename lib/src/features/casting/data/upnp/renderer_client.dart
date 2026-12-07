@@ -80,10 +80,19 @@ const _defaultRange = (min: 0, max: 100, step: 1);
 /// 30 s limit.
 // ponytail: no keep-alive; an in-house SOAP client replaces the package here.
 class RendererClient {
-  new(this._renderer, {this.timeout = const Duration(seconds: 3)});
+  new(
+    this._renderer, {
+    this.timeout = const Duration(seconds: 3),
+    this._contentDirectory,
+  });
 
   final MediaRenderer _renderer;
   final Duration timeout;
+
+  /// The `ContentDirectory` of a Sonos speaker's embedded MediaServer (a
+  /// sibling of the renderer, so it is passed in); only [RendererRawActions]
+  /// uses it.
+  final Service? _contentDirectory;
   _VolumeRange? _volumeRange;
 
   /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
@@ -257,4 +266,27 @@ class RendererClient {
         : (range.min + scaled).clamp(range.min, range.max);
     await _call('SetVolume', () => _rc('SetVolume').setVolume(volume: desired));
   }
+}
+
+/// Raw actions for the Sonos client (queue edits, `GetPositionInfo` with
+/// `Track`, `Browse Q:0`), kept off [RendererClient]'s interface so the
+/// scripted fakes stay valid. They run through the same origin check and
+/// capped, typed-error path as the typed calls.
+extension RendererRawActions on RendererClient {
+  /// AVTransport [action] with `InstanceID` 0 first, then [args] in the order
+  /// given (Sonos rejects a missing or reordered argument). Returns the out
+  /// arguments.
+  Future<Map<String, String>> avAction(
+    String action,
+    Map<String, String> args,
+  ) => _call(
+    action,
+    () => _av(action).invokeAction(action, {'InstanceID': '0', ...args}),
+  );
+
+  /// `ContentDirectory.Browse` with [args] as given.
+  Future<Map<String, String>> browse(Map<String, String> args) => _call(
+    'Browse',
+    () => _service(_contentDirectory, 'Browse').invokeAction('Browse', args),
+  );
 }
