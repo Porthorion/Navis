@@ -91,6 +91,11 @@ class FakeSession extends Fake implements CastMediaSession {
 
   @override
   void unregister(Uri url) => unregistered.add(url);
+
+  /// Every `setPeers` call, in order.
+  final peers = <Set<InternetAddress>>[];
+  @override
+  void setPeers(Set<InternetAddress> set) => peers.add(set);
   @override
   ({Uri url, Stream<CastGenaNotification> events}) registerGena() => (
     url: Uri.parse('http://192.168.1.2:9/s/tok/gena/1'),

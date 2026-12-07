@@ -9,10 +9,13 @@ import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart';
+import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
+import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
@@ -249,10 +252,12 @@ class UpnpCastController implements CastController {
     this._radioNow,
     this._direct,
     this._onActive,
+    this._sonosIo,
     this._isIOS = false,
     this._transportFactory = UpnpTransport.new,
     this._now = DateTime.now,
     this._stopCap = const Duration(seconds: 1),
+    this._settleCap = const Duration(seconds: 2),
     this._relockEvery = const Duration(minutes: 5),
   });
 
@@ -274,7 +279,12 @@ class UpnpCastController implements CastController {
   final UpnpTransportFactory _transportFactory;
   final DateTime Function() _now;
   final Duration _stopCap;
+  final Duration _settleCap;
   final Duration _relockEvery;
+
+  /// Description and topology reads of a Sonos connect (null: Sonos rooms
+  /// cannot be connected to, as before Sonos support).
+  final SsdpIo? _sonosIo;
 
   final _sessions = StreamController<CastSessionState>.broadcast(sync: true);
   final _notices = StreamController<CastNotice>.broadcast(sync: true);
@@ -287,6 +297,13 @@ class UpnpCastController implements CastController {
   var _pausedByDetach = false;
 
   RemoteTransport? _transport;
+  // The Sonos client of this session, null for any other renderer.
+  SonosRendererClient? _sonos;
+  // The speaker-state work still in flight (a prepare's tail, a restore):
+  // never capped, so the next Sonos connect's prepare cannot read a speaker
+  // that is half restored.
+  Future<void>? _sonosSettling;
+  final _sonosTokenNoticed = <String>{};
   StreamSubscription<RemoteTransportEvent>? _eventSub;
   StreamSubscription<bool>? _radioSub;
   // Station titles of this session's relay; closed with it so a late title
@@ -436,6 +453,7 @@ class UpnpCastController implements CastController {
     if (device == null || location == null) {
       throw StateError('Unknown cast device $deviceId');
     }
+    final isSonos = device.kind == CastDeviceKind.sonos;
     if (_session.status != CastStatus.idle) {
       await _handBack(notify: false, play: false);
     }
@@ -456,18 +474,41 @@ class UpnpCastController implements CastController {
     try {
       final settings = await _store.read(deviceId);
       if (overtaken()) return;
-      final client = await _openRenderer(location);
-      if (overtaken()) return;
+      var streamMode = settings.streamMode;
+      if (isSonos && streamMode == CastStreamMode.directToken) {
+        // Sonos logs the URLs it plays: never with the account token.
+        if (_isIOS) {
+          _notices.add(SonosDirectTokenRefused(device.name));
+          throw const _DirectAborted(noticed: true);
+        }
+        if (_sonosTokenNoticed.add(deviceId)) {
+          _notices.add(SonosDirectTokenRefused(device.name));
+        }
+        streamMode = CastStreamMode.proxy;
+      }
+      final _SonosLink? link;
+      final RendererClient client;
+      if (isSonos) {
+        link = await _openSonos(device, location, overtaken);
+        if (link == null) return;
+        client = link.client;
+      } else {
+        link = null;
+        client = await _openRenderer(location);
+        if (overtaken()) return;
+      }
+      final hostAt = link?.coordinatorAt ?? location;
       var sink = const <ProtocolInfo>[];
       try {
         sink = await client.sinkProtocols();
       } on RendererException catch (e) {
         AppLogger.debug('sink list unavailable: $e');
       }
+      if (overtaken()) return;
       final direct = _direct;
-      var mode = _isIOS && settings.streamMode == CastStreamMode.proxy
+      var mode = _isIOS && streamMode == CastStreamMode.proxy
           ? CastStreamMode.directApiKey
-          : settings.streamMode;
+          : streamMode;
       String? apiKey;
       if (direct == null) {
         mode = CastStreamMode.proxy;
@@ -500,18 +541,24 @@ class UpnpCastController implements CastController {
       final icy = _icy = StreamController<String>.broadcast();
       CastMediaSession? hostSession;
       if (!isDirect) {
-        final address = InternetAddress.tryParse(location.host);
+        final address = InternetAddress.tryParse(hostAt.host);
         if (address == null) {
           throw StateError('Renderer host is not an address');
         }
         hostSession = await _host.open(
           renderer: address,
-          rendererPort: location.hasPort ? location.port : 80,
+          rendererPort: hostAt.hasPort ? hostAt.port : 80,
           advertiseHost: advertiseHost,
         );
         if (overtaken()) return;
+        // Any verified room of the household may fetch (a handover moves the
+        // coordinator without a request from us).
+        if (link != null) hostSession.setPeers(link.peers);
       }
-      final flags = settings.enabledFlagIds;
+      // Sonos is polled and takes plain protocolInfo whatever the user set.
+      final flags = isSonos
+          ? {...settings.enabledFlagIds, 'poll_only', 'plain_protocol_info'}
+          : settings.enabledFlagIds;
       final eventUrl = client.eventSubUrl;
       GenaSubscriber? gena;
       if (hostSession != null &&
@@ -553,17 +600,28 @@ class UpnpCastController implements CastController {
             _persistSetNext(deviceId, supported),
       );
       _transport = transport;
+      final sonos = _sonos = link?.client;
       _hostSession = hostSession;
       _eventSub = transport.events.listen(_onTransportEvent);
       if (hostSession != null) {
         final opened = hostSession;
         unawaited(opened.ended.then((end) => _onHostEnded(opened, end)));
       }
+      if (sonos != null) {
+        await _sonosSettling;
+        if (overtaken()) return;
+        await _settling(_prepareSonos(sonos, overtaken));
+        if (overtaken()) return;
+      }
       // No RenderingControl (or the no_volume flag): no volume capability.
       final volume = flags.contains('no_volume')
           ? null
           : await _readVolume(client);
       final hasVolume = volume != null;
+      if (overtaken()) return;
+      final members = link == null
+          ? const <CastGroupMember>[]
+          : await _sonosMembers(link);
       if (overtaken()) return;
       final capabilities = CastCapabilities(
         seek: true,
@@ -589,7 +647,7 @@ class UpnpCastController implements CastController {
           CastDevice(
             id: device.id,
             name: device.name,
-            kind: CastDeviceKind.upnp,
+            kind: device.kind,
             manual: device.manual,
             lastSeen: _now(),
           ),
@@ -616,18 +674,9 @@ class UpnpCastController implements CastController {
         if (s.status != CastStatus.casting) return;
         // A station has no position: seek is off while it plays.
         _emit(
-          CastSessionState(
-            status: s.status,
-            device: s.device,
-            capabilities: CastCapabilities(
-              seek: _deviceSeek && !isRadio,
-              gapless: s.capabilities.gapless,
-              volume: s.capabilities.volume,
-            ),
-            volume: s.volume,
-            volumeStep: s.volumeStep,
-            streamMode: s.streamMode,
-            queueOnReceiver: s.queueOnReceiver,
+          _copy(
+            s,
+            capabilities: _withSeek(s.capabilities, _deviceSeek && !isRadio),
           ),
         );
       });
@@ -638,7 +687,7 @@ class UpnpCastController implements CastController {
       _emit(
         CastSessionState(
           status: CastStatus.casting,
-          device: device,
+          device: link?.deviceOf(device) ?? device,
           capabilities: CastCapabilities(
             seek: seek && !_station,
             gapless: capabilities.gapless,
@@ -648,6 +697,7 @@ class UpnpCastController implements CastController {
           volumeStep: settings.volumeStep,
           streamMode: mode,
           queueOnReceiver: false,
+          members: members,
         ),
       );
       // Once ever, and only for a cast that is really up.
@@ -711,6 +761,214 @@ class UpnpCastController implements CastController {
     }
   }
 
+  // ---- Sonos --------------------------------------------------------------
+
+  /// The session of one Sonos room: description pre-flight (403 is UPnP off),
+  /// the household topology, the verified speakers and the client that sends
+  /// everything to the group's coordinator. Null when overtaken.
+  Future<_SonosLink?> _openSonos(
+    CastDevice device,
+    Uri location,
+    bool Function() overtaken,
+  ) async {
+    final io = _sonosIo;
+    if (io == null) throw StateError('No Sonos access');
+    final mine = _bareId(device.id);
+    final FoundRenderer? self;
+    try {
+      self = await _fetchSonos(io, device.id, location);
+    } on DescriptionForbiddenException {
+      _notices.add(SonosUpnpDisabled(device.name));
+      throw const _DirectAborted(noticed: true);
+    }
+    if (overtaken()) return null;
+    if (self == null) throw StateError('Not the Sonos room ${device.name}');
+    final link = _SonosLink(io)..found[mine] = self;
+    SonosGroup? group;
+    try {
+      final topology = await link.topology(mine);
+      group = topology.groups
+          .where((g) => g.members.any((m) => m.uuid == mine))
+          .firstOrNull;
+      link.rooms = topology.rooms.toList();
+    } on Object catch (e) {
+      // 501 on a large household, or a payload that is not usable: this room
+      // alone, no group operations.
+      AppLogger.debug('Sonos topology unavailable: $e');
+    }
+    if (overtaken()) return null;
+    if (group != null) {
+      // Every other room is believed only after its own description answers
+      // the UDN discovery listed it under; a failed one is absent.
+      await Future.wait([
+        for (final m in link.rooms.where((m) => m.uuid != mine))
+          _verifySonosRoom(io, m.uuid).then((r) {
+            if (r != null) link.found[m.uuid] = r;
+          }),
+      ]);
+      if (overtaken()) return null;
+    }
+    final coordinator = group?.coordinatorUuid ?? mine;
+    for (final MapEntry(:key, :value) in link.found.entries.toList()) {
+      try {
+        link.clients[key] = sonosSpeakerClient(value.sonos!.root);
+      } on Object catch (e) {
+        AppLogger.debug('Sonos room $key has no renderer: $e');
+        link.found.remove(key);
+      }
+    }
+    final at = _discovery.locationOf('uuid:$coordinator');
+    if (!link.clients.containsKey(coordinator) || at == null) {
+      throw StateError('The coordinator $coordinator is not a verified room');
+    }
+    link
+      ..group = group
+      ..coordinatorAt = at
+      ..peers = {
+        for (final r in link.found.keys)
+          ?InternetAddress.tryParse(
+            _discovery.locationOf('uuid:$r')?.host ?? '',
+          ),
+      }
+      ..client = SonosRendererClient(
+        coordinator: coordinator,
+        speaker: (rincon) =>
+            link.clients[rincon] ?? (throw StateError('unverified $rincon')),
+        topology: group == null
+            ? null
+            : () => link.topology(link.client.coordinator),
+      );
+    return link;
+  }
+
+  Future<FoundRenderer?> _fetchSonos(SsdpIo io, String id, Uri location) async {
+    final found = await io
+        .fetchRenderer(
+          location,
+          pinTo: InternetAddress.tryParse(location.host),
+          timeout: _sonosFetchCap,
+        )
+        .timeout(_sonosFetchCap);
+    return found != null && found.udn == id && found.sonos != null
+        ? found
+        : null;
+  }
+
+  /// A room discovery lists, at its listed location; null when it is not
+  /// listed, does not answer or answers as another speaker.
+  Future<FoundRenderer?> _verifySonosRoom(SsdpIo io, String rincon) async {
+    final id = 'uuid:$rincon';
+    final listed = _discovery.state.devices.any(
+      (d) => d.id == id && d.kind == CastDeviceKind.sonos,
+    );
+    final at = _discovery.locationOf(id);
+    if (!listed || at == null) return null;
+    try {
+      return await _fetchSonos(io, id, at);
+    } on Object catch (e) {
+      AppLogger.debug('Sonos room $rincon not verified: $e');
+      return null;
+    }
+  }
+
+  /// The visible rooms of our group and their own volume.
+  Future<List<CastGroupMember>> _sonosMembers(_SonosLink link) async => [
+    ...await Future.wait([
+      for (final m in link.group?.rooms ?? const <SonosMember>[])
+        if (link.found.containsKey(m.uuid))
+          () async {
+            var volume = 1.0;
+            var fixed = false;
+            try {
+              volume = await link.client.roomVolume(m.uuid);
+            } on RendererException catch (e) {
+              fixed = e.kind == RendererErrorKind.notImplemented;
+            }
+            return CastGroupMember(
+              deviceId: 'uuid:${m.uuid}',
+              name: m.name,
+              volume: volume,
+              fixedVolume: fixed,
+            );
+          }(),
+    ]),
+  ];
+
+  /// Normalises the speaker; a connect overtaken meanwhile gives the
+  /// settings back itself (nobody else knows what prepare changed).
+  Future<void> _prepareSonos(
+    SonosRendererClient sonos,
+    bool Function() overtaken,
+  ) async {
+    try {
+      await sonos.prepare();
+    } on Object catch (e) {
+      AppLogger.warning('Sonos prepare failed: $e');
+    } finally {
+      if (overtaken()) await _restore(sonos);
+    }
+  }
+
+  /// Restores after whatever [_prepareSonos] still has in flight.
+  Future<void> _restoreSonos(SonosRendererClient sonos) {
+    final prior = _sonosSettling;
+    return _settling(() async {
+      try {
+        await prior;
+      } on Object catch (_) {}
+      await _restore(sonos);
+    }());
+  }
+
+  Future<void> _restore(SonosRendererClient sonos) async {
+    try {
+      await sonos.restore();
+    } on Object catch (e) {
+      AppLogger.warning('Sonos restore failed: $e');
+    }
+  }
+
+  /// Marks [work] (which never throws) as the settling one until it ends.
+  Future<void> _settling(Future<void> work) {
+    _sonosSettling = work;
+    unawaited(
+      work.whenComplete(() {
+        if (identical(_sonosSettling, work)) _sonosSettling = null;
+      }),
+    );
+    return work;
+  }
+
+  // ---- state copies -------------------------------------------------------
+
+  CastSessionState _copy(
+    CastSessionState s, {
+    CastStatus? status,
+    CastCapabilities? capabilities,
+    double? volume,
+  }) => CastSessionState(
+    status: status ?? s.status,
+    device: s.device,
+    capabilities: capabilities ?? s.capabilities,
+    volume: volume ?? s.volume,
+    volumeStep: s.volumeStep,
+    streamMode: s.streamMode,
+    queueOnReceiver: s.queueOnReceiver,
+    members: s.members,
+  );
+
+  CastCapabilities _withSeek(CastCapabilities c, bool seek) => CastCapabilities(
+    seek: seek,
+    gapless: c.gapless,
+    volume: c.volume,
+    crossfade: c.crossfade,
+    replayGain: c.replayGain,
+    eq: c.eq,
+    speed: c.speed,
+    groups: c.groups,
+    memberVolume: c.memberVolume,
+  );
+
   // ---- events -------------------------------------------------------------
 
   void _onTransportEvent(RemoteTransportEvent event) {
@@ -740,6 +998,7 @@ class UpnpCastController implements CastController {
           notify: notify,
           play: false,
           position: atStart ? Duration.zero : null,
+          takeover: event is RemoteExternalTakeover,
         ),
       );
     }
@@ -771,11 +1030,13 @@ class UpnpCastController implements CastController {
     bool? play,
     Duration? position,
     bool signOut = false,
+    bool takeover = false,
   }) => _handingBack ??= _doHandBack(
     notify: notify,
     play: play,
     position: position,
     signOut: signOut,
+    takeover: takeover,
   ).whenComplete(() => _handingBack = null);
 
   Future<void> _doHandBack({
@@ -783,31 +1044,29 @@ class UpnpCastController implements CastController {
     bool? play,
     Duration? position,
     bool signOut = false,
+    bool takeover = false,
   }) async {
     final status = _session.status;
     if (status == CastStatus.idle || status == CastStatus.handingBack) return;
     _gen++;
     final device = _session.device;
-    _emit(
-      CastSessionState(
-        status: CastStatus.handingBack,
-        device: device,
-        capabilities: _session.capabilities,
-        volume: _session.volume,
-        volumeStep: _session.volumeStep,
-        streamMode: _session.streamMode,
-        queueOnReceiver: false,
-      ),
-    );
+    _emit(_copy(_session, status: CastStatus.handingBack));
     final transport = _transport;
+    final sonos = _sonos;
     final attempted = _switchAttempted;
     _release();
+    // The group now plays someone else's content: stopping it would kill
+    // their session.
+    final skipStop = takeover && sonos != null;
     // Sign-out: the renderer stops pulling media and the server session goes
     // first (the local reload may take seconds); then the paused hand-back.
     var stopped = false;
     if (signOut && transport != null) {
       stopped = true;
-      await Future.wait([_stopRenderer(transport), _closeHost()]);
+      await Future.wait([
+        if (!skipStop) _stopRenderer(transport),
+        _closeHost(),
+      ]);
     }
     if (attempted) {
       try {
@@ -817,13 +1076,23 @@ class UpnpCastController implements CastController {
       }
     }
     if (transport != null) {
-      if (!stopped) await _stopRenderer(transport);
+      if (!stopped && !skipStop) await _stopRenderer(transport);
       // Its GENA stop can take seconds: never waited for.
       unawaited(
         transport.dispose().catchError(
           (Object e) => AppLogger.warning('Cast transport dispose: $e'),
         ),
       );
+    }
+    if (sonos != null) {
+      // ponytail: after a takeover this overwrites the other controller's
+      // play mode with ours from before; a "changed since" check needs a
+      // third read per speaker.
+      try {
+        await _restoreSonos(sonos).timeout(_settleCap);
+      } on TimeoutException {
+        AppLogger.debug('Sonos restore still running; continuing');
+      }
     }
     unawaited(_closeHost());
     if (_disposed) return;
@@ -856,6 +1125,7 @@ class UpnpCastController implements CastController {
     _eventSub = _radioSub = null;
     _relockTimer = null;
     _transport = null;
+    _sonos = null;
     _hostSession = null;
     _switchAttempted = false;
     _lostWhileConnecting = false;
@@ -876,17 +1146,7 @@ class UpnpCastController implements CastController {
       return;
     }
     if (_session.status != CastStatus.casting) return;
-    _emit(
-      CastSessionState(
-        status: _session.status,
-        device: _session.device,
-        capabilities: _session.capabilities,
-        volume: v,
-        volumeStep: _session.volumeStep,
-        streamMode: _session.streamMode,
-        queueOnReceiver: _session.queueOnReceiver,
-      ),
-    );
+    _emit(_copy(_session, volume: v));
   }
 
   // Groups are Sonos-only; capabilities say false, so the UI never calls these.
@@ -909,6 +1169,7 @@ class UpnpCastController implements CastController {
     _disposed = true;
     _gen++;
     final transport = _transport;
+    final sonos = _sonos;
     // The output is not left on a deck nobody controls any more.
     if (_switchAttempted) {
       unawaited(
@@ -921,6 +1182,7 @@ class UpnpCastController implements CastController {
     if (transport != null) {
       unawaited(transport.dispose().catchError((Object _) {}));
     }
+    if (sonos != null) unawaited(_restoreSonos(sonos));
     _discovery.dispose();
     unawaited(_sessions.close());
     unawaited(_notices.close());
@@ -933,4 +1195,68 @@ class _DirectAborted implements Exception {
 
   /// An [ApiKeyNeeded] notice was already sent.
   final bool noticed;
+}
+
+const _sonosFetchCap = Duration(seconds: 2);
+
+String _bareId(String id) => id.startsWith('uuid:') ? id.substring(5) : id;
+
+/// What one Sonos connect verified: the speakers whose own description
+/// answered, by bare id (an unverified room is absent everywhere), their
+/// inner clients, and the client that follows the coordinator.
+class _SonosLink {
+  new(this._io);
+
+  final SsdpIo _io;
+  final found = <String, FoundRenderer>{};
+  final clients = <String, RendererClient>{};
+  List<SonosMember> rooms = const [];
+  late SonosRendererClient client;
+  late Uri coordinatorAt;
+  late Set<InternetAddress> peers;
+
+  /// Null: the topology was unavailable, our room is alone.
+  SonosGroup? group;
+
+  /// The one topology read (the client's hook and the connect): [first] is
+  /// asked first (the live coordinator), then at most one other verified
+  /// speaker.
+  Future<SonosTopology> topology(String first) async {
+    final asked = [
+      ?found[first],
+      for (final e in found.entries)
+        if (e.key != first) e.value,
+    ].take(2);
+    Object last = StateError('No verified speaker to ask');
+    for (final speaker in asked) {
+      try {
+        return parseZoneGroupState(await _io.zoneGroupState(speaker));
+      } on Object catch (e) {
+        last = e;
+      }
+    }
+    throw StateError('Topology unavailable: $last');
+  }
+
+  /// [room] as the session sees it: with its group as the topology has it.
+  CastDevice deviceOf(CastDevice room) {
+    final g = group;
+    if (g == null) return room;
+    return CastDevice(
+      id: room.id,
+      name: room.name,
+      kind: room.kind,
+      manual: room.manual,
+      lastSeen: room.lastSeen,
+      issue: room.issue,
+      group: CastGroupInfo(
+        id: g.id,
+        coordinatorId: 'uuid:${g.coordinatorUuid}',
+        memberIds: [
+          for (final m in g.rooms)
+            if (found.containsKey(m.uuid)) 'uuid:${m.uuid}',
+        ],
+      ),
+    );
+  }
 }

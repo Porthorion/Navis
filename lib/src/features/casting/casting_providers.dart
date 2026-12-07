@@ -57,6 +57,7 @@ final castControllerProvider = Provider<CastController>((ref) {
     ),
     store: ref.watch(castDeviceSettingsStoreProvider),
     host: ref.watch(castMediaServerProvider),
+    sonosIo: io,
     openRenderer: (location) async {
       final device = await io.fetchMediaRenderer(location);
       if (device == null) throw StateError('Not a media renderer: $location');
