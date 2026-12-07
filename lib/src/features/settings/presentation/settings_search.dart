@@ -348,11 +348,12 @@ List<SettingsSearchEntry> settingsSearchEntries(
         ),
 ];
 
-/// Whether the Mini Player Style row exists: only the phone dock reads it
-/// (the same gate as the shell; S2c widens it to tablets).
+/// Whether the Mini Player Style row exists: every touch layout with a dock
+/// card reads it (phone and tablet); the desktop shell and the compact-wide
+/// landscape strip ignore the setting.
 bool showsMiniPlayerStyleRow(BuildContext context) {
   final adaptive = resolveAdaptiveContextFor(context);
-  return adaptive.isPhoneFormFactor && !adaptive.useDesktopShell;
+  return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
 }
 
 /// A candidate result: a category ([item] null) or one row.

@@ -2131,9 +2131,15 @@ void main() {
       expect(find.text(l10n.appearanceDensityLabel), findsOneWidget);
       expect(find.text(l10n.appearanceDensitySub), findsOneWidget);
       expect(find.text('Home Density'), findsNothing);
-      await tester.ensureVisible(find.text(l10n.appearanceDensityCompact));
+      // The 800x600 view is a tablet: the Mini Player Style row also has a
+      // Compact segment, so look inside the density selector.
+      final compact = find.descendant(
+        of: selector,
+        matching: find.text(l10n.appearanceDensityCompact),
+      );
+      await tester.ensureVisible(compact);
       await tester.pump();
-      await tester.tap(find.text(l10n.appearanceDensityCompact));
+      await tester.tap(compact);
       await tester.pump(const Duration(milliseconds: 100));
       final settings = await tester.runAsync(
         container.read(navisDatabaseProvider).appSettingsDao.getSettings,
@@ -2437,6 +2443,22 @@ void main() {
           safePadding: EdgeInsets.zero,
         ),
       );
+      expect(selector, findsNothing);
+      expect(progress, findsNothing);
+    });
+
+    testWidgets('tablet Layout (800x1200) shows the style and progress rows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(800, 1200));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(selector, findsOneWidget);
+      expect(progress, findsOneWidget);
+    });
+
+    testWidgets('compact-wide landscape Layout has no row', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(844, 390));
+      await pumpAppearance(tester, page: AppearancePage.layout);
       expect(selector, findsNothing);
       expect(progress, findsNothing);
     });

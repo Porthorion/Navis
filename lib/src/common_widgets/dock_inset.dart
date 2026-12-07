@@ -15,7 +15,9 @@ class DockInsetBuilder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final inset = MediaQuery.paddingOf(context).bottom;
-    if (inset == 0) return builder(context, 0);
+    // Always the same wrapper, so the page below keeps its state (scroll
+    // offset) when the slot appears or goes, e.g. rotating a tablet between
+    // the rail (no dock) and the bottom bar (card).
     return MediaQuery.removePadding(
       context: context,
       removeBottom: true,

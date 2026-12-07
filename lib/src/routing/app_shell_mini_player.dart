@@ -186,10 +186,15 @@ class _MiniPlayerStrip extends ConsumerStatefulWidget {
     this.dockStyle = MiniDockStyle.docked,
     this.progressStyle = MiniProgressStyle.edgeLine,
     this.gestureFloor = 0,
+    this.wide = false,
   });
 
   final PlaybackSnapshot playback;
   final VoidCallback onTap;
+
+  /// A tablet card: 72 tall, centred up to 760 wide, with a larger cover, title
+  /// and Queue button (Floating). Only the dock card styles read it.
+  final bool wide;
   final bool flattenWideStyle;
   final bool compactWideLandscapeMode;
 
@@ -304,8 +309,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  /// The strip itself; [g] is the card geometry when it is a card, else null.
+  Widget _buildStrip(BuildContext context, MiniDockGeometry? g) {
     final playback = widget.playback;
     final flattenWideStyle = widget.flattenWideStyle;
     final compactWideLandscapeMode = widget.compactWideLandscapeMode;
@@ -328,10 +333,6 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     // Without Previous before it, Play sits right against the text.
     final playFollowsText = !widget.showSkipButtons || isRadio;
 
-    final card =
-        !compactWideLandscapeMode &&
-        !flattenWideStyle &&
-        widget.dockStyle != MiniDockStyle.docked;
     final strip = Semantics(
       key: const ValueKey<String>('miniPlayerSwipeSemantics'),
       // Previous/Next stay reachable for screen readers, buttons or not.
@@ -366,8 +367,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         onVerticalDragCancel: enableVerticalExpandGesture
             ? _resetVerticalDragState
             : null,
-        child: card
-            ? _dockCard(context)
+        child: g != null
+            ? _dockCard(context, g)
             : DecoratedBox(
                 decoration: BoxDecoration(
                   border:
@@ -569,23 +570,40 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
               ),
       ),
     );
-    if (!card) {
-      return strip;
+    return strip;
+  }
+
+  /// The floating and compact card styles; every other strip is a flat bar.
+  bool get _isCard =>
+      !widget.compactWideLandscapeMode &&
+      !widget.flattenWideStyle &&
+      widget.dockStyle != MiniDockStyle.docked;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_isCard) {
+      return _buildStrip(context, null);
     }
-    final g = miniDockGeometry(
-      widget.dockStyle,
-      gestureFloor: widget.gestureFloor,
-    );
     // The margins sit outside the gestures: only the card taps and skips; the
-    // sheet's drag surface still covers the whole slot.
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        g.side,
-        g.top,
-        g.side + rightSystemInsetFor(context),
-        g.bottom,
-      ),
-      child: strip,
+    // sheet's drag surface still covers the whole slot. A tablet card measures
+    // the pane it sits in (the sheet clip uses the same width).
+    return LayoutBuilder(
+      builder: (context, box) {
+        final g = miniDockGeometry(
+          widget.dockStyle,
+          gestureFloor: widget.gestureFloor,
+          paneWidth: widget.wide ? box.maxWidth : null,
+        );
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            g.side,
+            g.top,
+            g.side + rightSystemInsetFor(context),
+            g.bottom,
+          ),
+          child: _buildStrip(context, g),
+        );
+      },
     );
   }
 
@@ -650,11 +668,12 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
   }
 
   /// The floating and compact card around the control row.
-  Widget _dockCard(BuildContext context) {
+  Widget _dockCard(BuildContext context, MiniDockGeometry g) {
     final compact = widget.dockStyle == MiniDockStyle.compact;
-    final g = miniDockGeometry(widget.dockStyle);
-    return ConstrainedBox(
-      constraints: BoxConstraints(minHeight: g.cardHeight),
+    // Fixed height: the slot pages and the sheet reserve never grows. Large
+    // text drops the artist line instead (see [_portraitRow]).
+    return SizedBox(
+      height: g.cardHeight,
       child: MiniDockCard(
         radius: miniDockCardRadius(
           ref.watch(nowPlayingArtShapeProvider),
@@ -672,7 +691,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                 padding: compact
                     ? const EdgeInsets.fromLTRB(kMiniDockInset, 4, 4, 4)
                     : const EdgeInsets.all(kMiniDockInset).copyWith(right: 4),
-                child: _portraitRow(context, compact: compact),
+                child: _portraitRow(context, compact: compact, g: g),
               ),
               if (widget.progressStyle == MiniProgressStyle.edgeLine)
                 Positioned(
@@ -693,7 +712,11 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
 
   /// The phone strip's control row. [compact] is the Compact dock style: a
   /// 40 px cover, one title line and no heart.
-  Widget _portraitRow(BuildContext context, {required bool compact}) {
+  Widget _portraitRow(
+    BuildContext context, {
+    required bool compact,
+    MiniDockGeometry? g,
+  }) {
     final playback = widget.playback;
     final l10n = AppLocalizations.of(context)!;
     final cs = Theme.of(context).colorScheme;
@@ -711,7 +734,13 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final coverArtId = widget.coverArtId;
     final coverArtUrl = widget.coverArtUrl;
     final radioArtUrl = widget.radioArtUrl;
-    final slot = compact ? 40.0 : 48.0;
+    final wide = widget.wide && g != null;
+    final slot = g?.coverExtent ?? (compact ? 40.0 : 48.0);
+    // A fixed-height card cannot grow for two lines of large text: it keeps
+    // the title only (the title itself still scales up to 1.6x).
+    final titleOnly =
+        compact ||
+        (g != null && MediaQuery.textScalerOf(context).scale(1) > 1.15);
     // Radio draws no progress, so its cover keeps the full slot (as Off).
     final coverRing =
         widget.progressStyle == MiniProgressStyle.coverRing && !isRadio;
@@ -727,7 +756,9 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     );
     // The play button's visual size (its IconButton lays out at a padded
     // 48 px hit box); the ring sits 2.5 px outside it.
-    final playVisual = compact ? 40.0 : (compactControls ? tap : 46.0);
+    final playVisual = compact
+        ? 40.0
+        : (wide ? 48.0 : (compactControls ? tap : 46.0));
     final ringsPlay =
         widget.progressStyle == MiniProgressStyle.ring && !isRadio;
     final playButton = IconButton(
@@ -794,8 +825,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                 context,
                 title: songTitle,
                 artist: songArtist,
-                large: false,
-                titleOnly: compact,
+                large: wide,
+                titleOnly: titleOnly,
               ),
             ),
           ),
@@ -880,7 +911,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         ),
         if (!isRadio && !compact)
           _ArrivalRise(
-            name: 'end',
+            name: wide ? null : 'end',
             start: 120,
             rise: 12,
             child: _remoteLikeSemantics(
@@ -921,7 +952,20 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
               ),
             ),
           ),
-        SizedBox(width: compactControls ? 0 : 4),
+        if (wide && !isRadio && !compact)
+          _ArrivalRise(
+            name: 'end',
+            start: 120,
+            rise: 12,
+            child: IconButton(
+              tooltip: l10n.nowPlayingQueue,
+              constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+              padding: EdgeInsets.zero,
+              onPressed: () => NavService.showQueue(context, ref),
+              icon: const Icon(Icons.queue_music_outlined, size: 20),
+            ),
+          ),
+        SizedBox(width: compactControls || wide ? 0 : 4),
       ],
     );
   }

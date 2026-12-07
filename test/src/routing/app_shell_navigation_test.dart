@@ -4201,7 +4201,14 @@ void main() {
     testWidgets('a remote song shows no Remote tag and no skip buttons', (
       tester,
     ) async {
-      await pumpMini(tester);
+      // Phone-strip rules: the 800x600 test view is a bottom-nav tablet,
+      // whose Floating card has skip buttons (see the S2c tablet group).
+      await pumpMini(
+        tester,
+        settings: const AppSettingsModel.defaults().copyWith(
+          miniPlayerStyle: 'docked',
+        ),
+      );
       final mini = strip();
 
       expect(
@@ -4643,14 +4650,153 @@ void main() {
     }
 
     for (final scale in [1.3, 1.6]) {
-      testWidgets('floating at text $scale: no overflow, card grows', (
+      testWidgets(
+        'floating at text $scale: no overflow, card keeps its height',
+        (tester) async {
+          await pumpDock(tester, textScale: scale);
+          expect(tester.takeException(), isNull);
+          expect(tester.getRect(radioStrip()).height, greaterThanOrEqualTo(64));
+        },
+      );
+    }
+
+    group('tablet dock card (S2c)', () {
+      const sizes = <Size>[Size(600, 960), Size(678, 1032), Size(834, 1194)];
+      String label(Size s) => '${s.width.toInt()}x${s.height.toInt()}';
+      final marquees = find.byType(MarqueeText);
+      // The button's own box (the tooltip alone is its smaller visual).
+      Rect button(WidgetTester tester, String tooltip) => tester.getRect(
+        find
+            .ancestor(
+              of: find.byTooltip(tooltip),
+              matching: find.byType(IconButton),
+            )
+            .first,
+      );
+
+      for (final size in sizes) {
+        testWidgets('floating ${label(size)}: centred, min(pane - 48, 760) '
+            'wide, 72 tall, 16 above the bar', (tester) async {
+          await pumpDock(tester, size: size);
+          expect(tester.takeException(), isNull);
+          final card = tester.getRect(radioStrip());
+          expect(card.width, closeTo(math.min(size.width - 48, 760.0), 0.01));
+          expect(card.center.dx, closeTo(size.width / 2, 0.01));
+          expect(card.height, 72);
+          expect(
+            tester.getTopLeft(find.byType(NavigationBar)).dy - card.bottom,
+            16,
+          );
+          expect(tester.getSize(reserve()).height, 0);
+          expect(_pageInset(tester), 92);
+        });
+
+        testWidgets('floating ${label(size)}: controls hug the end, title '
+            'follows the cover, no bunching', (tester) async {
+          await pumpDock(tester, size: size);
+          final card = tester.getRect(radioStrip());
+          expect(button(tester, 'Queue').right, closeTo(card.right - 4, 1));
+          expect(
+            tester.getRect(marquees.first).left,
+            greaterThanOrEqualTo(card.left + 8 + 56 + 12 - 1),
+          );
+          // Previous, Play, Next, Like and Queue are all there, in order.
+          final xs = [
+            find.byIcon(Icons.skip_previous_rounded),
+            find.byTooltip('Pause'),
+            find.byIcon(Icons.skip_next_rounded),
+            find.byIcon(Icons.favorite_border),
+            find.byTooltip('Queue'),
+          ].map((f) => tester.getCenter(f).dx).toList();
+          expect(xs, orderedEquals([...xs]..sort()));
+          expect(tester.getSize(find.byTooltip('Pause')).height, 48);
+        });
+      }
+
+      testWidgets('compact 834x1194: cover, title and play only', (
         tester,
       ) async {
-        await pumpDock(tester, textScale: scale);
-        expect(tester.takeException(), isNull);
-        expect(tester.getRect(radioStrip()).height, greaterThanOrEqualTo(64));
+        await pumpDock(tester, style: 'compact', size: sizes.last);
+        final card = tester.getRect(radioStrip());
+        expect(card.height, 56);
+        expect(card.width, 760 - 0.0);
+        expect(button(tester, 'Pause').right, closeTo(card.right - 4, 1));
+        expect(find.byTooltip('Queue'), findsNothing);
+        expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
+        expect(find.byIcon(Icons.favorite_border), findsNothing);
       });
-    }
+
+      testWidgets('Queue opens the queue overlay', (tester) async {
+        final (container, _) = await pumpDock(tester, size: sizes.last);
+        await tester.tap(find.byTooltip('Queue'));
+        await tester.pumpAndSettle();
+        expect(
+          container.read(playerOverlayStackProvider),
+          contains(PlayerOverlayRoute.queue),
+        );
+      });
+
+      testWidgets('radio: Stop, no Queue, no skip buttons', (tester) async {
+        await pumpDock(tester, size: sizes.last, radio: true);
+        expect(find.byTooltip('Stop Radio'), findsOneWidget);
+        expect(find.byTooltip('Queue'), findsNothing);
+        expect(find.byIcon(Icons.skip_next_rounded), findsNothing);
+      });
+
+      testWidgets('docked 834x1194 keeps the full-width strip and no Queue', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: 'docked', size: sizes.last);
+        expect(find.byType(MiniDockCard), findsNothing);
+        expect(find.byTooltip('Queue'), findsNothing);
+      });
+
+      testWidgets('Now Playing open: the card is invisible and inert', (
+        tester,
+      ) async {
+        final (container, _) = await pumpDock(tester, size: sizes.last);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+        final opacity = tester.widget<Opacity>(
+          find.ancestor(of: radioStrip(), matching: find.byType(Opacity)).first,
+        );
+        expect(opacity.opacity, 0);
+        expect(
+          tester
+              .widgetList<IgnorePointer>(
+                find.ancestor(
+                  of: radioStrip(),
+                  matching: find.byType(IgnorePointer),
+                ),
+              )
+              .any((w) => w.ignoring),
+          isTrue,
+        );
+      });
+
+      // (style, size, expected card height)
+      for (final (style, size, height) in <(String, Size, double)>[
+        ('floating', const Size(390, 844), 64.0),
+        ('compact', const Size(390, 844), 56.0),
+        ('floating', const Size(834, 1194), 72.0),
+      ]) {
+        for (final scale in [1.0, 1.3, 2.0]) {
+          testWidgets('$style ${label(size)} at text $scale: card stays '
+              '$height tall, no overflow, artist drops from 1.3', (
+            tester,
+          ) async {
+            await pumpDock(tester, style: style, size: size, textScale: scale);
+            expect(tester.takeException(), isNull);
+            expect(tester.getRect(radioStrip()).height, height);
+            final lines = find.descendant(of: radioStrip(), matching: marquees);
+            expect(
+              lines,
+              findsNWidgets(style == 'compact' || scale > 1.15 ? 1 : 2),
+            );
+          });
+        }
+      }
+    });
 
     for (final style in ['docked', 'compact']) {
       testWidgets('phone $style dock golden', (tester) async {
@@ -4890,14 +5036,27 @@ void main() {
         }
       }
 
-      testWidgets(
-        'the tablet bottom-nav strip keeps the bar with Ring stored',
-        (tester) async {
-          await pumpDock(tester, size: const Size(800, 1280));
-          expect(bar(), findsOneWidget);
-          expect(painters<MiniProgressRingPainter>(), findsNothing);
-        },
-      );
+      // Tablets follow the stored progress style like the phone dock (S2c).
+      testWidgets('the tablet bottom-nav Docked strip follows Edge Line', (
+        tester,
+      ) async {
+        await pumpDock(
+          tester,
+          style: 'docked',
+          progress: 'edgeLine',
+          size: const Size(800, 1280),
+        );
+        expect(bar(), findsOneWidget);
+        expect(painters<MiniProgressRingPainter>(), findsNothing);
+      });
+
+      testWidgets('the tablet bottom-nav Floating card draws the Ring', (
+        tester,
+      ) async {
+        await pumpDock(tester, size: const Size(800, 1280));
+        expect(bar(), findsNothing);
+        expect(painters<MiniProgressRingPainter>(), findsOneWidget);
+      });
 
       for (final variant in ['edgeLine', 'fill', 'coverRing']) {
         testWidgets('$variant golden', (tester) async {

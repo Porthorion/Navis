@@ -1211,12 +1211,14 @@ class _AppShellState extends ConsumerState<AppShell> {
         screenWidth >= kAdaptiveExpandedWidth &&
         !isPhoneFormFactor;
     final allowScrollableRail = !isPhoneFormFactor && !useCompactWideLandscape;
-    final useWideMiniPlayerStyle = screenWidth >= 960;
-    // Only the phone bottom-sheet strip takes a dock style and a progress
-    // variant; every other strip stays the docked bar with its Edge Line.
-    final phoneDock =
-        isPhoneFormFactor && !useDesktopShell && !useRailNavigation;
-    final dockStyle = phoneDock
+    // Only the touch bottom-sheet strip (phone and bottom-nav tablet) takes a
+    // dock style and a progress variant; every other strip stays the docked
+    // bar with its Edge Line. The rail joins in S2c phase 2.
+    final touchDock =
+        !useDesktopShell && !useCompactWideLandscape && !useRailNavigation;
+    // A tablet card is taller, wider-margined and shows skip and Queue.
+    final wideDock = touchDock && !isPhoneFormFactor;
+    final dockStyle = touchDock
         ? MiniDockStyle.fromKey(
             ref.watch(
               appSettingsProvider.select(
@@ -1225,7 +1227,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             ),
           )
         : MiniDockStyle.docked;
-    final dockProgress = phoneDock
+    final dockProgress = touchDock
         ? MiniProgressStyle.fromKey(
             ref.watch(
               appSettingsProvider.select(
@@ -1248,11 +1250,15 @@ class _AppShellState extends ConsumerState<AppShell> {
                 mediaViewPadding.bottom,
           )
         : 0.0;
-    final dockGeometry = miniDockGeometry(dockStyle, gestureFloor: dockFloor);
+    final dockGeometry = miniDockGeometry(
+      dockStyle,
+      gestureFloor: dockFloor,
+      paneWidth: wideDock ? screenWidth : null,
+    );
     // A floating card sits over the page: the page runs under it and reads the
     // slot as its bottom padding. The Docked strip keeps a section of its own.
     final scrollUnder =
-        phoneDock && dockStyle != MiniDockStyle.docked && showPlayer;
+        touchDock && dockStyle != MiniDockStyle.docked && showPlayer;
     // The compact wide strip also grows by the real bottom inset (a home
     // indicator, a Duo status strip) so its content stays above it.
     final compactMiniPlayerBottomInset = useCompactWideLandscape
@@ -2514,10 +2520,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             ? const SizedBox.shrink()
                                             : _MiniPlayerStrip(
                                                 playback: playback,
-                                                flattenWideStyle:
-                                                    useWideMiniPlayerStyle,
+                                                // Bottom-nav tablets are below
+                                                // 840 dp: never the flat wide
+                                                // strip, skip buttons on the
+                                                // Floating card only.
+                                                flattenWideStyle: false,
+                                                wide: wideDock,
                                                 showSkipButtons:
-                                                    useWideMiniPlayerStyle,
+                                                    wideDock &&
+                                                    dockStyle ==
+                                                        MiniDockStyle.floating,
                                                 enableVerticalExpandGesture:
                                                     false,
                                                 songTitle: songTitle,
