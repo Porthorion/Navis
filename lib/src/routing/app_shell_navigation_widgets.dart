@@ -213,7 +213,6 @@ class _RailSidebar extends ConsumerWidget {
     this.showHistoryControls = false,
     this.peekStrip = false,
     this.peekCollapsed = false,
-    this.largeTiles = false,
   });
 
   final List<_ShellDestination> destinations;
@@ -238,8 +237,8 @@ class _RailSidebar extends ConsumerWidget {
   /// Shows desktop Back/Forward history buttons above the destinations.
   final bool showHistoryControls;
 
-  /// Auto-hide: this rail is clipped to a 64 px strip while closed, so the
-  /// lock and the icons sit inside the strip and Back/Forward and the labels
+  /// Auto-hide: this rail is clipped to a 72 px strip while closed. Icons and
+  /// the lock are centred on the strip (x 36); Back/Forward and the labels
   /// start past it.
   final bool peekStrip;
 
@@ -247,18 +246,15 @@ class _RailSidebar extends ConsumerWidget {
   /// clipped away, so it is also kept out of focus and semantics.
   final bool peekCollapsed;
 
-  /// The Large desktop style: bigger labels in 52 px tiles.
-  final bool largeTiles;
-
   Widget _autohideButton(BuildContext context) {
     return SizedBox(
-      width: 32,
-      height: 32,
+      width: 40,
+      height: 40,
       child: IconButton(
         key: const ValueKey<String>('desktopNavbarAutohideToggle'),
         icon: Icon(
           navbarAutohide ? Icons.lock_open_rounded : Icons.lock_rounded,
-          size: 16,
+          size: 18,
         ),
         tooltip: navbarAutohide
             ? AppLocalizations.of(context)!.desktopNavbarLockTooltip
@@ -266,8 +262,8 @@ class _RailSidebar extends ConsumerWidget {
         onPressed: onToggleAutohide,
         padding: EdgeInsets.zero,
         style: IconButton.styleFrom(
-          minimumSize: const Size(32, 32),
-          maximumSize: const Size(32, 32),
+          minimumSize: const Size(40, 40),
+          maximumSize: const Size(40, 40),
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         ),
       ),
@@ -278,8 +274,14 @@ class _RailSidebar extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final iconsOnly = navbarStyle == 'icons';
     final compact = navbarStyle == 'compact';
+    // `compact` (240) and `icons` (72) are the desktop sidebar forms: 12 px
+    // outer inset (given by the workspace), 40 px rows, 2 px gaps. Any other
+    // style is the phone tall-landscape rail and keeps its original tiles.
+    final desktopForm = iconsOnly || compact;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(2, 8, 2, 8),
+      padding: desktopForm
+          ? EdgeInsets.zero
+          : const EdgeInsets.fromLTRB(2, 8, 2, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
@@ -287,16 +289,19 @@ class _RailSidebar extends ConsumerWidget {
             Column(
               children: <Widget>[
                 if (showHistoryControls) const _HistoryButtons(vertical: true),
+                if (showHistoryControls && onToggleAutohide != null)
+                  const SizedBox(height: 4),
                 if (onToggleAutohide != null) _autohideButton(context),
               ],
             )
           else if (peekStrip)
             Row(
               children: <Widget>[
-                // Centres the lock in the 64 px strip: 4 outer + 2 + 10 + 16.
-                const SizedBox(width: 10),
+                // Centres the 40 px lock on the strip: 12 inset + 4 + 20 = 36.
+                const SizedBox(width: 4),
                 if (onToggleAutohide != null) _autohideButton(context),
-                const SizedBox(width: 24),
+                // Back/Forward start at x 72, the strip's edge.
+                const SizedBox(width: 16),
                 if (showHistoryControls)
                   ExcludeFocus(
                     excluding: peekCollapsed,
@@ -315,6 +320,7 @@ class _RailSidebar extends ConsumerWidget {
                 if (onToggleAutohide != null) _autohideButton(context),
               ],
             ),
+          if (desktopForm) const SizedBox(height: 12),
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -330,32 +336,39 @@ class _RailSidebar extends ConsumerWidget {
                       (style?.height ?? 1.2);
                 }
 
-                // The Large style's labels are 2 sp bigger (see _NavTile).
-                final navBase = textTheme.bodyLarge;
-                final navLabel = largeTiles
-                    ? navBase?.copyWith(fontSize: (navBase.fontSize ?? 16) + 2)
-                    : navBase;
-                final navTextGrowth = math.max<double>(
-                  0,
-                  lineHeight(navLabel, scaled: true) -
-                      math.max<double>(24, lineHeight(navLabel, scaled: false)),
-                );
-                final subLabel = textTheme.bodyMedium;
+                final navLabel = compact
+                    ? textTheme.labelLarge
+                    : textTheme.bodyLarge;
+                final navTextGrowth = iconsOnly
+                    ? 0.0
+                    : math.max<double>(
+                        0,
+                        lineHeight(navLabel, scaled: true) -
+                            math.max<double>(
+                              24,
+                              lineHeight(navLabel, scaled: false),
+                            ),
+                      );
+                final subLabel = compact
+                    ? textTheme.labelLarge
+                    : textTheme.bodyMedium;
                 final subTextGrowth = math.max<double>(
                   0,
                   lineHeight(subLabel, scaled: true) -
                       lineHeight(subLabel, scaled: false),
                 );
-                // Tile plus its 12 px gap: 44, 52 or 55 px of tile.
+                // Tile plus its gap: 48 + 12 on the phone rail, a 40 row + 2
+                // on the 240 sidebar, a 44 tile + 2 on the 72 rail.
                 final navTileEstimatedHeight =
-                    (largeTiles
-                        ? 68.0
+                    (iconsOnly
+                        ? 46.0
                         : compact
-                        ? 56.0
+                        ? 42.0
                         : 64.0) +
                     navTextGrowth;
-                final subNavTileEstimatedHeight = 44.0 + subTextGrowth;
-                const subNavTrailingGap = 6.0;
+                final subNavTileEstimatedHeight =
+                    (compact ? 42.0 : 44.0) + subTextGrowth;
+                final subNavTrailingGap = compact ? 0.0 : 6.0;
                 const railCutoffSlack = 4.0;
                 final librarySubSectionCount = visibleLibrarySections.length;
                 final navViewportHeight = constraints.maxHeight.clamp(
@@ -395,7 +408,7 @@ class _RailSidebar extends ConsumerWidget {
                 final navTiles = <Widget>[
                   for (var i = 0; i < destinations.length; i++) ...<Widget>[
                     Padding(
-                      padding: const EdgeInsets.only(bottom: 12),
+                      padding: EdgeInsets.only(bottom: desktopForm ? 2 : 12),
                       child: _RailNavTile(
                         key: ValueKey('railNavTile-$i'),
                         destination: destinations[i],
@@ -404,7 +417,6 @@ class _RailSidebar extends ConsumerWidget {
                         iconsOnly: iconsOnly,
                         compact: compact,
                         peekStrip: peekStrip,
-                        large: largeTiles,
                         showBadge: false,
                       ),
                     ),
@@ -419,8 +431,9 @@ class _RailSidebar extends ConsumerWidget {
                               selectedIndex == ShellBranch.library.index &&
                               selectedLibrarySection == section,
                           onTap: () => onLibrarySectionSelected(section),
+                          desktop: compact,
                         ),
-                      const SizedBox(height: 6),
+                      if (!compact) const SizedBox(height: 6),
                     ],
                   ],
                 ];
@@ -469,7 +482,6 @@ class _RailNavTile extends StatelessWidget {
     this.compact = false,
     this.showBadge = false,
     this.peekStrip = false,
-    this.large = false,
   });
 
   final _ShellDestination destination;
@@ -479,40 +491,39 @@ class _RailNavTile extends StatelessWidget {
   final bool compact;
   final bool showBadge;
 
-  /// Auto-hide: the icon sits at the centre of the 64 px strip (4 + 2 outer
-  /// rail insets + 14), whatever the style, and the label follows it.
+  /// Auto-hide: the rail is clipped to the 72 px strip while closed, so the
+  /// label starts at the strip's edge instead of 12 px inside it.
   final bool peekStrip;
-
-  /// Large: labels 2 sp bigger, which with the 14 px tile padding makes the
-  /// tile at least 52 px tall.
-  final bool large;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colorStyle = NavisColorStyleData.of(context);
+    final shape = NavisShapeData.of(context);
     final selectedInk = colorStyle.onTonalControlFill(colorScheme);
-    final base = Theme.of(context).textTheme.bodyLarge;
-    final textStyle = base?.copyWith(
-      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-      color: selected ? selectedInk : colorScheme.onSurfaceVariant,
-      fontSize: large ? (base.fontSize ?? 16) + 2 : null,
-    );
+    final textTheme = Theme.of(context).textTheme;
+    final textStyle = (compact ? textTheme.labelLarge : textTheme.bodyLarge)
+        ?.copyWith(
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+          color: selected ? selectedInk : colorScheme.onSurfaceVariant,
+        );
+    // Desktop rows (240 and 72) are 40 / 44 px with 12 px sides and an mdAll
+    // radius; the phone rail keeps its 16 x 14 tiles and lgAll radius.
+    final desktopForm = iconsOnly || compact;
+    final radius = desktopForm ? shape.mdAll : shape.lgAll;
     final tilePadding = iconsOnly
-        ? const EdgeInsets.symmetric(horizontal: 4, vertical: 12)
-        : peekStrip
-        ? EdgeInsets.symmetric(horizontal: 14, vertical: compact ? 10 : 14)
-        : compact
         ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
+        : compact
+        ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
         : const EdgeInsets.symmetric(horizontal: 16, vertical: 14);
 
     final tile = Material(
       color: selected
           ? colorStyle.tonalControlFill(colorScheme)
           : Colors.transparent,
-      borderRadius: NavisShapeData.of(context).lgAll,
+      borderRadius: radius,
       child: InkWell(
-        borderRadius: NavisShapeData.of(context).lgAll,
+        borderRadius: radius,
         onTap: onTap,
         child: Padding(
           padding: tilePadding,
@@ -532,8 +543,9 @@ class _RailNavTile extends StatelessWidget {
                 ),
               ),
               if (!iconsOnly) ...<Widget>[
-                // The label starts at the strip's edge: clipped away while closed.
-                SizedBox(width: peekStrip ? 20 : 12),
+                // Under auto-hide the label starts at x 72 (the strip's edge):
+                // clipped away while closed.
+                SizedBox(width: peekStrip ? 24 : 12),
                 Expanded(
                   child: Text(
                     destination.label,
@@ -560,25 +572,33 @@ class _RailSubNavTile extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.desktop = false,
   });
 
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
+  /// The 240 desktop sidebar: a 40 px row, label inset 48, 2 px gap.
+  final bool desktop;
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final colorStyle = NavisColorStyleData.of(context);
-    final textStyle = Theme.of(context).textTheme.bodyMedium?.copyWith(
-      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-      color: selected
-          ? colorStyle.onTonalControlFill(colorScheme)
-          : colorScheme.onSurfaceVariant,
-    );
+    final textTheme = Theme.of(context).textTheme;
+    final textStyle = (desktop ? textTheme.labelLarge : textTheme.bodyMedium)
+        ?.copyWith(
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected
+              ? colorStyle.onTonalControlFill(colorScheme)
+              : colorScheme.onSurfaceVariant,
+        );
 
     return Padding(
-      padding: const EdgeInsets.only(left: 16, right: 6, bottom: 6),
+      padding: desktop
+          ? const EdgeInsets.only(bottom: 2)
+          : const EdgeInsets.only(left: 16, right: 6, bottom: 6),
       child: Material(
         color: selected
             ? colorStyle.tonalControlFill(colorScheme)
@@ -588,7 +608,9 @@ class _RailSubNavTile extends StatelessWidget {
           borderRadius: NavisShapeData.of(context).mdAll,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: desktop
+                ? const EdgeInsets.fromLTRB(48, 10, 12, 10)
+                : const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             child: Text(
               label,
               maxLines: 1,
@@ -624,11 +646,11 @@ class _HistoryButtons extends ConsumerWidget {
       required bool forward,
     }) {
       return SizedBox(
-        width: 32,
-        height: 32,
+        width: 40,
+        height: 40,
         child: IconButton(
           key: ValueKey<String>(key),
-          icon: Icon(icon, size: 18),
+          icon: Icon(icon, size: 20),
           tooltip: tooltip,
           onPressed: enabled
               ? () =>
@@ -636,8 +658,8 @@ class _HistoryButtons extends ConsumerWidget {
               : null,
           padding: EdgeInsets.zero,
           style: IconButton.styleFrom(
-            minimumSize: const Size(32, 32),
-            maximumSize: const Size(32, 32),
+            minimumSize: const Size(40, 40),
+            maximumSize: const Size(40, 40),
             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           ),
         ),
@@ -652,6 +674,8 @@ class _HistoryButtons extends ConsumerWidget {
         enabled: canGoBack,
         forward: false,
       ),
+      // 8 px apart side by side, 4 px stacked.
+      SizedBox(width: vertical ? 0 : 8, height: vertical ? 4 : 0),
       button(
         key: 'desktopHistoryForward',
         icon: Icons.arrow_forward_rounded,

@@ -4,8 +4,10 @@ import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
-/// Sidebar style selector, plus the auto-hide switch where [showAutohide].
-/// Shared by Desktop settings and the tablet Sidebar group in Home & Library.
+/// Sidebar style selector, plus the auto-hide switch when `onAutohideChanged`
+/// is given.
+/// Shown on the Desktop settings page. Default is the 240 sidebar, Icons the
+/// 72 rail; a stored `comfortable` (the retired Large style) reads as Default.
 class DesktopNavbarSettings extends StatelessWidget {
   const new({
     required this.currentStyle,
@@ -26,9 +28,7 @@ class DesktopNavbarSettings extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
-    final selected = (currentStyle == 'comfortable' || currentStyle == 'icons')
-        ? currentStyle
-        : 'compact';
+    final selected = currentStyle == 'icons' ? 'icons' : 'compact';
 
     final colorStyle = NavisColorStyleData.of(context);
     Widget styleOption({
@@ -82,17 +82,20 @@ class DesktopNavbarSettings extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               styleOption(
-                value: 'comfortable',
-                label: l10n.desktopNavbarStyleLarge,
-                icon: Icons.view_sidebar_outlined,
-              ),
-              const SizedBox(width: 8),
-              styleOption(
                 value: 'icons',
                 label: l10n.desktopNavbarStyleIcons,
                 icon: Icons.more_vert_rounded,
               ),
             ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            l10n.desktopNavbarStyleSub,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
           ),
         ),
         if (onAutohideChanged != null)

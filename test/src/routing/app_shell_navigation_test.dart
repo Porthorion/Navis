@@ -1066,16 +1066,16 @@ void main() {
 
     final rail = find.byKey(const ValueKey<String>('desktopAutohideRail'));
     expect(rail, findsOneWidget);
-    expect(tester.getSize(rail).width, 64);
+    expect(tester.getSize(rail).width, 72);
     final home = find.descendant(
       of: rail,
       matching: find.byIcon(Icons.home_rounded),
     );
     expect(home, findsOneWidget);
     // The rail is laid out expanded and clipped: its label exists but lies
-    // beyond the 64 px strip.
+    // beyond the 72 px strip.
     final label = find.descendant(of: rail, matching: find.text('Home'));
-    expect(tester.getRect(label).left, greaterThanOrEqualTo(64));
+    expect(tester.getRect(label).left, greaterThanOrEqualTo(72));
     expect(tester.takeException(), isNull);
   });
 
@@ -1109,20 +1109,203 @@ void main() {
     final sidebar = find.byKey(const ValueKey<String>('desktopSidebarRegion'));
     final home = find.descendant(of: sidebar, matching: find.text('Home'));
 
-    testWidgets('Default is 220 px wide with regular labels', (tester) async {
-      await pump(tester, 'compact');
-      expect(tester.getSize(sidebar).width, 220);
-      expect(tester.widget<Text>(home).style?.fontSize, 16);
+    for (final style in <String>['compact', 'comfortable']) {
+      testWidgets(
+        '$style is the 240 sidebar with 14 sp labels and 40 px rows',
+        (tester) async {
+          await pump(tester, style);
+          expect(tester.getSize(sidebar).width, 240);
+          expect(tester.widget<Text>(home).style?.fontSize, 14);
+          final tile = tester.getSize(
+            find.byKey(const ValueKey('railNavTile-0')),
+          );
+          expect(tile.height, 40);
+          expect(tile.width, 216, reason: '12 px inset each side');
+          // Icon centre x = 12 + 12 + 12: the middle of the 72 strip.
+          expect(
+            tester
+                .getCenter(
+                  find.descendant(
+                    of: sidebar,
+                    matching: find.byIcon(Icons.home_rounded),
+                  ),
+                )
+                .dx,
+            36,
+          );
+        },
+      );
+    }
+
+    testWidgets('Icons is the 72 rail with 48 x 44 tiles', (tester) async {
+      await pump(tester, 'icons');
+      expect(tester.getSize(sidebar).width, 72);
+      final tile = tester.getSize(find.byKey(const ValueKey('railNavTile-0')));
+      expect(tile, const Size(48, 44));
+    });
+  });
+
+  group('desktop sidebar 1100 gate (S3a)', () {
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      bool reduce = false,
+      String style = 'compact',
+      bool autohide = false,
+    }) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final settings = const AppSettingsModel.defaults().copyWith(
+        desktopNavbarStyle: style,
+        desktopNavbarAutohide: autohide,
+      );
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: true),
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    final sidebar = find.byKey(const ValueKey<String>('desktopSidebarRegion'));
+    final rail = find.byKey(const ValueKey<String>('desktopAutohideRail'));
+
+    int branch(WidgetTester tester) => tester
+        .widget<StatefulNavigationShell>(find.byType(StatefulNavigationShell))
+        .currentIndex;
+
+    Future<void> ctrl2(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit2);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+    }
+
+    for (final (size, autohide) in <(Size, bool)>[
+      (const Size(1280, 900), false),
+      (const Size(1000, 800), false),
+      (const Size(1280, 900), true),
+    ]) {
+      testWidgets('Ctrl+2 opens Library at ${size.width.toInt()}'
+          '${autohide ? ' with auto-hide' : ''}', (tester) async {
+        await pump(tester, size, autohide: autohide);
+        expect(branch(tester), 0);
+        await ctrl2(tester);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(branch(tester), 1);
+        if (autohide) {
+          // The keyboard expand request flashes the overlay open for 1.6 s.
+          expect(tester.getSize(rail).width, greaterThan(72));
+          await tester.pump(const Duration(seconds: 2));
+          await tester.pumpAndSettle();
+          expect(tester.getSize(rail).width, 72);
+        }
+      });
+    }
+
+    testWidgets('autohide below 1100 is an inert 72 rail', (tester) async {
+      await pump(tester, const Size(1000, 800), autohide: true);
+      expect(tester.getSize(rail).width, 72);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(900, 300));
+      await mouse.moveTo(const Offset(30, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
     });
 
-    testWidgets('Large is a fixed 260 px with bigger labels and 52 px tiles', (
+    testWidgets('resizing below 1100 while the overlay is open leaves an inert '
+        '72 rail', (tester) async {
+      await pump(tester, const Size(1280, 900), autohide: true);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      addTearDown(mouse.removePointer);
+      await mouse.addPointer(location: const Offset(900, 300));
+      await mouse.moveTo(const Offset(30, 300));
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 240);
+
+      tester.view.physicalSize = const Size(1000, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
+      await mouse.moveTo(const Offset(900, 300));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(rail).width, 72);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('1099 is icons, 1100 is the full sidebar', (tester) async {
+      await pump(tester, const Size(1099, 800));
+      expect(tester.getSize(sidebar).width, 72);
+      tester.view.physicalSize = const Size(1100, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 240);
+    });
+
+    testWidgets('800x600 is always icons and the page starts at 73', (
       tester,
     ) async {
-      await pump(tester, 'comfortable');
-      expect(tester.getSize(sidebar).width, 260);
-      expect(tester.widget<Text>(home).style?.fontSize, 18);
-      final tile = tester.getSize(find.byKey(const ValueKey('railNavTile-0')));
-      expect(tile.height, greaterThanOrEqualTo(52));
+      await pump(tester, const Size(800, 600));
+      expect(tester.getSize(sidebar).width, 72);
+      expect(
+        tester.getRect(find.byType(DesktopNavigationPresentationScope)).left,
+        73,
+      );
+    });
+
+    testWidgets('resizing 1280 -> 1099 -> 1280 keeps the branch and Library '
+        'section', (tester) async {
+      final container = await pump(tester, const Size(1280, 900));
+      await tester.tap(find.byKey(const ValueKey('railNavTile-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('railLibrarySection-liked')));
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      expect(tester.getSize(sidebar).width, 240);
+
+      tester.view.physicalSize = const Size(1099, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 72);
+      expect(find.byType(TabBar), findsOneWidget);
+
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(sidebar).width, 240);
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      expect(
+        find.byKey(const ValueKey('railLibrarySection-liked')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('Reduce Motion: crossing 1100 settles in one pump', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 900), reduce: true);
+      tester.view.physicalSize = const Size(1099, 900);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getSize(sidebar).width, 72);
+      tester.view.physicalSize = const Size(1280, 900);
+      await tester.pump();
+      await tester.pump();
+      expect(tester.getSize(sidebar).width, 240);
     });
   });
 
@@ -1162,7 +1345,7 @@ void main() {
     ) async {
       await pumpDesktop(tester, autohide: true);
       final pageBefore = tester.getRect(page);
-      expect(pageBefore.left, 65, reason: '64 rail slot + 1 divider, no inset');
+      expect(pageBefore.left, 73, reason: '72 rail slot + 1 divider, no inset');
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
@@ -1171,7 +1354,7 @@ void main() {
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
       expect(tester.getRect(page), pageBefore);
       expect(
         DesktopNavigationPresentationScope.iconsOnlyOf(
@@ -1192,7 +1375,7 @@ void main() {
       await mouse.moveTo(const Offset(31, 300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
 
       await mouse.moveTo(
         tester.getCenter(find.byKey(const ValueKey('railNavTile-1'))),
@@ -1203,7 +1386,7 @@ void main() {
       await mouse.up();
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
       expect(tester.takeException(), isNull);
     });
 
@@ -1218,7 +1401,7 @@ void main() {
       final lock = find.byKey(const ValueKey('desktopNavbarAutohideToggle'));
       final iconCollapsed = tester.getCenter(icon);
       final lockCollapsed = tester.getCenter(lock);
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
 
       final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
       addTearDown(mouse.removePointer);
@@ -1226,11 +1409,11 @@ void main() {
       await mouse.moveTo(const Offset(30, 300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
 
       expect(tester.getCenter(icon), iconCollapsed);
       expect(tester.getCenter(lock), lockCollapsed);
-      expect(iconCollapsed.dx, 32);
+      expect(iconCollapsed.dx, 36);
     });
 
     testWidgets('turning auto-hide off and on leaves the rail closed', (
@@ -1266,7 +1449,7 @@ void main() {
       await mouse.moveTo(const Offset(30, 300));
       await tester.pump(const Duration(milliseconds: 150));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, greaterThan(64));
+      expect(tester.getSize(rail).width, greaterThan(72));
 
       // Auto-hide off while the pointer is over the rail, then away, then on.
       settings.add(base.copyWith(desktopNavbarAutohide: false));
@@ -1278,7 +1461,7 @@ void main() {
       await tester.pump(const Duration(seconds: 1));
       await tester.pumpAndSettle();
 
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
     });
 
     testWidgets('off-strip controls are out of focus and semantics closed', (
@@ -1317,7 +1500,7 @@ void main() {
       await mouse.moveTo(const Offset(900, 300));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, 64);
+      expect(tester.getSize(rail).width, 72);
     });
 
     testWidgets('the rail keeps its labels while it slides closed', (
@@ -1342,13 +1525,13 @@ void main() {
       final label = find.descendant(of: rail, matching: find.text('Home'));
       // Mid-close the clip is between the strip and the full rail, and the
       // label is still laid out: it slides out instead of vanishing.
-      expect(tester.getSize(rail).width, greaterThan(64));
-      expect(tester.getSize(rail).width, lessThan(282));
+      expect(tester.getSize(rail).width, greaterThan(72));
+      expect(tester.getSize(rail).width, lessThan(240));
       expect(label, findsOneWidget);
 
       await tester.pumpAndSettle();
-      expect(tester.getSize(rail).width, 64);
-      expect(tester.getRect(label).left, greaterThanOrEqualTo(64));
+      expect(tester.getSize(rail).width, 72);
+      expect(tester.getRect(label).left, greaterThanOrEqualTo(72));
     });
 
     group('diagnostics rail hover target', () {
@@ -1401,14 +1584,14 @@ void main() {
 
       testWidgets('opens the auto-hide rail', (tester) async {
         final controller = await pumpWithController(tester, autohide: true);
-        expect(tester.getSize(rail).width, 64);
+        expect(tester.getSize(rail).width, 72);
 
         // The tile is laid out wider than the strip; the aim must still land
-        // inside the visible 64 px. Rail tiles have no tooltip, so the
+        // inside the visible 72 px. Rail tiles have no tooltip, so the
         // return value is not the signal: the rail opening is.
         await hover(tester, controller, 'rail');
 
-        expect(tester.getSize(rail).width, greaterThan(64));
+        expect(tester.getSize(rail).width, greaterThan(72));
         await hover(tester, controller, null);
         expect(tester.takeException(), isNull);
       });
@@ -1442,7 +1625,7 @@ void main() {
     ) async {
       await pumpDesktop(tester, autohide: false);
       final railWidth = tester.getSize(sidebar).width;
-      expect(railWidth, greaterThan(64));
+      expect(railWidth, greaterThan(72));
       expect(tester.getRect(page).left, railWidth + 1);
     });
   });
@@ -2845,22 +3028,41 @@ void main() {
         await pump(tester, const Size(900, 500), style: style);
         expect(tester.getSize(region).width, closeTo(198, 0.01));
         expect(find.text('Home'), findsWidgets);
+        // S3a pin: the phone tall-landscape _RailSidebar (non-desktop branch)
+        // keeps its 52 px tiles and 16 sp labels, whatever the desktop style.
+        expect(
+          tester.getSize(find.byKey(const ValueKey('railNavTile-0'))).height,
+          52,
+        );
+        expect(
+          tester
+              .widget<Text>(
+                find
+                    .descendant(
+                      of: find.byKey(const ValueKey('railNavTile-0')),
+                      matching: find.text('Home'),
+                    )
+                    .first,
+              )
+              .style
+              ?.fontSize,
+          16,
+        );
       });
     }
 
-    testWidgets('desktop keeps forcing icons below 1008 px', (tester) async {
+    testWidgets('desktop keeps forcing icons below 1100 px', (tester) async {
+      final region = find.byKey(const ValueKey('desktopSidebarRegion'));
       await pump(
         tester,
         const Size(900, 800),
         style: 'comfortable',
         desktopRuntime: true,
       );
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('desktopSidebarRegion')))
-            .width,
-        64,
-      );
+      expect(tester.getSize(region).width, 72);
+      tester.view.physicalSize = const Size(1050, 800);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(region).width, 72);
     });
 
     testWidgets('resizing across 840 swaps the rail and the bottom bar', (
@@ -10382,7 +10584,7 @@ void main() {
           ],
         );
         final rail = find.byKey(const ValueKey('desktopAutohideRail'));
-        expect(tester.getSize(rail).width, 64);
+        expect(tester.getSize(rail).width, 72);
         final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
         await mouse.addPointer(location: const Offset(900, 300));
@@ -10393,12 +10595,12 @@ void main() {
         if (reduce) {
           await tester.pumpAndSettle();
           expect(afterOpen, tester.getSize(rail).width);
-          expect(afterOpen, greaterThan(64));
+          expect(afterOpen, greaterThan(72));
         } else {
           await tester.pump(const Duration(milliseconds: 60));
           final mid = tester.getSize(rail).width;
           await tester.pumpAndSettle();
-          expect(mid, inExclusiveRange(64, tester.getSize(rail).width));
+          expect(mid, inExclusiveRange(72, tester.getSize(rail).width));
         }
       });
 
@@ -10418,19 +10620,27 @@ void main() {
         );
         final region = find.byKey(const ValueKey('desktopSidebarRegion'));
         final before = tester.getSize(region).width;
+        expect(before, 240);
+        // Default and the retired Large style are the same 240 sidebar.
         styles.add(base.copyWith(desktopNavbarStyle: 'comfortable'));
+        await tester.pump();
+        await tester.pump();
+        await tester.pumpAndSettle();
+        expect(tester.getSize(region).width, 240);
+        styles.add(base.copyWith(desktopNavbarStyle: 'icons'));
         await tester.pump();
         await tester.pump();
         final afterSwitch = tester.getSize(region).width;
         if (reduce) {
           await tester.pumpAndSettle();
           expect(afterSwitch, tester.getSize(region).width);
-          expect(afterSwitch, greaterThan(before));
+          expect(afterSwitch, 72);
         } else {
           await tester.pump(const Duration(milliseconds: 100));
           final mid = tester.getSize(region).width;
           await tester.pumpAndSettle();
-          expect(mid, inExclusiveRange(before, tester.getSize(region).width));
+          expect(mid, inExclusiveRange(72, before));
+          expect(tester.getSize(region).width, 72);
         }
       });
     }

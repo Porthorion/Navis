@@ -2511,9 +2511,9 @@
 
   "desktopNavbarSectionLabel": "Navigation",
   "desktopNavbarStyleLabel": "Navigation Style",
-  "desktopNavbarStyleLarge": "Large",
   "desktopNavbarStyleDefault": "Default",
   "desktopNavbarStyleIcons": "Icons",
+  "desktopNavbarStyleSub": "Windows narrower than 1100 points always show icons.",
   "desktopNavbarAutohideLabel": "Collapse Sidebar",
   "desktopNavbarAutohideSub": "When inactive, the sidebar collapses to icons. Hover it to expand.",
   "desktopNavbarLockTooltip": "Keep Sidebar Expanded",

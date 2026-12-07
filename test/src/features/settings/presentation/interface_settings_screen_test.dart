@@ -207,7 +207,7 @@ void main() {
       // The page is a long lazy list: look at several screens of it.
       for (var i = 0; i < 12; i++) {
         expect(find.text('Sidebar'), findsNothing);
-        expect(find.text(l10n.desktopNavbarStyleLarge), findsNothing);
+        expect(find.text(l10n.desktopNavbarStyleSub), findsNothing);
         expect(
           find.byKey(const ValueKey<String>('tabletMediumSidebarToggle')),
           findsNothing,
@@ -230,7 +230,7 @@ void main() {
         safePadding: EdgeInsets.zero,
       ),
     );
-    expect(find.text(l10n.desktopNavbarStyleLarge), findsNothing);
+    expect(find.text(l10n.desktopNavbarStyleSub), findsNothing);
     expect(find.text(l10n.desktopNavbarAutohideLabel), findsNothing);
   });
 

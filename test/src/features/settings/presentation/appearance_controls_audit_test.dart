@@ -1173,7 +1173,7 @@ void main() {
           expect(c.read(libraryPageOrderProvider).first.name, isNot('albums')),
     ),
     for (final (name, label, value) in <(String, String, String)>[
-      ('Large', l10n.desktopNavbarStyleLarge, 'comfortable'),
+      // Default is the stored default: tapping it writes nothing new.
       ('Icons', l10n.desktopNavbarStyleIcons, 'icons'),
     ])
       _Control(
