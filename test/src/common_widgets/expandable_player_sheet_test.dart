@@ -770,6 +770,44 @@ void main() {
       testWidgets('lets a swipe from higher up open the queue', (tester) async {
         expect(await swipeUpFrom(tester, 300), 1);
       });
+
+      testWidgets('a swipe-up release just under the edge is one haptic, not '
+          'a settle plus the queue open', (tester) async {
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        var swipeUps = 0;
+        final rig = _Rig();
+        await tester.pumpWidget(
+          _SheetHarness(
+            expandCalls: rig.expandCalls,
+            collapseCalls: rig.collapseCalls,
+            progress: rig.progress,
+            onSwipeUp: () => swipeUps++,
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('expand'));
+        await tester.pumpAndSettle();
+        final spy = HapticsSpy.install(tester);
+
+        final height = tester.view.physicalSize.height;
+        // Pointer timestamps are explicit: the velocity needs real times.
+        Duration ms(int v) => Duration(milliseconds: v);
+        final gesture = await tester.startGesture(Offset(100, height - 300));
+        await gesture.moveBy(const Offset(0, 30), timeStamp: ms(20));
+        await gesture.moveBy(const Offset(0, 14), timeStamp: ms(60));
+        await tester.pump();
+        expect(rig.progress.value, inExclusiveRange(0.97, 1));
+        await gesture.moveBy(const Offset(0, -1), timeStamp: ms(64));
+        await gesture.moveBy(const Offset(0, -2), timeStamp: ms(68));
+        await gesture.moveBy(const Offset(0, -2), timeStamp: ms(72));
+        await tester.pump();
+        expect(rig.progress.value, inExclusiveRange(0.97, 1));
+        await gesture.up(timeStamp: ms(74));
+        await tester.pumpAndSettle();
+        expect(swipeUps, 1);
+        expect(await spy.take(tester), isEmpty);
+      });
     });
   });
   group('panel clip continuity', () {

@@ -62,4 +62,10 @@ void main() {
       findsNothing,
     );
   });
+
+  test('likeBounce peaks at 1.4 at 40 percent and settles at 1', () {
+    expect(likeBounce.transform(0), 1);
+    expect(likeBounce.transform(0.4), closeTo(1.4, 1e-9));
+    expect(likeBounce.transform(1), closeTo(1, 1e-9));
+  });
 }

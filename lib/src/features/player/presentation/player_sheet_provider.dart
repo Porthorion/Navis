@@ -1,4 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/common_widgets/navis_haptics.dart';
+import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 
 /// Shell-managed player surfaces ordered from bottom to top.
 enum PlayerOverlayRoute { nowPlaying, queue }
@@ -33,6 +35,11 @@ class PlayerOverlayController extends Notifier<List<PlayerOverlayRoute>> {
     if (state.isEmpty) {
       return false;
     }
+    // Back on the queue closes it at once, so its haptic plays here; the
+    // animated closes play theirs when the overlay starts to leave.
+    if (state.last == PlayerOverlayRoute.queue) {
+      NavisHaptics.dragEnd(HapticCategory.playerGestures);
+    }
     state = List<PlayerOverlayRoute>.unmodifiable(
       state.sublist(0, state.length - 1),
     );
@@ -50,6 +57,11 @@ class PlayerOverlayController extends Notifier<List<PlayerOverlayRoute>> {
   }
 
   void _push(PlayerOverlayRoute route) {
+    // Every queue open path flips the state at once, so it plays here.
+    if (route == PlayerOverlayRoute.queue &&
+        !state.contains(PlayerOverlayRoute.queue)) {
+      NavisHaptics.dragEnd(HapticCategory.playerGestures);
+    }
     final next = List<PlayerOverlayRoute>.of(state)..remove(route);
     next.add(route);
     state = List<PlayerOverlayRoute>.unmodifiable(next);

@@ -16,6 +16,8 @@ import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/features/casting/presentation/cast_notices.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
+import 'package:navis/src/common_widgets/star_button.dart'
+    show kLikeBounceDuration, likeBounce;
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/settings/presentation/settings_scroll_provider.dart';

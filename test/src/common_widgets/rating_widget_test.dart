@@ -88,6 +88,59 @@ void main() {
     expect(taps, <int>[5, 0]);
   });
 
+  group('star bounce (S2b)', () {
+    final bounce = find.byKey(const ValueKey<String>('ratingStarBounce'));
+
+    Future<void> pumpRating(WidgetTester tester, {bool reduce = false}) =>
+        tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: reduce),
+            child: MaterialApp(
+              localizationsDelegates: AppLocalizations.localizationsDelegates,
+              supportedLocales: AppLocalizations.supportedLocales,
+              home: Scaffold(
+                body: Center(child: RatingWidget(rating: 2, onChanged: (_) {})),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('no ticker or bounce widget until a star is tapped', (
+      tester,
+    ) async {
+      await pumpRating(tester);
+      expect(bounce, findsNothing);
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    testWidgets('only the tapped star scales, then settles at 1', (
+      tester,
+    ) async {
+      await pumpRating(tester);
+      await tester.tap(find.bySemanticsLabel(_label(4)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(bounce, findsOneWidget);
+      expect(
+        tester.widget<ScaleTransition>(bounce).scale.value,
+        greaterThan(1),
+      );
+      expect(
+        find.descendant(of: bounce, matching: find.byIcon(Icons.star_border)),
+        findsOneWidget,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.widget<ScaleTransition>(bounce).scale.value, 1);
+    });
+
+    testWidgets('reduced motion taps without a bounce', (tester) async {
+      await pumpRating(tester, reduce: true);
+      await tester.tap(find.bySemanticsLabel(_label(4)));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(bounce, findsNothing);
+    });
+  });
+
   testWidgets('rating 0 and null select no star', (tester) async {
     final handle = tester.ensureSemantics();
     await _pump(tester, rating: 0, onChanged: (_) {});

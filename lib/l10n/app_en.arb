@@ -127,7 +127,7 @@
   "hapticsMasterTitle": "Haptics",
   "hapticsMasterSubtitle": "Off: Navis never vibrates. Your phone's touch feedback setting also applies.",
   "hapticsPlayerGesturesTitle": "Player Gestures",
-  "hapticsPlayerGesturesSubtitle": "Dragging the player open or closed, and swiping to skip.",
+  "hapticsPlayerGesturesSubtitle": "Opening and closing the player and the queue, and swiping to skip.",
   "hapticsPlaybackButtonsTitle": "Playback Buttons",
   "hapticsPlaybackButtonsSubtitle": "Play, pause, skip, repeat and shuffle.",
   "hapticsSlidersAndRulersTitle": "Sliders & Rulers",

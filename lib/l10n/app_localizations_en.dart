@@ -399,7 +399,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hapticsPlayerGesturesSubtitle =>
-      'Dragging the player open or closed, and swiping to skip.';
+      'Opening and closing the player and the queue, and swiping to skip.';
 
   @override
   String get hapticsPlaybackButtonsTitle => 'Playback Buttons';

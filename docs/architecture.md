@@ -2401,7 +2401,7 @@ The Android touch sound is dropped on tiles with a long press.
 | Download started, copy, refresh finished | Likes & Alerts (pull-to-refresh finished: Lists & Menus) | `confirm` | CONFIRM (30) | light | download icon, album title copy, `NavisRefreshIndicator` |
 | Pull to refresh | Lists & Menus | `frequentTick` at each quarter, `thresholdOn` / `thresholdOff` at the trigger | SEGMENT_FREQUENT_TICK, GESTURE_THRESHOLD_ACTIVATE / DEACTIVATE (34) | selection / medium / selection | `NavisRefreshIndicator` (every `RefreshIndicator`) |
 | Swipe-to-remove dismiss point (45% of the row) | Lists & Menus | `thresholdOn` / `thresholdOff` | as above | medium / selection | `QueueTrackRow` |
-| Reorder pick-up / drop; sheet settle | Lists & Menus (sheet settle and mini player expand: Player Gestures) | `dragStart` / `dragEnd` | DRAG_START (34) / GESTURE_END (30) | medium / light | every reorderable list, `ExpandablePlayerSheet`, mini player expand |
+| Reorder pick-up / drop; sheet settle | Lists & Menus (sheet settle, mini player expand and queue open/close: Player Gestures) | `dragStart` / `dragEnd` | DRAG_START (34) / GESTURE_END (30) | medium / light | every reorderable list, `ExpandablePlayerSheet`, mini player expand (tap or drag), `PlayerOverlayController` (queue open, Back on the queue), `_QueueOverlayState._dismiss` (button, scrim, drag, scroll pull) |
 | Long-press menu | Lists & Menus | `longPress` | LONG_PRESS | heavy | album, artist and track rows |
 
 Silent by design: scrolling, navigation taps, continuous volume and seek
@@ -2509,7 +2509,21 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   removed, so Now Playing is not remounted) lerps to full screen over the
   `edgeFade` travel and drops to `Clip.none` once open. Tap and swipe belong
   to the card only; a vertical drag from the gaps around it still expands.
-  The 3 px progress bar stays inside the card's clip until S2b replaces it.
+  Progress (`miniPlayerProgress`, same row group, phone dock only; every
+  other strip keeps the Edge Line) is `MiniProgressStyle`: Ring around Play
+  (default), Edge Line (the 3 px bar inside the card's clip), Fill, Cover Ring
+  or Off, all paint-only so the strip never changes size. A leaf
+  `_MiniProgressPaint` watches `watchDisplayedPlaybackPosition`, so ticks
+  repaint it, never the strip. Radio draws nothing but Edge Line's buffering bar.
+- **Mini player motion.** `_SlideUpPlayerTransition` (bottom-sheet path only)
+  arrives on the `showPlayer` false to true edge over `MotionPolicy.track`
+  (240 ms; 120 ms reduced, the first token whose reduced value is a crossfade):
+  the host fades and settles 16 px, then cover, title, Play and the end slot
+  rise in turn through `_ArrivalRise` (30, 60, 90 and 120 ms offsets). The
+  tree is the same under Reduce Motion (opacity only) so nothing remounts, and
+  a host built with playback active starts at rest. Exit is a fade and 16 px
+  drop. The heart and `RatingWidget` stars pulse with `likeBounce` (shared with
+  `StarButton`) on a like or a tap; reduced motion skips it.
 - **Soft ends.** The mini player is painted above the panel and the layout
   delegate puts it on the panel's top edge, so it rides the edge. Over the first
   15% of the travel (`ExpandablePlayerSheet.edgeFade`) `_miniOpacity` fades it

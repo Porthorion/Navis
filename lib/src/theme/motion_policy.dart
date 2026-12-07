@@ -32,4 +32,9 @@ class MotionPolicy {
 
   Duration get surface =>
       reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
+
+  /// Cover/title swap and the mini player's arrival. The first token whose
+  /// reduced value is a crossfade, not zero: consumers drop travel and scale
+  /// under reduce and keep only the opacity change.
+  Duration get track => Duration(milliseconds: reduceMotion ? 120 : 240);
 }

@@ -799,7 +799,7 @@ abstract class AppLocalizations {
   /// No description provided for @hapticsPlayerGesturesSubtitle.
   ///
   /// In en, this message translates to:
-  /// **'Dragging the player open or closed, and swiping to skip.'**
+  /// **'Opening and closing the player and the queue, and swiping to skip.'**
   String get hapticsPlayerGesturesSubtitle;
 
   /// No description provided for @hapticsPlaybackButtonsTitle.

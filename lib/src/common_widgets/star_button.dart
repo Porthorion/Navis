@@ -4,6 +4,29 @@ import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 
+/// The like/star pulse: 1 → 1.4 (easeOut) → 1 (elasticOut) over a 350 ms
+/// controller. Shared by [StarButton], the mini player heart and the rating
+/// stars.
+final Animatable<double> likeBounce = TweenSequence<double>([
+  TweenSequenceItem(
+    tween: Tween<double>(
+      begin: 1,
+      end: 1.40,
+    ).chain(CurveTween(curve: Curves.easeOut)),
+    weight: 40,
+  ),
+  TweenSequenceItem(
+    tween: Tween<double>(
+      begin: 1.40,
+      end: 1,
+    ).chain(CurveTween(curve: Curves.elasticOut)),
+    weight: 60,
+  ),
+]);
+
+/// Duration of one [likeBounce] run.
+const Duration kLikeBounceDuration = Duration(milliseconds: 350);
+
 class StarButton extends StatefulWidget {
   const new({
     required this.isStarred,
@@ -40,24 +63,9 @@ class _StarButtonState extends State<StarButton>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 350),
+      duration: kLikeBounceDuration,
     );
-    _scale = TweenSequence<double>([
-      TweenSequenceItem(
-        tween: Tween<double>(
-          begin: 1,
-          end: 1.40,
-        ).chain(CurveTween(curve: Curves.easeOut)),
-        weight: 40,
-      ),
-      TweenSequenceItem(
-        tween: Tween<double>(
-          begin: 1.40,
-          end: 1,
-        ).chain(CurveTween(curve: Curves.elasticOut)),
-        weight: 60,
-      ),
-    ]).animate(_controller);
+    _scale = likeBounce.animate(_controller);
   }
 
   @override

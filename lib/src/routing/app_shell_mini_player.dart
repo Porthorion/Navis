@@ -240,6 +240,13 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     _expandedFromDrag = false;
   }
 
+  /// Tap to expand. Not inside [_MiniPlayerStrip.onTap]: a drag-up already
+  /// plays its own dragEnd (see [_triggerExpandFromDrag]) and then calls it.
+  void _handleTap() {
+    NavisHaptics.dragEnd(HapticCategory.playerGestures);
+    widget.onTap();
+  }
+
   void _triggerExpandFromDrag() {
     if (_expandedFromDrag) {
       return;
@@ -300,7 +307,6 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
   @override
   Widget build(BuildContext context) {
     final playback = widget.playback;
-    final onTap = widget.onTap;
     final flattenWideStyle = widget.flattenWideStyle;
     final compactWideLandscapeMode = widget.compactWideLandscapeMode;
     final enableVerticalExpandGesture = widget.enableVerticalExpandGesture;
@@ -381,7 +387,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                             ? Colors.transparent
                             : miniPlayerColor),
                   child: InkWell(
-                    onTap: onTap,
+                    onTap: _handleTap,
                     child: compactWideLandscapeMode
                         ? Padding(
                             padding: EdgeInsets.fromLTRB(
@@ -504,10 +510,11 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                         playback.currentSongId,
                                         widget.isExternalSource,
                                       ),
-                                      icon: Icon(
-                                        playback.isCurrentSongLiked
-                                            ? Icons.favorite
-                                            : Icons.favorite_border,
+                                      icon: _MiniLikeIcon(
+                                        key: ValueKey<String?>(
+                                          playback.currentSongId,
+                                        ),
+                                        liked: playback.isCurrentSongLiked,
                                         size: 26,
                                         color:
                                             _isRemoteSong(
@@ -654,7 +661,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
           g.coverExtent,
         ),
         child: InkWell(
-          onTap: widget.onTap,
+          onTap: _handleTap,
           child: Stack(
             children: <Widget>[
               if (_showsFill) Positioned.fill(child: _fillPaint(context)),
@@ -740,10 +747,8 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
         size: 22,
       ),
     );
-    return Row(
-      children: <Widget>[
-        if (coverRing)
-          SizedBox.square(
+    final coverSlot = coverRing
+        ? SizedBox.square(
             dimension: slot,
             child: Stack(
               alignment: Alignment.center,
@@ -763,119 +768,410 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
               ],
             ),
           )
-        else
-          art,
+        : art;
+    return Row(
+      children: <Widget>[
+        _ArrivalRise(
+          name: 'cover',
+          start: 30,
+          rise: 0,
+          scaleFrom: 0.98,
+          child: coverSlot,
+        ),
         const SizedBox(width: 12),
         Expanded(
           // ponytail: this strip is two fixed lines; at 3x text one
           // ellipsis-only word fits, so cap at 1.6x. Wider
           // layouts and Now Playing keep full scaling.
-          child: MediaQuery.withClampedTextScaling(
-            maxScaleFactor: 1.6,
-            child: _miniPlayerTrackText(
-              context,
-              title: songTitle,
-              artist: songArtist,
-              large: false,
-              titleOnly: compact,
+          child: _ArrivalRise(
+            name: 'title',
+            start: 60,
+            rise: 12,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: 1.6,
+              child: _miniPlayerTrackText(
+                context,
+                title: songTitle,
+                artist: songArtist,
+                large: false,
+                titleOnly: compact,
+              ),
             ),
           ),
         ),
         if (playFollowsText) const SizedBox(width: 12),
         if (widget.showSkipButtons && !isRadio)
-          IconButton(
-            tooltip: l10n.nowPlayingPrevious,
-            constraints: BoxConstraints(minWidth: tap, minHeight: tap),
-            padding: EdgeInsets.zero,
-            onPressed: () => _miniSkipPrevious(ref),
-            icon: const Icon(Icons.skip_previous_rounded, size: 19),
-          ),
-        if (ringsPlay)
-          Stack(
-            alignment: Alignment.center,
-            clipBehavior: Clip.none,
-            children: <Widget>[
-              playButton,
-              _ringOverlay(
-                context,
-                box: playVisual + 10,
-                cornerRadius: playVisual / 2 + 3.75,
-                color: playFill,
-              ),
-            ],
-          )
-        else
-          playButton,
-        if (widget.showSkipButtons && !isRadio)
-          IconButton(
-            tooltip: l10n.miniPlayerSkipNext,
-            constraints: BoxConstraints(minWidth: tap, minHeight: tap),
-            padding: EdgeInsets.zero,
-            onPressed: () => _miniSkipNext(ref),
-            icon: const Icon(Icons.skip_next_rounded, size: 19),
-          ),
-        if (isRadio)
-          IconButton(
-            tooltip: l10n.radioStopStation,
-            constraints: BoxConstraints(minWidth: tap, minHeight: tap),
-            padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
-            onPressed: () => _miniStopRadio(ref),
-            icon: const Icon(Icons.stop_rounded, size: 20),
-          ),
-        CastButton(
-          onlyWhileActive: true,
-          builder:
-              (
-                context, {
-                required tooltip,
-                required icon,
-                required onPressed,
-              }) => IconButton(
-                tooltip: tooltip,
-                constraints: BoxConstraints(minWidth: tap, minHeight: tap),
-                padding: EdgeInsets.zero,
-                onPressed: onPressed,
-                icon: icon,
-              ),
-        ),
-        if (!isRadio && !compact)
-          _remoteLikeSemantics(
-            playback.currentSongId,
-            widget.isExternalSource,
-            IconButton(
-              tooltip:
-                  _isRemoteSong(playback.currentSongId, widget.isExternalSource)
-                  ? l10n.actionLikeUnavailableRemote
-                  : playback.isCurrentSongLiked
-                  ? l10n.actionLiked
-                  : l10n.actionLike,
+          _ArrivalRise(
+            start: 90,
+            rise: 12,
+            child: IconButton(
+              tooltip: l10n.nowPlayingPrevious,
               constraints: BoxConstraints(minWidth: tap, minHeight: tap),
               padding: EdgeInsets.zero,
-              onPressed: () => _miniToggleLike(
-                context,
-                ref,
-                playback.currentSongId,
-                widget.isExternalSource,
-              ),
-              icon: Icon(
-                playback.isCurrentSongLiked
-                    ? Icons.favorite
-                    : Icons.favorite_border,
-                size: 19,
-                color:
+              onPressed: () => _miniSkipPrevious(ref),
+              icon: const Icon(Icons.skip_previous_rounded, size: 19),
+            ),
+          ),
+        _ArrivalRise(
+          name: 'play',
+          start: 90,
+          rise: 12,
+          child: ringsPlay
+              ? Stack(
+                  alignment: Alignment.center,
+                  clipBehavior: Clip.none,
+                  children: <Widget>[
+                    playButton,
+                    _ringOverlay(
+                      context,
+                      box: playVisual + 10,
+                      cornerRadius: playVisual / 2 + 3.75,
+                      color: playFill,
+                    ),
+                  ],
+                )
+              : playButton,
+        ),
+        if (widget.showSkipButtons && !isRadio)
+          _ArrivalRise(
+            start: 90,
+            rise: 12,
+            child: IconButton(
+              tooltip: l10n.miniPlayerSkipNext,
+              constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+              padding: EdgeInsets.zero,
+              onPressed: () => _miniSkipNext(ref),
+              icon: const Icon(Icons.skip_next_rounded, size: 19),
+            ),
+          ),
+        if (isRadio)
+          _ArrivalRise(
+            name: 'end',
+            start: 120,
+            rise: 12,
+            child: IconButton(
+              tooltip: l10n.radioStopStation,
+              constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+              padding: const EdgeInsets.fromLTRB(4, 6, 6, 6),
+              onPressed: () => _miniStopRadio(ref),
+              icon: const Icon(Icons.stop_rounded, size: 20),
+            ),
+          ),
+        _ArrivalRise(
+          start: 120,
+          rise: 12,
+          child: CastButton(
+            onlyWhileActive: true,
+            builder:
+                (
+                  context, {
+                  required tooltip,
+                  required icon,
+                  required onPressed,
+                }) => IconButton(
+                  tooltip: tooltip,
+                  constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+                  padding: EdgeInsets.zero,
+                  onPressed: onPressed,
+                  icon: icon,
+                ),
+          ),
+        ),
+        if (!isRadio && !compact)
+          _ArrivalRise(
+            name: 'end',
+            start: 120,
+            rise: 12,
+            child: _remoteLikeSemantics(
+              playback.currentSongId,
+              widget.isExternalSource,
+              IconButton(
+                tooltip:
                     _isRemoteSong(
                       playback.currentSongId,
                       widget.isExternalSource,
                     )
-                    ? cs.onSurface.withValues(alpha: 0.38)
+                    ? l10n.actionLikeUnavailableRemote
                     : playback.isCurrentSongLiked
-                    ? cs.primary
-                    : cs.onSurfaceVariant,
+                    ? l10n.actionLiked
+                    : l10n.actionLike,
+                constraints: BoxConstraints(minWidth: tap, minHeight: tap),
+                padding: EdgeInsets.zero,
+                onPressed: () => _miniToggleLike(
+                  context,
+                  ref,
+                  playback.currentSongId,
+                  widget.isExternalSource,
+                ),
+                icon: _MiniLikeIcon(
+                  key: ValueKey<String?>(playback.currentSongId),
+                  liked: playback.isCurrentSongLiked,
+                  size: 19,
+                  color:
+                      _isRemoteSong(
+                        playback.currentSongId,
+                        widget.isExternalSource,
+                      )
+                      ? cs.onSurface.withValues(alpha: 0.38)
+                      : playback.isCurrentSongLiked
+                      ? cs.primary
+                      : cs.onSurfaceVariant,
+                ),
               ),
             ),
           ),
         SizedBox(width: compactControls ? 0 : 4),
       ],
+    );
+  }
+}
+
+/// Hosts the bottom player sheet: playback starting fades it in with a 16 px
+/// settle (the strip's parts then rise in turn, see [_ArrivalRise]); playback
+/// ending fades it out with a 16 px drop, then removes it.
+///
+/// Only the [showPlayer] false to true edge arrives. The strip itself can be
+/// remounted (style change, rotation) without replaying it, and a host built
+/// with playback already active starts at rest. Reduce Motion keeps the 120 ms
+/// opacity change and drops all travel; the tree is the same either way, so
+/// the cover and Now Playing are never remounted.
+class _SlideUpPlayerTransition extends StatefulWidget {
+  const new({required this.showPlayer, required this.child});
+
+  final bool showPlayer;
+  final Widget child;
+
+  @override
+  State<_SlideUpPlayerTransition> createState() =>
+      _SlideUpPlayerTransitionState();
+}
+
+class _SlideUpPlayerTransitionState extends State<_SlideUpPlayerTransition>
+    with SingleTickerProviderStateMixin {
+  static const double _travel = 16;
+  // The host's own motion ends at 160 ms of 240; the strip's parts use the rest.
+  static const double _hostEnd = 160 / 240;
+
+  late final AnimationController _controller;
+  late final Animation<double> _arrival;
+  Widget? _presentedChild;
+  bool _reduce = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      duration: const Duration(milliseconds: 240),
+      // Reduce Motion shortens it to `track` (set below); the default
+      // behaviour would collapse it to ~0 and lose the crossfade.
+      animationBehavior: AnimationBehavior.preserve,
+      vsync: this,
+    );
+    _arrival = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0, _hostEnd, curve: Easing.emphasizedDecelerate),
+      reverseCurve: Easing.emphasizedAccelerate,
+    );
+    _controller.addStatusListener(_handleAnimationStatus);
+    if (widget.showPlayer) {
+      _controller.value = 1.0;
+      _presentedChild = widget.child;
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final motion = MotionPolicy.of(context);
+    _reduce = motion.reduceMotion;
+    _controller.duration = _controller.reverseDuration = motion.track;
+  }
+
+  void _handleAnimationStatus(AnimationStatus status) {
+    if (status != AnimationStatus.dismissed ||
+        widget.showPlayer ||
+        _presentedChild == null ||
+        !mounted) {
+      return;
+    }
+    setState(() {
+      _presentedChild = null;
+    });
+  }
+
+  @override
+  void didUpdateWidget(_SlideUpPlayerTransition oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.showPlayer) {
+      _presentedChild = widget.child;
+      if (!oldWidget.showPlayer) {
+        // The status listener still fires, so a hide clears the child.
+        _controller.forward();
+      }
+    } else if (oldWidget.showPlayer) {
+      _presentedChild = oldWidget.child;
+      _controller.reverse();
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeStatusListener(_handleAnimationStatus);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _controller,
+      builder: (context, _) {
+        final child = _presentedChild;
+        if (child == null) {
+          return const SizedBox.shrink();
+        }
+        final arriving =
+            !_reduce && _controller.status == AnimationStatus.forward;
+        return Positioned.fill(
+          left: 0,
+          child: IgnorePointer(
+            key: const ValueKey<String>('playerExitIgnorePointer'),
+            ignoring: !widget.showPlayer,
+            child: FadeTransition(
+              opacity: _arrival,
+              child: Transform.translate(
+                offset: Offset(0, _reduce ? 0 : _travel * (1 - _arrival.value)),
+                child: _MiniArrival(
+                  animation: arriving ? _controller : kAlwaysCompleteAnimation,
+                  child: child,
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The arrival controller for the [_ArrivalRise]s below it;
+/// [kAlwaysCompleteAnimation] whenever nothing is arriving.
+class _MiniArrival extends InheritedWidget {
+  const new({required this.animation, required super.child});
+
+  final Animation<double> animation;
+
+  static Animation<double>? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MiniArrival>()?.animation;
+
+  @override
+  bool updateShouldNotify(_MiniArrival oldWidget) =>
+      animation != oldWidget.animation;
+}
+
+/// One part of the strip rising in: fades over 120 ms from [start] ms of the
+/// 240 ms arrival, [rise] px of travel and a scale from [scaleFrom]. Without
+/// an arrival above it (compact wide, rail) the child is returned as is. The
+/// tree is the same at rest, so it never remounts the child.
+class _ArrivalRise extends StatelessWidget {
+  const new({
+    required this.start,
+    required this.rise,
+    required this.child,
+    this.scaleFrom = 1,
+    this.name,
+  });
+
+  final double start;
+  final double rise;
+  final double scaleFrom;
+  final String? name;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final animation = _MiniArrival.maybeOf(context);
+    if (animation == null) {
+      return child;
+    }
+    final curve = Interval(
+      start / 240,
+      (start + 120) / 240,
+      curve: Easing.emphasizedDecelerate,
+    );
+    return AnimatedBuilder(
+      animation: animation,
+      child: child,
+      builder: (context, child) {
+        final t = curve.transform(animation.value);
+        final scale = scaleFrom + (1 - scaleFrom) * t;
+        return Opacity(
+          key: name == null ? null : ValueKey<String>('miniArrivalRise-$name'),
+          opacity: t,
+          child: Transform(
+            alignment: Alignment.center,
+            transform: Matrix4.diagonal3Values(scale, scale, 1)
+              ..setTranslationRaw(0, rise * (1 - t), 0),
+            child: child,
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// The mini player's heart: pulses with [likeBounce] when [liked] flips. The
+/// caller keys it by song, so a skip to an already liked song mounts a fresh
+/// one that stays still.
+class _MiniLikeIcon extends StatefulWidget {
+  const new({
+    required this.liked,
+    required this.size,
+    required this.color,
+    super.key,
+  });
+
+  final bool liked;
+  final double size;
+  final Color color;
+
+  @override
+  State<_MiniLikeIcon> createState() => _MiniLikeIconState();
+}
+
+class _MiniLikeIconState extends State<_MiniLikeIcon>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller = AnimationController(
+    vsync: this,
+    duration: kLikeBounceDuration,
+  );
+  late final Animation<double> _scale = likeBounce.animate(_controller);
+
+  @override
+  void didUpdateWidget(_MiniLikeIcon oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.liked != oldWidget.liked &&
+        !MotionPolicy.of(context).reduceMotion) {
+      _controller.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ScaleTransition(
+      key: const ValueKey<String>('miniHeartBounce'),
+      scale: _scale,
+      child: Icon(
+        widget.liked ? Icons.favorite : Icons.favorite_border,
+        size: widget.size,
+        color: widget.color,
+      ),
     );
   }
 }
