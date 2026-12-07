@@ -913,21 +913,197 @@ void main() {
       rig.expectHealthy();
     });
 
+    test('a foreign playing item is probed on each of the first four reads '
+        '(the grace window), then every fifth', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      rig.c
+        ..queue.add('x-sonos-spotify:z')
+        ..track = 1
+        ..state = 'PLAYING';
+      for (var i = 0; i < 10; i++) {
+        await rig.client.positionInfo();
+      }
+      expect(rig.topologyReads, 5); // reads 0, 1, 2, 3 and 5
+      expect(rig.d.requests, 0, reason: 'the other group had no coordinator');
+    });
+
     test(
-      'a foreign playing item is probed once, then every fifth read',
+      'an old STOPPED blip does not mute a later coordinator move',
       () async {
         rig.household = [
           _grp(_c, [_c, _d]),
         ];
-        rig.c
+        await rig.playing();
+        for (var i = 0; i < 6; i++) {
+          rig.c.state = 'STOPPED';
+          await rig.tick(1);
+          rig.c.state = 'PLAYING';
+          await rig.tick(3);
+        }
+        await rig.tick(15);
+        // C leaves its group keeping the queue (stopped); D takes it over.
+        rig.d.takeOver(rig.c);
+        rig.d.state = 'PLAYING';
+        rig.c.state = 'STOPPED';
+        rig.household = [
+          _grp(_c, [_c]),
+          _grp(_d, [_d]),
+        ];
+        await rig.tick(5);
+        expect(rig.client.coordinator, _d);
+        expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      },
+    );
+
+    test('a topology read that comes one read late still finds the '
+        'coordinator', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      await rig.playing();
+      await rig.tick(5);
+      rig.d.takeOver(rig.c);
+      rig.c.leaveEmpty();
+      await rig.tick(1); // the household still says C
+      rig.household = [
+        _grp(_c, [_c]),
+        _grp(_d, [_d]),
+      ];
+      await rig.tick(4);
+      expect(rig.client.coordinator, _d);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    for (final (name, command)
+        in <(String, Future<void> Function(SonosRendererClient))>[
+          ('Seek', (c) => c.seek(const Duration(seconds: 5))),
+          ('SetGroupVolume', (c) => c.setVolume(0.5)),
+        ]) {
+      test('a 701 on $name after the coordinator joined a foreign group '
+          'writes nothing there', () async {
+        rig.household = [
+          _grp(_e, [_e, _c]),
+        ];
+        rig.e
           ..queue.add('x-sonos-spotify:z')
           ..track = 1
-          ..state = 'PLAYING';
-        for (var i = 0; i < 10; i++) {
-          await rig.client.positionInfo();
-        }
-        expect(rig.topologyReads, 2);
-        expect(rig.d.requests, 0, reason: 'the other group had no coordinator');
+          ..state = 'PLAYING'
+          ..avUri = 'x-rincon-queue:$_e#0';
+        rig.c
+          ..pointTo(_e)
+          ..faults['Seek'] = [701]
+          ..faults['SnapshotGroupVolume'] = [701];
+        final client = clientOn(_c);
+        await expectLater(command(client), _kind(RendererErrorKind.transient));
+        expect(client.coordinator, _e, reason: 'followed');
+        expect(rig.e.log.where(_writes), isEmpty);
+        expect(rig.e.calls('SetGroupVolume'), isEmpty);
+        expect(rig.e.calls('SnapshotGroupVolume'), isEmpty);
+      });
+    }
+
+    test('a timeout is never retried on another coordinator', () async {
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (id) => id == _c
+            ? sonosSpeakerClient(
+                rig.c.root,
+                timeout: const Duration(milliseconds: 50),
+              )
+            : rig.speakers[id]!,
+        topology: rig.topology,
+      );
+      rig.c.delays['Seek'] = const Duration(milliseconds: 400);
+      await expectLater(
+        client.seek(const Duration(seconds: 5)),
+        _kind(RendererErrorKind.timeout),
+      );
+      expect(rig.topologyReads, 0);
+      expect(rig.d.requests, 0);
+      expect(client.coordinator, _c);
+      await settle(rig.all);
+    });
+
+    test('a move waits for the head trim in flight', () async {
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..flip()
+        ..delays['RemoveTrackRangeFromQueue'] = const Duration(
+          milliseconds: 400,
+        );
+      await client.positionInfo(); // starts the trim
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(1));
+      rig.d.takeOver(rig.c);
+      rig.c.faults['Play'] = [701];
+      await client.play();
+      expect(client.coordinator, _d);
+      expect(rig.c.idle, isTrue, reason: 'the move waited for the trim');
+    });
+
+    test(
+      'a verified move keeps only what the new queue holds as ours',
+      () async {
+        rig.household = [
+          _grp(_d, [_d, _c]),
+        ];
+        final client = rig.client;
+        rig.c.state = 'PLAYING';
+        await client.setUri('http://lan/a', 'didl');
+        await client.setNext('http://lan/b', 'didl');
+        rig.d.takeOver(rig.c);
+        rig.d.queue.removeLast(); // b is not in D's queue
+        rig.c.pointTo(_d);
+        await client.positionInfo();
+        expect(client.coordinator, _d);
+        rig.d.foreignQueue('http://lan/b'); // a foreign queue that reuses b
+        final reads = rig.topologyReads;
+        await client.positionInfo();
+        expect(rig.topologyReads, reads + 1, reason: 'b is no longer ours');
+      },
+    );
+
+    test('a setNext that outlives a move reports io and touches nothing '
+        'there', () async {
+      final client = rig.client;
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      rig.c.holds['AddURIToQueue'] = const Duration(milliseconds: 400);
+      final edit = expectLater(
+        client.setNext('http://lan/b', 'didl'),
+        _kind(RendererErrorKind.io),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      await client.positionInfo(); // follows the pointer mid-edit
+      expect(client.coordinator, _d);
+      await edit;
+      expect(rig.d.log.where(_writes), isEmpty);
+      expect(rig.d.queue, ['http://lan/a']);
+    });
+
+    test(
+      'a speaker that cannot be built is an io error, not a crash',
+      () async {
+        final client = SonosRendererClient(
+          coordinator: _c,
+          speaker: (_) => throw StateError('unknown speaker'),
+        );
+        await expectLater(client.positionInfo(), _kind(RendererErrorKind.io));
       },
     );
 
@@ -938,14 +1114,20 @@ void main() {
       ];
       await rig.playing();
       await rig.client.prepare();
-      final topologyReads = rig.c.requests;
+      final reads = rig.c.requests;
+      final topologyReads = rig.topologyReads;
       await rig.client.stop();
       for (var i = 0; i < 4; i++) {
         await rig.client.transportInfo();
       }
       expect(rig.client.coordinator, _c);
       expect(rig.d.requests + rig.e.requests, 0);
-      expect(rig.c.requests, greaterThan(topologyReads));
+      expect(rig.c.requests, greaterThan(reads));
+      expect(
+        rig.topologyReads,
+        topologyReads,
+        reason: 'a STOPPED we asked for',
+      );
     });
 
     test('the coordinator joins another group: takeover, nothing written to '
@@ -973,17 +1155,19 @@ void main() {
       expect(rig.client.coordinator, _c);
     });
 
-    test('a member answering 701 gets one retry on the coordinator', () async {
-      membersTalk = true;
+    test('a member answering 701 gets one retry on the coordinator that has '
+        'our queue', () async {
       rig.household = [
-        _grp(_c, [_c, _m]),
+        _grp(_d, [_d, _c]),
       ];
-      final client = clientOn(_m);
-      rig.m.faults['Play'] = [701];
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.faults['Play'] = [701];
       await client.play();
-      expect(rig.m.calls('Play'), hasLength(1));
       expect(rig.c.calls('Play'), hasLength(1));
-      expect(client.coordinator, _c);
+      expect(rig.d.calls('Play'), hasLength(1));
+      expect(client.coordinator, _d);
     });
 
     test(
@@ -1015,13 +1199,14 @@ void main() {
         ..state = 'PLAYING';
       final client = clientOn(_m);
       rig.m.faults['Play'] = [701];
-      await client.play();
+      await expectLater(client.play(), _kind(RendererErrorKind.transient));
+      expect(client.coordinator, _c, reason: 'followed, not written to');
       await expectLater(
         client.setNext('http://lan/n', 'didl'),
         _kind(RendererErrorKind.io),
       );
       expect(rig.c.queue, ['x-sonos-spotify:abc']);
-      expect(rig.c.log.where(_writes), ['Play']);
+      expect(rig.c.log.where(_writes), isEmpty);
     });
 
     test('a head trim in flight at a move never reaches the old '
@@ -1038,6 +1223,7 @@ void main() {
         ..flip()
         ..delays['Browse'] = const Duration(milliseconds: 300);
       await client.positionInfo(); // starts the trim; its Browse is slow
+      rig.d.takeOver(rig.c);
       rig.c.faults['Play'] = [701]; // the member answer: refresh, move to D
       await client.play();
       expect(client.coordinator, _d);
@@ -1132,6 +1318,52 @@ void main() {
       ], reason: 'untouched');
     });
 
+    test('a station with a next: no queue edit, SetNext off for the session '
+        'only', () async {
+      unawaited(rig.t.load(rig.entry(1, live: true), rig.entry(2)));
+      await settle(rig.all);
+      await rig.tick(6);
+      for (final call in [
+        'Browse',
+        'AddURIToQueue',
+        'RemoveTrackRangeFromQueue',
+      ]) {
+        expect(rig.c.calls(call), isEmpty, reason: call);
+      }
+      expect(rig.persisted, isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    test(
+      'on a station setNext is rejected and clearing it is a no-op',
+      () async {
+        final client = rig.client;
+        await client.setUri(
+          'http://lan/radio/9',
+          buildBroadcastDidl(title: 'S', mime: 'audio/aac'),
+        );
+        final before = rig.c.log.length;
+        await client.setNext('', '');
+        await expectLater(
+          client.setNext('http://lan/n', 'didl'),
+          _kind(RendererErrorKind.rejected),
+        );
+        expect(rig.c.log.length, before);
+      },
+    );
+
+    test('a relay that is not http is a rejected load', () async {
+      await expectLater(
+        rig.client.setUri(
+          'https://lan/radio/9',
+          buildBroadcastDidl(title: 'S', mime: 'audio/mpeg'),
+        ),
+        _kind(RendererErrorKind.rejected),
+      );
+      expect(rig.c.requests, 0);
+    });
+
     test('only an http relay becomes an mp3radio URI', () {
       expect(
         sonosRadioUri('http://h:80/p?x=1&y=2'),
@@ -1214,6 +1446,47 @@ void main() {
       },
     );
 
+    test('prepare twice keeps the first snapshot', () async {
+      rig.c
+        ..playMode = 'REPEAT_ALL'
+        ..crossfade = true;
+      await rig.client.prepare();
+      await rig.client.prepare();
+      await rig.client.restore();
+      expect(rig.c.playMode, 'REPEAT_ALL');
+      expect(rig.c.crossfade, isTrue);
+    });
+
+    test('a coordinator that took over is normalised and each speaker gets '
+        'its own values back', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      rig.c
+        ..playMode = 'REPEAT_ALL'
+        ..crossfade = true;
+      rig.d
+        ..playMode = 'SHUFFLE'
+        ..crossfade = true;
+      final client = rig.client;
+      await client.prepare();
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      await client.positionInfo();
+      expect(client.coordinator, _d);
+      expect(rig.d.playMode, 'NORMAL');
+      expect(rig.d.crossfade, isFalse);
+      await client.restore();
+      expect(rig.d.playMode, 'SHUFFLE');
+      expect(rig.d.crossfade, isTrue);
+      expect(rig.c.playMode, 'REPEAT_ALL');
+      expect(rig.c.crossfade, isTrue);
+    });
+
     test('nothing changed, nothing written back', () async {
       await rig.client.prepare();
       await rig.client.restore();
@@ -1250,11 +1523,14 @@ void main() {
         rig.m
           ..playMode = 'REPEAT_ONE'
           ..faults['SetPlayMode'] = [712];
-        rig.c.playMode = 'REPEAT_ONE';
+        rig.c.playMode = 'SHUFFLE';
         await client.prepare();
         expect(rig.c.playMode, 'NORMAL');
         expect(rig.m.calls('SetPlayMode'), hasLength(1));
         expect(rig.c.calls('SetPlayMode'), hasLength(1));
+        await client.restore();
+        expect(rig.c.playMode, 'SHUFFLE', reason: "its own, not the member's");
+        expect(rig.m.playMode, 'REPEAT_ONE');
       },
     );
 
@@ -1277,6 +1553,13 @@ void main() {
       invisible: false,
       s1: s1,
     );
+    SonosMember invisibleMember({required bool s1}) => SonosMember(
+      uuid: 'RINCON_Y',
+      name: 'y',
+      location: null,
+      invisible: true,
+      s1: s1,
+    );
     SonosGroup of(List<SonosMember> ms) =>
         SonosGroup(id: 'g', coordinatorUuid: 'RINCON_X', members: ms);
 
@@ -1296,6 +1579,10 @@ void main() {
         _kind(RendererErrorKind.rejected),
       );
       requireSameSonosGeneration(member(s1: true), of([member(s1: true)]));
+      requireSameSonosGeneration(
+        member(s1: false),
+        of([member(s1: false), invisibleMember(s1: true)]),
+      );
       requireSameSonosGeneration(member(s1: false), of([member(s1: false)]));
       expect(rig.all.fold<int>(0, (a, t) => a + t.requests), 0);
     });

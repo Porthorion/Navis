@@ -121,6 +121,8 @@ String buildBroadcastDidl({required String title, required String mime}) {
       '<item id="R:0/0/0" parentID="R:0/0" restricted="true">',
       '<dc:title>$text</dc:title>',
       '<upnp:class>object.item.audioItem.audioBroadcast</upnp:class>',
+      // inferred (SoCo play_uri, unverified on hardware): the `SA_RINCON65031_`
+      // service id below.
       '<desc id="cdudn" nameSpace="urn:schemas-rinconnetworks-com:metadata-1-0/">',
       'SA_RINCON65031_</desc></item></DIDL-Lite>',
     ].join(),
