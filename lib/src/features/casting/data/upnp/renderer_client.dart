@@ -87,46 +87,44 @@ class RendererClient {
   _VolumeRange? _volumeRange;
 
   /// The AVTransport `eventSubURL` resolved against `URLBase`; null unless it
-  /// is an http URL on the host the description was fetched from (the app
-  /// subscribes to it, so neither `URLBase` nor the URL may point elsewhere).
+  /// is an http URL on the scheme, host and port the description was fetched
+  /// from (the app subscribes to it, so neither `URLBase` nor the URL may
+  /// point elsewhere).
   Uri? get eventSubUrl {
     final path = _renderer.avTransport?.eventSubUrl?.trim();
-    final base = _renderer.urlBase ?? _renderer.url;
-    final description = _renderer.url;
-    if (path == null || path.isEmpty || base == null || description == null) {
-      return null;
-    }
+    if (path == null || path.isEmpty) return null;
+    final url = _onOrigin(_renderer.urlBase ?? _renderer.url, path);
+    return url?.scheme == 'http' ? url : null;
+  }
+
+  /// [path] resolved against [base] (the way the package resolves service
+  /// URLs), or null when it leaves the description's scheme, host and port:
+  /// the renderer is the one party that must not pick where the app's
+  /// requests go.
+  Uri? _onOrigin(String? base, String path) {
+    final location = _renderer.url;
+    if (location == null || base == null) return null;
     try {
+      final at = Uri.parse(location);
       final url = Uri.parse(base).resolve(path);
-      final host = Uri.parse(description).host;
-      return url.scheme == 'http' && url.host == host ? url : null;
+      return url.scheme == at.scheme &&
+              url.host == at.host &&
+              url.port == at.port
+          ? url
+          : null;
     } on FormatException {
       return null;
     }
   }
 
   /// [service] for [action], or a [RendererException]: notImplemented when
-  /// absent, io when its controlURL (resolved the way the package resolves it,
-  /// against `URLBase`) leaves the description's scheme, host and port: the
-  /// renderer is the one party that must not pick where the app's calls go.
+  /// absent, io when its controlURL leaves the description's origin.
   T _service<T extends Service>(T? service, String action) {
     if (service == null) {
       throw RendererException(RendererErrorKind.notImplemented, action);
     }
-    final location = _renderer.url;
-    final base = service.device.urlBase;
-    if (location != null && base != null) {
-      try {
-        final at = Uri.parse(location);
-        final control = Uri.parse(base).resolve(service.controlUrl ?? '');
-        if (control.scheme == at.scheme &&
-            control.host == at.host &&
-            control.port == at.port) {
-          return service;
-        }
-      } on FormatException {
-        // refused below
-      }
+    if (_onOrigin(service.device.urlBase, service.controlUrl ?? '') != null) {
+      return service;
     }
     throw RendererException(
       RendererErrorKind.io,
@@ -205,6 +203,10 @@ class RendererClient {
     final ServiceDescription desc;
     try {
       final rc = _rc('GetServiceDescription');
+      // The SCPD GET goes where SCPDURL points: same origin rule as control.
+      if (_onOrigin(rc.device.urlBase, rc.url ?? '') == null) {
+        return _defaultRange;
+      }
       desc = await _call('GetServiceDescription', rc.getDescription);
     } on RendererException {
       return _defaultRange;

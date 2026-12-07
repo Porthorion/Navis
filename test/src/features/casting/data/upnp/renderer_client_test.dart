@@ -29,6 +29,7 @@ class FakeRenderer {
       '<step>2</step></allowedValueRange>';
   String? rawReply;
   String avEventSub = '/av/event';
+  String rcScpd = '/rc/scpd.xml';
   String avControl = '/av/control';
   bool noServices = false;
 
@@ -67,7 +68,7 @@ ${noServices ? '' : _services()}
 <service><serviceType>$_avt</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
 <SCPDURL>/av/scpd.xml</SCPDURL><controlURL>$avControl</controlURL><eventSubURL>$avEventSub</eventSubURL></service>
 <service><serviceType>$_rc</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
-<SCPDURL>/rc/scpd.xml</SCPDURL><controlURL>/rc/control</controlURL><eventSubURL>/rc/event</eventSubURL></service>
+<SCPDURL>$rcScpd</SCPDURL><controlURL>/rc/control</controlURL><eventSubURL>/rc/event</eventSubURL></service>
 <service><serviceType>$_cm</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
 <SCPDURL>/cm/scpd.xml</SCPDURL><controlURL>/cm/control</controlURL><eventSubURL>/cm/event</eventSubURL></service>
 </serviceList>''';
@@ -150,7 +151,7 @@ void main() {
     expect(client.eventSubUrl, Uri.parse('${fake.base}/av/event'));
   });
 
-  group('eventSubUrl is only ever a same-host http URL', () {
+  group('eventSubUrl is only ever a same-origin http URL', () {
     for (final (name, value, ok) in [
       ('empty', '', false),
       ('blank', '   ', false),
@@ -158,7 +159,7 @@ void main() {
       ('https', 'https://127.0.0.1/x', false),
       ('another scheme', 'ftp://127.0.0.1/x', false),
       ('unparsable', 'http://[bad', false),
-      ('absolute same host', 'http://127.0.0.1:9/other', true),
+      ('another port', 'http://127.0.0.1:9/other', false),
       ('relative', 'ev', true),
     ]) {
       test(name, () {
@@ -169,6 +170,32 @@ void main() {
         expect(url == null, !ok);
       });
     }
+  });
+
+  test('an absolute same-origin eventSubUrl is kept', () {
+    fake.avEventSub = '${fake.base}/other';
+
+    expect(
+      RendererClient(fake.renderer()).eventSubUrl,
+      Uri.parse('${fake.base}/other'),
+    );
+  });
+
+  test('an SCPDURL off the description origin is never fetched', () async {
+    final other = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    var hits = 0;
+    other.listen((r) {
+      hits++;
+      r.response.close();
+    });
+    addTearDown(() async => other.close(force: true));
+    fake.rcScpd = 'http://127.0.0.1:${other.port}/rc/scpd.xml';
+
+    // The fake has no Volume value; only where the SCPD GET went matters.
+    await RendererClient(fake.renderer()).volume().catchError((_) => 0.0);
+
+    expect(hits, 0);
+    expect(fake.scpdFetches, 0);
   });
 
   test('a URLBase on another host cannot move eventSubUrl off the '
