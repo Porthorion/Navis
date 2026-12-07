@@ -252,7 +252,7 @@ class _MiniPlayerSample extends StatelessWidget {
       height: 6,
       decoration: BoxDecoration(
         color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(3),
+        borderRadius: NavisRadius.xsAll,
       ),
     );
     final row = Padding(
