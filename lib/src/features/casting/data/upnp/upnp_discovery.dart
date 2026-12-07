@@ -258,11 +258,14 @@ class UpnpDiscovery {
       AppLogger.debug('SSDP search failed: $e');
     }
     if (run != _run) return;
-    _invisible.clear();
+    // Swapped in only after the scan: NOTIFYs arriving meanwhile, or after a
+    // failed search, still see the last known invisible members.
+    final invisible = <String>{};
     final rooms = found == null
         ? null
         : await _rooms(
             found.where(_localLocation),
+            invisible: invisible,
             refetch: [
               for (final d in _devices.values)
                 if (d.manual && d.kind == CastDeviceKind.sonos) d.id,
@@ -271,6 +274,9 @@ class UpnpDiscovery {
     if (run != _run) return;
     _scanning = false;
     if (rooms != null) {
+      _invisible
+        ..clear()
+        ..addAll(invisible);
       _block = CastDiscoveryBlock.none;
       final seen = <String>{};
       for (final r in rooms) {
@@ -324,9 +330,11 @@ class UpnpDiscovery {
   /// timeout, junk), over budget or not listing the asked speaker leaves that
   /// speaker a single room. [refetch] are hand-added speakers the search may
   /// not see: their description is fetched (inside the budget) so their
-  /// topology is asked again. Never throws.
+  /// topology is asked again. [invisible] gets the invisible members (subs,
+  /// surrounds) of the asked speakers' groups. Never throws.
   Future<List<_Room>> _rooms(
     Iterable<FoundRenderer> found, {
+    required Set<String> invisible,
     Iterable<String> refetch = const [],
   }) async {
     final byUdn = {for (final r in found) r.udn: r};
@@ -365,7 +373,14 @@ class UpnpDiscovery {
             (g) => g.members.any((m) => m.uuid == sonos.rincon),
           )) {
         out.addAll(
-          await _household(topology, sonos.rincon, byUdn, covered, budget),
+          await _household(
+            topology,
+            sonos.rincon,
+            byUdn,
+            covered,
+            invisible,
+            budget,
+          ),
         );
       }
       if (covered.add(r.udn)) out.add(_roomOf(r));
@@ -408,6 +423,7 @@ class UpnpDiscovery {
     String queried,
     Map<String, FoundRenderer> byUdn,
     Set<String> covered,
+    Set<String> invisible,
     _ScanBudget budget,
   ) async {
     final pending = <(SonosGroup, SonosMember)>[
@@ -433,7 +449,7 @@ class UpnpDiscovery {
             if (m.invisible) 'uuid:${m.uuid}',
         ];
         covered.addAll(hidden);
-        _invisible.addAll(hidden);
+        invisible.addAll(hidden);
       }
     }
     covered.addAll([
@@ -579,11 +595,17 @@ class UpnpDiscovery {
         if (known != null && known.manual) return;
         final r = await _fetchNotified(location, udn, n.source);
         if (r == null || !_running || _invisible.contains(r.id)) return;
+        // The description must answer the announced UDN, and a Sonos room
+        // stays Sonos: anything else is a spoof or another device.
+        if (r.id != udn) return;
         if (known == null) {
           _upsert(r);
         } else {
           final current = _devices[udn];
-          if (current == null || r.id != udn) return;
+          if (current == null ||
+              (current.kind == CastDeviceKind.sonos && !r.sonos)) {
+            return;
+          }
           if (current.issue != r.issue) {
             _upsert(r);
           } else {
@@ -748,7 +770,7 @@ class UpnpDiscovery {
           location: stored,
           sonos: r.sonos,
         ),
-      ]);
+      ], invisible: _invisible);
       for (final room in rooms) {
         _upsert(room, manual: room.id == r.udn);
       }

@@ -1126,6 +1126,74 @@ void main() {
       });
     });
 
+    test('S6: a rescan keeps invisible members hidden while it runs', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        // Hold the next scan inside its member fetches.
+        io.fetchGate = Completer<void>();
+        async.elapse(d.scanInterval);
+        io.notify.add(alive('uuid:RINCON_S01400', '192.168.1.13'));
+        async.flushMicrotasks();
+        expect(io.fetched.where((u) => u.host == '192.168.1.13'), isEmpty);
+        io.fetchGate!.complete();
+        async.flushMicrotasks();
+      });
+    });
+
+    test('S6: a failed search keeps the invisible members hidden', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = household()
+        ..descriptions[loc('192.168.1.12')] = room(b, '192.168.1.12')
+        ..descriptions[loc('192.168.1.14')] = room(c, '192.168.1.14');
+      scan((async, d) {
+        io.searchError = const SocketException('x');
+        async.elapse(d.scanInterval);
+        io.notify.add(alive('uuid:RINCON_S01400', '192.168.1.13'));
+        async.flushMicrotasks();
+        expect(io.fetched.where((u) => u.host == '192.168.1.13'), isEmpty);
+      });
+    });
+
+    test('P1: a NOTIFY for a new UDN never rewrites another device', () {
+      io
+        ..scans = [
+          [tv('uuid:a', ip: '192.168.1.21')],
+        ]
+        ..descriptions['http://192.168.1.20:49152/desc.xml'] = tv('uuid:a');
+      scan((async, d) {
+        io.notify.add(notifyOf('ssdp:alive', 'uuid:n'));
+        async.flushMicrotasks();
+        expect(d.state.devices.map((e) => e.id), ['uuid:a']);
+        expect(d.locationOf('uuid:a')?.host, '192.168.1.21');
+      });
+    });
+
+    test('P2: a Sonos room is never repointed to a plain renderer', () {
+      io
+        ..scans = [
+          [room(a, '192.168.1.11')],
+        ]
+        ..zgs['uuid:$a'] = zgsPayload([
+          (coordinator: a, members: [(a, 'Living', '192.168.1.11')]),
+        ])
+        ..descriptions[loc('192.168.1.30')] = tv('uuid:$a', ip: '192.168.1.30');
+      scan((async, d) {
+        io.notify.add(alive('uuid:$a', '192.168.1.30'));
+        async.flushMicrotasks();
+        expect(d.locationOf('uuid:$a').toString(), loc('192.168.1.11'));
+        expect(d.state.devices.single.kind, CastDeviceKind.sonos);
+      });
+    });
+
     test(
       'S7: a host name manual add hands the vetted IP to the topology call',
       () {
