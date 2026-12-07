@@ -578,10 +578,16 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
       );
     }
     final advanced = value.configuration.mode == EqMode.advanced;
-    final compactGraph = scale > 1.4 || height < 400;
-    final inspector = (advanced ? 236.0 : 184.0) * (1 + (scale - 1) * .5);
+    // The inspector's height with the 12 gap above it; Advanced needs its
+    // Add Band row in view, so a short page gives the room to a compact graph.
+    final inspector = (advanced ? 256.0 : 184.0) * (1 + (scale - 1) * .5);
+    final needsRoom = scale <= 1.4 && height >= 400 && height - inspector < 200;
+    final compactGraph = scale > 1.4 || height < 400 || needsRoom;
     final preferred = compactGraph
-        ? math.min(200, height * .42)
+        ? math.min(
+            200,
+            math.min(height * .42, needsRoom ? height - inspector : 200),
+          )
         : (height - inspector)
               .clamp(
                 math.min(220, height * .5),

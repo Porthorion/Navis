@@ -5192,6 +5192,14 @@ void main() {
         });
       }
 
+      testWidgets('docked cover ring sits 12 from the screen edge', (
+        tester,
+      ) async {
+        await pumpDock(tester, style: 'docked', progress: 'coverRing');
+        final box = tester.getRect(painters<MiniProgressRingPainter>());
+        expect(box.left, 12);
+      });
+
       testWidgets('cover ring of a circle cover is a circle', (tester) async {
         await pumpDock(tester, progress: 'coverRing', shape: 'circle');
         expect(
@@ -12006,7 +12014,11 @@ void main() {
         expect(frame.top, scroll.top + kSectionPreviewColumnTop);
         final options = tester.getRect(find.byType(CustomScrollView));
         expect(options.width, kSettingsPageMeasure);
-        expect(frame.left, options.right + kSettingsPaneGap);
+        expect(
+          frame.left,
+          options.right + kSettingsPaneGap - NavisSpace.md,
+          reason: 'the options keep a 16 gutter inside their box: 32 visible',
+        );
         expect(frame.right, lessThan(scroll.right), reason: 'slack on the end');
       });
 

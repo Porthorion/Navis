@@ -226,7 +226,11 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
                 ),
               ),
             ),
-            const SizedBox(width: kSettingsPaneGap),
+            // The options' own gutter sits inside their box, so the visible
+            // gap is kSettingsPaneGap.
+            SizedBox(
+              width: kSettingsPaneGap - AppearanceLayout.gutterOf(context),
+            ),
             FocusTraversalOrder(
               order: const NumericFocusOrder(0),
               child: Padding(

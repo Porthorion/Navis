@@ -328,7 +328,15 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
     final colorStyle = NavisColorStyleData.of(context);
     final playFill = colorStyle.playButtonFill(cs);
     final onPlayFill = colorStyle.onPlayButtonFill(cs);
-    final miniPlayerColor = oled ? cs.surface : cs.surfaceContainerHigh;
+    // A docked dark strip steps up a container so it parts from the bar below.
+    final dockedDark =
+        widget.dockStyle == MiniDockStyle.docked &&
+        !widget.compactWideLandscapeMode &&
+        !widget.flattenWideStyle &&
+        Theme.of(context).brightness == Brightness.dark;
+    final miniPlayerColor = oled
+        ? cs.surface
+        : (dockedDark ? cs.surfaceContainerHighest : cs.surfaceContainerHigh);
     final isPlaying = playback.playing;
     // Without Previous before it, Play sits right against the text.
     final playFollowsText = !widget.showSkipButtons || isRadio;
@@ -541,7 +549,12 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                               children: <Widget>[
                                 Padding(
                                   padding: EdgeInsets.only(
-                                    left: 12,
+                                    // Cover Ring's outer edge sits 12 from the screen.
+                                    left:
+                                        widget.progressStyle ==
+                                            MiniProgressStyle.coverRing
+                                        ? 15
+                                        : 12,
                                     // The strip's background runs edge to edge; its
                                     // buttons stay clear of a right system strip.
                                     right: 4 + rightSystemInsetFor(context),
@@ -630,7 +643,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
       painterFor: (value) => MiniProgressFillPainter(
         value: value,
         color: cs.primary.withValues(alpha: alpha),
-        edge: cs.primary.withValues(alpha: 0.7),
+        edge: cs.primary,
         textDirection: direction,
       ),
     );
