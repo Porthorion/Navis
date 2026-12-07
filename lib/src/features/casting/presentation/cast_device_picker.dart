@@ -47,6 +47,34 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
   /// so a reconnecting-to-casting recovery never does.
   bool _connectStarted = false;
 
+  /// Rooms whose Add or Remove was tapped, each with its safety timer; the
+  /// button stays disabled until that room's membership changes.
+  final _pending = <String, Timer>{};
+
+  @override
+  void dispose() {
+    for (final timer in _pending.values) {
+      timer.cancel();
+    }
+    super.dispose();
+  }
+
+  Future<void> _act(String id, Future<void> Function(String) action) async {
+    setState(() {
+      _pending.remove(id)?.cancel();
+      // ponytail: 10 s safety re-enable; S5b tunes against real join latency
+      _pending[id] = Timer(const Duration(seconds: 10), () {
+        if (mounted) setState(() => _pending.remove(id));
+      });
+    });
+    try {
+      await action(id);
+    } on Object {
+      // The controller reports failures itself; the button just comes back.
+      if (mounted) setState(() => _pending.remove(id)?.cancel());
+    }
+  }
+
   Future<void> _connect(String deviceId) async {
     _connectStarted = true;
     try {
@@ -64,6 +92,23 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     final session = ref.watch(castSessionProvider);
     final discovery = ref.watch(castDiscoveryProvider);
     ref.listen(castSessionProvider, (previous, next) {
+      if (_pending.isNotEmpty) {
+        final before = {
+          for (final m in previous?.members ?? const []) m.deviceId,
+        };
+        final after = {for (final m in next.members) m.deviceId};
+        // Only the rooms that actually joined or left are spent.
+        final landed = next.status == CastStatus.casting
+            ? before.difference(after).union(after.difference(before))
+            : _pending.keys.toSet();
+        if (landed.any(_pending.containsKey)) {
+          setState(() {
+            for (final id in landed) {
+              _pending.remove(id)?.cancel();
+            }
+          });
+        }
+      }
       if (!_connectStarted) return;
       if (next.status == CastStatus.casting) {
         _connectStarted = false;
@@ -75,8 +120,12 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     final casting = session.status == CastStatus.casting;
     final devices = [
       for (final d in discovery.devices)
-        if (!casting || d.id != session.device?.id) d,
+        if (!casting ||
+            (d.id != session.device?.id &&
+                !session.members.any((m) => m.deviceId == d.id)))
+          d,
     ];
+    final controller = ref.read(castControllerProvider);
     final message = switch (discovery.block) {
       CastDiscoveryBlock.noWifi => l10n.castBlockNoWifi,
       CastDiscoveryBlock.localNetworkDenied => l10n.castBlockLocalNetworkDenied,
@@ -97,7 +146,12 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (casting) _CastingHeader(session: session),
+        if (casting)
+          _CastingHeader(
+            session: session,
+            pending: _pending.keys,
+            onLeave: (id) => unawaited(_act(id, controller.leaveGroup)),
+          ),
         if (discovery.scanning && message == null)
           const LinearProgressIndicator(
             key: ValueKey<String>('castScanningIndicator'),
@@ -119,6 +173,15 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
               connecting: connectingNow && session.device?.id == device.id,
               enabled: !busy,
               onTap: () => unawaited(_connect(device.id)),
+              // Another room can join the group being cast to.
+              joinable:
+                  casting &&
+                  session.capabilities.groups &&
+                  device.kind == CastDeviceKind.sonos &&
+                  device.issue == null,
+              onJoin: _pending.containsKey(device.id)
+                  ? null
+                  : () => unawaited(_act(device.id, controller.joinGroup)),
             )
         else if (!casting && discovery.scanning)
           empty([
@@ -160,14 +223,21 @@ List<String> _groupedWith(CastDevice device, List<CastDevice> all) => [
 ];
 
 class _CastingHeader extends ConsumerWidget {
-  const new({required this.session});
+  const new({
+    required this.session,
+    required this.pending,
+    required this.onLeave,
+  });
 
   final CastSessionState session;
+  final Iterable<String> pending;
+  final ValueChanged<String> onLeave;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final controller = ref.read(castControllerProvider);
+    final grouped = session.capabilities.groups && session.members.length > 1;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Column(
@@ -181,13 +251,21 @@ class _CastingHeader extends ConsumerWidget {
             ),
             style: Theme.of(context).textTheme.titleSmall,
           ),
+          if (session.capabilities.volume && grouped)
+            Text(
+              l10n.castGroupVolume,
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
           if (session.capabilities.volume)
             Row(
+              // Stable across the Group Volume label appearing, so a join or
+              // leave keeps the slider's drag and hold.
+              key: const ValueKey<String>('castGroupVolumeRow'),
               children: [
                 const Icon(Icons.volume_up),
                 Expanded(
                   child: Semantics(
-                    label: l10n.castVolume,
+                    label: grouped ? l10n.castGroupVolume : l10n.castVolume,
                     // Casting only: the hold-until-answered logic is shared with
                     // the other cast volume controls.
                     child: CastVolumeBuilder(
@@ -206,6 +284,50 @@ class _CastingHeader extends ConsumerWidget {
                 ),
               ],
             ),
+          if (grouped)
+            for (final member in session.members)
+              Row(
+                key: ValueKey<String>('castMember-${member.deviceId}'),
+                children: [
+                  Expanded(
+                    flex: 2,
+                    child: Text(member.name, overflow: TextOverflow.ellipsis),
+                  ),
+                  if (session.capabilities.memberVolume)
+                    Expanded(
+                      flex: 3,
+                      child: Semantics(
+                        label: l10n.castMemberVolume(member.name),
+                        child: CastVolumeBuilder(
+                          memberId: member.deviceId,
+                          volume: member.volume,
+                          onChanged: (_) {},
+                          onChangeEnd: (_) {},
+                          onMuteToggle: () {},
+                          builder: (context, view) => Tooltip(
+                            message: view.disabledReason ?? '',
+                            child: NavisSlider(
+                              value: view.volume.clamp(0.0, 1.0),
+                              onChanged: view.enabled ? view.onChanged : null,
+                              onChangeEnd: view.enabled
+                                  ? view.onChangeEnd
+                                  : null,
+                            ),
+                          ),
+                        ),
+                      ),
+                    )
+                  else
+                    const Spacer(flex: 3),
+                  IconButton(
+                    tooltip: l10n.castLeaveGroup(member.name),
+                    icon: const Icon(Icons.remove_circle_outline),
+                    onPressed: pending.contains(member.deviceId)
+                        ? null
+                        : () => onLeave(member.deviceId),
+                  ),
+                ],
+              ),
           Wrap(
             children: [
               if (session.device case final device?)
@@ -245,6 +367,8 @@ class _DeviceRow extends StatelessWidget {
     required this.connecting,
     required this.enabled,
     required this.onTap,
+    required this.joinable,
+    required this.onJoin,
   });
 
   final CastDevice device;
@@ -254,6 +378,11 @@ class _DeviceRow extends StatelessWidget {
   final bool connecting;
   final bool enabled;
   final VoidCallback onTap;
+
+  /// Casting to a Sonos group this room could join; [onJoin] null while the
+  /// last tap is still settling.
+  final bool joinable;
+  final VoidCallback? onJoin;
 
   @override
   Widget build(BuildContext context) {
@@ -278,7 +407,7 @@ class _DeviceRow extends StatelessWidget {
     final row = connecting
         ? l10n.castDeviceRowConnectingLabel(device.name, kind)
         : l10n.castDeviceRowLabel(device.name, kind);
-    return Semantics(
+    final tile = Semantics(
       button: true,
       enabled: tappable,
       excludeSemantics: true,
@@ -309,6 +438,19 @@ class _DeviceRow extends StatelessWidget {
         onTap: onTap,
       ),
     );
+    // Outside the row's merged semantics so the button stays reachable.
+    return joinable
+        ? Row(
+            children: [
+              Expanded(child: tile),
+              IconButton(
+                tooltip: l10n.castJoinGroup(device.name),
+                icon: const Icon(Icons.add_circle_outline),
+                onPressed: onJoin,
+              ),
+            ],
+          )
+        : tile;
   }
 }
 

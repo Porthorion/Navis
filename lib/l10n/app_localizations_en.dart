@@ -7720,6 +7720,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get castGroupVolume => 'Group Volume';
+
+  @override
+  String castJoinGroup(String room) {
+    return 'Add $room to Group';
+  }
+
+  @override
+  String castLeaveGroup(String room) {
+    return 'Remove $room from Group';
+  }
+
+  @override
+  String castMemberVolume(String room) {
+    return '$room volume';
+  }
+
+  @override
   String get castSonosUpnpOffRow =>
       'Turn on UPnP in the Sonos app to cast here.';
 

@@ -80,6 +80,74 @@ class _SlowVolumeFake extends FakeCastController {
   }
 }
 
+/// Records every volume call, group-wide and per room.
+class _VolumeLogFake extends FakeCastController {
+  new();
+
+  final groupSent = <double>[];
+  final memberSent = <String, double>{};
+
+  @override
+  Future<void> setVolume(double volume) {
+    groupSent.add(volume);
+    return super.setVolume(volume);
+  }
+
+  @override
+  Future<void> setMemberVolume(String deviceId, double volume) {
+    memberSent[deviceId] = volume;
+    return super.setMemberVolume(deviceId, volume);
+  }
+}
+
+/// A topology that has not caught up: join and leave do nothing until
+/// [holding] is turned off.
+class _StuckGroupFake extends _VolumeLogFake {
+  new();
+
+  bool holding = true;
+  final joins = <String>[];
+  final leaves = <String>[];
+
+  @override
+  Future<void> joinGroup(String deviceId) {
+    joins.add(deviceId);
+    return holding ? Future.value() : super.joinGroup(deviceId);
+  }
+
+  @override
+  Future<void> setMemberVolume(String deviceId, double volume) {
+    memberSent[deviceId] = volume;
+    return holding ? Future.value() : super.setMemberVolume(deviceId, volume);
+  }
+
+  @override
+  Future<void> leaveGroup(String deviceId) {
+    leaves.add(deviceId);
+    return holding ? Future.value() : super.leaveGroup(deviceId);
+  }
+}
+
+/// A group whose volume writes never reach the receiver, so the slider's hold
+/// is the only thing keeping the thumb where the user left it.
+class _DeafGroupVolumeFake extends _VolumeLogFake {
+  new();
+
+  @override
+  Future<void> setVolume(double volume) async => groupSent.add(volume);
+}
+
+/// Join and leave complete without changing anything.
+class _NoopGroupFake extends _VolumeLogFake {
+  new();
+
+  @override
+  Future<void> joinGroup(String deviceId) async {}
+
+  @override
+  Future<void> leaveGroup(String deviceId) async {}
+}
+
 /// The scanning bar and spinners animate forever, so never `pumpAndSettle`.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
@@ -966,6 +1034,361 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+  });
+
+  group('Sonos group controls', () {
+    const living = FakeCastController.sonosLiving;
+    const kitchen = FakeCastController.sonosKitchen;
+    const bedroom = FakeCastController.sonosBedroom;
+    final memberRow = find.byKey(const ValueKey('castMember-$kitchen'));
+    final livingMember = find.byKey(const ValueKey('castMember-$living'));
+    final groupLabel = find.text('Group Volume');
+    final addBedroom = find.byTooltip('Add Bedroom to Group');
+    final removeKitchen = find.byTooltip('Remove Kitchen from Group');
+
+    Future<_VolumeLogFake> openGroup(
+      WidgetTester tester, {
+      void Function(_VolumeLogFake)? script,
+      String room = living,
+      _VolumeLogFake? controller,
+    }) async {
+      final log = controller ?? _VolumeLogFake();
+      await pump(tester, controller: log);
+      log.addSonosFixtures();
+      script?.call(log);
+      await log.connect(room);
+      await tester.pump();
+      await openPicker(tester);
+      return log;
+    }
+
+    testWidgets('shows Group Volume, a row per room and hides members', (
+      tester,
+    ) async {
+      await openGroup(tester);
+      expect(groupLabel, findsOneWidget);
+      expect(livingMember, findsOneWidget);
+      expect(memberRow, findsOneWidget);
+      expect(find.byKey(const ValueKey('castDevice-$kitchen')), findsNothing);
+      expect(find.byKey(const ValueKey('castDevice-$living')), findsNothing);
+      expect(addBedroom, findsOneWidget);
+      expect(find.byTooltip('Add Office to Group'), findsNothing);
+      expect(find.byTooltip('Add Kitchen to Group'), findsNothing);
+    });
+
+    testWidgets('Add Bedroom makes a member row and drops the list row', (
+      tester,
+    ) async {
+      final log = await openGroup(tester);
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(log.session.members.map((m) => m.deviceId), contains(bedroom));
+      expect(find.byKey(const ValueKey('castMember-$bedroom')), findsOneWidget);
+      expect(find.byKey(const ValueKey('castDevice-$bedroom')), findsNothing);
+    });
+
+    testWidgets('a tapped Add stays disabled until the members change', (
+      tester,
+    ) async {
+      final stuck = _StuckGroupFake();
+      await openGroup(tester, controller: stuck);
+      final button = find.ancestor(
+        of: addBedroom,
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(stuck.joins, [bedroom]);
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      // The topology catches up: members change, the button is spent.
+      stuck.holding = false;
+      await stuck.joinGroup(bedroom);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('castMember-$bedroom')), findsOneWidget);
+    });
+
+    testWidgets('Remove Kitchen drops the rows and the group label', (
+      tester,
+    ) async {
+      await openGroup(tester);
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      expect(memberRow, findsNothing);
+      expect(livingMember, findsNothing);
+      expect(groupLabel, findsNothing);
+      expect(find.byKey(const ValueKey('castVolumeSlider')), findsOneWidget);
+      // Kitchen is back in the list with an Add button.
+      expect(find.byKey(const ValueKey('castDevice-$kitchen')), findsOneWidget);
+    });
+
+    testWidgets('a tapped Remove stays disabled until the members change', (
+      tester,
+    ) async {
+      final stuck = _StuckGroupFake();
+      await openGroup(tester, controller: stuck);
+      final button = find.ancestor(
+        of: removeKitchen,
+        matching: find.byType(IconButton),
+      );
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      expect(stuck.leaves, [kitchen]);
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      stuck.holding = false;
+      await stuck.leaveGroup(kitchen);
+      await tester.pump();
+      expect(removeKitchen, findsNothing);
+    });
+
+    testWidgets('a group volume hold survives a room leaving', (tester) async {
+      final log = await openGroup(tester, controller: _DeafGroupVolumeFake());
+      final slider = find.byKey(const ValueKey('castVolumeSlider'));
+      await tester.drag(slider, const Offset(60, 0));
+      await tester.pump();
+      final held = tester.widget<Slider>(slider).value;
+      expect(log.groupSent, isNotEmpty);
+      expect(held, isNot(0.5));
+      await log.leaveGroup(kitchen);
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.widget<Slider>(slider).value, held);
+    });
+
+    testWidgets('a group volume drag survives a room joining', (tester) async {
+      final log = await openGroup(tester, room: bedroom);
+      final slider = find.byKey(const ValueKey('castVolumeSlider'));
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(60, 0));
+      await tester.pump();
+      await log.joinGroup(kitchen);
+      await tester.pump();
+      expect(groupLabel, findsOneWidget);
+      await gesture.up();
+      await tester.pump();
+      expect(log.groupSent, isNotEmpty);
+    });
+
+    testWidgets('a landed leave re-enables only its own room', (tester) async {
+      final stuck = _StuckGroupFake();
+      await openGroup(tester, controller: stuck);
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      await tester.tap(addBedroom);
+      await tester.pump();
+      final add = find.ancestor(
+        of: addBedroom,
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(add).onPressed, isNull);
+      stuck.holding = false;
+      await stuck.leaveGroup(kitchen); // only Kitchen's leave lands
+      stuck.holding = true;
+      await tester.pump();
+      expect(tester.widget<IconButton>(add).onPressed, isNull);
+      // Kitchen's own button is spent: it is back in the list, tappable.
+      final addKitchen = find.ancestor(
+        of: find.byTooltip('Add Kitchen to Group'),
+        matching: find.byType(IconButton),
+      );
+      expect(tester.widget<IconButton>(addKitchen).onPressed, isNotNull);
+    });
+
+    testWidgets('an unrelated member change keeps another room pending', (
+      tester,
+    ) async {
+      final stuck = _StuckGroupFake();
+      await openGroup(tester, controller: stuck);
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      final button = find.ancestor(
+        of: removeKitchen,
+        matching: find.byType(IconButton),
+      );
+      stuck.holding = false;
+      await stuck.joinGroup(bedroom); // another room joins; Kitchen stays
+      await tester.pump();
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+    });
+
+    testWidgets('a join that changes nothing re-enables after 10 s', (
+      tester,
+    ) async {
+      await openGroup(tester, controller: _NoopGroupFake());
+      final button = find.ancestor(
+        of: addBedroom,
+        matching: find.byType(IconButton),
+      );
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 9));
+      expect(tester.widget<IconButton>(button).onPressed, isNull);
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      // A fresh pending timer must not outlive the picker.
+      await tester.tap(addBedroom);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('dragging Kitchen sets only its volume', (tester) async {
+      final log = await openGroup(tester);
+      final groupBefore = log.session.volume;
+      final slider = find.descendant(
+        of: memberRow,
+        matching: find.byType(Slider),
+      );
+      await tester.drag(slider, const Offset(40, 0));
+      await tester.pump();
+      expect(log.memberSent.keys, [kitchen]);
+      expect(log.memberSent[kitchen], greaterThan(0.5));
+      expect(log.groupSent, isEmpty);
+      expect(log.session.volume, groupBefore);
+    });
+
+    testWidgets('an unanswered member volume holds for 6 s, not 2', (
+      tester,
+    ) async {
+      await openGroup(tester, controller: _StuckGroupFake());
+      final slider = find.descendant(
+        of: memberRow,
+        matching: find.byType(Slider),
+      );
+      await tester.drag(slider, const Offset(40, 0));
+      await tester.pump();
+      final held = tester.widget<Slider>(slider).value;
+      expect(held, greaterThan(0.5));
+      await tester.pump(const Duration(seconds: 5));
+      expect(tester.widget<Slider>(slider).value, held);
+      await tester.pump(const Duration(seconds: 2));
+      expect(tester.widget<Slider>(slider).value, 0.5);
+    });
+
+    testWidgets('a fixed-volume room is disabled and says why', (tester) async {
+      await openGroup(tester, script: (l) => l.fixedVolumeRooms.add(kitchen));
+      final slider = find.descendant(
+        of: memberRow,
+        matching: find.byType(Slider),
+      );
+      expect(tester.widget<Slider>(slider).onChanged, isNull);
+      expect(find.byTooltip('Volume is set on Kitchen'), findsOneWidget);
+      expect(
+        tester
+            .widget<Slider>(
+              find.descendant(of: livingMember, matching: find.byType(Slider)),
+            )
+            .onChanged,
+        isNotNull,
+      );
+    });
+
+    testWidgets(
+      'without member volume the rows have no slider but leave works',
+      (tester) async {
+        final log = await openGroup(
+          tester,
+          script: (l) => l.sonosCapabilities = const CastCapabilities(
+            volume: true,
+            groups: true,
+          ),
+        );
+        expect(memberRow, findsOneWidget);
+        expect(
+          find.descendant(of: memberRow, matching: find.byType(Slider)),
+          findsNothing,
+        );
+        await tester.tap(removeKitchen);
+        await tester.pump();
+        expect(log.session.members, hasLength(1));
+        expect(memberRow, findsNothing);
+      },
+    );
+
+    testWidgets('a handover reorder keeps each row and its held value', (
+      tester,
+    ) async {
+      final log = await openGroup(tester);
+      final slider = find.descendant(
+        of: memberRow,
+        matching: find.byType(Slider),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      final held = tester.widget<Slider>(slider).value;
+      expect(held, greaterThan(0.5));
+      // New coordinator: same rooms, other order.
+      final s = log.session;
+      log.forceSession(
+        CastSessionState(
+          status: s.status,
+          device: s.device,
+          capabilities: s.capabilities,
+          volume: s.volume,
+          volumeStep: s.volumeStep,
+          streamMode: s.streamMode,
+          queueOnReceiver: s.queueOnReceiver,
+          members: s.members.reversed.toList(),
+        ),
+      );
+      await tester.pump();
+      expect(tester.widget<Slider>(slider).value, held);
+      await gesture.up();
+      await tester.pump();
+      expect(log.memberSent.keys, [kitchen]);
+    });
+
+    testWidgets('a member leaving mid-drag throws nothing and sends nothing', (
+      tester,
+    ) async {
+      final log = await openGroup(tester);
+      final slider = find.descendant(
+        of: memberRow,
+        matching: find.byType(Slider),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(slider));
+      await gesture.moveBy(const Offset(40, 0));
+      await tester.pump();
+      await log.leaveGroup(kitchen);
+      await tester.pump();
+      expect(memberRow, findsNothing);
+      await gesture.up();
+      await tester.pump(const Duration(seconds: 7));
+      expect(tester.takeException(), isNull);
+      expect(log.memberSent, isEmpty);
+    });
+
+    testWidgets('a group of one shows plain Volume and no rows', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openGroup(tester, room: bedroom);
+      expect(groupLabel, findsNothing);
+      expect(find.byTooltip('Remove Bedroom from Group'), findsNothing);
+      expect(find.byKey(const ValueKey('castMember-$bedroom')), findsNothing);
+      expect(find.bySemanticsLabel('Volume'), findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('a UPnP session shows no group controls', (tester) async {
+      await pump(tester);
+      fake.addDevice(_device('tv', 'Living Room TV'));
+      fake.forceSession(
+        _session(CastStatus.casting, device: _device('tv', 'Living Room TV')),
+      );
+      await tester.pump();
+      await openPicker(tester);
+      expect(groupLabel, findsNothing);
+      expect(find.byIcon(Icons.remove_circle_outline), findsNothing);
+      expect(find.byIcon(Icons.add_circle_outline), findsNothing);
+    });
+
+    testWidgets('flag off never opens the picker', (tester) async {
+      await pump(tester, enabled: false);
+      expect(find.byKey(const ValueKey('cast')), findsOneWidget);
+      expect(picker, findsNothing);
+      expect(groupLabel, findsNothing);
     });
   });
 }

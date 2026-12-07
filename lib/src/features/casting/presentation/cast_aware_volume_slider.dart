@@ -69,6 +69,7 @@ class CastVolumeBuilder extends ConsumerStatefulWidget {
     required this.onChangeEnd,
     required this.onMuteToggle,
     required this.builder,
+    this.memberId,
   });
 
   final double volume;
@@ -77,13 +78,23 @@ class CastVolumeBuilder extends ConsumerStatefulWidget {
   final VoidCallback onMuteToggle;
   final Widget Function(BuildContext context, CastVolumeView view) builder;
 
+  /// A Sonos group member: the control then shows and sets that room's volume
+  /// (`setMemberVolume`) instead of the group's, and is
+  /// disabled when the room has a fixed volume.
+  final String? memberId;
+
   @override
   ConsumerState<CastVolumeBuilder> createState() => _CastVolumeBuilderState();
 }
 
+CastGroupMember? _memberOf(CastSessionState s, String? id) =>
+    s.members.where((m) => m.deviceId == id).firstOrNull;
+
 class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
   /// How long a value set by the user outranks the receiver's reported one.
-  static const _holdFor = Duration(seconds: 2);
+  // ponytail: a member's volume only arrives with the ~5 s topology poll, so
+  // its hold must outlast one poll; S5b retunes this when members get events.
+  Duration get _holdFor => Duration(seconds: widget.memberId == null ? 2 : 6);
 
   double? _pending;
   Timer? _timer;
@@ -105,8 +116,27 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
   }
 
   void _send(double volume) {
-    _hold(volume, expires: true);
-    unawaited(ref.read(castControllerProvider).setVolume(volume));
+    final id = widget.memberId;
+    final controller = ref.read(castControllerProvider);
+    if (id == null) {
+      _hold(volume, expires: true);
+      unawaited(controller.setVolume(volume));
+    } else if (_memberOf(ref.read(castSessionProvider), id) != null) {
+      // A room that has left the group takes no volume.
+      _hold(volume, expires: true);
+      unawaited(controller.setMemberVolume(id, volume));
+    }
+  }
+
+  @override
+  void didUpdateWidget(CastVolumeBuilder oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.memberId != widget.memberId) {
+      _timer?.cancel();
+      _timer = null;
+      _pending = null;
+      _dragging = false;
+    }
   }
 
   @override
@@ -155,14 +185,22 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
               ),
       );
     }
-    ref.listen(castSessionProvider.select((s) => s.volume), (_, _) {
-      if (!_dragging) _release();
-    });
-    final session = ref.watch(castSessionProvider);
-    final supported = !ref.watch(
-      castFeatureUnavailableProvider(CastFeature.volume),
+    final id = widget.memberId;
+    ref.listen(
+      castSessionProvider.select(
+        (s) => id == null ? s.volume : _memberOf(s, id)?.volume,
+      ),
+      (_, _) {
+        if (!_dragging) _release();
+      },
     );
-    final shown = _pending ?? session.volume;
+    final session = ref.watch(castSessionProvider);
+    final member = _memberOf(session, id);
+    final supported = id == null
+        ? !ref.watch(castFeatureUnavailableProvider(CastFeature.volume))
+        : !(member?.fixedVolume ?? true);
+    final shown =
+        _pending ?? (id == null ? session.volume : member?.volume ?? 0);
     return widget.builder(
       context,
       CastVolumeView(
@@ -170,8 +208,9 @@ class _CastVolumeBuilderState extends ConsumerState<CastVolumeBuilder> {
         enabled: supported,
         disabledReason: supported
             ? null
-            : AppLocalizations.of(context)!
-                  .castVolumeSetOnDevice(session.device?.name ?? ''),
+            : AppLocalizations.of(context)!.castVolumeSetOnDevice(
+                id == null ? session.device?.name ?? '' : member?.name ?? '',
+              ),
         // The receiver is set once the drag ends; the thumb is tracked here
         // meanwhile.
         onChanged: _hold,
