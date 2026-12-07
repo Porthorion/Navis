@@ -95,6 +95,12 @@
       "path": "lib/src/features/casting/data/fake_cast_controller.dart",
       "name": "FakeCastController.addSonosFixtures",
       "reason": "deliberate: Sonos casting contract (#2, BE-13) behind NAVIS_CASTING; consumed by the UX lane (UX-14) and the Sonos controller in later PRs"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/cast_media_server.dart",
+      "name": "CastMediaSession.setPeers",
+      "reason": "deliberate: Sonos group peer set (#2, BE-13 S3); wired by the Sonos controller session (S5a)"
     }
   ],
   "dependencyUses": [
