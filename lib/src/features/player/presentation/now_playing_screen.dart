@@ -2230,8 +2230,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             widget.wideEmbeddedMode &&
             resolveAdaptiveContextFor(context).desktopRuntime &&
             !compactTransport;
+        final embeddedTabletPane =
+            widget.wideEmbeddedMode &&
+            !resolveAdaptiveContextFor(context).desktopRuntime &&
+            layoutMode != _NowPlayingLayoutMode.split;
+        // A short embedded tablet pane keeps compact spacing at standard
+        // width: its art budget below assumes phone-normal gaps.
         final compactSpacing =
-            tightHeight || layoutMode == _NowPlayingLayoutMode.compact;
+            tightHeight ||
+            layoutMode == _NowPlayingLayoutMode.compact ||
+            (embeddedTabletPane && compactHeight);
         final splitGap =
             splitMetrics?.gap ?? (widget.wideEmbeddedMode ? 14.0 : 20.0);
         final horizontalPadding =
@@ -2274,10 +2282,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // transport and actions, with the "Now Playing" label reserved. A
         // short, wide pane such as 633x669 would otherwise push the controls
         // off the bottom. Desktop and split layouts are unchanged.
-        final embeddedTabletPane =
-            widget.wideEmbeddedMode &&
-            !resolveAdaptiveContextFor(context).desktopRuntime &&
-            layoutMode != _NowPlayingLayoutMode.split;
         // The pane shows the full metadata (info line, album) whatever its
         // height, so budget it as a normal-tier phone body and take the
         // shortfall off the cover, not the short tier that hides those blocks.
@@ -2705,7 +2709,14 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final splitBottomStack = Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            Center(child: splitCoverArt),
+            // The cover's own maxSize only applies on an unbounded axis, and
+            // this column sits in a scroll view: pin the side explicitly.
+            Center(
+              child: SizedBox.square(
+                dimension: splitCoverArtMaxSize,
+                child: splitCoverArt,
+              ),
+            ),
             const SizedBox(height: 12),
             AnimatedSwitcher(
               duration: trackInfoSwapDuration,

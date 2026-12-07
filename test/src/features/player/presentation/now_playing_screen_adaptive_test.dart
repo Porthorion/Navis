@@ -355,6 +355,33 @@ void main() {
     skip: !sqliteAvailable,
   );
 
+  testWidgets(
+    'a desktop split pane above 920 px keeps the transport on screen at 800 px',
+    (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1100, 800));
+      final container = _createContainer(
+        overrides: [
+          audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: true,
+        desktopRuntime: true,
+      );
+
+      expect(tester.takeException(), isNull);
+      final pause = find.byTooltip('Pause');
+      expect(pause, findsOneWidget);
+      expect(tester.getRect(pause).bottom, lessThanOrEqualTo(800));
+    },
+    skip: !sqliteAvailable,
+  );
+
   testWidgets('the desktop info grid has a ReplayGain cell', (tester) async {
     setAdaptiveTestViewport(tester, const Size(1000, 900));
     final container = _createContainer(
