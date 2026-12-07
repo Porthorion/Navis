@@ -433,13 +433,20 @@ void main() {
       return file;
     }
 
+    // The column is retired in 1.6 (S1a): nothing in the app reads it, so the
+    // migration is checked with raw SQL.
+    Future<int> readSidebar(NavisDatabase db) async =>
+        (await db
+                .customSelect(
+                  'SELECT tablet_medium_sidebar AS v FROM app_settings',
+                )
+                .getSingle())
+            .read<int>('v');
+
     test('fresh profiles keep the bottom tabs', () async {
       final db = createTestDatabase();
       addTearDown(db.close);
-      expect(
-        (await db.appSettingsDao.getSettings())!.tabletMediumSidebar,
-        isFalse,
-      );
+      expect(await readSidebar(db), 0);
     });
 
     test(
@@ -449,14 +456,10 @@ void main() {
         final db = createTestDatabase(file: file);
         addTearDown(db.close);
         final settings = (await db.appSettingsDao.getSettings())!;
-        expect(settings.tabletMediumSidebar, isFalse);
         expect(settings.hapticsEnabled, isFalse);
         expect(settings.desktopNavbarStyle, 'icons');
         expect(settings.desktopNavbarAutohide, isTrue);
-        final raw = await db
-            .customSelect('SELECT tablet_medium_sidebar AS v FROM app_settings')
-            .getSingle();
-        expect(raw.read<int>('v'), 0);
+        expect(await readSidebar(db), 0);
         expect(
           (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
             'user_version',
@@ -464,10 +467,12 @@ void main() {
           NavisDatabase.currentSchemaVersion,
         );
         // Idempotent: running the step again keeps a later user change.
-        await db.appSettingsDao.updateTabletMediumSidebar(true);
+        await db.customStatement(
+          'UPDATE app_settings SET tablet_medium_sidebar = 1',
+        );
         await db.from116To117(Migrator(db));
+        expect(await readSidebar(db), 1);
         final again = (await db.appSettingsDao.getSettings())!;
-        expect(again.tabletMediumSidebar, isTrue);
         expect(again.desktopNavbarStyle, 'icons');
       },
     );
@@ -475,14 +480,13 @@ void main() {
     test('reopening an upgraded database is a no-op', () async {
       final file = await fixture116();
       final first = createTestDatabase(file: file);
-      await first.appSettingsDao.updateTabletMediumSidebar(true);
+      await first.customStatement(
+        'UPDATE app_settings SET tablet_medium_sidebar = 1',
+      );
       await first.close();
       final second = createTestDatabase(file: file);
       addTearDown(second.close);
-      expect(
-        (await second.appSettingsDao.getSettings())!.tabletMediumSidebar,
-        isTrue,
-      );
+      expect(await readSidebar(second), 1);
     });
   }, skip: !sqliteAvailable);
 

@@ -143,7 +143,6 @@ class AppSettingsModel {
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
     this.desktopSidePanelTab = 'queue',
-    this.tabletMediumSidebar = false,
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
     this.matchFlowEnabled = false,
@@ -258,7 +257,6 @@ class AppSettingsModel {
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
       desktopSidePanelTab = 'queue',
-      tabletMediumSidebar = false,
       queueEndStartAgain = true,
       albumQueueEnabled = true,
       matchFlowEnabled = false,
@@ -470,10 +468,6 @@ class AppSettingsModel {
   /// One of [desktopSidePanelTabs].
   final String desktopSidePanelTab;
 
-  /// When true, a touch tablet window 600-839 wide uses the sidebar rail
-  /// instead of the bottom tabs.
-  final bool tabletMediumSidebar;
-
   /// "When the queue ends": true starts new queues on Repeat All, false on
   /// Repeat Off.
   final bool queueEndStartAgain;
@@ -634,7 +628,6 @@ class AppSettingsModel {
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
-    bool? tabletMediumSidebar,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
     bool? matchFlowEnabled,
@@ -806,7 +799,6 @@ class AppSettingsModel {
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
-      tabletMediumSidebar: tabletMediumSidebar ?? this.tabletMediumSidebar,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,
       matchFlowEnabled: matchFlowEnabled ?? this.matchFlowEnabled,

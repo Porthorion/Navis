@@ -1320,10 +1320,9 @@ target-selection rules.
     clearing the queue keep the mode; radio starts on Repeat Off. Changing the
     setting never touches the queue that is playing.
   - Schema 117 (`from116To117`, guarded by `_columnExists`) adds
-    `app_settings.tablet_medium_sidebar` (boolean, default false): Settings >
-    Interface > Sidebar > Sidebar on medium screens
-    (`updateTabletMediumSidebar`, `tabletMediumSidebarProvider`). It is not an
-    appearance preset field.
+    `app_settings.tablet_medium_sidebar` (boolean, default false), once the
+    Sidebar on medium screens setting. Retired in 1.6 (S1a): column kept,
+    unread; 600-839 dp is always bottom tabs.
   - Schema 115 (`from114To115`, guarded by `_columnExists`) adds
     `app_settings.keep_title_version_visible` (boolean, default true): Settings >
     Interface > Song Titles > Keep Song Versions Visible
@@ -3189,9 +3188,8 @@ the tracks. Phone and tablet layouts ignore the height band.
   shortcuts (tab switches, search, queue, history) are ignored in Mini Player.
 - **Tablets (shortest side ≥ 600 dp), ≥ 840 dp wide** → standard rail,
   whatever the aspect ratio
-- **Tablets, 600–839 dp wide, with Sidebar on medium screens on** → standard
-  rail (`resolveAdaptiveShellMode(mediumSidebar:)`, read only for non-phone
-  form factors; the setting is off by default, so bottom tabs stay the default)
+- **Tablets, 600–839 dp wide** → bottom navigation bar (the Sidebar on medium
+  screens setting is retired)
 - **Phones in landscape, ≥ 840 dp wide** → standard rail when the rail fits the
   height, otherwise the compact icon rail (compact-wide)
 - **Phones in landscape, 600–839 dp wide** → the compact icon rail when the

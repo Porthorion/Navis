@@ -2963,43 +2963,30 @@ void main() {
     });
   });
 
-  group('P3.3 sidebar on medium screens across a fold', () {
-    final sidebar = <Override>[
-      tabletMediumSidebarProvider.overrideWithValue(true),
-    ];
+  group('600-839 is bottom tabs across a fold (S1a)', () {
     final region = find.byKey(const ValueKey<String>('touchRailRegion'));
     final compactTile = find.byKey(
       const ValueKey<String>('compactRailNavTile-0'),
     );
 
-    _testApp('unfolding past 600 swaps the side strip for the rail and back', (
+    _testApp('unfolding past 600 swaps the side strip for the bottom bar', (
       tester,
     ) async {
-      await _pumpApp(tester, _duoFolded, extraOverrides: sidebar);
-      // Folded (a phone): the setting is ignored, the pill stays.
+      await _pumpApp(tester, _duoFolded);
       expect(region, findsNothing);
       expect(compactTile, findsOne);
       expect(find.byType(NavigationBar), findsNothing);
 
       await _resize(tester, _duoPortrait);
       expect(tester.takeException(), isNull);
-      expect(region, findsOneWidget);
+      expect(region, findsNothing);
       expect(compactTile, findsNothing);
-      expect(find.byType(NavigationBar), findsNothing);
+      expect(find.byType(NavigationBar), findsOneWidget);
 
       await _resize(tester, _duoFolded);
       expect(tester.takeException(), isNull);
       expect(region, findsNothing);
       expect(compactTile, findsOne);
-    });
-
-    _testApp('unfolding without the setting keeps the bottom bar', (
-      tester,
-    ) async {
-      await _pumpApp(tester, _duoFolded);
-      await _resize(tester, _duoPortrait);
-      expect(region, findsNothing);
-      expect(find.byType(NavigationBar), findsOneWidget);
     });
   });
 }

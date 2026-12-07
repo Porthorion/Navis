@@ -387,8 +387,8 @@ class AppSettingsTable extends Table {
   BoolColumn get desktopNavbarAutohide =>
       boolean().withDefault(const Constant(false))();
 
-  /// When true, a touch tablet whose window is 600-839 wide uses the sidebar
-  /// rail instead of the phone bottom tabs. Default false.
+  /// Retired in 1.6 (S1a): nothing reads or writes it; never reuse. Kept as a
+  /// compatibility column so upgraded databases keep their schema.
   BoolColumn get tabletMediumSidebar =>
       boolean().withDefault(const Constant(false))();
 
