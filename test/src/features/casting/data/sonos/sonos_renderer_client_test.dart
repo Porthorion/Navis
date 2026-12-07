@@ -631,6 +631,32 @@ void main() {
       expect(rig.c.queue, ['http://lan/a', 'http://lan/b']);
     });
 
+    test('failed queue reads never count as head trim refusals', () async {
+      final client = await flippedToLast();
+      rig.c.faults['Browse'] = [501, 501];
+      await poll(client);
+      await poll(client);
+      await poll(client);
+      expect(rig.c.queue, ['http://lan/b']);
+    });
+
+    test('a setNext head trim success resets the fault count', () async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c.flip();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701];
+      await poll(client); // one stray fault
+      await client.setNext('http://lan/c', 'didl'); // head trim succeeds
+      expect(rig.c.queue, ['http://lan/b', 'http://lan/c']);
+      rig.c.flip();
+      rig.c.faults['RemoveTrackRangeFromQueue'] = [701];
+      await poll(client); // a single fault again: not a refusal
+      await poll(client);
+      expect(rig.c.queue, ['http://lan/c']);
+    });
+
     test('a speaker move during the poll head trim leaves the head', () async {
       final client = await flippedToLast();
       rig.c.after['Browse'] = () {
