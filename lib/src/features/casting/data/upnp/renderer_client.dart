@@ -71,9 +71,38 @@ class RendererClient {
     }
   }
 
+  /// [service] for [action], or a [RendererException]: notImplemented when
+  /// absent, io when its controlURL (resolved the way the package resolves it,
+  /// against `URLBase`) leaves the description's scheme, host and port: the
+  /// renderer is the one party that must not pick where the app's calls go.
+  T _service<T extends Service>(T? service, String action) {
+    if (service == null) {
+      throw RendererException(RendererErrorKind.notImplemented, action);
+    }
+    final location = _renderer.url;
+    final base = service.device.urlBase;
+    if (location != null && base != null) {
+      try {
+        final at = Uri.parse(location);
+        final control = Uri.parse(base).resolve(service.controlUrl ?? '');
+        if (control.scheme == at.scheme &&
+            control.host == at.host &&
+            control.port == at.port) {
+          return service;
+        }
+      } on FormatException {
+        // refused below
+      }
+    }
+    throw RendererException(
+      RendererErrorKind.io,
+      action,
+      message: 'controlURL names another host',
+    );
+  }
+
   AvTransportService _av(String action) =>
-      _renderer.avTransport ??
-      (throw RendererException(RendererErrorKind.notImplemented, action));
+      _service(_renderer.avTransport, action);
 
   Future<T> _call<T>(String action, Future<T> Function() call) async {
     try {
@@ -154,13 +183,7 @@ class RendererClient {
   /// The ConnectionManager sink list (empty when none parse).
   Future<List<ProtocolInfo>> sinkProtocols() =>
       _call('GetProtocolInfo', () async {
-        final cm = _renderer.connectionManager;
-        if (cm == null) {
-          throw const RendererException(
-            RendererErrorKind.notImplemented,
-            'GetProtocolInfo',
-          );
-        }
+        final cm = _service(_renderer.connectionManager, 'GetProtocolInfo');
         return (await cm.getProtocolInfo()).sink;
       });
 
@@ -168,10 +191,9 @@ class RendererClient {
   /// failed or range-less SCPD gives 0..100 for this call only.
   Future<_VolumeRange> _range() async {
     if (_volumeRange case final cached?) return cached;
-    final rc = _renderer.renderingControl;
-    if (rc == null) return _defaultRange;
     final ServiceDescription desc;
     try {
+      final rc = _rc('GetServiceDescription');
       desc = await _call('GetServiceDescription', rc.getDescription);
     } on RendererException {
       return _defaultRange;
@@ -193,8 +215,7 @@ class RendererClient {
   }
 
   RenderingControlService _rc(String action) =>
-      _renderer.renderingControl ??
-      (throw RendererException(RendererErrorKind.notImplemented, action));
+      _service(_renderer.renderingControl, action);
 
   /// Receiver volume as 0..1 of the renderer's own range.
   Future<double> volume() async {

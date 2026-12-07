@@ -29,6 +29,7 @@ class FakeRenderer {
       '<step>2</step></allowedValueRange>';
   String? rawReply;
   String avEventSub = '/av/event';
+  String avControl = '/av/control';
   bool noServices = false;
 
   Future<void> start() async {
@@ -64,7 +65,7 @@ ${noServices ? '' : _services()}
       '''
 <serviceList>
 <service><serviceType>$_avt</serviceType><serviceId>urn:upnp-org:serviceId:AVTransport</serviceId>
-<SCPDURL>/av/scpd.xml</SCPDURL><controlURL>/av/control</controlURL><eventSubURL>$avEventSub</eventSubURL></service>
+<SCPDURL>/av/scpd.xml</SCPDURL><controlURL>$avControl</controlURL><eventSubURL>$avEventSub</eventSubURL></service>
 <service><serviceType>$_rc</serviceType><serviceId>urn:upnp-org:serviceId:RenderingControl</serviceId>
 <SCPDURL>/rc/scpd.xml</SCPDURL><controlURL>/rc/control</controlURL><eventSubURL>/rc/event</eventSubURL></service>
 <service><serviceType>$_cm</serviceType><serviceId>urn:upnp-org:serviceId:ConnectionManager</serviceId>
@@ -178,6 +179,44 @@ void main() {
         .eventSubUrl;
 
     expect(url, isNull);
+  });
+
+  group('controlURL stays on the description scheme, host and port', () {
+    for (final (name, control) in [
+      ('another host', 'http://203.0.113.9/av/control'),
+      ('another port', 'http://127.0.0.1:9/av/control'),
+      ('another scheme', 'https://127.0.0.1/av/control'),
+    ]) {
+      test('$name is refused as io without a request', () async {
+        fake.avControl = control;
+        final c = RendererClient(fake.renderer());
+
+        final e = await failure0(c.play);
+
+        expect(e.kind, RendererErrorKind.io);
+        expect(e.message, contains('controlURL names another host'));
+        expect(fake.calls, isEmpty);
+      });
+    }
+
+    test('an absolute controlURL on the same origin works', () async {
+      fake.avControl = '${fake.base}/av/control';
+
+      await RendererClient(fake.renderer()).play();
+
+      expect(fake.calls, ['Play']);
+    });
+
+    test('a URLBase on another host cannot redirect any service', () async {
+      final c = RendererClient(fake.renderer(urlBase: 'http://127.0.0.1:9/'));
+
+      for (final call in [c.play, c.volume, c.sinkProtocols]) {
+        final e = await failure0(call);
+        expect(e.kind, RendererErrorKind.io);
+        expect(e.message, contains('controlURL names another host'));
+      }
+      expect(fake.calls, isEmpty);
+    });
   });
 
   test('a renderer without services fails typed as notImplemented', () async {
