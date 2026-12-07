@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
+import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
@@ -602,32 +603,76 @@ class _SettingsPaneShellState extends State<SettingsPaneShell> {
         return SettingsPaneScope(
           pageColumn: layout.pageColumn,
           previewColumn: layout.previewColumn,
-          child: Padding(
-            padding: desktopShell
-                ? const EdgeInsetsDirectional.only(end: kSettingsPaneInset)
-                : const EdgeInsets.symmetric(
-                    horizontal: kSettingsPaneTouchGutter,
-                  ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                FocusTraversalGroup(
-                  child: const SizedBox(
-                    width: kSettingsIndexWidth,
-                    child: _SettingsIndexPane(),
-                  ),
-                ),
-                SizedBox(
-                  width: desktopShell ? kSettingsPaneInset : kSettingsPaneGap,
-                ),
-                Expanded(child: FocusTraversalGroup(child: child)),
-              ],
-            ),
-          ),
+          child: desktopShell
+              ? _desktopPane(context, child)
+              : _touchPane(child),
         );
       },
     );
   }
+
+  /// Native desktop: a flush panel in the sidebar's colour, then the
+  /// navigator inset 24 from the panel and the window edge.
+  Widget _desktopPane(BuildContext context, Widget navigator) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final oled = NavisColorStyleData.of(context).oled;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FocusTraversalGroup(
+          child: SizedBox(
+            width: kSettingsIndexWidth,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: oled ? colors.surface : colors.surfaceContainerLow,
+                border: BorderDirectional(
+                  end: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: 0.35),
+                  ),
+                ),
+              ),
+              child: const _SettingsIndexPane(),
+            ),
+          ),
+        ),
+        const SizedBox(width: kSettingsPaneInset),
+        Expanded(
+          child: FocusTraversalGroup(
+            // Page titles start with the options below them (panel + 48).
+            child: Theme(
+              data: theme.copyWith(
+                appBarTheme: theme.appBarTheme.copyWith(
+                  titleSpacing: kSettingsPaneInset,
+                  centerTitle: false,
+                ),
+              ),
+              child: navigator,
+            ),
+          ),
+        ),
+        const SizedBox(width: kSettingsPaneInset),
+      ],
+    );
+  }
+
+  /// Touch: the floating index and the page, 32 from the window edges.
+  Widget _touchPane(Widget navigator) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: kSettingsPaneTouchGutter),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        FocusTraversalGroup(
+          child: const SizedBox(
+            width: kSettingsIndexWidth,
+            child: _SettingsIndexPane(),
+          ),
+        ),
+        const SizedBox(width: kSettingsPaneGap),
+        Expanded(child: FocusTraversalGroup(child: navigator)),
+      ],
+    ),
+  );
 }
 
 /// What the Settings root page shows in two-pane mode: Playback, the page that
@@ -719,6 +764,8 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
       onClear: _clearSearch,
     );
     final delegate = GoRouter.of(context).routerDelegate;
+    // Title and group labels line up with the row text (16 in the 12 padding).
+    final inset = desktop ? 16.0 : 4.0;
     return Material(
       type: MaterialType.transparency,
       child: SafeArea(
@@ -731,10 +778,12 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
             );
             return ListView(
               controller: _scrollController,
-              padding: const EdgeInsets.only(top: 16, bottom: 24),
+              padding: desktop
+                  ? const EdgeInsets.fromLTRB(12, 24, 12, 24)
+                  : const EdgeInsets.only(top: 16, bottom: 24),
               children: <Widget>[
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  padding: EdgeInsetsDirectional.fromSTEB(inset, 0, 4, 8),
                   child: Semantics(
                     header: true,
                     child: Text(
@@ -749,7 +798,7 @@ class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
                 else
                   for (final group in groups.entries) ...<Widget>[
                     Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                      padding: EdgeInsetsDirectional.fromSTEB(inset, 16, 4, 6),
                       child: Text(
                         group.key,
                         style: theme.textTheme.labelLarge?.copyWith(

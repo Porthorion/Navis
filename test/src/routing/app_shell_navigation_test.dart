@@ -7903,7 +7903,10 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1000, 1300);
+    tester.view.physicalSize = const Size(
+      700,
+      1300,
+    ); // under the 744 two-pane gate
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -7943,7 +7946,10 @@ void main() {
     'escape in a filled settings search clears whitespace-only text on a tablet',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1000, 1300);
+      tester.view.physicalSize = const Size(
+        700,
+        1300,
+      ); // under the 744 two-pane gate
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
@@ -9920,6 +9926,9 @@ void main() {
       List<Override> extra = const <Override>[],
       String location = AppRoutes.settings,
       String? from,
+      double textScale = 1,
+      bool autohide = false,
+      String navbarStyle = 'compact',
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -9927,9 +9936,22 @@ void main() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
       });
+      if (textScale != 1) {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
       final container = _createContainerWithDatabase(
         overrides: <Override>[
           ..._authenticatedShellOverrides(desktopRuntime: desktop),
+          if (autohide || navbarStyle != 'compact')
+            appSettingsProvider.overrideWithValue(
+              AsyncData(
+                const AppSettingsModel.defaults().copyWith(
+                  desktopNavbarStyle: navbarStyle,
+                  desktopNavbarAutohide: autohide,
+                ),
+              ),
+            ),
           ...extra,
         ],
       );
@@ -9947,6 +9969,10 @@ void main() {
     }
 
     final en = AppLocalizationsEn();
+    // The EQ graph toolbar shows text buttons from a graph width measured with
+    // Inter (620 at 1.0x, 670 at 1.3x); flutter_test's Ahem is far wider, so a
+    // 1280 pane (graph 656) would overflow it. 1.3x keeps that toolbar compact.
+    const ahemEqScale = 1.3;
     Finder indexField() => find.descendant(
       of: find.byType(SettingsPaneScope),
       matching: find.byType(ListFilterField),
@@ -9975,6 +10001,9 @@ void main() {
       tester.state<ScrollableState>(scrollable).position.jumpTo(0);
       await tester.pump();
       await tester.scrollUntilVisible(row(title), 120, scrollable: scrollable);
+      // Built is not visible: a row just past the edge would miss the tap.
+      await tester.ensureVisible(row(title));
+      await tester.pump();
       await tester.tap(row(title));
       await tester.pumpAndSettle();
     }
@@ -10068,7 +10097,7 @@ void main() {
     ) async {
       for (final (size, desktop) in <(Size, bool)>[
         (const Size(390, 844), false),
-        (const Size(834, 1194), false),
+        (const Size(678, 1032), false),
         (const Size(900, 700), true),
       ]) {
         final container = await pumpSettings(tester, size, desktop: desktop);
@@ -10103,10 +10132,10 @@ void main() {
       expect(router.canPop(), isFalse);
     });
 
-    testWidgets('rotating crosses the gate with the open page kept', (
+    testWidgets('rotating 1194x834 <-> 834x1194 keeps the pane and the page', (
       tester,
     ) async {
-      final container = await pumpSettings(
+      await pumpSettings(
         tester,
         const Size(1194, 834),
         desktop: false,
@@ -10114,19 +10143,154 @@ void main() {
       );
       expect(indexField(), findsOneWidget);
       final sync = tester.state(find.byType(SyncSettingsScreen));
-      tester.view.physicalSize = const Size(834, 1194);
+      final scrollable = find
+          .descendant(
+            of: find.byType(SyncSettingsScreen),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      tester.state<ScrollableState>(scrollable).position.jumpTo(40);
+      await tester.pump();
+      for (final size in const <Size>[Size(834, 1194), Size(1194, 834)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(indexField(), findsOneWidget, reason: '$size');
+        expect(tester.state(find.byType(SyncSettingsScreen)), same(sync));
+        expect(
+          tester.state<ScrollableState>(scrollable).position.pixels,
+          40,
+          reason: '$size',
+        );
+      }
+    });
+
+    testWidgets('Split View 834 -> 678 crosses the gate with the page kept', (
+      tester,
+    ) async {
+      final container = await pumpSettings(
+        tester,
+        const Size(834, 1194),
+        desktop: false,
+        location: SettingsPage.sync.location,
+      );
+      expect(indexField(), findsOneWidget);
+      final sync = tester.state(find.byType(SyncSettingsScreen));
+      tester.view.physicalSize = const Size(678, 1032);
       await tester.pumpAndSettle();
       expect(find.byType(SettingsPaneScope), findsNothing);
       expect(tester.state(find.byType(SyncSettingsScreen)), same(sync));
       container.read(appRouterProvider).pop();
       await tester.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsOneWidget);
-      expect(find.text(en.settingsSyncTitle), findsOneWidget);
-
-      tester.view.physicalSize = const Size(1194, 834);
+      tester.view.physicalSize = const Size(834, 1194);
       await tester.pumpAndSettle();
       expect(indexField(), findsOneWidget);
       expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+    });
+
+    group('native desktop panel (G3b)', () {
+      Rect body(WidgetTester tester) =>
+          tester.getRect(find.byType(SettingsPaneScope));
+      Rect bar(WidgetTester tester) =>
+          tester.getRect(find.byKey(const ValueKey('desktopSidebarRegion')));
+      Finder optionText() =>
+          find.text(en.playbackSettingsQueueSectionTitle).first;
+      Finder pageTitle() => find
+          .descendant(
+            of: find.byType(AppBar),
+            matching: find.text(en.settingsPlaybackTitle),
+          )
+          .first;
+
+      void expectFlush(WidgetTester tester) {
+        final panel = fieldRect(tester);
+        expect(panel.left, body(tester).left);
+        expect(panel.width, kSettingsIndexWidth);
+        expect(panel.top, body(tester).top);
+        expect(panel.height, body(tester).height);
+        expect(tester.getTopLeft(optionText()).dx, panel.right + 48);
+        expect(tester.getTopLeft(pageTitle()).dx, panel.right + 48);
+      }
+
+      testWidgets('1920 native: panel flush beside the sidebar', (
+        tester,
+      ) async {
+        await pumpSettings(tester, const Size(1920, 1080));
+        final panel = fieldRect(tester);
+        expect(panel.left, bar(tester).right + 1, reason: '1 px divider');
+        expectFlush(tester);
+        // The page keeps its place from the panel at every width: no centring.
+        for (final size in const <Size>[Size(1280, 800), Size(2560, 1440)]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          expectFlush(tester);
+        }
+      });
+
+      testWidgets('macOS titles start at panel + 48 too (no centring)', (
+        tester,
+      ) async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+        try {
+          await pumpSettings(tester, const Size(1920, 1080));
+          expectFlush(tester);
+        } finally {
+          debugDefaultTargetPlatformOverride = null;
+        }
+      });
+
+      testWidgets('autohide: panel sits at 73 and the overlay never moves it', (
+        tester,
+      ) async {
+        await pumpSettings(tester, const Size(1920, 1080), autohide: true);
+        final closed = fieldRect(tester);
+        expect(closed.left, 73);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        addTearDown(mouse.removePointer);
+        await mouse.addPointer(location: const Offset(900, 300));
+        await mouse.moveTo(const Offset(30, 300));
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .getSize(find.byKey(const ValueKey('desktopAutohideRail')))
+              .width,
+          greaterThan(72),
+        );
+        expect(fieldRect(tester), closed);
+      });
+
+      testWidgets('resizing keeps the page state across 950, 1100 and 2276', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: SettingsPage.playback.location,
+        );
+        final playback = tester.state(find.byType(PlaybackSettingsScreen));
+        for (final size in const <Size>[
+          Size(2560, 1440),
+          Size(1920, 1080),
+          Size(1100, 800),
+          Size(960, 720),
+          Size(1280, 800),
+        ]) {
+          tester.view.physicalSize = size;
+          await tester.pumpAndSettle();
+          expect(
+            find.byType(SettingsPaneScope),
+            findsOneWidget,
+            reason: '$size',
+          );
+          expect(
+            tester.state(find.byType(PlaybackSettingsScreen)),
+            same(playback),
+            reason: '$size',
+          );
+        }
+        await tester.pump(const Duration(seconds: 10));
+      });
     });
 
     testWidgets('a search result opens in the pane and the query stays', (
@@ -10331,7 +10495,6 @@ void main() {
           final page0 = pageRect(tester);
           expect(page0.width, closeTo(pc, 1), reason: 'fills the column');
           final cols = tester.getRect(find.byType(SettingsColumns));
-          expect(cols.width, greaterThanOrEqualTo(pc - 64));
           final rects = find
               .descendant(
                 of: find.byType(SettingsColumns),
@@ -10342,8 +10505,13 @@ void main() {
               .evaluate()
               .map((e) => tester.getRect(find.byWidget(e.widget)))
               .toList();
-          expect(rects[0].width, closeTo(rects[1].width, 1));
-          expect(rects[1].right, greaterThanOrEqualTo(page0.right - 32));
+          // Fixed 560 boxes, 48 apart, start-aligned; slack on the end side.
+          expect(rects.length, 2);
+          expect(rects[0].width, kSettingsColumnWidth);
+          expect(rects[1].width, kSettingsColumnWidth);
+          expect(rects[1].left - rects[0].right, kSettingsColumnGap);
+          expect(rects[0].left, cols.left);
+          expect(rects[1].right, lessThanOrEqualTo(cols.right));
           // Some pages hold a short timer (probes, reveal tint).
           await tester.pump(const Duration(seconds: 10));
         });
@@ -10512,6 +10680,109 @@ void main() {
         expect(seen, isNot(contains('out')));
         expect(seen.skip(1), isNot(contains('index')));
       });
+
+      List<Rect> columnRects(WidgetTester tester) => find
+          .descendant(
+            of: find.byType(SettingsColumns),
+            matching: find.byWidgetPredicate(
+              (w) => w is FocusTraversalGroup && w.child is Column,
+            ),
+          )
+          .evaluate()
+          .map((e) => tester.getRect(find.byWidget(e.widget)))
+          .toList();
+
+      testWidgets('Playback at 2560 is three 560 columns', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(2560, 1440),
+          location: SettingsPage.playback.location,
+        );
+        expect(groups(tester), 3);
+        final cols = columnRects(tester);
+        for (final r in cols) {
+          expect(r.width, kSettingsColumnWidth);
+        }
+        expect(cols[1].left - cols[0].right, kSettingsColumnGap);
+        expect(cols[2].left - cols[1].right, kSettingsColumnGap);
+        expect(cols[0].left, tester.getRect(find.byType(SettingsColumns)).left);
+        // Queue | Volume | Streaming head the three columns.
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.queue)).dx,
+          cols[0].left,
+        );
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.replayGain)).dx,
+          cols[1].left,
+        );
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.streamingQuality)).dx,
+          cols[2].left,
+        );
+        await tester.pump(const Duration(seconds: 10));
+      });
+
+      testWidgets('a focus reveal reaches the third column at 2560', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(2560, 1440),
+          location: '${SettingsPage.playback.location}?focus=streamingQuality',
+        );
+        expectRevealedInPane(tester, SettingsSearchItem.streamingQuality);
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.streamingQuality)).dx,
+          columnRects(tester)[2].left,
+        );
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+      });
+
+      testWidgets('Tab goes index, then column 1, 2 and 3 at 2560', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(2560, 1440),
+          location: SettingsPage.playback.location,
+        );
+        final index = fieldRect(tester);
+        final cols = columnRects(tester);
+        String zone() {
+          final focus = FocusManager.instance.primaryFocus;
+          final box = focus?.context?.findRenderObject();
+          if (box is! RenderBox || !box.hasSize) return 'out';
+          final x = box.localToGlobal(box.size.center(Offset.zero)).dx;
+          if (x >= index.left && x <= index.right) return 'index';
+          for (var i = 0; i < cols.length; i++) {
+            if (x >= cols[i].left && x <= cols[i].right) return 'col$i';
+          }
+          return 'out';
+        }
+
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: indexField(),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .requestFocus();
+        await tester.pump();
+        final seen = <String>[zone()];
+        for (var i = 0; i < 160; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final z = zone();
+          if (z == 'out') break;
+          if (z != seen.last) seen.add(z);
+        }
+        expect(seen.take(4), <String>['index', 'col0', 'col1', 'col2']);
+        expect(seen, isNot(contains('out')));
+        await tester.pump(const Duration(seconds: 10));
+      });
     });
 
     // The shell has its own Back button; only the pane's pages count.
@@ -10552,6 +10823,7 @@ void main() {
           equalizerProvider.overrideWith(FakeEqController.new),
         ],
         location: SettingsPage.equalizer.location,
+        textScale: ahemEqScale,
       );
       expect(find.byType(EqualizerScreen), findsOneWidget);
       expect(backArrow, findsOneWidget);
@@ -10575,6 +10847,7 @@ void main() {
               equalizerProvider.overrideWith(FakeEqController.new),
             ],
             location: SettingsPage.equalizer.location,
+            textScale: size.width < 1500 ? ahemEqScale : 1,
           );
           expect(
             find.descendant(
@@ -10606,8 +10879,8 @@ void main() {
       expect(list.width, 720);
       expect(
         list.left,
-        fieldRect(tester).right + kSettingsPaneGap,
-        reason: 'starts at the page column edge',
+        fieldRect(tester).right + kSettingsPaneInset,
+        reason: 'starts at the navigator edge, 24 from the panel',
       );
     });
 
@@ -10630,10 +10903,10 @@ void main() {
           reason: 'top of the first option row, not of the scroll view',
         );
         expect(frame.top, scroll.top + kSectionPreviewColumnTop);
-        expect(frame.right, scroll.right, reason: 'page column edge');
         final options = tester.getRect(find.byType(CustomScrollView));
-        expect(options.right, lessThanOrEqualTo(frame.left));
-        expect(options.width, 736);
+        expect(options.width, kSettingsPageMeasure);
+        expect(frame.left, options.right + kSettingsPaneGap);
+        expect(frame.right, lessThan(scroll.right), reason: 'slack on the end');
       });
 
       testWidgets('column follows the scroll, headings counted from 0', (
@@ -10969,6 +11242,7 @@ void main() {
           equalizerProvider.overrideWith(() => eq),
         ],
         location: SettingsPage.equalizer.location,
+        textScale: ahemEqScale,
       );
       expect(find.byType(EqualizerScreen), findsOneWidget);
       eq.calls.clear();
@@ -11143,6 +11417,7 @@ void main() {
             equalizerProvider.overrideWith(FakeEqController.new),
           ],
           location: SettingsPage.equalizer.location,
+          textScale: size.width < 1500 ? ahemEqScale : 1,
         );
         await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
         await tester.pumpAndSettle();

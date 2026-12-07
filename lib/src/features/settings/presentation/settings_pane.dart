@@ -173,8 +173,9 @@ class SettingsColumnBreak extends SizedBox {
   final CrossAxisAlignment crossAxisAlignment;
 }
 
-/// Side-by-side [columns] of a long page. Each is its own focus group, so Tab
-/// finishes one column before the next.
+/// Side-by-side [columns] of a long page: fixed [kSettingsColumnWidth] boxes,
+/// start-aligned, with any slack on the end side. Each is its own focus group,
+/// so Tab finishes one column before the next.
 class SettingsColumns extends StatelessWidget {
   const new _({required this.columns, required this.crossAxisAlignment});
 
@@ -228,7 +229,8 @@ class SettingsColumns extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    Widget column(List<Widget> children) => Expanded(
+    Widget column(List<Widget> children) => SizedBox(
+      width: kSettingsColumnWidth,
       child: FocusTraversalGroup(
         child: Column(
           crossAxisAlignment: crossAxisAlignment,

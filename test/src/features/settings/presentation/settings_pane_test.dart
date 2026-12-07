@@ -271,6 +271,10 @@ void main() {
     });
 
     testWidgets('rendered columns never contain a marker', (tester) async {
+      // Three fixed 560 columns need a wide window.
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(2200, 800);
+      addTearDown(tester.view.reset);
       late List<Widget> out;
       await tester.pumpWidget(
         MaterialApp(

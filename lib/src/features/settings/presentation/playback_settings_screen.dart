@@ -170,7 +170,9 @@ class _PlaybackSettingsScreenState
     _saveHandler = handler;
     _scheduleAutosave();
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
-    final twoColumns = settingsTwoColumns(context);
+    final columnCount = settingsColumnCount(context);
+    final twoColumns = columnCount >= 2;
+    final threeColumns = columnCount == 3;
 
     // The scope keeps the Loudness "New" tag up for the whole visit.
     return SettingsFocusScope(
@@ -362,8 +364,16 @@ class _PlaybackSettingsScreenState
                         ),
                       ),
                     ],
+                    // Three columns: Queue + Transitions | Volume + Speed |
+                    // Streaming + Lyrics + Scrobbling (design heights
+                    // 614/998/1020).
+                    const SettingsColumnBreak(
+                      columns: <int>{3},
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
                     _sectionHeader(
                       l10n.playbackSettingsVolumeSectionTitle,
+                      first: threeColumns,
                       item: SettingsSearchItem.replayGain,
                     ),
                     Text(
@@ -467,8 +477,13 @@ class _PlaybackSettingsScreenState
                       )
                     else
                       const PlaybackAdjustmentPanel(showHeader: false),
+                    const SettingsColumnBreak(
+                      columns: <int>{3},
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                    ),
                     _sectionHeader(
                       l10n.playbackSettingsStreamingSectionTitle,
+                      first: threeColumns,
                       item: SettingsSearchItem.streamingQuality,
                     ),
                     Text(
