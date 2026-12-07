@@ -655,6 +655,47 @@ void main() {
     },
   );
 
+  test(
+    'overtaken: a stale 403 ends no newer session and says nothing',
+    () async {
+      final r = await make();
+      r.io.forbidden.add(r.kitchen.rincon);
+      r.io.gate = Completer<void>();
+      r.io.gated.add(r.kitchen.rincon);
+      final before = r.io.fetched.length;
+      final stale = r.controller.connect(r.kitchen.id);
+      await until(() => r.io.fetched.length > before);
+      // Living's own connect checks Kitchen too: both held on the same gate.
+      final fresh = r.controller.connect(r.living.id);
+      await until(
+        () =>
+            r.io.fetched.skip(before).where((u) => u == r.kitchen.at).length >=
+            2,
+      );
+      r.io.gate!.complete();
+      await stale;
+      await fresh;
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.controller.session.device?.id, r.living.id);
+      expect(r.notices, isEmpty);
+    },
+  );
+
+  test(
+    'overtaken: a disconnect during the sink read never opens a host',
+    () async {
+      final r = await make();
+      r.living.t.holds['GetProtocolInfo'] = const Duration(milliseconds: 300);
+      final connecting = r.controller.connect(r.kitchen.id);
+      await until(() => r.living.t.log.contains('GetProtocolInfo'));
+      await r.controller.disconnect();
+      await connecting;
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.opens, isEmpty);
+      expect(r.switches, isEmpty);
+    },
+  );
+
   group('topology poll and member volume', () {
     const fast = Duration(milliseconds: 100);
     const slow = Duration(milliseconds: 700);
@@ -778,6 +819,104 @@ void main() {
       expect(volumes, everyElement(0.7));
     });
 
+    test(
+      'e: a peer keeps the verified address when discovery moves it',
+      () async {
+        final r = await make(poll: fast);
+        await r.controller.connect(r.kitchen.id);
+        expect(r.peers, {'127.0.0.11', '127.0.0.12', '127.0.0.13'});
+        // Discovery now lists Bath elsewhere; nobody verified that address.
+        final moved = Speaker(r.bath.rincon, 'Bath', '127.0.0.23');
+        await moved.t.start();
+        addTearDown(moved.t.stop);
+        r.io.speakers.add(moved);
+        final payload = zgsPayload([
+          (
+            coordinator: r.living.rincon,
+            members: [
+              (r.living.rincon, 'Living', r.living.ip),
+              (r.kitchen.rincon, 'Kitchen', r.kitchen.ip),
+            ],
+          ),
+          (
+            coordinator: r.bath.rincon,
+            members: [(r.bath.rincon, 'Bath', moved.ip)],
+          ),
+        ]);
+        r.io.zgs.updateAll((_, _) => payload);
+        await r.controller.startDiscovery();
+        expect(
+          r.controller.discovery.devices.map((d) => d.id),
+          contains(r.bath.id),
+        );
+        final reads = r.io.zgsCalls.length;
+        await until(() => r.io.zgsCalls.length >= reads + 3);
+        expect(r.peers, {'127.0.0.11', '127.0.0.12', '127.0.0.13'});
+      },
+    );
+
+    test(
+      'f: a group write that finishes after a reconnect is dropped',
+      () async {
+        final r = await make();
+        await r.controller.connect(r.kitchen.id);
+        r.living.t.holds['SetGroupVolume'] = const Duration(milliseconds: 1500);
+        var done = false;
+        final write = r.controller
+            .setVolume(0.9)
+            .whenComplete(() => done = true);
+        await until(() => r.living.t.log.last == 'SetGroupVolume:90');
+        await r.controller.disconnect();
+        await r.controller.connect(r.kitchen.id);
+        expect(done, isFalse, reason: 'the write is still in flight');
+        final seen = await record(r);
+        await write;
+        expect(seen, isEmpty);
+        expect(r.controller.session.volume, 0.3);
+      },
+    );
+
+    test(
+      'g: a coordinator that gains a volume shows the group volume',
+      () async {
+        final r = await make(poll: fast);
+        r.living.t
+          ..outputFixed = true
+          ..groupVolume = 40;
+        r.kitchen.t.groupVolume = 40;
+        await r.controller.connect(r.kitchen.id);
+        expect(r.controller.session.capabilities.volume, isFalse);
+        final seen = await record(r);
+        r.house(coordinator: r.kitchen.rincon);
+        await until(() => r.controller.session.capabilities.volume);
+        final first = seen.firstWhere((s) => s.capabilities.volume);
+        expect(first.volume, 0.4);
+      },
+    );
+
+    test('h: writes are read back once, after the last one settles', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.kitchen.t.volume = 41;
+      final reads = r.io.zgsCalls.length;
+      for (final v in [0.5, 0.6, 0.7, 0.8]) {
+        await r.controller.setVolume(v);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(r.io.zgsCalls.length, reads, reason: 'no read during the drag');
+      await until(() => r.controller.session.members.last.volume == 0.41);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(r.io.zgsCalls.length, reads + 1, reason: 'one read, at the end');
+    });
+
+    test('h: a member write is read back too', () async {
+      final r = await make();
+      await r.controller.connect(r.kitchen.id);
+      r.living.t.groupVolume = 66;
+      await r.controller.setMemberVolume(r.kitchen.id, 0.5);
+      await until(() => r.controller.session.volume == 0.66);
+    });
+
     test('d: a member volume touches only that room', () async {
       final r = await make();
       await r.controller.connect(r.kitchen.id);
@@ -886,6 +1025,33 @@ void main() {
         isTrue,
         reason: 'S1 plays MP3 as it is',
       );
+    });
+
+    test('e: the gate catches any format above 48 kHz and unknown rates', () {
+      for (final (mime, format, rate, s1, mp3) in [
+        ('audio/mp4', 'm4a', 96000, false, true),
+        ('audio/mp4', 'alac', 192000, false, true),
+        ('audio/mp4', 'm4a', 44100, false, false),
+        ('audio/x-flac', null, null, false, true),
+        ('audio/x-flac', null, 44100, false, false),
+        ('audio/x-flac', null, 96000, false, true),
+        ('audio/flac', 'flac', 0, false, true),
+        ('audio/flac', 'flac', 44100, false, false),
+        ('audio/mpeg', 'mp3', 0, false, false),
+        ('audio/mpeg', 'mp3', null, true, false),
+        ('audio/x-flac', null, 44100, true, true),
+      ]) {
+        expect(
+          (
+            mime,
+            format,
+            rate,
+            s1,
+            sonosNeedsMp3(mime: mime, format: format, sampleRate: rate, s1: s1),
+          ),
+          (mime, format, rate, s1, mp3),
+        );
+      }
     });
 
     test('e: a bridge without Sonos is unchanged', () {

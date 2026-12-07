@@ -896,6 +896,9 @@ class SonosRendererClient implements RendererClient {
   /// When the last `SetGroupVolume` of this client succeeded; null after a
   /// coordinator move or a room's own volume set (the proportions changed).
   DateTime? _lastGroupSet;
+
+  /// Room volume sets started so far.
+  var _roomSets = 0;
   static const _snapshotEvery = Duration(seconds: 3);
 
   /// Sets the group's volume (0..1): a snapshot first, so the speakers keep
@@ -907,6 +910,7 @@ class SonosRendererClient implements RendererClient {
   @override
   Future<void> setVolume(double fraction) => _on((c) async {
     await _requireVolume(c, coordinator);
+    final rooms = _roomSets;
     final last = _lastGroupSet;
     if (last == null || _now().difference(last) >= _snapshotEvery) {
       await c.groupRcAction('SnapshotGroupVolume', const {});
@@ -914,7 +918,9 @@ class SonosRendererClient implements RendererClient {
     await c.groupRcAction('SetGroupVolume', {
       'DesiredVolume': '${(fraction.clamp(0.0, 1.0) * 100).round()}',
     });
-    _lastGroupSet = _now();
+    // A room set that started meanwhile changed the proportions after the
+    // snapshot: the next group set takes a new one.
+    if (rooms == _roomSets) _lastGroupSet = _now();
   });
 
   /// One room's own volume (0..1): its `RenderingControl`, not the group's.
@@ -927,6 +933,7 @@ class SonosRendererClient implements RendererClient {
   Future<void> setRoomVolume(String rincon, double fraction) async {
     final c = _speaker(_bare(rincon));
     await _requireVolume(c, _bare(rincon));
+    _roomSets++;
     _lastGroupSet = null;
     await c.setVolume(fraction);
   }
@@ -962,9 +969,23 @@ class SonosRendererClient implements RendererClient {
       try {
         Future<void> swap(RendererClient c) async {
           final id = only ?? coordinator;
+          final gen = _gen;
           final old = (await c.avAction(s.get, const {}))[s.key];
-          if (old == null || old == s.target) return;
+          // A restore or a move overtook this read: the speaker stays as it
+          // is (a restore has already given the saved values back).
+          if (old == null || old == s.target || _closed || gen != _gen) return;
           await c.avAction(s.set, {s.arg: s.target});
+          if (_closed) {
+            // The restore ran during the write: nobody else gives it back.
+            try {
+              await c
+                  .avAction(s.set, {s.arg: old})
+                  .timeout(const Duration(seconds: 1));
+            } on Exception catch (e) {
+              AppLogger.warning('Sonos ${s.set} restore: $e');
+            }
+            return;
+          }
           (_saved[s.set] ??= {}).putIfAbsent(id, () => old);
         }
 
