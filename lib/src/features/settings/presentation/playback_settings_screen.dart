@@ -465,7 +465,7 @@ class _PlaybackSettingsScreenState
                     ),
                     _sectionHeader(
                       l10n.playbackSpeedPitchTitle,
-                      first: twoColumns,
+                      first: columnCount == 2,
                       item: SettingsSearchItem.speedPitch,
                     ),
                     if (castNoSpeed)

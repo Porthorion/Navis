@@ -7,6 +7,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/app.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
+import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/foundation.dart'
     show
@@ -10963,6 +10964,47 @@ void main() {
         );
         await tester.pump(const Duration(seconds: 10));
       });
+
+      // A section header drops its 24 top padding only where it starts a
+      // column; one lower in a column keeps it (Speed & Pitch under Volume).
+      for (final size in const <Size>[Size(1920, 1080), Size(2560, 1440)]) {
+        testWidgets('Playback headers are flush only at a column head at '
+            '${size.width.toInt()}', (tester) async {
+          await pumpSettings(
+            tester,
+            size,
+            location: SettingsPage.playback.location,
+          );
+          final cols = columnRects(tester);
+          final headers = tester
+              .widgetList<NavisSectionHeader>(
+                find.descendant(
+                  of: find.byType(SettingsColumns),
+                  matching: find.byType(NavisSectionHeader),
+                ),
+              )
+              .toList();
+          var heads = 0;
+          for (final col in cols) {
+            final inCol = <(Rect, NavisSectionHeader)>[
+              for (final h in headers)
+                if (col.contains(tester.getTopLeft(find.byWidget(h))))
+                  (tester.getRect(find.byWidget(h)), h),
+            ]..sort((a, b) => a.$1.top.compareTo(b.$1.top));
+            expect(inCol.length, greaterThan(1));
+            for (final (i, (rect, h)) in inCol.indexed) {
+              final top = (h.padding as EdgeInsetsDirectional).top;
+              expect(top, i == 0 ? 0 : 24, reason: '${h.title} in a column');
+              if (i == 0) {
+                heads++;
+                expect(rect.top, col.top, reason: '${h.title} heads a column');
+              }
+            }
+          }
+          expect(heads, cols.length);
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
 
       testWidgets('a focus reveal reaches the third column at 2560', (
         tester,
