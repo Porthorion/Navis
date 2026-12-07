@@ -1657,6 +1657,17 @@ void main() {
       expect(rig.persisted, isEmpty);
     });
 
+    rigTest('a track of 5 s or less: a stall is recovered, not skipped', (rig) {
+      rig.r.duration = const Duration(seconds: 4);
+      unawaited(rig.t.load(rig.entry(1, seconds: 4), rig.entry(2, seconds: 4)));
+      rig.seconds(2);
+      rig.r.position = const Duration(seconds: 1);
+      rig.r.stalled = true;
+      rig.seconds(40);
+      expect(rig.t.watchdogRecoveries, greaterThan(0));
+      expect(rig.ev<RemoteAdvanced>(), isEmpty);
+    });
+
     rigTest('a stall in the last 5 s of the last track ends the queue', (rig) {
       rig.r.duration = eight;
       unawaited(rig.t.load(rig.entry(1, seconds: 8), null));

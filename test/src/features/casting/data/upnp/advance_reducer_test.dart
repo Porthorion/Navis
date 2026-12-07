@@ -1211,5 +1211,19 @@ void main() {
       expect(stoppedAt(4), ['ignoredNext']);
       expect(stoppedAt(5), isEmpty);
     });
+
+    test(
+      'a 2 s track with no seek: a STOPPED right after SetURI is silent',
+      () {
+        reducer.load(entry(3, 'c.flac', duration: s(2)), b8);
+        expect(stoppedAt(1), isEmpty);
+      },
+    );
+
+    test('a stale reported position never counts while awaiting start', () {
+      reducer.load(a, b);
+      feed(1, state: TransportState.transitioning, track: '', position: 179);
+      expect(stoppedAt(2), isEmpty);
+    });
   });
 }

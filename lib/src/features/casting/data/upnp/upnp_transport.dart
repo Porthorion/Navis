@@ -883,6 +883,8 @@ class UpnpTransport implements RemoteTransport {
       if (cur != null &&
           !cur.entry.media.live &&
           total != null &&
+          // A track this short is all "near the end": recover it instead.
+          total > nearEndWindow &&
           _lastPos >= total - nearEndWindow) {
         _confirmedRemaining = Duration.zero;
         if (_nxt != null) {

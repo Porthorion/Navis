@@ -164,6 +164,10 @@ class AdvanceReducer {
   /// The highest position observed for the current URI in this epoch: the
   /// load position never counts. Reset on [load] and on an advance.
   var _peak = Duration.zero;
+
+  /// The last [seek] target in this epoch: the only position trusted while
+  /// awaiting start (reports may carry a stale RelTime). Zero: no seek.
+  var _seekTarget = Duration.zero;
   Duration? _rendererDuration;
 
   /// `NextURI` as last observed: null unknown, empty nothing queued.
@@ -214,6 +218,7 @@ class AdvanceReducer {
     _pending = null;
     _lastPosition = position;
     _peak = Duration.zero;
+    _seekTarget = Duration.zero;
     _seek = null;
     _rendererDuration = null;
     _stopRequested = !play;
@@ -255,6 +260,7 @@ class AdvanceReducer {
   /// one within [seekTolerance] arrives or [advanceStaleWindow] has passed.
   void seek(Duration position, {required Duration now}) {
     _peak = position;
+    _seekTarget = position;
     _seek = (target: position, at: now);
   }
 
@@ -459,6 +465,7 @@ class AdvanceReducer {
     _pending = null;
     _lastPosition = Duration.zero;
     _peak = Duration.zero;
+    _seekTarget = Duration.zero;
     _seek = null;
     _rendererDuration = null;
     _stoppedSince = null;
@@ -499,13 +506,16 @@ class AdvanceReducer {
           _onUnrequestedStop(report, out);
         } else if (!_current!.media.live) {
           // A hand-off or resume in the last seconds can end before any
-          // report saw PLAYING; only the peak counts (a seek sets it; a
-          // reported position may be a stale one), so a STOPPED around a
-          // load stays silent. No grace, no takeover.
+          // report saw PLAYING; only a seek target counts (a reported
+          // position may be a stale one; no seek = a fresh start, even on a
+          // 2 s track), so a STOPPED around a load stays silent. No grace, no
+          // takeover.
           // ponytail: a stop 2 s or more before the end with no PLAYING
           // report yet stays unseen (the watchdog catches it ~15 s late);
           // upgrade: pause-aware seek extrapolation.
-          _endIfAtEnd(report, _peak, out);
+          if (_seekTarget > Duration.zero) {
+            _endIfAtEnd(report, _seekTarget, out);
+          }
         }
       }
       return;
