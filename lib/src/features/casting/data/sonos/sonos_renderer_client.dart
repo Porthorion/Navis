@@ -140,6 +140,7 @@ class SonosRendererClient implements RendererClient {
     required String coordinator,
     required RendererClient Function(String rincon) speaker,
     this.topology,
+    this._now = DateTime.now,
   }) : coordinator = _bare(coordinator),
        _resolve = speaker,
        _known = {_bare(coordinator)};
@@ -148,6 +149,7 @@ class SonosRendererClient implements RendererClient {
   /// topology says the group's coordinator changed.
   String coordinator;
   final RendererClient Function(String rincon) _resolve;
+  final DateTime Function() _now;
 
   /// The inner client of [rincon]; whatever the resolver throws surfaces as a
   /// [RendererException] (an unknown speaker is an `io` error, not a crash).
@@ -199,6 +201,11 @@ class SonosRendererClient implements RendererClient {
   /// other waits or skips, so two trims never remove the same items.
   var _editing = false;
   Future<void>? _trim;
+
+  /// The settings writes in flight: [restore] waits for them, so a write that
+  /// overtook it is given back before the restore (and the controller's
+  /// settling that covers it) is over.
+  Future<void>? _normalising;
 
   /// Bumped by every coordinator move and by [restore]: an edit that started
   /// under an older one sends nothing more.
@@ -352,6 +359,7 @@ class SonosRendererClient implements RendererClient {
     _headTrimFaults = 0;
     _probes.clear();
     _unverified = !verified;
+    _lastGroupSet = null;
     // Unproven: what was ours stays known, so the poll that finds one of our
     // items playing there lifts [_unverified] (and a foreign queue never
     // matches our unique URLs).
@@ -890,17 +898,34 @@ class SonosRendererClient implements RendererClient {
     return (raw / 100).clamp(0.0, 1.0);
   }, safe: true);
 
+  /// When the last `SetGroupVolume` of this client succeeded; null after a
+  /// coordinator move or a room's own volume set (the proportions changed).
+  DateTime? _lastGroupSet;
+
+  /// Room volume sets started so far.
+  var _roomSets = 0;
+  static const _snapshotEvery = Duration(seconds: 3);
+
   /// Sets the group's volume (0..1): a snapshot first, so the speakers keep
-  /// their proportions, then `SetGroupVolume`. Note for the S5a presenter: a
+  /// their proportions, then `SetGroupVolume`. The snapshot is skipped while a
+  /// drag goes on (the last set is under [_snapshotEvery] old): a fresh one
+  /// per step would re-baseline a member that was clamped at 0 or 100. A
   /// fixed-output coordinator blocks group volume ([_requireVolume] on the
-  /// coordinator), and every call here costs a snapshot round trip.
+  /// coordinator).
   @override
   Future<void> setVolume(double fraction) => _on((c) async {
     await _requireVolume(c, coordinator);
-    await c.groupRcAction('SnapshotGroupVolume', const {});
+    final rooms = _roomSets;
+    final last = _lastGroupSet;
+    if (last == null || _now().difference(last) >= _snapshotEvery) {
+      await c.groupRcAction('SnapshotGroupVolume', const {});
+    }
     await c.groupRcAction('SetGroupVolume', {
       'DesiredVolume': '${(fraction.clamp(0.0, 1.0) * 100).round()}',
     });
+    // A room set that started meanwhile changed the proportions after the
+    // snapshot: the next group set takes a new one.
+    if (rooms == _roomSets) _lastGroupSet = _now();
   });
 
   /// One room's own volume (0..1): its `RenderingControl`, not the group's.
@@ -913,6 +938,8 @@ class SonosRendererClient implements RendererClient {
   Future<void> setRoomVolume(String rincon, double fraction) async {
     final c = _speaker(_bare(rincon));
     await _requireVolume(c, _bare(rincon));
+    _roomSets++;
+    _lastGroupSet = null;
     await c.setVolume(fraction);
   }
 
@@ -942,14 +969,38 @@ class SonosRendererClient implements RendererClient {
   /// (followed: a member's refusal retries on the real one), or on exactly
   /// [only]. The old value is remembered for the speaker that was written,
   /// the first time only, and only when it was changed.
-  Future<void> _normalise({String? only}) async {
+  Future<void> _normalise({String? only}) {
+    final all = Future.wait([?_normalising, _normaliseRun(only)])
+        .then<void>((_) {});
+    late final Future<void> tracked;
+    tracked = all.whenComplete(() {
+      if (identical(_normalising, tracked)) _normalising = null;
+    });
+    return _normalising = tracked;
+  }
+
+  Future<void> _normaliseRun(String? only) async {
     for (final s in _settings) {
       try {
         Future<void> swap(RendererClient c) async {
           final id = only ?? coordinator;
+          final gen = _gen;
           final old = (await c.avAction(s.get, const {}))[s.key];
-          if (old == null || old == s.target) return;
+          // A restore or a move overtook this read: the speaker stays as it
+          // is (a restore has already given the saved values back).
+          if (old == null || old == s.target || _closed || gen != _gen) return;
           await c.avAction(s.set, {s.arg: s.target});
+          if (_closed) {
+            // The restore ran during the write: nobody else gives it back.
+            try {
+              await c
+                  .avAction(s.set, {s.arg: old})
+                  .timeout(const Duration(seconds: 1));
+            } on Exception catch (e) {
+              AppLogger.warning('Sonos ${s.set} restore: $e');
+            }
+            return;
+          }
           (_saved[s.set] ??= {}).putIfAbsent(id, () => old);
         }
 
@@ -973,6 +1024,12 @@ class SonosRendererClient implements RendererClient {
     _closed = true;
     _gen++;
     await _trim;
+    // A write that overtook this restore gives its old value back itself
+    // (best effort; ponytail: 2 s cap, a slower speaker can still land the
+    // write-back after this restore). Its failure never stops the restore.
+    await _normalising
+        ?.catchError((Object _) {})
+        .timeout(const Duration(seconds: 2), onTimeout: () {});
     final saved = {
       for (final e in _saved.entries) e.key: {...e.value},
     };

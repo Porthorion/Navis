@@ -1606,6 +1606,59 @@ void main() {
       },
     );
 
+    test('a drag snapshots once; idle or a room set snapshots again', () async {
+      var now = DateTime(2026);
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => rig.c.client(),
+        now: () => now,
+      );
+      for (final v in [0.5, 0.3, 0.1, 0.0, 0.1, 0.3, 0.5, 0.3, 0.1, 0.0]) {
+        await client.setVolume(v);
+        now = now.add(const Duration(milliseconds: 200));
+      }
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(1));
+      expect(rig.c.calls('SetGroupVolume'), hasLength(10));
+      now = now.add(const Duration(seconds: 4));
+      await client.setVolume(0.2);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+      // A room moved on its own: the proportions changed, snapshot again.
+      await client.setVolume(0.3);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+      await client.setRoomVolume(_c, 0.5);
+      await client.setVolume(0.4);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(3));
+    });
+
+    test('a room set during a group set keeps the snapshot due', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => rig.c.client(),
+        now: () => DateTime(2026),
+      );
+      rig.c.holds['SetGroupVolume'] = const Duration(milliseconds: 300);
+      final group = client.setVolume(0.5);
+      while (!rig.c.log.contains('SnapshotGroupVolume')) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await client.setRoomVolume(_c, 0.5);
+      await group;
+      await client.setVolume(0.4);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+    });
+
+    test('a failed group set does not start the snapshot clock', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (_) => rig.c.client(),
+        now: () => DateTime(2026),
+      );
+      rig.c.faults['SetGroupVolume'] = [701];
+      await expectLater(client.setVolume(0.5), throwsA(anything));
+      await client.setVolume(0.5);
+      expect(rig.c.calls('SnapshotGroupVolume'), hasLength(2));
+    });
+
     test('a fixed output has no volume (asked once)', () async {
       rig.c.outputFixed = true;
       await expectLater(
@@ -1688,6 +1741,103 @@ void main() {
       expect(rig.d.crossfade, isTrue);
       expect(rig.c.playMode, 'REPEAT_ALL');
       expect(rig.c.crossfade, isTrue);
+    });
+
+    test(
+      'a handover normalise that a restore overtook writes nothing',
+      () async {
+        rig.household = [
+          _grp(_c, [_c, _d]),
+        ];
+        rig.d
+          ..playMode = 'NORMAL'
+          ..crossfade = true;
+        final client = rig.client;
+        await client.prepare();
+        await client.setUri('http://lan/a', 'didl');
+        rig.d.takeOver(rig.c);
+        rig.c.pointTo(_d);
+        rig.household = [
+          _grp(_d, [_d, _c]),
+        ];
+        rig.d.holds['GetCrossfadeMode'] = const Duration(milliseconds: 300);
+        final moving = client.positionInfo();
+        while (!rig.d.log.contains('GetCrossfadeMode')) {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+        }
+        await client.restore();
+        await moving;
+        await settle(rig.all);
+        expect(rig.d.calls('SetCrossfadeMode'), isEmpty);
+        expect(rig.d.crossfade, isTrue);
+      },
+    );
+
+    test('a handover write that a restore overtook is given back', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      rig.d
+        ..playMode = 'NORMAL'
+        ..crossfade = true;
+      final client = rig.client;
+      await client.prepare();
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      rig.d.holds['SetCrossfadeMode'] = const Duration(milliseconds: 300);
+      final moving = client.positionInfo();
+      while (!rig.d.log.contains('SetCrossfadeMode:0')) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await client.restore();
+      await moving;
+      await settle(rig.all);
+      expect(rig.d.crossfade, isTrue);
+    });
+
+    test('a restore waits for the handover write, so the next client sees '
+        'the speaker as it was', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      rig.d
+        ..playMode = 'NORMAL'
+        ..crossfade = true;
+      final client = rig.client;
+      await client.prepare();
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      rig.d.holds['SetCrossfadeMode'] = const Duration(milliseconds: 300);
+      final moving = client.positionInfo();
+      while (!rig.d.log.contains('SetCrossfadeMode:0')) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      await client.restore();
+      // Nothing of the old client reaches the speaker after its restore.
+      final writes = rig.d.calls('SetCrossfadeMode').length;
+      expect(rig.d.crossfade, isTrue);
+      final next = SonosRendererClient(
+        coordinator: _d,
+        speaker: (id) => rig.speakers[id]!,
+        topology: rig.topology,
+      );
+      await next.prepare();
+      expect(rig.d.crossfade, isFalse, reason: 'normalised for the new client');
+      await next.restore();
+      expect(rig.d.crossfade, isTrue);
+      expect(rig.d.calls('SetCrossfadeMode'), hasLength(writes + 2));
+      await moving;
+      await settle(rig.all);
+      expect(rig.d.crossfade, isTrue);
+      expect(rig.d.calls('SetCrossfadeMode'), hasLength(writes + 2));
     });
 
     test('nothing changed, nothing written back', () async {
