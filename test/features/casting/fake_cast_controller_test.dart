@@ -259,6 +259,26 @@ void main() {
       expect((await fake.read('a')).volumeStep, 1);
     });
 
+    test('read(kind:) fills unscripted flags, a known kind wins', () async {
+      List<String> ids(CastDeviceSettings s) => [
+        for (final f in s.availableFlags) f.id,
+      ];
+      expect((await fake.read('a')).availableFlags, isEmpty);
+      expect(ids(await fake.read('a', kind: CastDeviceKind.sonos)), [
+        'always_transcode_mp3',
+        'no_volume',
+      ]);
+      await fake.remember(device('b'));
+      expect(
+        ids(await fake.read('b', kind: CastDeviceKind.sonos)),
+        isNot(['always_transcode_mp3', 'no_volume']),
+      );
+      expect(
+        (await fake.read('b', kind: CastDeviceKind.sonos)).availableFlags,
+        isNotEmpty,
+      );
+    });
+
     test('remember merges like the drift store', () async {
       CastDevice d(String id, String name, int seen, {bool manual = false}) =>
           CastDevice(

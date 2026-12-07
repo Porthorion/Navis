@@ -33,6 +33,13 @@ const kSonosCompatibilityFlags = [
   CastCompatibilityFlag(id: 'no_volume', labelKey: 'no_volume'),
 ];
 
+/// The flag list a [kind] offers; UPnP's for everything but Sonos.
+// ponytail: UPnP and Sonos only; Cast rows (phase 4) pick their own list.
+List<CastCompatibilityFlag> compatibilityFlagsFor(CastDeviceKind? kind) =>
+    kind == CastDeviceKind.sonos
+    ? kSonosCompatibilityFlags
+    : kUpnpCompatibilityFlags;
+
 final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};
 
 int _clampStep(int step) => step.clamp(1, 25);
@@ -51,8 +58,16 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
       (_db.select(_table)..where((t) => t.id.equals(id))).getSingleOrNull();
 
   @override
-  Future<CastDeviceSettings> read(String deviceId) async {
+  Future<CastDeviceSettings> read(
+    String deviceId, {
+    CastDeviceKind? kind,
+  }) async {
     final row = await _row(deviceId);
+    // A settings-only row (never remembered, no name) carries the column
+    // default, not a real kind.
+    final stored = row?.name == null
+        ? null
+        : CastDeviceKind.values.asNameMap()[row?.kind];
     return CastDeviceSettings(
       deviceId: deviceId,
       gapless: row?.gapless ?? true,
@@ -65,10 +80,7 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
           CastStreamMode.values.asNameMap()[row?.streamMode] ??
           CastStreamMode.proxy,
       supportsSetNext: row?.supportsSetNext,
-      // ponytail: UPnP and Sonos only; Cast rows (phase 4) pick their own list.
-      availableFlags: row?.kind == CastDeviceKind.sonos.name
-          ? kSonosCompatibilityFlags
-          : kUpnpCompatibilityFlags,
+      availableFlags: compatibilityFlagsFor(stored ?? kind),
     );
   }
 

@@ -375,9 +375,14 @@ class FakeCastController
   }
 
   @override
-  Future<CastDeviceSettings> read(String deviceId) async {
+  Future<CastDeviceSettings> read(
+    String deviceId, {
+    CastDeviceKind? kind,
+  }) async {
+    final known = _known.value.where((d) => d.id == deviceId).firstOrNull;
     final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
-    // Flags stay as scripted (the real store fills the UPnP list).
+    // Flags stay as scripted; only an unscripted read that names a [kind]
+    // gets the real store's list (a known device's own kind wins).
     return CastDeviceSettings(
       deviceId: deviceId,
       gapless: s.gapless,
@@ -385,7 +390,9 @@ class FakeCastController
       volumeStep: s.volumeStep.clamp(1, 25),
       streamMode: s.streamMode,
       supportsSetNext: s.supportsSetNext,
-      availableFlags: s.availableFlags,
+      availableFlags: s.availableFlags.isNotEmpty || kind == null
+          ? s.availableFlags
+          : compatibilityFlagsFor(known?.kind ?? kind),
     );
   }
 
