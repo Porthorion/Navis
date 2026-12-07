@@ -212,10 +212,17 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Expanded(
-              child: FocusTraversalOrder(
-                order: const NumericFocusOrder(1),
-                child: _scrollView(banded: false),
+            // Options stop at the page measure; the preview follows them and
+            // the slack stays on the end side.
+            Flexible(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: kSettingsPageMeasure,
+                ),
+                child: FocusTraversalOrder(
+                  order: const NumericFocusOrder(1),
+                  child: _scrollView(banded: false),
+                ),
               ),
             ),
             const SizedBox(width: kSettingsPaneGap),

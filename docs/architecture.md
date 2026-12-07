@@ -1892,30 +1892,50 @@ target-selection rules.
     in the tree (duplicate GlobalKey). The gate is the window, not the body, so the
     layout does not flip when the sidebar widens or a side panel docks:
     `settingsTwoPane` is desktop windows >= `kSettingsTwoPaneDesktopMin` (950) or
-    landscape non-phone touch windows >= `kSettingsTwoPaneTouchMin` (1100); iPad
-    portrait, Split View and phones push full screen pages as before. Wide: the
-    index (`kSettingsIndexWidth` 280, `kSettingsPaneGap` 32, group at most
-    `kSettingsPaneMaxWidth` 1440, gutter 32 or 48 on desktop >= 1200) beside the
-    branch navigator, which sits under a `SettingsPaneScope` (`pageColumn`,
-    `previewColumn` from `settingsPaneLayout`). `/settings` itself shows Playback
+    non-phone touch windows >= `kSettingsTwoPaneTouchMin` (744, the smallest
+    iPad portrait) in any orientation, so Android tablets and open foldables get
+    two panes too; Split View (678, 507) and phones push full screen pages.
+    Geometry follows `settingsPaneLayout(body:, desktopShell:)`. Desktop is
+    native: `Row[panel 280 | 24 | navigator | 24]` with the index panel flush
+    against the sidebar at full body height, drawn in the sidebar colour
+    (`surfaceContainerLow`, `surface` on OLED) with a 1 px `BorderDirectional`
+    end hairline; the navigator is wrapped in a theme with `titleSpacing` 24 and
+    `centerTitle` false so page titles and option text both start 48 from the
+    panel (40 on the Appearance pages, whose rows keep a 16 gutter), with no centring and no
+    width cap. Touch keeps the floating index: `Padding(h 32)`
+    `Row[280 | 32 | navigator]`. `SettingsPaneScope.pageColumn` is the navigator
+    width (desktop body - 328, touch body - 376), `previewColumn` is null (band)
+    when the body is under `kSettingsPreviewBandBelow` (1100) or when options
+    would drop under `kSettingsOptionsMin` (480) beside a 240 preview, else
+    `(pageColumn - 32 - 480)` clamped to 240-360. `/settings` itself shows Playback
     (the index is never drawn twice); index taps and search results `go`
     through `NavService.showSettingsLocation` (the page replaces the open one,
     so no second copy of a page is alive; a result's `focus` on the open page
     reveals through `SettingsFocusScope`; tapping the selected row does nothing),
     and `settingsPageAt` picks the selected row from the top route. The index is
-    built once the Settings branch has been shown, not at app start. Pages read `settingsInPane` (first-level
-    back arrows go away) and `SettingsPageWidth` (720 left-aligned in the pane,
+    built once the Settings branch has been shown, not at app start. The navigator
+    sits at one tree position for every width, so resizing keeps page state. Pages read `settingsInPane` (first-level
+    back arrows go away) and `SettingsPageWidth` (single-column pages are a
+    `kSettingsPageMeasure` 720 box, padding included, left-aligned in the pane;
     centred 1040 outside). A Settings page pushed from another tab (cast picker,
     ReplayGain chip) is full width over that tab and Back returns. The section
-    preview is a band under body width `kSettingsPreviewBandBelow` (1100, the body width: the window minus the navigation) and a
-    pinned column (240-360) beside the options from it, its top level with the
-    first option row (`kSectionPreviewColumnTop`). Playback, Integrations, Sync
-    and Storage & Cache split into two columns from a page column of
-    `kSettingsColumnsMin` (1100): `SettingsColumns.split` turns the children
-    around one `SettingsColumnBreak` into two columns (each a
-    `FocusTraversalGroup`, so Tab finishes the left before the right; the index is
-    a group of its own, ahead of the page); the split page takes the whole page column (`SettingsPageWidth.fill`);
-    narrower panes keep today's lists.
+    preview is a band (full-bleed stage plus a tab strip, no card) in the cases
+    above and otherwise a pinned column beside the options, its top level with
+    the first option row (`kSectionPreviewColumnTop`); options are at most 720
+    wide and the column follows them, so slack falls on the end side. Playback,
+    Integrations, Sync and Storage & Cache split into fixed 560 wide columns
+    (`kSettingsColumnWidth`, `kSettingsColumnGap` 48, start-aligned) from an area
+    (page column - 48) of 1168 (two) and `kSettingsThreeColumnsMin` 1900
+    (three): `settingsColumnCount`. `SettingsColumns.split` turns the children
+    around `SettingsColumnBreak` markers (`columns:` sets, default `{2}`) into n
+    columns; a page with no marker set for n falls back to two, and the markers
+    are never rendered. Only Playback has hand-picked three-column breaks;
+    the others stay two until a real-font check at 2560x1440 shows the tallest
+    column within 1.3 x the mean. Each column is a `FocusTraversalGroup`, so Tab
+    finishes one before the next; the index is a group of its own, ahead of the
+    page. Order and mirroring use `Row`, `EdgeInsetsDirectional` and
+    `BorderDirectional`, so right-to-left puts the panel on the right (tested by
+    `NavisApp.debugTextDirection`, since the app ships English only).
   - Settings and setup share the option widgets and one `AppearanceOptionSet`
     (`appearance_options.dart`), whose `AppearanceOptionKind` order (OLED,
     Fine-Tune Colors, Night Schedule, Flat Surfaces, Corner Style, Density,

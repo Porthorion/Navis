@@ -37,12 +37,17 @@ class NavisApp extends ConsumerStatefulWidget {
     this.schedulePlaybackBootstrap = true,
     this.splashFactory,
     this.onBootstrapOverlayDismissed,
+    this.debugTextDirection,
   });
 
   final bool requirePlaybackBootstrap;
   final bool schedulePlaybackBootstrap;
   final InteractiveInkFeatureFactory? splashFactory;
   final VoidCallback? onBootstrapOverlayDismissed;
+
+  /// Forces a layout direction for tests: the app ships English only, so no
+  /// locale is right-to-left.
+  final TextDirection? debugTextDirection;
 
   @override
   ConsumerState<NavisApp> createState() => _NavisAppState();
@@ -210,6 +215,10 @@ class _NavisAppState extends ConsumerState<NavisApp>
         var content = _wrapWithDesktopInputBoundary(
           child ?? const SizedBox.shrink(),
         );
+        final direction = widget.debugTextDirection;
+        if (direction != null) {
+          content = Directionality(textDirection: direction, child: content);
+        }
         if (isDesktopRuntime) {
           content = DesktopPresentationHost(child: content);
         }
