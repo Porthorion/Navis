@@ -325,16 +325,16 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
-/// [phoneDock] is whether the Mini Player Style and Progress rows exist
-/// (phones only).
+/// [touchDock] is whether the Mini Player Style and Progress rows exist
+/// (touch shells except compact-wide landscape).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
-  bool phoneDock = true,
+  bool touchDock = true,
 }) => <SettingsSearchEntry>[
   ...categories,
   for (final item in SettingsSearchItem.values)
-    if (phoneDock ||
+    if (touchDock ||
         (item != SettingsSearchItem.miniPlayerStyle &&
             item != SettingsSearchItem.miniPlayerProgress))
       if (categories.where((c) => c.page == item.category).firstOrNull

@@ -486,7 +486,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
           settingsSearchEntries(
             categories,
             l10n,
-            phoneDock: showsMiniPlayerStyleRow(context),
+            touchDock: showsMiniPlayerStyleRow(context),
           ),
         );
   final inPane = settingsInPane(context);
