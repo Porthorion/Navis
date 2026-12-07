@@ -25,6 +25,9 @@ or `softwareVersion` is not in any fixture.
 |---|---|---|
 | Member `GetTransportInfo` is always PLAYING; `x-rincon:<bare id>` as AVTransportURI/TrackURI, Track 1, 1 track | captured | `ha/av_transport.json`, svrooij remark |
 | Non-coordinator faults: Seek 701, SetPlayMode 712, SetCrossfadeMode 800 | captured | svrooij remarks |
+| Non-coordinator `GroupRenderingControl` calls fault 701 (the service's only documented error); `SetPlayMode` 712 until CurrentURI is the speaker's own queue; `SetCrossfadeMode` 800 on non-queue content; member `CurrentSpeed` `NOT_IMPLEMENTED`, member actions `Stop, Play` | captured | svrooij `documentation.json`, `ha/av_transport.json` |
+| `EnqueueAsNext` honoured only in SHUFFLE play modes | inferred | SoCo `add_uri_to_queue` docstring (not copied) |
+| `ZoneGroupState` double-escaped; replay rewrites every Location per element (HA `zgs_group.xml` shares one Location between two rooms) | inferred | `--variant zgs-escape=double`, `--replay` |
 | Non-coordinator Play/Pause/Next/Add/Remove/SetAVTransportURI(non x-rincon): code | inferred | `--variant member-fault=800\|701\|712` |
 | `RemoveAllTracksFromQueue` on an empty queue: 804 | captured | svrooij remark |
 | ZGS shape: `ZoneGroup Coordinator/ID`, `ZoneGroupMember` attributes, `Invisible`, `ChannelMapSet`, `HTSatChanMapSet`, `VanishedDevices` | captured | HA + SoCo payloads and comments |
