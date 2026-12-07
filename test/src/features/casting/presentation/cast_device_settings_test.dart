@@ -19,6 +19,7 @@ import 'package:navis/src/features/casting/presentation/cast_device_settings_scr
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_theme.dart';
@@ -498,6 +499,40 @@ void main() {
       final scheme = Theme.of(tester.element(find.text(_tokenCopy)))
           .colorScheme;
       expect(style.color, scheme.onSurfaceVariant);
+    });
+
+    testWidgets('the settings list clears the floating dock', (tester) async {
+      fake = _KeyFake();
+      addTearDown(fake.dispose);
+      addTearDown(fake.keyChanges.close);
+      Widget docked(BuildContext context) => MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(padding: const EdgeInsets.only(bottom: 120)),
+        child: const CastDeviceSettingsScreen(deviceId: 'tv'),
+      );
+      EdgeInsets listPadding() =>
+          tester.widget<ListView>(find.byType(ListView).first).padding!
+              as EdgeInsets;
+
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _overrides(fake),
+          child: _app(Builder(builder: docked)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(listPadding().bottom, NavisSpace.md + 120);
+
+      // Without a dock the trailing padding is just the base spacing.
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: _overrides(fake),
+          child: _app(const CastDeviceSettingsScreen(deviceId: 'tv')),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(listPadding().bottom, NavisSpace.md);
     });
   });
 
