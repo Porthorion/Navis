@@ -2596,10 +2596,10 @@ void main() {
   );
 
   for (final (size, height) in const <(Size, double)>[
-    (Size(1008, 640), 84),
-    (Size(800, 600), 84),
-    (Size(1008, 800), 100),
-    (Size(1440, 1000), 120),
+    (Size(1008, 640), 72),
+    (Size(800, 600), 72),
+    (Size(1008, 800), 72),
+    (Size(1440, 1000), 72),
   ]) {
     testWidgets(
       '${size.width.toInt()}x${size.height.toInt()} Desktop player bar is $height high',
@@ -5854,7 +5854,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final bar = find.byKey(const ValueKey<String>('desktopPlayerBar'));
-      expect(tester.getSize(bar).height, 84);
+      expect(tester.getSize(bar).height, closeTo(77.522, 0.01));
       expect(find.text('First Credited Artist'), findsOneWidget);
       // The credits sit in a one-line clip: longer runs never overflow the bar.
       final clip = find.ancestor(

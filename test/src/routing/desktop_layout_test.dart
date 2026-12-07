@@ -4,6 +4,58 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 
 void main() {
+  group('desktopPlayerBarClusters', () {
+    // (width, actions, centre, side, slot, oneRow); right derives from oneRow.
+    const table = <(double, int, double, double, double, bool)>[
+      (700, 6, 284, 192, 40, false),
+      (759, 6, 343, 192, 44, false),
+      (800, 6, 384, 192, 44, false),
+      (800, 5, 400, 184, 44, false),
+      (960, 6, 400, 264, 44, false),
+      (1024, 5, 400, 296, 44, false),
+      (1100, 5, 400, 334, 44, false),
+      (1280, 6, 448, 400, 44, true),
+      (1440, 6, 608, 400, 44, true),
+      (1920, 6, 640, 400, 44, true),
+      (2560, 5, 640, 400, 44, true),
+    ];
+    for (final (width, actions, centre, side, slot, oneRow) in table) {
+      test('$width px, $actions actions', () {
+        final c = desktopPlayerBarClusters(width, actions: actions);
+        expect(c.centre, centre);
+        expect(c.side, side);
+        expect(c.slot, slot);
+        expect(c.oneRow, oneRow);
+        expect(c.right, oneRow ? actions * 40 + 8 + 138 : actions * 32);
+      });
+    }
+
+    test('group is capped at 1440 and centred beyond it', () {
+      expect(desktopPlayerBarClusters(3440, actions: 6).group, 1440);
+      expect(desktopPlayerBarClusters(1920, actions: 6).group, 1440);
+      expect(desktopPlayerBarClusters(1000, actions: 6).group, 968);
+    });
+
+    test('one row starts at 1204 with casting and 1124 without', () {
+      expect(desktopPlayerBarClusters(1203, actions: 6).oneRow, isFalse);
+      expect(desktopPlayerBarClusters(1204, actions: 6).oneRow, isTrue);
+      expect(desktopPlayerBarClusters(1123, actions: 5).oneRow, isFalse);
+      expect(desktopPlayerBarClusters(1124, actions: 5).oneRow, isTrue);
+    });
+
+    test('every width from 700 to 3440 fits its clusters', () {
+      for (final actions in [5, 6]) {
+        for (var width = 700.0; width <= 3440; width++) {
+          final c = desktopPlayerBarClusters(width, actions: actions);
+          final reason = 'W $width, $actions actions';
+          expect(c.right <= c.side, isTrue, reason: reason);
+          expect(7 * c.slot <= c.centre, isTrue, reason: reason);
+          expect(2 * c.side + c.centre, c.group, reason: reason);
+        }
+      }
+    });
+  });
+
   test('desktop resolver matrix keeps height and width gates stable', () {
     const cases = <(Size, bool)>[
       (Size(480, 320), false),

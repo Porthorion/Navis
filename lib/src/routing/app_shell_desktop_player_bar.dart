@@ -146,7 +146,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: DesktopPlaybackProgress.playerHeight(context, heightClass),
+            height: DesktopPlaybackProgress.playerHeight(context),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final maxWidth = constraints.maxWidth;
@@ -174,16 +174,12 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                 final useCompactVolume = maxWidth < 1008;
                 // Keep transport sizes stable when text increases bar height.
                 const controlButtonExtent = 36.0;
-                final primaryControlExtent = shortBar
-                    ? DesktopPlaybackProgress.shortTransportExtent
-                    : 44.0;
+                final primaryControlExtent = shortBar ? 36.0 : 44.0;
                 // Action buttons share the transport height in the short band.
                 // Below 760 px the sixth (cast) button shrinks every action
                 // button to the short extent instead of widening the region.
                 final castTight = castingEnabled && maxWidth < 760;
-                final actionButtonExtent = shortBar || castTight
-                    ? DesktopPlaybackProgress.shortTransportExtent
-                    : 44.0;
+                final actionButtonExtent = shortBar || castTight ? 36.0 : 44.0;
                 const controlIconSize = 20.0;
                 const primaryIconSize = 24.0;
                 const verticalInset = 4.0;
