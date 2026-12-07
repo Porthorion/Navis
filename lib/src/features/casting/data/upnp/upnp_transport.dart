@@ -137,6 +137,9 @@ class UpnpTransport implements RemoteTransport {
   var _failed = false;
   var _genaStarted = false;
   var _setNextOk = true;
+
+  /// A Next clear timed out: no more clears this session (see [_setUri]).
+  var _clearOff = false;
   var _persisted = false;
   var _playingSeen = false;
 
@@ -265,13 +268,23 @@ class UpnpTransport implements RemoteTransport {
 
   /// SetURI, then an empty SetNext before any Play: renderers like gmrender
   /// keep their NextURI across SetURI and controller sessions, and a stale one
-  /// from an earlier session would take over at the end. Skipped when we never
-  /// queue a Next (gapless off, SetNext unsupported): a hung SetNext would cost
-  /// the call timeout per load. The clear is best effort and never touches
-  /// the SetNext support flags (`_pushNext` classifies those).
+  /// from an earlier session would take over at the end. Skipped with gapless
+  /// off or SetNext proven unsupported (stored or this session), but not after
+  /// a transient refusal (a Next pushed before it may still be queued). A
+  /// clear that times out
+  /// stops clears for this transport: a hung SetNext would cost the call
+  /// timeout before every Play. Best effort; never touches the SetNext support
+  /// flags (`_pushNext` classifies those).
   Future<void> _setUri(_Held h) async {
     await _c(_client.setUri(h.url.toString(), h.didl));
-    if (_canSetNext && !_disposed) await _quiet(_client.setNext('', ''));
+    final unsupported = supportsSetNext == false || _persisted;
+    if (!gapless || unsupported || _clearOff || _disposed) return;
+    try {
+      await _c(_client.setNext('', ''));
+    } on RendererException catch (e) {
+      AppLogger.warning('UPnP transport: $e');
+      if (e.kind == RendererErrorKind.timeout) _clearOff = true;
+    }
   }
 
   void _fail() {

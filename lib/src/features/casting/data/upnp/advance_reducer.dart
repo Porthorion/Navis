@@ -203,9 +203,9 @@ class AdvanceReducer {
     bool play = true,
   }) {
     _epoch++;
-    // The transport clears the renderer's NextURI on every load (some keep it
-    // across SetAVTransportURI) and the player forgets its replaced nexts:
-    // everything before this load is silent.
+    // The transport clears the renderer's NextURI on load when gapless is on
+    // (some keep it across SetAVTransportURI) and the player forgets its
+    // replaced nexts: everything before this load is silent.
     _replaceCurrent(_current);
     _replaceCurrent(_next);
     _replaceCurrent(_pending?.entry);

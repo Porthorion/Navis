@@ -389,7 +389,9 @@ void main() {
       rig.endTrack();
       rig.seconds(3);
       expect(rig.persisted, isEmpty);
-      expect(rig.count('setNext'), 2);
+      // Clear + refused push, then the manual advance clears again: a
+      // transient refusal does not prove the renderer holds no Next.
+      expect(rig.count('setNext'), 3);
       expect(rig.count('setUri'), 2);
       expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
     });
@@ -606,6 +608,44 @@ void main() {
       ]);
       expect(rig.persisted, isEmpty);
       expect(rig.t.setNextSupported, isTrue);
+      // A hung clear is not paid again before every Play this session.
+      rig.load(3, next: null);
+      rig.seconds(3);
+      expect(clears(rig), hasLength(1));
+    });
+
+    rigTest('a transient SetNext refusal does not stop the clear', (rig) {
+      rig.r.keepNextOnSetUri = true;
+      rig.load(1);
+      rig.seconds(3);
+      expect(rig.r.nextUri, rig.u(2));
+      rig.r.faults['setNext'] = [
+        _fault('SetNextAVTransportURI', RendererErrorKind.transient, 501),
+      ];
+      unawaited(rig.t.setNext(rig.entry(3)));
+      rig.seconds(3);
+      rig.load(4, next: null);
+      rig.seconds(3);
+      expect(rig.cmds.skip(rig.cmds.indexOf('setUri:${rig.u(4)}')).take(3), [
+        'setUri:${rig.u(4)}',
+        'setNext:',
+        'play',
+      ]);
+      expect(rig.r.nextUri, isEmpty, reason: 'u2 pushed earlier is gone');
+    });
+
+    rigTest('a late hand-off near the end advances, never to a stale Next', (
+      rig,
+    ) {
+      rig.r.keepNextOnSetUri = true;
+      rig.r.nextUri = stale;
+      rig.load(1, position: const Duration(seconds: 176));
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.cmds, isNot(contains('setUri:$stale')));
     });
   });
 
