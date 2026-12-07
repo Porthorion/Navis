@@ -401,6 +401,65 @@ void main() {
       },
     );
 
+    test('member volume ignores rooms outside the group', () async {
+      await fake.connect(FakeCastController.sonosLiving);
+      await fake.setMemberVolume(FakeCastController.sonosBedroom, 0.9);
+      await fake.joinGroup(FakeCastController.sonosBedroom);
+      expect(
+        fake.session.members
+            .firstWhere((m) => m.deviceId == FakeCastController.sonosBedroom)
+            .volume,
+        isNot(0.9),
+      );
+    });
+
+    test('joining a room already in the group changes nothing', () async {
+      await fake.connect(FakeCastController.sonosLiving);
+      await fake.joinGroup(FakeCastController.sonosKitchen);
+      expect(fake.session.members.map((m) => m.deviceId), [
+        FakeCastController.sonosLiving,
+        FakeCastController.sonosKitchen,
+      ]);
+    });
+
+    test('device equality covers group and issue', () {
+      final t = DateTime(2026);
+      const g = CastGroupInfo(id: 'g', coordinatorId: 'a', memberIds: ['a']);
+      final a = CastDevice(
+        id: 'a',
+        name: 'A',
+        kind: CastDeviceKind.sonos,
+        lastSeen: t,
+        group: g,
+      );
+      final b = CastDevice(
+        id: 'a',
+        name: 'A',
+        kind: CastDeviceKind.sonos,
+        lastSeen: t,
+      );
+      final c = CastDevice(
+        id: 'a',
+        name: 'A',
+        kind: CastDeviceKind.sonos,
+        lastSeen: t,
+        group: g,
+        issue: CastDeviceIssue.upnpDisabled,
+      );
+      final a2 = CastDevice(
+        id: 'a',
+        name: 'A',
+        kind: CastDeviceKind.sonos,
+        lastSeen: t,
+        group: g,
+      );
+      expect(a, isNot(b));
+      expect(a, isNot(c));
+      expect(a, a2);
+      expect(a.hashCode, a2.hashCode);
+      expect({a, b, c}, hasLength(3));
+    });
+
     test('manual add can report upnpDisabled', () async {
       fake.manualResult = ManualDeviceResult.upnpDisabled;
       expect(

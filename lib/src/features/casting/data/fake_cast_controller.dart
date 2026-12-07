@@ -368,6 +368,8 @@ class FakeCastController
   @override
   Future<void> setMemberVolume(String deviceId, double volume) async {
     if (fixedVolumeRooms.contains(deviceId)) return;
+    // Only rooms in the session's group take a member volume.
+    if (!_session.members.any((m) => m.deviceId == deviceId)) return;
     _memberVolumes[deviceId] = volume.clamp(0.0, 1.0);
     _syncSessionGroup();
   }
