@@ -589,7 +589,6 @@ class _SettingsPaneShellState extends State<SettingsPaneShell> {
         !settingsTwoPane(
           desktopShell: desktopShell,
           phoneFormFactor: adaptive.isPhoneFormFactor,
-          landscape: MediaQuery.orientationOf(context) == Orientation.landscape,
           windowWidth: window.width,
         )) {
       return child;
@@ -599,33 +598,30 @@ class _SettingsPaneShellState extends State<SettingsPaneShell> {
         final layout = settingsPaneLayout(
           body: constraints.maxWidth,
           desktopShell: desktopShell,
-          windowWidth: window.width,
         );
         return SettingsPaneScope(
           pageColumn: layout.pageColumn,
           previewColumn: layout.previewColumn,
           child: Padding(
-            padding: EdgeInsets.symmetric(horizontal: layout.gutter),
-            child: Align(
-              alignment: Alignment.topCenter,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: kSettingsPaneMaxWidth,
+            padding: desktopShell
+                ? const EdgeInsetsDirectional.only(end: kSettingsPaneInset)
+                : const EdgeInsets.symmetric(
+                    horizontal: kSettingsPaneTouchGutter,
+                  ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                FocusTraversalGroup(
+                  child: const SizedBox(
+                    width: kSettingsIndexWidth,
+                    child: _SettingsIndexPane(),
+                  ),
                 ),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    FocusTraversalGroup(
-                      child: const SizedBox(
-                        width: kSettingsIndexWidth,
-                        child: _SettingsIndexPane(),
-                      ),
-                    ),
-                    const SizedBox(width: kSettingsPaneGap),
-                    Expanded(child: FocusTraversalGroup(child: child)),
-                  ],
+                SizedBox(
+                  width: desktopShell ? kSettingsPaneInset : kSettingsPaneGap,
                 ),
-              ),
+                Expanded(child: FocusTraversalGroup(child: child)),
+              ],
             ),
           ),
         );

@@ -6,8 +6,9 @@ import 'package:navis/src/routing/app_routes.dart';
 /// when the sidebar widens or a side panel docks.
 const double kSettingsTwoPaneDesktopMin = 950;
 
-/// Touch windows (landscape tablets) need this much width for two panes.
-const double kSettingsTwoPaneTouchMin = 1100;
+/// Touch windows (tablets, any orientation) need this much width for two
+/// panes: the smallest iPad portrait. Phones and Split View push.
+const double kSettingsTwoPaneTouchMin = 744;
 
 /// Width of the category index in the left pane.
 const double kSettingsIndexWidth = 280;
@@ -15,8 +16,12 @@ const double kSettingsIndexWidth = 280;
 /// Space between the index and the page.
 const double kSettingsPaneGap = 32;
 
-/// Widest the index and page together grow; the rest is margin.
-const double kSettingsPaneMaxWidth = 1440;
+/// Inset around the page column on the desktop shell: the panel is flush to
+/// the sidebar, the navigator starts and ends this far from it and the window.
+const double kSettingsPaneInset = 24;
+
+/// Gutter around the floating index on touch windows.
+const double kSettingsPaneTouchGutter = 32;
 
 /// Below this body width (the window minus the navigation) a page's section
 /// preview is a band above the options; from it, a column beside them. A
@@ -33,10 +38,12 @@ const double kSettingsOptionsMin = 480;
 /// because it sits beside the scrolling options).
 const double kSettingsPreviewColumnHeight = 260;
 
-/// A long page in a page column this wide splits into two columns, a gap
-/// of [kSettingsColumnGap] apart.
-const double kSettingsColumnsMin = 1100;
+/// A long page is split into fixed [kSettingsColumnWidth] columns,
+/// [kSettingsColumnGap] apart: two when the page area (the page column minus
+/// its two 24 paddings) holds them, three from [kSettingsThreeColumnsMin].
+const double kSettingsColumnWidth = 560;
 const double kSettingsColumnGap = 48;
+const double kSettingsThreeColumnsMin = 1900;
 
 /// Width of a single-column page in the pane, left-aligned in its column.
 const double kSettingsPageMeasure = 720;
@@ -49,37 +56,31 @@ const double kSettingsPageMaxWidth = 1040;
 bool settingsTwoPane({
   required bool desktopShell,
   required bool phoneFormFactor,
-  required bool landscape,
   required double windowWidth,
 }) => desktopShell
     ? windowWidth >= kSettingsTwoPaneDesktopMin
-    : !phoneFormFactor && landscape && windowWidth >= kSettingsTwoPaneTouchMin;
+    : !phoneFormFactor && windowWidth >= kSettingsTwoPaneTouchMin;
 
-/// The space around the two panes: 48 on desktop windows of 1200 or more,
-/// otherwise 32.
-double settingsPaneGutter({
-  required bool desktopShell,
-  required double windowWidth,
-}) => desktopShell && windowWidth >= 1200 ? 48 : 32;
-
-/// The pane's geometry for a branch body [body] wide: the gutter, the page
-/// column beside the index, and the preview column's width (null: the preview
-/// is a band, see [kSettingsPreviewBandBelow]).
-({double gutter, double pageColumn, double? previewColumn}) settingsPaneLayout({
+/// The pane's geometry for a branch body [body] wide: the page column beside
+/// the index (the navigator), and the preview column's width (null: the
+/// preview is a band, see [kSettingsPreviewBandBelow], or the options would
+/// drop below [kSettingsOptionsMin]).
+({double pageColumn, double? previewColumn}) settingsPaneLayout({
   required double body,
   required bool desktopShell,
-  required double windowWidth,
 }) {
-  final gutter = settingsPaneGutter(
-    desktopShell: desktopShell,
-    windowWidth: windowWidth,
-  );
-  final group = (body - 2 * gutter).clamp(0.0, kSettingsPaneMaxWidth);
-  final pageColumn = group - kSettingsIndexWidth - kSettingsPaneGap;
+  final pageColumn = desktopShell
+      ? body - kSettingsIndexWidth - 2 * kSettingsPaneInset
+      : body -
+            2 * kSettingsPaneTouchGutter -
+            kSettingsIndexWidth -
+            kSettingsPaneGap;
+  final fitsColumn =
+      pageColumn - kSettingsPaneGap - kSettingsPreviewColumnMin >=
+      kSettingsOptionsMin;
   return (
-    gutter: gutter,
     pageColumn: pageColumn,
-    previewColumn: body < kSettingsPreviewBandBelow
+    previewColumn: body < kSettingsPreviewBandBelow || !fitsColumn
         ? null
         : (pageColumn - kSettingsPaneGap - kSettingsOptionsMin).clamp(
             kSettingsPreviewColumnMin,
@@ -137,54 +138,90 @@ class SettingsPaneScope extends InheritedWidget {
 bool settingsInPane(BuildContext context) =>
     SettingsPaneScope.maybeOf(context) != null;
 
-/// Whether the page column is wide enough for [SettingsColumns] to split.
-bool settingsTwoColumns(BuildContext context) =>
-    (SettingsPaneScope.maybeOf(context)?.pageColumn ?? 0) >=
-    kSettingsColumnsMin;
+/// How many columns a long page splits into in the pane: 1, 2 or 3 fixed
+/// [kSettingsColumnWidth] columns by the page area (the page column minus its
+/// two 24 paddings). 1 outside the pane.
+int settingsColumnCount(BuildContext context) {
+  final area =
+      (SettingsPaneScope.maybeOf(context)?.pageColumn ?? 0) -
+      2 * kSettingsPaneInset;
+  if (area >= kSettingsThreeColumnsMin) return 3;
+  return area >= 2 * kSettingsColumnWidth + kSettingsColumnGap ? 2 : 1;
+}
 
-/// Marks where a long page's sections break into a second column. Put one in
-/// the children passed to [SettingsColumns.split]; [crossAxisAlignment] is
-/// the alignment of both columns. The page passes
-/// `fill: settingsTwoColumns(context)` to its [SettingsPageWidth], so the two
-/// columns share the whole page column.
+/// Whether [SettingsColumns] splits a page ([settingsColumnCount] >= 2).
+bool settingsTwoColumns(BuildContext context) =>
+    settingsColumnCount(context) >= 2;
+
+/// Marks where a long page's sections break into the next column. Put the
+/// markers in the children passed to [SettingsColumns.split]; [columns] is the
+/// column counts the marker applies to ({2}: only when the page is split in
+/// two; {2, 3}: in two and three). [crossAxisAlignment] is the alignment of
+/// all columns. The page passes `fill: settingsTwoColumns(context)` to its
+/// [SettingsPageWidth], so the columns share the whole page column.
 ///
 /// ponytail: the break is hand-picked by content weight; measure heights if
 /// the pages change often.
 class SettingsColumnBreak extends SizedBox {
-  const new({this.crossAxisAlignment = CrossAxisAlignment.stretch, super.key})
-    : super.shrink();
+  const new({
+    this.columns = const <int>{2},
+    this.crossAxisAlignment = CrossAxisAlignment.stretch,
+    super.key,
+  }) : super.shrink();
 
+  final Set<int> columns;
   final CrossAxisAlignment crossAxisAlignment;
 }
 
-/// Two side-by-side columns of a long page, [left] and [right]. Each is its
-/// own focus group, so Tab finishes the left column before the right.
+/// Side-by-side [columns] of a long page. Each is its own focus group, so Tab
+/// finishes one column before the next.
 class SettingsColumns extends StatelessWidget {
-  const new _({
-    required this.left,
-    required this.right,
-    required this.crossAxisAlignment,
-  });
+  const new _({required this.columns, required this.crossAxisAlignment});
 
-  final List<Widget> left;
-  final List<Widget> right;
+  final List<List<Widget>> columns;
   final CrossAxisAlignment crossAxisAlignment;
 
-  /// [children] as they are, or in a wide pane ([settingsTwoColumns]) one
-  /// [SettingsColumns] split at their [SettingsColumnBreak]. Narrow lists are
-  /// untouched, so a lazy `ListView` stays lazy.
+  /// [children] as they are, or in a wide pane ([settingsColumnCount] n >= 2)
+  /// one [SettingsColumns] split at the [SettingsColumnBreak]s whose set holds
+  /// n. If those are not n - 1 markers the page falls back to its two-column
+  /// breaks; with no valid breaks, or one column, the page is one column.
+  /// Markers are always removed. Narrow lists are untouched, so a lazy
+  /// `ListView` stays lazy.
   static List<Widget> split(BuildContext context, List<Widget> children) {
-    final at = children.indexWhere((w) => w is SettingsColumnBreak);
-    if (at < 0) return children;
-    final marker = children[at] as SettingsColumnBreak;
-    if (!settingsTwoColumns(context)) {
-      return <Widget>[...children]..removeAt(at);
+    if (!children.any((w) => w is SettingsColumnBreak)) return children;
+    var n = settingsColumnCount(context);
+    List<int> cuts(int n) => <int>[
+      for (var i = 0; i < children.length; i++)
+        if (children[i] case SettingsColumnBreak(:final columns)
+            when columns.contains(n))
+          i,
+    ];
+    var at = n < 2 ? const <int>[] : cuts(n);
+    if (n >= 2 && at.length != n - 1) {
+      n = 2;
+      at = cuts(2);
+    }
+    if (n < 2 || at.length != n - 1) {
+      return <Widget>[
+        for (final w in children)
+          if (w is! SettingsColumnBreak) w,
+      ];
     }
     return <Widget>[
       SettingsColumns._(
-        left: children.sublist(0, at),
-        right: children.sublist(at + 1),
-        crossAxisAlignment: marker.crossAxisAlignment,
+        columns: <List<Widget>>[
+          for (var k = 0; k < n; k++)
+            <Widget>[
+              for (
+                var i = k == 0 ? 0 : at[k - 1] + 1;
+                i < (k == n - 1 ? children.length : at[k]);
+                i++
+              )
+                if (children[i] is! SettingsColumnBreak) children[i],
+            ],
+        ],
+        crossAxisAlignment:
+            (children[at.first] as SettingsColumnBreak).crossAxisAlignment,
       ),
     ];
   }
@@ -202,9 +239,10 @@ class SettingsColumns extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        column(left),
-        const SizedBox(width: kSettingsColumnGap),
-        column(right),
+        for (var k = 0; k < columns.length; k++) ...<Widget>[
+          if (k > 0) const SizedBox(width: kSettingsColumnGap),
+          column(columns[k]),
+        ],
       ],
     );
   }

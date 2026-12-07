@@ -10048,26 +10048,6 @@ void main() {
       });
     }
 
-    testWidgets('1920 desktop centres a 1440 wide index and page', (
-      tester,
-    ) async {
-      await pumpSettings(tester, const Size(1920, 1080));
-      final body = tester.getRect(find.byType(SettingsPaneScope));
-      final index = find.ancestor(
-        of: indexField(),
-        matching: find.byWidgetPredicate(
-          (w) => w is SizedBox && w.width == kSettingsIndexWidth,
-        ),
-      );
-      final page = tester.getRect(find.byType(PlaybackSettingsScreen));
-      // 48 gutters, then the rest of the body split evenly around 1440.
-      final margin = 48 + (body.width - 96 - kSettingsPaneMaxWidth) / 2;
-      expect(tester.getRect(index).left - body.left, margin);
-      expect(tester.getRect(index).width, kSettingsIndexWidth);
-      expect(page.left - tester.getRect(index).right, kSettingsPaneGap);
-      expect(body.right - page.right, margin);
-    });
-
     testWidgets('Playback opens once: the covered root renders nothing', (
       tester,
     ) async {
