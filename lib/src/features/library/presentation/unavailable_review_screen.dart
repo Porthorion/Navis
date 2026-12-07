@@ -12,6 +12,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/song_id_utils.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 /// Pending review rows plus the saved song rows behind them (album names live
 /// on `songs`, which keeps tombstoned rows), read in one batched query.
@@ -216,7 +217,10 @@ class _UnavailableReviewScreenState
         : ref.watch(unavailableReviewProvider(serverId));
 
     return Scaffold(
-      appBar: AppBar(title: Text(l10n.unavailableReviewTitle)),
+      appBar: AppBar(
+        automaticallyImplyLeading: !settingsInPane(context),
+        title: Text(l10n.unavailableReviewTitle),
+      ),
       body: data.when(
         loading: () => const Center(child: CircularProgressIndicator()),
         error: (error, _) =>

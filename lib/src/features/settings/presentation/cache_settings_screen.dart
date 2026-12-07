@@ -27,6 +27,7 @@ import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/common_widgets/cover_art_cache_manager.dart'
     show coverArtCacheStorageBytes;
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 class CacheSettingsScreen extends ConsumerStatefulWidget {
   const new({this.focus, super.key});
@@ -371,8 +372,8 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !desktopMode,
-        leading: desktopMode
+        automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
+        leading: desktopMode && !settingsInPane(context)
             ? IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back),
@@ -408,62 +409,158 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                   : Theme.of(context),
               child: SettingsFocusScope(
                 focus: widget.focus,
-                child: Align(
-                  alignment: Alignment.topCenter,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 1040),
-                    child: ListView(
-                      scrollCacheExtent: widget.focus != null
-                          ? const ScrollCacheExtent.pixels(20000)
-                          : null,
+                child: SettingsPageWidth(
+                  child: ListView(
+                    scrollCacheExtent: widget.focus != null
+                        ? const ScrollCacheExtent.pixels(20000)
+                        : null,
 
-                      padding: EdgeInsets.fromLTRB(
-                        desktopMode ? 8 : 0,
-                        desktopMode ? 8 : 0,
-                        desktopMode ? 8 : 0,
-                        16,
+                    padding: EdgeInsets.fromLTRB(
+                      desktopMode ? 8 : 0,
+                      desktopMode ? 8 : 0,
+                      desktopMode ? 8 : 0,
+                      16,
+                    ),
+                    children: SettingsColumns.split(context, <Widget>[
+                      // ---- Rolling cache section ----
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.rollingCache,
+                        child: NavisSectionHeader(
+                          title: l10n.cacheSettingsRollingSection,
+                          compact: true,
+                          maxLines: null,
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            16,
+                            16,
+                            16,
+                            4,
+                          ),
+                        ),
                       ),
-                      children: <Widget>[
-                        // ---- Rolling cache section ----
-                        SettingsSearchTarget(
-                          item: SettingsSearchItem.rollingCache,
-                          child: NavisSectionHeader(
-                            title: l10n.cacheSettingsRollingSection,
-                            compact: true,
-                            maxLines: null,
-                            padding: const EdgeInsetsDirectional.fromSTEB(
-                              16,
-                              16,
-                              16,
-                              4,
-                            ),
-                          ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          l10n.cacheSettingsRollingDescription,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
+                      ),
+                      const SizedBox(height: 8),
+                      rollingStats.when(
+                        data: (stats) => _CacheStatsCard(
+                          usedBytes: stats.totalBytes,
+                          budgetBytes: budgetBytes,
+                          trackCount: stats.trackCount,
+                          formatBytes: formatBytes,
+                          l10n: l10n,
+                          isRolling: true,
+                        ),
+                        loading: () =>
+                            const Center(child: CircularProgressIndicator()),
+                        error: (_, _) => const SizedBox.shrink(),
+                      ),
+                      if (rollingActivity.isCaching)
+                        _RollingCacheActivity(activity: rollingActivity),
+                      // Budget slider
+                      if (_budgetMb != null) ...[
                         Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: Row(
+                            children: <Widget>[
+                              Expanded(
+                                child: Text(
+                                  l10n.cacheSettingsRollingBudgetLabel,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Flexible(
+                                child: Align(
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    _budgetLabel(_budgetMb!, l10n),
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.end,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .bodyMedium
+                                        ?.copyWith(fontWeight: FontWeight.w600),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        NavisSlider(
+                          value: _budgetMb!.toDouble(),
+                          min: _minBudgetMb.toDouble(),
+                          max: _maxBudgetMb.toDouble(),
+                          divisions: (_maxBudgetMb - _minBudgetMb) ~/ _stepMb,
+                          label: _budgetLabel(_budgetMb!, l10n),
+                          onChanged: (value) {
+                            setState(() => _budgetMb = value.round());
+                          },
+                          onChangeEnd: (value) => _saveBudget(value.round()),
+                        ),
+                      ],
+                      ListTile(
+                        leading: const Icon(Icons.delete_outline),
+                        title: Text(l10n.cacheSettingsClearRolling),
+                        onTap: _clearRollingCache,
+                      ),
+                      if (!settingsTwoColumns(context)) const Divider(),
+                      const SettingsColumnBreak(),
+                      // ---- Cover art cache ----
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.coverArtCache,
+                        child: NavisSectionHeader(
+                          title: l10n.cacheSettingsCoverArtSection,
+                          compact: true,
+                          maxLines: null,
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            16,
+                            16,
+                            16,
+                            4,
+                          ),
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Text(
+                          l10n.cacheSettingsCoverArtDescription,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                      ),
+                      if (_coverArtStorageBytes != null)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
                           child: Text(
-                            l10n.cacheSettingsRollingDescription,
-                            style: Theme.of(context).textTheme.bodySmall,
+                            l10n.cacheSettingsCoverArtSizeLabel(
+                              formatBytes(_coverArtStorageBytes!),
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(fontWeight: FontWeight.w600),
                           ),
                         ),
-                        const SizedBox(height: 8),
-                        rollingStats.when(
-                          data: (stats) => _CacheStatsCard(
-                            usedBytes: stats.totalBytes,
-                            budgetBytes: budgetBytes,
-                            trackCount: stats.trackCount,
-                            formatBytes: formatBytes,
-                            l10n: l10n,
-                            isRolling: true,
+                      if (_coverArtMax != null) ...[
+                        NavisSwitchListTile(
+                          value: _coverArtMax == 0,
+                          onChanged: (unlimited) async {
+                            final newMax = unlimited ? 0 : _minCoverArt;
+                            setState(() => _coverArtMax = newMax);
+                            await _saveCoverArtMax(newMax);
+                          },
+                          title: Text(l10n.cacheSettingsCoverArtUnlimitedLabel),
+                          subtitle: Text(
+                            l10n.cacheSettingsCoverArtUnlimitedSubtitle,
                           ),
-                          loading: () =>
-                              const Center(child: CircularProgressIndicator()),
-                          error: (_, _) => const SizedBox.shrink(),
                         ),
-                        if (rollingActivity.isCaching)
-                          _RollingCacheActivity(activity: rollingActivity),
-                        // Budget slider
-                        if (_budgetMb != null) ...[
+                        if (_coverArtMax! > 0) ...[
                           Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
@@ -473,7 +570,7 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                               children: <Widget>[
                                 Expanded(
                                   child: Text(
-                                    l10n.cacheSettingsRollingBudgetLabel,
+                                    l10n.cacheSettingsCoverArtMaxLabel,
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                   ),
@@ -483,7 +580,9 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                                   child: Align(
                                     alignment: Alignment.centerRight,
                                     child: Text(
-                                      _budgetLabel(_budgetMb!, l10n),
+                                      l10n.cacheSettingsCoverArtMaxValue(
+                                        _coverArtMax!,
+                                      ),
                                       maxLines: 2,
                                       overflow: TextOverflow.ellipsis,
                                       textAlign: TextAlign.end,
@@ -500,213 +599,106 @@ class _CacheSettingsScreenState extends ConsumerState<CacheSettingsScreen> {
                             ),
                           ),
                           NavisSlider(
-                            value: _budgetMb!.toDouble(),
-                            min: _minBudgetMb.toDouble(),
-                            max: _maxBudgetMb.toDouble(),
-                            divisions: (_maxBudgetMb - _minBudgetMb) ~/ _stepMb,
-                            label: _budgetLabel(_budgetMb!, l10n),
+                            value: _coverArtMax!.toDouble(),
+                            min: _minCoverArt.toDouble(),
+                            max: _maxCoverArt.toDouble(),
+                            divisions:
+                                (_maxCoverArt - _minCoverArt) ~/ _stepCoverArt,
+                            label: l10n.cacheSettingsCoverArtMaxValue(
+                              _coverArtMax!,
+                            ),
                             onChanged: (value) {
-                              setState(() => _budgetMb = value.round());
+                              setState(() => _coverArtMax = value.round());
                             },
-                            onChangeEnd: (value) => _saveBudget(value.round()),
+                            onChangeEnd: (value) =>
+                                _saveCoverArtMax(value.round()),
                           ),
                         ],
-                        ListTile(
-                          leading: const Icon(Icons.delete_outline),
-                          title: Text(l10n.cacheSettingsClearRolling),
-                          onTap: _clearRollingCache,
-                        ),
-                        const Divider(),
-
-                        // ---- Cover art cache ----
-                        SettingsSearchTarget(
-                          item: SettingsSearchItem.coverArtCache,
-                          child: NavisSectionHeader(
-                            title: l10n.cacheSettingsCoverArtSection,
-                            compact: true,
-                            maxLines: null,
-                            padding: const EdgeInsetsDirectional.fromSTEB(
-                              16,
-                              16,
-                              16,
-                              4,
-                            ),
-                          ),
-                        ),
                         Padding(
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           child: Text(
-                            l10n.cacheSettingsCoverArtDescription,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                        ),
-                        if (_coverArtStorageBytes != null)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
-                            child: Text(
-                              l10n.cacheSettingsCoverArtSizeLabel(
-                                formatBytes(_coverArtStorageBytes!),
-                              ),
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(fontWeight: FontWeight.w600),
-                            ),
-                          ),
-                        if (_coverArtMax != null) ...[
-                          NavisSwitchListTile(
-                            value: _coverArtMax == 0,
-                            onChanged: (unlimited) async {
-                              final newMax = unlimited ? 0 : _minCoverArt;
-                              setState(() => _coverArtMax = newMax);
-                              await _saveCoverArtMax(newMax);
-                            },
-                            title: Text(
-                              l10n.cacheSettingsCoverArtUnlimitedLabel,
-                            ),
-                            subtitle: Text(
-                              l10n.cacheSettingsCoverArtUnlimitedSubtitle,
-                            ),
-                          ),
-                          if (_coverArtMax! > 0) ...[
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 16,
-                                vertical: 8,
-                              ),
-                              child: Row(
-                                children: <Widget>[
-                                  Expanded(
-                                    child: Text(
-                                      l10n.cacheSettingsCoverArtMaxLabel,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Flexible(
-                                    child: Align(
-                                      alignment: Alignment.centerRight,
-                                      child: Text(
-                                        l10n.cacheSettingsCoverArtMaxValue(
-                                          _coverArtMax!,
-                                        ),
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.end,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodyMedium
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w600,
-                                            ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            NavisSlider(
-                              value: _coverArtMax!.toDouble(),
-                              min: _minCoverArt.toDouble(),
-                              max: _maxCoverArt.toDouble(),
-                              divisions:
-                                  (_maxCoverArt - _minCoverArt) ~/
-                                  _stepCoverArt,
-                              label: l10n.cacheSettingsCoverArtMaxValue(
-                                _coverArtMax!,
-                              ),
-                              onChanged: (value) {
-                                setState(() => _coverArtMax = value.round());
-                              },
-                              onChangeEnd: (value) =>
-                                  _saveCoverArtMax(value.round()),
-                            ),
-                          ],
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Text(
-                              l10n.cacheSettingsCoverArtRestart,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                            ),
-                          ),
-                        ],
-                        if (_isCaching)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 16,
-                              vertical: 8,
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  l10n.cacheSettingsPrecachingProgress(
-                                    _cachingProgress,
-                                    _cachingTotal,
-                                  ),
-                                  style: Theme.of(context).textTheme.bodySmall,
+                            l10n.cacheSettingsCoverArtRestart,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurfaceVariant,
                                 ),
-                                const SizedBox(height: 4),
-                                LinearProgressIndicator(
-                                  value: _cachingTotal > 0
-                                      ? _cachingProgress / _cachingTotal
-                                      : null,
-                                ),
-                              ],
-                            ),
                           ),
-                        if (_coverArtMax == 0 && !_isCaching)
-                          ListTile(
-                            leading: const Icon(
-                              Icons.download_for_offline_outlined,
-                            ),
-                            title: Text(l10n.cacheSettingsPrecacheTitle),
-                            subtitle: Text(l10n.cacheSettingsPrecacheSubtitle),
-                            onTap: _preCacheAllCoverArt,
-                          ),
-                        ListTile(
-                          leading: const Icon(Icons.image_outlined),
-                          title: Text(l10n.cacheSettingsClearCoverArt),
-                          onTap: _clearCoverArtCache,
-                        ),
-                        const Divider(),
-                        SettingsSearchTarget(
-                          item: SettingsSearchItem.resetCache,
-                          child: NavisSectionHeader(
-                            title: l10n.cacheSettingsResetSection,
-                            compact: true,
-                            maxLines: null,
-                            padding: const EdgeInsetsDirectional.fromSTEB(
-                              16,
-                              16,
-                              16,
-                              4,
-                            ),
-                          ),
-                        ),
-                        ListTile(
-                          key: const ValueKey('deleteAllPresets'),
-                          leading: const Icon(Icons.delete_outline),
-                          title: Text(l10n.cacheSettingsDeleteAllPresets),
-                          subtitle: Text(
-                            l10n.cacheSettingsDeleteAllPresetsDescription,
-                          ),
-                          onTap: _clearing ? null : _deleteAllPresets,
-                        ),
-                        ListTile(
-                          leading: const Icon(Icons.build_circle_outlined),
-                          title: Text(l10n.cacheSettingsResetLibraryCache),
-                          subtitle: Text(
-                            l10n.cacheSettingsResetLibraryCacheDescription,
-                          ),
-                          onTap: _clearing ? null : _resetLibraryCache,
                         ),
                       ],
-                    ),
+                      if (_isCaching)
+                        Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 8,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                l10n.cacheSettingsPrecachingProgress(
+                                  _cachingProgress,
+                                  _cachingTotal,
+                                ),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                              const SizedBox(height: 4),
+                              LinearProgressIndicator(
+                                value: _cachingTotal > 0
+                                    ? _cachingProgress / _cachingTotal
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (_coverArtMax == 0 && !_isCaching)
+                        ListTile(
+                          leading: const Icon(
+                            Icons.download_for_offline_outlined,
+                          ),
+                          title: Text(l10n.cacheSettingsPrecacheTitle),
+                          subtitle: Text(l10n.cacheSettingsPrecacheSubtitle),
+                          onTap: _preCacheAllCoverArt,
+                        ),
+                      ListTile(
+                        leading: const Icon(Icons.image_outlined),
+                        title: Text(l10n.cacheSettingsClearCoverArt),
+                        onTap: _clearCoverArtCache,
+                      ),
+                      const Divider(),
+                      SettingsSearchTarget(
+                        item: SettingsSearchItem.resetCache,
+                        child: NavisSectionHeader(
+                          title: l10n.cacheSettingsResetSection,
+                          compact: true,
+                          maxLines: null,
+                          padding: const EdgeInsetsDirectional.fromSTEB(
+                            16,
+                            16,
+                            16,
+                            4,
+                          ),
+                        ),
+                      ),
+                      ListTile(
+                        key: const ValueKey('deleteAllPresets'),
+                        leading: const Icon(Icons.delete_outline),
+                        title: Text(l10n.cacheSettingsDeleteAllPresets),
+                        subtitle: Text(
+                          l10n.cacheSettingsDeleteAllPresetsDescription,
+                        ),
+                        onTap: _clearing ? null : _deleteAllPresets,
+                      ),
+                      ListTile(
+                        leading: const Icon(Icons.build_circle_outlined),
+                        title: Text(l10n.cacheSettingsResetLibraryCache),
+                        subtitle: Text(
+                          l10n.cacheSettingsResetLibraryCacheDescription,
+                        ),
+                        onTap: _clearing ? null : _resetLibraryCache,
+                      ),
+                    ]),
                   ),
                 ),
               ),

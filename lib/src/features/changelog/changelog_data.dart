@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'On tablets in landscape and on desktop, Settings shows its '
+        'categories beside the open page. Long pages such as Playback and '
+        'Sync use two columns on wide windows',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Shape settings show a live preview of what each option changes',
         type: ChangelogEntryType.improvement,
       ),

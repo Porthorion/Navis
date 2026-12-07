@@ -24,6 +24,16 @@ import 'package:flutter/semantics.dart'
     show CustomSemanticsAction, SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:navis/l10n/app_localizations_en.dart';
+import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
+import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
+import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
+import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
+import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
@@ -1419,6 +1429,8 @@ void main() {
           // rail keeps its width.
           expect(tester.getSize(sidebar).width, width);
           expect(tester.takeException(), isNull);
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
         });
       }
     });
@@ -3102,6 +3114,8 @@ void main() {
           final pageRect = await scrolledPageRect(tester);
           expect(pageRect.bottom, lessThanOrEqualTo(rect.top));
           expect(tester.takeException(), isNull);
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
         });
       }
     }
@@ -6696,7 +6710,8 @@ void main() {
     expect(container.read(queueOverlayVisibleProvider), isTrue);
 
     final field = find.descendant(
-      of: find.byType(SettingsScreen),
+      // Two-pane at this width: the field sits in the index.
+      of: find.byType(ListFilterField),
       matching: find.byType(TextField),
     );
     String query() => tester.widget<TextField>(field).controller!.text;
@@ -8670,5 +8685,887 @@ void main() {
       await tester.pump(const Duration(milliseconds: 400));
       expect(noticePills(), findsNothing);
     });
+  });
+
+  group('two-pane settings (G3a)', () {
+    Future<ProviderContainer> pumpSettings(
+      WidgetTester tester,
+      Size size, {
+      bool desktop = true,
+      List<Override> extra = const <Override>[],
+      String location = AppRoutes.settings,
+      String? from,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(desktopRuntime: desktop),
+          ...extra,
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      if (from != null) {
+        container.read(appRouterProvider).go(from);
+        await tester.pumpAndSettle();
+      }
+      container.read(appRouterProvider).go(location);
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    final en = AppLocalizationsEn();
+    Finder indexField() => find.descendant(
+      of: find.byType(SettingsPaneScope),
+      matching: find.byType(ListFilterField),
+    );
+    // The index is the first list in the row; its field scrolls out of view.
+    Finder indexList() => find
+        .descendant(
+          of: find.byType(SettingsPaneScope),
+          matching: find.byType(ListView),
+        )
+        .first;
+    // One tile per index row (a group header with the same name is not one).
+    Finder row(String title) => find.descendant(
+      of: indexList(),
+      matching: find.byWidgetPredicate(
+        (w) =>
+            (w is ListTile && (w.title as Text).data == title) ||
+            (w is DesktopListRow && w.title == title),
+      ),
+    );
+    // Rows below the fold are not built until scrolled to.
+    Future<void> tapRow(WidgetTester tester, String title) async {
+      final scrollable = find
+          .descendant(of: indexList(), matching: find.byType(Scrollable))
+          .first;
+      tester.state<ScrollableState>(scrollable).position.jumpTo(0);
+      await tester.pump();
+      await tester.scrollUntilVisible(row(title), 120, scrollable: scrollable);
+      await tester.tap(row(title));
+      await tester.pumpAndSettle();
+    }
+
+    // The index column itself: the field scrolls out of the list.
+    Rect fieldRect(WidgetTester tester) => tester.getRect(
+      find
+          .byWidgetPredicate(
+            (w) => w is SizedBox && w.width == kSettingsIndexWidth,
+          )
+          .first,
+    );
+    Finder selectedRows() => find.descendant(
+      of: indexList(),
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.selected == true,
+      ),
+    );
+    void expectSelected(String title) {
+      expect(selectedRows(), findsOneWidget);
+      expect(
+        find.descendant(of: selectedRows(), matching: find.text(title)),
+        findsOneWidget,
+      );
+    }
+
+    String location(ProviderContainer container) {
+      final router = container.read(appRouterProvider);
+      return topLocationOf(router.routerDelegate.currentConfiguration).path;
+    }
+
+    for (final (name, size, desktop) in <(String, Size, bool)>[
+      ('touch landscape 1194x834', const Size(1194, 834), false),
+      ('desktop 960x720', const Size(960, 720), true),
+      ('desktop 1280x800', const Size(1280, 800), true),
+      ('desktop 1920x1080', const Size(1920, 1080), true),
+    ]) {
+      testWidgets('index stays put while pages change at $name', (
+        tester,
+      ) async {
+        final container = await pumpSettings(tester, size, desktop: desktop);
+        expect(indexField(), findsOneWidget);
+        expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+        expectSelected(en.settingsPlaybackTitle);
+        final rect = fieldRect(tester);
+        expect(rect.width, greaterThan(200));
+
+        await tapRow(tester, en.settingsSyncTitle);
+        expect(location(container), SettingsPage.sync.location);
+        expect(fieldRect(tester), rect);
+        expectSelected(en.settingsSyncTitle);
+
+        await tapRow(tester, en.settingsPlaybackTitle);
+        expect(location(container), SettingsPage.playback.location);
+        expect(fieldRect(tester), rect);
+        expectSelected(en.settingsPlaybackTitle);
+        expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+
+        container.read(appRouterProvider).go(AppearancePage.shape.location);
+        await tester.pumpAndSettle();
+        expect(fieldRect(tester), rect);
+        // Appearance is below the fold on short windows.
+        await tester.scrollUntilVisible(
+          row(en.settingsAppearanceTitle),
+          200,
+          scrollable: find
+              .descendant(of: indexList(), matching: find.byType(Scrollable))
+              .first,
+        );
+        expectSelected(en.settingsAppearanceTitle);
+      });
+    }
+
+    testWidgets('1920 desktop centres a 1440 wide index and page', (
+      tester,
+    ) async {
+      await pumpSettings(tester, const Size(1920, 1080));
+      final body = tester.getRect(find.byType(SettingsPaneScope));
+      final index = find.ancestor(
+        of: indexField(),
+        matching: find.byWidgetPredicate(
+          (w) => w is SizedBox && w.width == kSettingsIndexWidth,
+        ),
+      );
+      final page = tester.getRect(find.byType(PlaybackSettingsScreen));
+      // 48 gutters, then the rest of the body split evenly around 1440.
+      final margin = 48 + (body.width - 96 - kSettingsPaneMaxWidth) / 2;
+      expect(tester.getRect(index).left - body.left, margin);
+      expect(tester.getRect(index).width, kSettingsIndexWidth);
+      expect(page.left - tester.getRect(index).right, kSettingsPaneGap);
+      expect(body.right - page.right, margin);
+    });
+
+    testWidgets('Playback opens once: the covered root renders nothing', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: SettingsPage.playback.location,
+      );
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expect(
+        find.byType(PlaybackSettingsScreen, skipOffstage: false),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('narrow windows push full screen pages as before', (
+      tester,
+    ) async {
+      for (final (size, desktop) in <(Size, bool)>[
+        (const Size(390, 844), false),
+        (const Size(834, 1194), false),
+        (const Size(900, 700), true),
+      ]) {
+        final container = await pumpSettings(tester, size, desktop: desktop);
+        expect(find.byType(SettingsPaneScope), findsNothing, reason: '$size');
+        expect(find.byType(PlaybackSettingsScreen), findsNothing);
+        await tester.tap(find.text(en.settingsSyncTitle));
+        await tester.pumpAndSettle();
+        expect(location(container), SettingsPage.sync.location);
+        expect(
+          find.descendant(
+            of: find.byType(SyncSettingsScreen),
+            matching: find.byTooltip('Back'),
+          ),
+          findsOneWidget,
+          reason: '$size',
+        );
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('touch Back from a page shows the root, then leaves', (
+      tester,
+    ) async {
+      final container = await pumpSettings(tester, const Size(1194, 834));
+      await tapRow(tester, en.settingsSyncTitle);
+      final router = container.read(appRouterProvider);
+      expect(router.canPop(), isTrue);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(location(container), AppRoutes.settings);
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expect(router.canPop(), isFalse);
+    });
+
+    testWidgets('rotating crosses the gate with the open page kept', (
+      tester,
+    ) async {
+      final container = await pumpSettings(
+        tester,
+        const Size(1194, 834),
+        desktop: false,
+        location: SettingsPage.sync.location,
+      );
+      expect(indexField(), findsOneWidget);
+      final sync = tester.state(find.byType(SyncSettingsScreen));
+      tester.view.physicalSize = const Size(834, 1194);
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsPaneScope), findsNothing);
+      expect(tester.state(find.byType(SyncSettingsScreen)), same(sync));
+      container.read(appRouterProvider).pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      expect(find.text(en.settingsSyncTitle), findsOneWidget);
+
+      tester.view.physicalSize = const Size(1194, 834);
+      await tester.pumpAndSettle();
+      expect(indexField(), findsOneWidget);
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+    });
+
+    testWidgets('a search result opens in the pane and the query stays', (
+      tester,
+    ) async {
+      final container = await pumpSettings(tester, const Size(1280, 800));
+      await tester.enterText(indexField(), 'replay');
+      await tester.pumpAndSettle();
+      final result = find
+          .descendant(
+            of: indexList(),
+            matching: find.textContaining('ReplayGain'),
+          )
+          .first;
+      await tester.tap(result);
+      await tester.pumpAndSettle();
+      expect(location(container), SettingsPage.playback.location);
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+      expect(
+        tester
+            .widget<TextField>(
+              find.descendant(
+                of: indexField(),
+                matching: find.byType(TextField),
+              ),
+            )
+            .controller!
+            .text,
+        'replay',
+      );
+      // A second result on the page that is already open reveals again.
+      await tester.tap(result);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaybackSettingsScreen), findsOneWidget);
+    });
+
+    // The reveal of one settings row: where it is and whether it is tinted.
+    Finder target(SettingsSearchItem item) => find.byWidgetPredicate(
+      (w) => w is SettingsSearchTarget && w.item == item,
+    );
+    bool isTinted(WidgetTester tester, SettingsSearchItem item) {
+      final material = tester.widget<Material>(
+        find
+            .descendant(of: target(item), matching: find.byType(Material))
+            .first,
+      );
+      return material.color != Colors.transparent;
+    }
+
+    void expectRevealedInPane(WidgetTester tester, SettingsSearchItem item) {
+      expect(target(item), findsOneWidget);
+      final rect = tester.getRect(target(item));
+      expect(rect.left, greaterThanOrEqualTo(fieldRect(tester).right));
+      expect(rect.top, inInclusiveRange(0, 400));
+      expect(isTinted(tester, item), isTrue);
+    }
+
+    testWidgets('a focus deep link reveals and tints its row in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: '${SettingsPage.playback.location}?focus=replayGain',
+      );
+      expect(indexField(), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.replayGain);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      expect(isTinted(tester, SettingsSearchItem.replayGain), isFalse);
+    });
+
+    // Offstage copies count: a pushed second page would be one.
+    Finder playbacks() =>
+        find.byType(PlaybackSettingsScreen, skipOffstage: false);
+
+    testWidgets('two results in a row on the open page both reveal', (
+      tester,
+    ) async {
+      await pumpSettings(tester, const Size(1280, 800));
+      Future<void> openResult(String query, String title) async {
+        await tester.enterText(indexField(), query);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find
+              .descendant(of: indexList(), matching: find.textContaining(title))
+              .first,
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await openResult('replay', 'ReplayGain');
+      expect(playbacks(), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.replayGain);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+      // The same page is open: the second result still scrolls and tints.
+      await openResult('lyrics', 'Lyrics');
+      expect(playbacks(), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.lyrics);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    group('two-column long pages (G3c)', () {
+      // Each column of a split page is its own focus group.
+      int groups(WidgetTester tester) => tester
+          .widgetList(
+            find.descendant(
+              of: find.byType(SettingsColumns),
+              matching: find.byWidgetPredicate(
+                (w) => w is FocusTraversalGroup && w.child is Column,
+              ),
+            ),
+          )
+          .length;
+
+      // Two pumpSettings in one test leave a timer pending: resize instead.
+      Future<void> widen(WidgetTester tester) async {
+        tester.view.physicalSize = const Size(1920, 1080);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('Playback is two columns from a 1100 page column', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: SettingsPage.playback.location,
+        );
+        expect(find.byType(SettingsColumns), findsNothing);
+        final narrowLeft = tester.getTopLeft(
+          target(SettingsSearchItem.replayGain),
+        );
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.speedPitch)).dx,
+          narrowLeft.dx,
+          reason: 'one column at 1280',
+        );
+
+        await widen(tester);
+        expect(find.byType(SettingsColumns), findsOneWidget);
+        expect(groups(tester), 2);
+        final left = tester.getRect(target(SettingsSearchItem.queue));
+        final right = tester.getRect(target(SettingsSearchItem.speedPitch));
+        expect(right.left, greaterThan(left.right));
+        expect(right.top, left.top, reason: 'columns start level');
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.replayGain)).dx,
+          left.left,
+          reason: 'ReplayGain stays in the left column',
+        );
+      });
+
+      testWidgets('a focus reveal reaches the right column', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: '${SettingsPage.playback.location}?focus=speedPitch',
+        );
+        expectRevealedInPane(tester, SettingsSearchItem.speedPitch);
+        expect(
+          tester.getTopLeft(target(SettingsSearchItem.speedPitch)).dx,
+          greaterThan(tester.getTopLeft(target(SettingsSearchItem.queue)).dx),
+        );
+      });
+
+      for (final page in <SettingsPage>[
+        SettingsPage.server,
+        SettingsPage.integrations,
+        SettingsPage.sync,
+        SettingsPage.cache,
+      ]) {
+        testWidgets('${page.name} splits at 1920 and not at 1280', (
+          tester,
+        ) async {
+          await pumpSettings(
+            tester,
+            const Size(1280, 800),
+            location: page.location,
+          );
+          expect(find.byType(SettingsColumns), findsNothing);
+          await widen(tester);
+          expect(find.byType(SettingsColumns), findsOneWidget);
+          expect(groups(tester), 2);
+          expect(tester.takeException(), isNull);
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+
+      testWidgets('Tab goes index, then the left column, then the right', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: SettingsPage.playback.location,
+        );
+        final index = fieldRect(tester);
+        final page = tester.getRect(find.byType(PlaybackSettingsScreen));
+        final middle = page.left + page.width / 2;
+        String zone() {
+          final focus = FocusManager.instance.primaryFocus;
+          final box = focus?.context?.findRenderObject();
+          if (box is! RenderBox || !box.hasSize) return 'out';
+          final x = box.localToGlobal(box.size.center(Offset.zero)).dx;
+          if (x >= index.left && x <= index.right) return 'index';
+          if (x < page.left || x > page.right) return 'out';
+          return x < middle ? 'left' : 'right';
+        }
+
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: indexField(),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .requestFocus();
+        await tester.pump();
+        final seen = <String>[zone()];
+        for (var i = 0; i < 120; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          final z = zone();
+          if (z == 'out') break;
+          if (z != seen.last) seen.add(z);
+        }
+        // The page group then wraps within itself; it never goes back.
+        expect(seen.take(3), <String>['index', 'left', 'right']);
+        expect(seen, isNot(contains('out')));
+        expect(seen.skip(1), isNot(contains('index')));
+      });
+    });
+
+    // The shell has its own Back button; only the pane's pages count.
+    final backArrow = find.descendant(
+      of: find.byType(SettingsPaneScope),
+      matching: find.byTooltip('Back'),
+    );
+
+    testWidgets('first-level pages leave out the back arrow in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(tester, const Size(1280, 800));
+      for (final title in <String>[
+        en.settingsSyncTitle,
+        en.settingsServerTitle,
+        en.settingsPlaybackTitle,
+        en.aboutTitle,
+        en.settingsInterfaceTitle,
+        en.settingsAppearanceTitle,
+      ]) {
+        await tapRow(tester, title);
+        expect(backArrow, findsNothing, reason: title);
+      }
+      // A second-level page keeps its arrow.
+      await tester.tap(find.text(en.appearanceShapeTitle));
+      await tester.pumpAndSettle();
+      expect(backArrow, findsOneWidget);
+    });
+
+    testWidgets('the Equalizer keeps its back arrow in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        extra: <Override>[
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+        ],
+        location: SettingsPage.equalizer.location,
+      );
+      expect(find.byType(EqualizerScreen), findsOneWidget);
+      expect(backArrow, findsOneWidget);
+    });
+
+    for (final (size, panel) in const <(Size, bool)>[
+      (Size(1280, 800), false),
+      (Size(1920, 1080), true),
+    ]) {
+      // 1280 leaves a 632 page column, under the 1200 a window needs.
+      testWidgets(
+        'the Equalizer sizes its presets panel by the pane at $size',
+        (tester) async {
+          await pumpSettings(
+            tester,
+            size,
+            extra: <Override>[
+              eqCapabilitiesProvider.overrideWithValue(
+                EqCapabilities.available,
+              ),
+              equalizerProvider.overrideWith(FakeEqController.new),
+            ],
+            location: SettingsPage.equalizer.location,
+          );
+          expect(
+            find.descendant(
+              of: find.byType(EqualizerScreen),
+              matching: find.byIcon(Icons.library_music_outlined),
+            ),
+            panel ? findsOneWidget : findsNothing,
+          );
+        },
+      );
+    }
+
+    testWidgets('a single-column page is 720 wide, left-aligned in the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1920, 1080),
+        location: SettingsPage.sync.location,
+      );
+      final list = tester.getRect(
+        find
+            .descendant(
+              of: find.byType(SyncSettingsScreen),
+              matching: find.byType(ListView),
+            )
+            .first,
+      );
+      expect(list.width, 720);
+      expect(
+        list.left,
+        fieldRect(tester).right + kSettingsPaneGap,
+        reason: 'starts at the page column edge',
+      );
+    });
+
+    group('Appearance > Shape preview', () {
+      Finder column() => find.byWidgetPredicate(
+        (w) =>
+            w is SizedBox &&
+            w.height == kSettingsPreviewColumnHeight &&
+            w.width != null,
+      );
+
+      testWidgets('is a 360 column beside the options at 1920', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: AppearancePage.shape.location,
+        );
+        expect(find.byType(SliverPersistentHeader), findsNothing);
+        final frame = tester.getRect(column());
+        final scroll = tester.getRect(find.byType(SectionPreviewScrollView));
+        expect(frame.width, kSettingsPreviewColumnMax);
+        expect(
+          frame.top,
+          tester.getTopLeft(find.text(en.appearanceCornerStyleLabel).first).dy,
+          reason: 'top of the first option row, not of the scroll view',
+        );
+        expect(frame.top, scroll.top + kSectionPreviewColumnTop);
+        expect(frame.right, scroll.right, reason: 'page column edge');
+        final options = tester.getRect(find.byType(CustomScrollView));
+        expect(options.right, lessThanOrEqualTo(frame.left));
+        expect(options.width, 736);
+      });
+
+      testWidgets('column follows the scroll, headings counted from 0', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 520),
+          location: AppearancePage.shape.location,
+        );
+        Finder label(String section) => find.descendant(
+          of: column(),
+          matching: find.text(en.appearancePreviewLabel(section)),
+        );
+        expect(label(en.appearanceCornerStyleLabel), findsOneWidget);
+        final position = tester
+            .state<ScrollableState>(
+              find
+                  .descendant(
+                    of: find.byType(SectionPreviewScrollView),
+                    matching: find.byType(Scrollable),
+                  )
+                  .first,
+            )
+            .position;
+        expect(position.maxScrollExtent, greaterThan(0));
+        position.jumpTo(position.maxScrollExtent);
+        // The flat surfaces stage animates forever: no pumpAndSettle.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(label(en.appearanceCornerStyleLabel), findsNothing);
+        expect(find.textContaining('Preview ·'), findsWidgets);
+      });
+
+      testWidgets('is a 240 column at 1280', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: AppearancePage.shape.location,
+        );
+        expect(tester.getRect(column()).width, kSettingsPreviewColumnMin);
+        expect(find.byType(SliverPersistentHeader), findsNothing);
+      });
+
+      testWidgets('is the pinned band above the options at 960', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(960, 720),
+          location: AppearancePage.shape.location,
+        );
+        expect(column(), findsNothing);
+        expect(find.byType(SliverPersistentHeader), findsOneWidget);
+      });
+    });
+
+    testWidgets('a menu open on the page closes when the index changes it', (
+      tester,
+    ) async {
+      final container = await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: SettingsPage.playback.location,
+      );
+      await tester.tap(find.byKey(const ValueKey('playbackSettingsQueueEnd')));
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownMenuItem<bool>), findsWidgets);
+      await tapRow(tester, en.settingsSyncTitle);
+      expect(location(container), SettingsPage.sync.location);
+      expect(find.byType(DropdownMenuItem<bool>), findsNothing);
+    });
+
+    testWidgets('a menu opened from a page stays inside the pane', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: SettingsPage.playback.location,
+      );
+      await tester.tap(find.byKey(const ValueKey('playbackSettingsQueueEnd')));
+      await tester.pumpAndSettle();
+      final pane = tester.getRect(find.byType(PlaybackSettingsScreen));
+      final item = tester.getRect(find.byType(DropdownMenuItem<bool>).last);
+      expect(pane.contains(item.topLeft), isTrue);
+      expect(pane.contains(item.bottomRight), isTrue);
+    });
+
+    testWidgets('leaving the Equalizer through the index persists its edits', (
+      tester,
+    ) async {
+      final eq = FakeEqController();
+      final container = await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        extra: <Override>[
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(() => eq),
+        ],
+        location: SettingsPage.equalizer.location,
+      );
+      expect(find.byType(EqualizerScreen), findsOneWidget);
+      eq.calls.clear();
+      await tapRow(tester, en.settingsSyncTitle);
+      expect(eq.calls, contains('flush'));
+      expect(location(container), SettingsPage.sync.location);
+      expect(find.byType(EqualizerScreen), findsNothing);
+    });
+
+    testWidgets('cast device settings open in the pane and from another tab', (
+      tester,
+    ) async {
+      final container = await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        extra: <Override>[castingEnabledProvider.overrideWithValue(true)],
+      );
+      final router = container.read(appRouterProvider);
+      // From inside Settings: in the pane, the Playback row stays selected.
+      unawaited(router.push<void>(AppRoutes.castDeviceSettings('dev-1')));
+      await tester.pumpAndSettle();
+      expect(find.byType(CastDeviceSettingsScreen), findsOneWidget);
+      expectSelected(en.settingsPlaybackTitle);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(find.byType(CastDeviceSettingsScreen), findsNothing);
+
+      // From another tab, with Settings already mounted: a full-width page
+      // over that tab (a second pane navigator would duplicate its key), and
+      // Back returns to the tab.
+      router.go(AppRoutes.home);
+      await tester.pumpAndSettle();
+      unawaited(router.push<void>(AppRoutes.castDeviceSettings('dev-1')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.byType(CastDeviceSettingsScreen), findsOneWidget);
+      router.pop();
+      await tester.pumpAndSettle();
+      expect(location(container), AppRoutes.home);
+      expect(find.byType(CastDeviceSettingsScreen), findsNothing);
+    });
+
+    testWidgets('a result on the Playback page that is open adds no copy', (
+      tester,
+    ) async {
+      await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: SettingsPage.playback.location,
+      );
+      expect(playbacks(), findsOneWidget);
+      await tester.enterText(indexField(), 'replay');
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: indexList(),
+              matching: find.textContaining('ReplayGain'),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+      expect(playbacks(), findsOneWidget);
+      expectRevealedInPane(tester, SettingsSearchItem.replayGain);
+    });
+
+    testWidgets('tapping the selected row does not navigate', (tester) async {
+      final container = await pumpSettings(tester, const Size(1280, 800));
+      final router = container.read(appRouterProvider);
+      expect(location(container), AppRoutes.settings);
+      await tapRow(tester, en.settingsPlaybackTitle);
+      expect(location(container), AppRoutes.settings);
+      expect(router.canPop(), isFalse);
+
+      await tapRow(tester, en.settingsSyncTitle);
+      final stack = router.routerDelegate.currentConfiguration.matches.length;
+      await tapRow(tester, en.settingsSyncTitle);
+      expect(router.routerDelegate.currentConfiguration.matches.length, stack);
+      expect(location(container), SettingsPage.sync.location);
+    });
+
+    testWidgets('the index is not built until Settings is opened', (
+      tester,
+    ) async {
+      final container = await pumpSettings(
+        tester,
+        const Size(1280, 800),
+        location: AppRoutes.home,
+      );
+      expect(find.byType(SettingsPaneScope, skipOffstage: false), findsNothing);
+      expect(find.byType(ListFilterField, skipOffstage: false), findsNothing);
+      container.read(appRouterProvider).go(AppRoutes.settings);
+      await tester.pumpAndSettle();
+      expect(indexField(), findsOneWidget);
+    });
+
+    group('Appearance > Shape across the band and column modes', () {
+      Future<void> resize(WidgetTester tester, Size size) async {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: '$size');
+        expect(find.byType(SectionPreviewScrollView), findsOneWidget);
+      }
+
+      testWidgets('1920 -> 1063 -> 1920 keeps one scroll view', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1920, 1080),
+          location: AppearancePage.shape.location,
+        );
+        await resize(tester, const Size(1063, 800));
+        await resize(tester, const Size(1920, 1080));
+      });
+
+      // 960 -> 1920 would also widen the sidebar from its icon rail, whose
+      // header overflows mid-animation (not Settings): start with the full one.
+      testWidgets('1100 -> 1920 keeps one scroll view', (tester) async {
+        await pumpSettings(
+          tester,
+          const Size(1100, 720),
+          location: AppearancePage.shape.location,
+        );
+        await resize(tester, const Size(1920, 1080));
+      });
+    });
+
+    group('text at 2.0 in every Settings page', () {
+      for (final width in <double>[950, 1100, 1280]) {
+        testWidgets('has no overflow at $width wide', (tester) async {
+          tester.platformDispatcher.textScaleFactorTestValue = 2;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          final container = await pumpSettings(
+            tester,
+            Size(width, 800),
+            extra: <Override>[
+              eqCapabilitiesProvider.overrideWithValue(
+                EqCapabilities.available,
+              ),
+              equalizerProvider.overrideWith(FakeEqController.new),
+              castingEnabledProvider.overrideWithValue(true),
+            ],
+          );
+          // The text of a layout error names the widget that overflowed.
+          String? thrown() => switch (tester.takeException()) {
+            null => null,
+            final FlutterError e => e.toStringDeep(),
+            final e => '$e',
+          };
+          expect(thrown(), isNull, reason: 'root');
+          final router = container.read(appRouterProvider);
+          for (final location in <String>[
+            for (final page in SettingsPage.values) page.location,
+            for (final page in AppearancePage.values) page.location,
+          ]) {
+            router.go(location);
+            await tester.pumpAndSettle();
+            expect(thrown(), isNull, reason: location);
+          }
+          // Some pages hold a short timer (probes, reveal tint).
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
+    });
+
+    for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
+      testWidgets('the Equalizer preset picker opens at $size', (tester) async {
+        await pumpSettings(
+          tester,
+          size,
+          extra: <Override>[
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(FakeEqController.new),
+          ],
+          location: SettingsPage.equalizer.location,
+        );
+        await tester.tap(find.byKey(const ValueKey('eq-preset-picker')));
+        await tester.pumpAndSettle();
+        // The library's title is shown by the side panel and by the sheet.
+        expect(find.text(en.eqPresets), findsOneWidget);
+      });
+    }
   });
 }

@@ -1,4 +1,9 @@
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
@@ -43,154 +48,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     super.dispose();
   }
 
-  /// The index rows, in render order on every layout (About is last). One
-  /// builder for the list and for search, so platform gating is shared.
-  Map<String, List<_SettingsEntry>> _groups(
-    AppLocalizations l10n,
-    AdaptiveContext adaptiveContext,
-  ) {
-    final appearanceHasNewOptions = ref.watch(appearanceHasNewOptionsProvider);
-    final interfaceHasNewOptions = ref.watch(interfaceHasNewOptionsProvider);
-    final playbackHasNewOptions = ref.watch(playbackHasNewOptionsProvider);
-    final quickHasNewOptions = ref.watch(
-      quickCustomizationHasNewOptionsProvider,
-    );
-    final newOptionsTag = NewFeatureTag(
-      semanticsLabel: l10n.settingsAppearanceNewOptionsSemantics,
-    );
-    final castEqBlocked = ref.watch(
-      castFeatureUnavailableProvider(CastFeature.eq),
-    );
-    final eqSupported =
-        ref.watch(eqCapabilitiesProvider).supported && !castEqBlocked;
-    final unavailableCount =
-        ref.watch(pendingUnavailableCountProvider).asData?.value ?? 0;
-    return <String, List<_SettingsEntry>>{
-      l10n.settingsGroupServerAccounts: <_SettingsEntry>[
-        _SettingsEntry(
-          icon: Icons.storage_outlined,
-          title: l10n.settingsServerTitle,
-          subtitle: l10n.settingsServerSubtitle,
-          page: SettingsPage.server,
-        ),
-        _SettingsEntry(
-          icon: Icons.hub_outlined,
-          title: l10n.integrationsTitle,
-          subtitle: l10n.integrationsSubtitle,
-          page: SettingsPage.integrations,
-        ),
-      ],
-      l10n.settingsGroupPlayback: <_SettingsEntry>[
-        _SettingsEntry(
-          icon: Icons.graphic_eq_outlined,
-          title: l10n.settingsPlaybackTitle,
-          subtitle: l10n.settingsPlaybackSubtitle,
-          page: SettingsPage.playback,
-          adornment: playbackHasNewOptions ? newOptionsTag : null,
-        ),
-        _SettingsEntry(
-          icon: Icons.equalizer,
-          title: l10n.eqTitle,
-          subtitle: castEqBlocked
-              ? l10n.castNotAvailableWhileCasting
-              : eqSupported
-              ? l10n.eqSubtitle
-              : l10n.eqUnavailable,
-          page: SettingsPage.equalizer,
-          enabled: eqSupported,
-        ),
-      ],
-      l10n.settingsGroupLibraryStorage: <_SettingsEntry>[
-        _SettingsEntry(
-          icon: Icons.sync_outlined,
-          title: l10n.settingsSyncTitle,
-          subtitle: l10n.settingsSyncSubtitle,
-          page: SettingsPage.sync,
-        ),
-        _SettingsEntry(
-          icon: Icons.download_outlined,
-          title: l10n.downloadsTitle,
-          subtitle: l10n.settingsDownloadsSubtitle,
-          page: SettingsPage.downloads,
-        ),
-        _SettingsEntry(
-          icon: Icons.folder_copy_outlined,
-          title: l10n.settingsCacheTitle,
-          subtitle: l10n.settingsCacheSubtitle,
-          page: SettingsPage.cache,
-        ),
-        _SettingsEntry(
-          icon: Icons.playlist_remove,
-          title: l10n.unavailableReviewTitle,
-          subtitle: unavailableCount > 0
-              ? l10n.settingsUnavailableItemsSubtitle(unavailableCount)
-              : null,
-          page: SettingsPage.unavailableItems,
-        ),
-      ],
-      l10n.settingsGroupLookFeel: <_SettingsEntry>[
-        _SettingsEntry(
-          icon: Icons.palette_outlined,
-          title: l10n.settingsAppearanceTitle,
-          subtitle: l10n.settingsAppearanceSubtitle,
-          page: SettingsPage.appearance,
-          adornment: appearanceHasNewOptions ? newOptionsTag : null,
-        ),
-        _SettingsEntry(
-          icon: Icons.dashboard_customize_outlined,
-          title: l10n.settingsInterfaceTitle,
-          subtitle: l10n.settingsInterfaceSubtitle,
-          page: SettingsPage.interface,
-          adornment: interfaceHasNewOptions ? newOptionsTag : null,
-        ),
-        // Desktop haptics are silent, so there is nothing to set there.
-        if (adaptiveContext.desktopRuntime)
-          _SettingsEntry(
-            icon: Icons.desktop_windows_outlined,
-            title: l10n.desktopSettingsTitle,
-            subtitle: l10n.desktopSettingsSubtitle,
-            page: SettingsPage.desktop,
-          )
-        else
-          _SettingsEntry(
-            icon: Icons.vibration,
-            title: l10n.hapticsTitle,
-            subtitle: l10n.hapticsSubtitle,
-            page: SettingsPage.haptics,
-          ),
-      ],
-      l10n.settingsGroupHelpAbout: <_SettingsEntry>[
-        _SettingsEntry(
-          icon: Icons.auto_awesome_outlined,
-          title: l10n.settingsRunQuickCustomizationTitle,
-          subtitle: l10n.settingsRunQuickCustomizationSubtitle,
-          adornment: quickHasNewOptions ? newOptionsTag : null,
-        ),
-        _SettingsEntry(
-          icon: Icons.info_outline,
-          title: l10n.aboutTitle,
-          subtitle: null,
-          page: SettingsPage.about,
-        ),
-      ],
-    };
-  }
-
   @override
   Widget build(BuildContext context) {
+    // At two-pane widths the index is the list; this page is the open page.
+    if (SettingsPaneScope.maybeOf(context) != null) {
+      return const _SettingsPaneRoot();
+    }
     ref.listen(settingsScrollToTopRequestProvider, (previous, next) {
       _clearSearch();
-      if (_scrollController.hasClients) {
-        if (MotionPolicy.of(context).reduceMotion) {
-          _scrollController.jumpTo(0);
-        } else {
-          _scrollController.animateTo(
-            0,
-            duration: const Duration(milliseconds: 300),
-            curve: Curves.easeOut,
-          );
-        }
-      }
+      _scrollToTop(context, _scrollController);
     });
     final l10n = AppLocalizations.of(context)!;
     final adaptiveContext = resolveAdaptiveContextFor(context);
@@ -200,75 +66,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     final tabletMode =
         !adaptiveContext.useDesktopShell &&
         adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
-    final groups = _groups(l10n, adaptiveContext);
+    final groups = _settingsGroups(ref, l10n, adaptiveContext);
     final desktopShell = adaptiveContext.useDesktopShell;
-    final query = effectiveFilterQuery(_searchController.text);
-    final searching = query.isNotEmpty;
-    // Categories come from the groups above, so platform gating is shared;
-    // a row is searchable while its category is listed.
-    final categories = <SettingsSearchEntry>[
-      for (final group in groups.values)
-        for (final entry in group)
-          if (entry.enabled)
-            SettingsSearchEntry(
-              title: entry.title,
-              icon: entry.icon,
-              page: entry.page,
-              subtitle: entry.subtitle,
-              keywords: settingsCategoryKeywords(entry.page, l10n),
-            ),
-    ];
-    final hits = !searching
-        ? const <SettingsSearchHit>[]
-        : searchSettings(query, settingsSearchEntries(categories, l10n));
-    void open(SettingsSearchHit hit) {
-      final item = hit.entry.item;
-      if (item != null) {
-        NavService.openSettingsTarget(context, ref, item);
-      } else if (hit.entry.page case final page?) {
-        NavService.openSettingsPage(context, ref, page);
-      } else {
-        NavService.openOnboardingReview(context, ref);
-      }
-    }
-
-    // The search field and the results that replace the group list.
-    final field = Focus(
-      onKeyEvent: (node, event) {
-        if (event is! KeyDownEvent) return KeyEventResult.ignored;
-        // Escape clears any text, even whitespace that is not a search yet, on
-        // every layout (the shell's Escape policy also covers tablets).
-        if (event.logicalKey == LogicalKeyboardKey.escape &&
-            _searchController.text.isNotEmpty) {
-          _clearSearch();
-          return KeyEventResult.handled;
-        }
-        // Enter opening the first result stays desktop-only.
-        if (searching &&
-            desktopShell &&
-            event.logicalKey == LogicalKeyboardKey.enter &&
-            hits.isNotEmpty) {
-          open(hits.first);
-          return KeyEventResult.handled;
-        }
-        return KeyEventResult.ignored;
-      },
-      child: EscapeClearsText(
-        child: ListFilterField(
-          fieldKey: _fieldKey,
-          controller: _searchController,
-          hint: l10n.settingsSearchHint,
-          onChanged: (_) => setState(() {}),
-          onClear: _clearSearch,
-          alignWithContent: false,
-        ),
-      ),
-    );
-    final results = _SettingsSearchResults(
-      hits: hits,
-      query: query,
-      desktop: desktopShell,
-      onOpen: open,
+    final (:field, :results, :searching) = _settingsSearchParts(
+      context: context,
+      ref: ref,
+      l10n: l10n,
+      groups: groups,
+      controller: _searchController,
+      fieldKey: _fieldKey,
+      desktopShell: desktopShell,
+      onChanged: () => setState(() {}),
       onClear: _clearSearch,
     );
 
@@ -491,6 +299,531 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         ),
       ),
     );
+  }
+}
+
+/// The index rows, in render order on every layout (About is last). One
+/// builder for the list, the two-pane index and search, so platform gating is
+/// shared.
+Map<String, List<_SettingsEntry>> _settingsGroups(
+  WidgetRef ref,
+  AppLocalizations l10n,
+  AdaptiveContext adaptiveContext,
+) {
+  final appearanceHasNewOptions = ref.watch(appearanceHasNewOptionsProvider);
+  final interfaceHasNewOptions = ref.watch(interfaceHasNewOptionsProvider);
+  final playbackHasNewOptions = ref.watch(playbackHasNewOptionsProvider);
+  final quickHasNewOptions = ref.watch(quickCustomizationHasNewOptionsProvider);
+  final newOptionsTag = NewFeatureTag(
+    semanticsLabel: l10n.settingsAppearanceNewOptionsSemantics,
+  );
+  final castEqBlocked = ref.watch(
+    castFeatureUnavailableProvider(CastFeature.eq),
+  );
+  final eqSupported =
+      ref.watch(eqCapabilitiesProvider).supported && !castEqBlocked;
+  final unavailableCount =
+      ref.watch(pendingUnavailableCountProvider).asData?.value ?? 0;
+  return <String, List<_SettingsEntry>>{
+    l10n.settingsGroupServerAccounts: <_SettingsEntry>[
+      _SettingsEntry(
+        icon: Icons.storage_outlined,
+        title: l10n.settingsServerTitle,
+        subtitle: l10n.settingsServerSubtitle,
+        page: SettingsPage.server,
+      ),
+      _SettingsEntry(
+        icon: Icons.hub_outlined,
+        title: l10n.integrationsTitle,
+        subtitle: l10n.integrationsSubtitle,
+        page: SettingsPage.integrations,
+      ),
+    ],
+    l10n.settingsGroupPlayback: <_SettingsEntry>[
+      _SettingsEntry(
+        icon: Icons.graphic_eq_outlined,
+        title: l10n.settingsPlaybackTitle,
+        subtitle: l10n.settingsPlaybackSubtitle,
+        page: SettingsPage.playback,
+        adornment: playbackHasNewOptions ? newOptionsTag : null,
+      ),
+      _SettingsEntry(
+        icon: Icons.equalizer,
+        title: l10n.eqTitle,
+        subtitle: castEqBlocked
+            ? l10n.castNotAvailableWhileCasting
+            : eqSupported
+            ? l10n.eqSubtitle
+            : l10n.eqUnavailable,
+        page: SettingsPage.equalizer,
+        enabled: eqSupported,
+      ),
+    ],
+    l10n.settingsGroupLibraryStorage: <_SettingsEntry>[
+      _SettingsEntry(
+        icon: Icons.sync_outlined,
+        title: l10n.settingsSyncTitle,
+        subtitle: l10n.settingsSyncSubtitle,
+        page: SettingsPage.sync,
+      ),
+      _SettingsEntry(
+        icon: Icons.download_outlined,
+        title: l10n.downloadsTitle,
+        subtitle: l10n.settingsDownloadsSubtitle,
+        page: SettingsPage.downloads,
+      ),
+      _SettingsEntry(
+        icon: Icons.folder_copy_outlined,
+        title: l10n.settingsCacheTitle,
+        subtitle: l10n.settingsCacheSubtitle,
+        page: SettingsPage.cache,
+      ),
+      _SettingsEntry(
+        icon: Icons.playlist_remove,
+        title: l10n.unavailableReviewTitle,
+        subtitle: unavailableCount > 0
+            ? l10n.settingsUnavailableItemsSubtitle(unavailableCount)
+            : null,
+        page: SettingsPage.unavailableItems,
+      ),
+    ],
+    l10n.settingsGroupLookFeel: <_SettingsEntry>[
+      _SettingsEntry(
+        icon: Icons.palette_outlined,
+        title: l10n.settingsAppearanceTitle,
+        subtitle: l10n.settingsAppearanceSubtitle,
+        page: SettingsPage.appearance,
+        adornment: appearanceHasNewOptions ? newOptionsTag : null,
+      ),
+      _SettingsEntry(
+        icon: Icons.dashboard_customize_outlined,
+        title: l10n.settingsInterfaceTitle,
+        subtitle: l10n.settingsInterfaceSubtitle,
+        page: SettingsPage.interface,
+        adornment: interfaceHasNewOptions ? newOptionsTag : null,
+      ),
+      // Desktop haptics are silent, so there is nothing to set there.
+      if (adaptiveContext.desktopRuntime)
+        _SettingsEntry(
+          icon: Icons.desktop_windows_outlined,
+          title: l10n.desktopSettingsTitle,
+          subtitle: l10n.desktopSettingsSubtitle,
+          page: SettingsPage.desktop,
+        )
+      else
+        _SettingsEntry(
+          icon: Icons.vibration,
+          title: l10n.hapticsTitle,
+          subtitle: l10n.hapticsSubtitle,
+          page: SettingsPage.haptics,
+        ),
+    ],
+    l10n.settingsGroupHelpAbout: <_SettingsEntry>[
+      _SettingsEntry(
+        icon: Icons.auto_awesome_outlined,
+        title: l10n.settingsRunQuickCustomizationTitle,
+        subtitle: l10n.settingsRunQuickCustomizationSubtitle,
+        adornment: quickHasNewOptions ? newOptionsTag : null,
+      ),
+      _SettingsEntry(
+        icon: Icons.info_outline,
+        title: l10n.aboutTitle,
+        subtitle: null,
+        page: SettingsPage.about,
+      ),
+    ],
+  };
+}
+
+/// The search field, its results and whether a query is typed, shared by the
+/// Settings list and the two-pane index. In the list a result opens by
+/// pushing, so the query is still there on back; in the pane it replaces the
+/// open page (the index and its query stay in view) and reveals its row.
+({Widget field, Widget results, bool searching}) _settingsSearchParts({
+  required BuildContext context,
+  required WidgetRef ref,
+  required AppLocalizations l10n,
+  required Map<String, List<_SettingsEntry>> groups,
+  required TextEditingController controller,
+  required GlobalKey fieldKey,
+  required bool desktopShell,
+  required VoidCallback onChanged,
+  required VoidCallback onClear,
+}) {
+  final query = effectiveFilterQuery(controller.text);
+  final searching = query.isNotEmpty;
+  // Categories come from the groups, so platform gating is shared; a row is
+  // searchable while its category is listed.
+  final categories = <SettingsSearchEntry>[
+    for (final group in groups.values)
+      for (final entry in group)
+        if (entry.enabled)
+          SettingsSearchEntry(
+            title: entry.title,
+            icon: entry.icon,
+            page: entry.page,
+            subtitle: entry.subtitle,
+            keywords: settingsCategoryKeywords(entry.page, l10n),
+          ),
+  ];
+  final hits = !searching
+      ? const <SettingsSearchHit>[]
+      : searchSettings(query, settingsSearchEntries(categories, l10n));
+  final inPane = settingsInPane(context);
+  void open(SettingsSearchHit hit) {
+    final item = hit.entry.item;
+    if (item != null) {
+      if (inPane) {
+        NavService.showSettingsLocation(
+          context,
+          ref,
+          AppRoutes.settingsFocus(item),
+        );
+      } else {
+        NavService.openSettingsTarget(context, ref, item);
+      }
+    } else if (hit.entry.page case final page?) {
+      if (inPane) {
+        NavService.showSettingsLocation(context, ref, page.location);
+      } else {
+        NavService.openSettingsPage(context, ref, page);
+      }
+    } else {
+      NavService.openOnboardingReview(context, ref);
+    }
+  }
+
+  // The search field and the results that replace the group list.
+  final field = Focus(
+    onKeyEvent: (node, event) {
+      if (event is! KeyDownEvent) return KeyEventResult.ignored;
+      // Escape clears any text, even whitespace that is not a search yet, on
+      // every layout (the shell's Escape policy also covers tablets).
+      if (event.logicalKey == LogicalKeyboardKey.escape &&
+          controller.text.isNotEmpty) {
+        onClear();
+        return KeyEventResult.handled;
+      }
+      // Enter opening the first result stays desktop-only.
+      if (searching &&
+          desktopShell &&
+          event.logicalKey == LogicalKeyboardKey.enter &&
+          hits.isNotEmpty) {
+        open(hits.first);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    },
+    child: EscapeClearsText(
+      child: ListFilterField(
+        fieldKey: fieldKey,
+        controller: controller,
+        hint: l10n.settingsSearchHint,
+        onChanged: (_) => onChanged(),
+        onClear: onClear,
+        alignWithContent: false,
+      ),
+    ),
+  );
+  final results = _SettingsSearchResults(
+    hits: hits,
+    query: query,
+    desktop: desktopShell,
+    onOpen: open,
+    onClear: onClear,
+  );
+  return (field: field, results: results, searching: searching);
+}
+
+/// Scrolls [controller] back to the top, without animation under Reduce Motion.
+void _scrollToTop(BuildContext context, ScrollController controller) {
+  if (!controller.hasClients) return;
+  if (MotionPolicy.of(context).reduceMotion) {
+    controller.jumpTo(0);
+  } else {
+    controller.animateTo(
+      0,
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOut,
+    );
+  }
+}
+
+/// Settings beside its pages: the category index on the left and the open page
+/// on the right, while the window is wide enough ([settingsTwoPane]). Below
+/// that it returns [child] untouched, so pages push full screen as before.
+///
+/// [child] is the Settings branch's navigator. It keeps its state when the
+/// window crosses the gate, so the open page survives a resize.
+class SettingsPaneShell extends StatefulWidget {
+  const new({required this.child, required this.active, super.key});
+
+  final Widget child;
+
+  /// Whether the Settings branch is the one on screen. The index is built
+  /// once it has been, so its providers do not start with the app.
+  final bool active;
+
+  @override
+  State<SettingsPaneShell> createState() => _SettingsPaneShellState();
+}
+
+class _SettingsPaneShellState extends State<SettingsPaneShell> {
+  bool _visited = false;
+
+  @override
+  Widget build(BuildContext context) {
+    _visited |= widget.active;
+    final adaptive = resolveAdaptiveContextFor(context);
+    final window = MediaQuery.sizeOf(context);
+    final desktopShell = adaptive.useDesktopShell;
+    final child = widget.child;
+    if (!_visited ||
+        !settingsTwoPane(
+          desktopShell: desktopShell,
+          phoneFormFactor: adaptive.isPhoneFormFactor,
+          landscape: MediaQuery.orientationOf(context) == Orientation.landscape,
+          windowWidth: window.width,
+        )) {
+      return child;
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final layout = settingsPaneLayout(
+          body: constraints.maxWidth,
+          desktopShell: desktopShell,
+          windowWidth: window.width,
+        );
+        return SettingsPaneScope(
+          pageColumn: layout.pageColumn,
+          previewColumn: layout.previewColumn,
+          child: Padding(
+            padding: EdgeInsets.symmetric(horizontal: layout.gutter),
+            child: Align(
+              alignment: Alignment.topCenter,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: kSettingsPaneMaxWidth,
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    FocusTraversalGroup(
+                      child: const SizedBox(
+                        width: kSettingsIndexWidth,
+                        child: _SettingsIndexPane(),
+                      ),
+                    ),
+                    const SizedBox(width: kSettingsPaneGap),
+                    Expanded(child: FocusTraversalGroup(child: child)),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// What the Settings root page shows in two-pane mode: Playback, the page that
+/// opens first. Once another page covers the root it shows nothing, so one
+/// Playback form is alive instead of two that would overwrite each other.
+class _SettingsPaneRoot extends StatefulWidget {
+  const new();
+
+  @override
+  State<_SettingsPaneRoot> createState() => _SettingsPaneRootState();
+}
+
+class _SettingsPaneRootState extends State<_SettingsPaneRoot> {
+  bool _covered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final delegate = GoRouter.of(context).routerDelegate;
+    return ListenableBuilder(
+      listenable: delegate,
+      builder: (context, _) {
+        final path = topLocationOf(delegate.currentConfiguration).path;
+        // Another tab's location says nothing about this stack: keep the last
+        // answer while it is away.
+        if (path == AppRoutes.settings ||
+            path.startsWith('${AppRoutes.settings}/')) {
+          _covered = path != AppRoutes.settings;
+        }
+        return _covered
+            ? const SizedBox.shrink()
+            : const PlaybackSettingsScreen();
+      },
+    );
+  }
+}
+
+/// The category index of two-pane Settings: the title, the search field and
+/// the groups (or the results), with the row of the open page selected.
+class _SettingsIndexPane extends ConsumerStatefulWidget {
+  const new();
+
+  @override
+  ConsumerState<_SettingsIndexPane> createState() => _SettingsIndexPaneState();
+}
+
+class _SettingsIndexPaneState extends ConsumerState<_SettingsIndexPane> {
+  final _scrollController = ScrollController();
+  final _searchController = TextEditingController();
+  final _fieldKey = GlobalKey();
+
+  void _clearSearch() => setState(_searchController.clear);
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  void _open(_SettingsEntry entry) {
+    final page = entry.page;
+    if (page == null) {
+      NavService.openOnboardingReview(context, ref);
+    } else {
+      NavService.showSettingsLocation(context, ref, page.location);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(settingsScrollToTopRequestProvider, (previous, next) {
+      _clearSearch();
+      _scrollToTop(context, _scrollController);
+    });
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final adaptive = resolveAdaptiveContextFor(context);
+    final desktop = adaptive.useDesktopShell;
+    final groups = _settingsGroups(ref, l10n, adaptive);
+    final (:field, :results, :searching) = _settingsSearchParts(
+      context: context,
+      ref: ref,
+      l10n: l10n,
+      groups: groups,
+      controller: _searchController,
+      fieldKey: _fieldKey,
+      desktopShell: desktop,
+      onChanged: () => setState(() {}),
+      onClear: _clearSearch,
+    );
+    final delegate = GoRouter.of(context).routerDelegate;
+    return Material(
+      type: MaterialType.transparency,
+      child: SafeArea(
+        right: false,
+        child: ListenableBuilder(
+          listenable: delegate,
+          builder: (context, _) {
+            final selected = settingsPageAt(
+              topLocationOf(delegate.currentConfiguration),
+            );
+            return ListView(
+              controller: _scrollController,
+              padding: const EdgeInsets.only(top: 16, bottom: 24),
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 0, 4, 8),
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      l10n.settingsTitle,
+                      style: theme.textTheme.headlineSmall,
+                    ),
+                  ),
+                ),
+                field,
+                if (searching)
+                  results
+                else
+                  for (final group in groups.entries) ...<Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(4, 16, 4, 6),
+                      child: Text(
+                        group.key,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                    for (final entry in group.value)
+                      _IndexRow(
+                        entry: entry,
+                        desktop: desktop,
+                        selected: entry.page != null && entry.page == selected,
+                        onTap: entry.enabled ? () => _open(entry) : null,
+                      ),
+                  ],
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// One index row. The selected row has a filled rounded background, a primary
+/// icon and a bolder title, and says so to screen readers.
+class _IndexRow extends StatelessWidget {
+  const new({
+    required this.entry,
+    required this.desktop,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final _SettingsEntry entry;
+  final bool desktop;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final shape = NavisShapeData.of(context);
+    final icon = Icon(entry.icon, color: selected ? colors.primary : null);
+    final Widget row;
+    if (desktop) {
+      row = Material(
+        color: selected ? colors.surfaceContainerHighest : Colors.transparent,
+        borderRadius: shape.mdAll,
+        child: DefaultTextStyle.merge(
+          style: selected ? const TextStyle(fontWeight: FontWeight.w600) : null,
+          child: DesktopListRow(
+            leading: icon,
+            title: entry.title,
+            subtitle: entry.subtitle,
+            trailing: entry.adornment,
+            onTap: onTap,
+          ),
+        ),
+      );
+    } else {
+      row = ListTile(
+        selected: selected,
+        selectedTileColor: colors.surfaceContainerHighest,
+        shape: RoundedRectangleBorder(borderRadius: shape.mdAll),
+        leading: icon,
+        title: Text(
+          entry.title,
+          style: selected ? const TextStyle(fontWeight: FontWeight.w600) : null,
+        ),
+        subtitle: entry.subtitle == null ? null : Text(entry.subtitle!),
+        trailing: entry.adornment,
+        onTap: onTap,
+      );
+    }
+    // ListTile reports its own selected state.
+    return desktop ? Semantics(selected: selected, child: row) : row;
   }
 }
 

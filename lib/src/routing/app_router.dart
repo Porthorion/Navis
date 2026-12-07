@@ -333,9 +333,36 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           );
         },
       ),
-      StatefulShellRoute.indexedStack(
+      StatefulShellRoute(
         builder: (context, state, navigationShell) {
           return AppShell(navigationShell: navigationShell);
+        },
+        // [StatefulShellRoute.indexedStack]'s container, except that Settings
+        // is wrapped in its two-pane shell. The wrapper wraps the Settings
+        // branch's own navigator rather than adding a nested ShellRoute: a
+        // page pushed from another tab (cast device settings, a ReplayGain
+        // link) would put that second shell's navigator, whose key is
+        // constant, in the tree twice.
+        navigatorContainerBuilder: (context, navigationShell, children) {
+          final current = navigationShell.currentIndex;
+          return IndexedStack(
+            index: current,
+            children: <Widget>[
+              for (final (index, child) in children.indexed)
+                Offstage(
+                  offstage: index != current,
+                  child: TickerMode(
+                    enabled: index == current,
+                    child: index == ShellBranch.settings.index
+                        ? SettingsPaneShell(
+                            active: index == current,
+                            child: child,
+                          )
+                        : child,
+                  ),
+                ),
+            ],
+          );
         },
         branches: <StatefulShellBranch>[
           StatefulShellBranch(

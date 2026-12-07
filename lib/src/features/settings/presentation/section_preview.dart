@@ -3,11 +3,17 @@ import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/appearance_layout.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
 /// Height of the pinned preview frame.
 const double kSectionPreviewBandHeight = 188;
+
+/// Space above the preview column: where the first option's heading text
+/// starts (its heading's top padding), so the frame lines up with the first
+/// option row instead of the scroll view's top.
+const double kSectionPreviewColumnTop = NavisSpace.md;
 
 /// Below this body height (three frames) the page is a plain list: a frame
 /// would take too much of a landscape phone or a small desktop window.
@@ -57,6 +63,11 @@ class PreviewSection {
 
 /// A scroll view with one preview frame pinned above its sections. Scrolling
 /// pushes the next section's stage up into the frame, one row at a time.
+///
+/// In two-pane Settings with room ([SettingsPaneScope.previewColumn]) the frame
+/// is a column beside the scroll view instead, at its natural height
+/// ([kSettingsPreviewColumnHeight]), and the scroll view has no band to
+/// reserve.
 class SectionPreviewScrollView extends StatefulWidget {
   const new({required this.sections, super.key});
 
@@ -69,6 +80,9 @@ class SectionPreviewScrollView extends StatefulWidget {
 
 class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
   final ScrollController _controller = ScrollController();
+  // One scroll view, whichever layout holds it: crossing the band/column line
+  // moves it (and its offset) instead of attaching the controller twice.
+  final GlobalKey _scrollKey = GlobalKey();
   List<GlobalKey> _keys = const <GlobalKey>[];
   List<double>? _lastHeadings;
 
@@ -80,15 +94,13 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
 
   /// Scroll-independent heading offsets, read from layout; null before the
   /// sections have laid out.
-  List<double>? _readHeadings() {
+  List<double>? _readHeadings({required double bandHeight}) {
     final headings = <double>[];
     for (final key in _keys) {
       final box = key.currentContext?.findRenderObject();
       final sliver = box?.parent;
       if (sliver is! RenderSliver || sliver.geometry == null) return null;
-      headings.add(
-        sliver.constraints.precedingScrollExtent - kSectionPreviewBandHeight,
-      );
+      headings.add(sliver.constraints.precedingScrollExtent - bandHeight);
     }
     return headings;
   }
@@ -99,73 +111,105 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     if (_keys.length != sections.length) {
       _keys = List<GlobalKey>.generate(sections.length, (_) => GlobalKey());
     }
+    final column = SettingsPaneScope.maybeOf(context)?.previewColumn;
+    if (column != null) {
+      return Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Expanded(child: _scrollView(banded: false)),
+          const SizedBox(width: kSettingsPaneGap),
+          Padding(
+            padding: const EdgeInsets.only(top: kSectionPreviewColumnTop),
+            child: SizedBox(
+              width: column,
+              height: kSettingsPreviewColumnHeight,
+              child: _buildFrame(context, column: true),
+            ),
+          ),
+        ],
+      );
+    }
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final banded = constraints.maxHeight >= kSectionPreviewMinBodyHeight;
-        return CustomScrollView(
-          controller: _controller,
-          slivers: <Widget>[
-            if (banded)
-              SliverPersistentHeader(
-                pinned: true,
-                delegate: _BandDelegate(builder: _buildBand),
-              ),
-            for (var i = 0; i < sections.length; i++)
-              SliverToBoxAdapter(
-                child: Column(
-                  key: _keys[i],
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: sections[i].children,
-                ),
-              ),
-            // Room for the last heading to reach the frame's bottom edge, so
-            // the last stage can be shown on a tall-enough-to-band phone.
-            if (banded)
-              SliverLayoutBuilder(
-                builder: (context, c) {
-                  final box = _keys.last.currentContext?.findRenderObject();
-                  final last = box is RenderBox && box.hasSize
-                      ? box.size.height
-                      : 0.0;
-                  final room =
-                      c.viewportMainAxisExtent -
-                      kSectionPreviewBandHeight -
-                      last;
-                  return SliverToBoxAdapter(
-                    child: SizedBox(height: room < 0 ? 0 : room),
-                  );
-                },
-              ),
-          ],
-        );
-      },
+      builder: (context, constraints) => _scrollView(
+        banded: constraints.maxHeight >= kSectionPreviewMinBodyHeight,
+      ),
     );
   }
 
-  Widget _buildBand(BuildContext context) {
+  Widget _scrollView({required bool banded}) {
+    final sections = widget.sections;
+    return CustomScrollView(
+      key: _scrollKey,
+      controller: _controller,
+      slivers: <Widget>[
+        if (banded)
+          SliverPersistentHeader(
+            pinned: true,
+            delegate: _BandDelegate(
+              builder: (context) => _buildFrame(context, column: false),
+            ),
+          ),
+        for (var i = 0; i < sections.length; i++)
+          SliverToBoxAdapter(
+            child: Column(
+              key: _keys[i],
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: sections[i].children,
+            ),
+          ),
+        // Room for the last heading to reach the frame's bottom edge, so
+        // the last stage can be shown on a tall-enough-to-band phone.
+        if (banded)
+          SliverLayoutBuilder(
+            builder: (context, c) {
+              final box = _keys.last.currentContext?.findRenderObject();
+              final last = box is RenderBox && box.hasSize
+                  ? box.size.height
+                  : 0.0;
+              final room =
+                  c.viewportMainAxisExtent - kSectionPreviewBandHeight - last;
+              return SliverToBoxAdapter(
+                child: SizedBox(height: room < 0 ? 0 : room),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  /// The frame: a band across the top, or the column's rounded box.
+  Widget _buildFrame(BuildContext context, {required bool column}) {
     final theme = Theme.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerLow,
-        border: Border(bottom: BorderSide(color: theme.dividerColor)),
+        border: column
+            ? Border.all(color: theme.dividerColor)
+            : Border(bottom: BorderSide(color: theme.dividerColor)),
+        borderRadius: column ? NavisRadius.mdAll : null,
       ),
-      child: ClipRect(
+      child: ClipRRect(
+        borderRadius: column ? NavisRadius.mdAll : BorderRadius.zero,
         child: ListenableBuilder(
           listenable: _controller,
-          builder: (context, _) => _band(context),
+          builder: (context, _) => _band(context, column: column),
         ),
       ),
     );
   }
 
-  Widget _band(BuildContext context) {
+  Widget _band(BuildContext context, {required bool column}) {
     final sections = widget.sections;
-    final headings = _readHeadings() ?? List<double>.filled(sections.length, 0);
+    // The column has no band over the list, so headings start at 0.
+    final bandHeight = column ? 0.0 : kSectionPreviewBandHeight;
+    final headings =
+        _readHeadings(bandHeight: bandHeight) ??
+        List<double>.filled(sections.length, 0);
     // A layout change that moves headings without a scroll (text scale, a
     // revealed option) is picked up by re-reading after the frame.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final fresh = _readHeadings();
+      final fresh = _readHeadings(bandHeight: bandHeight);
       if (fresh != null && !listEquals(fresh, _lastHeadings)) {
         _lastHeadings = fresh;
         setState(() {});
@@ -180,7 +224,7 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
     final current = sections[at.index];
     final next = at.index + 1 < sections.length ? sections[at.index + 1] : null;
     final p = at.progress;
-    const h = kSectionPreviewBandHeight;
+    final h = column ? kSettingsPreviewColumnHeight : kSectionPreviewBandHeight;
     Widget cell(PreviewSection s) => _BandCell(label: s.label, stage: s.stage);
     // One Stack at every position keeps the current stage mounted.
     final slide = next != null && p > 0 && !at.labelOnly;

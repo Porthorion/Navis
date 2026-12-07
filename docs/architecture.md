@@ -1871,6 +1871,39 @@ target-selection rules.
     control to an entry. The Desktop page's Keyboard shortcuts row carries
     every configurable shortcut label as keywords. Shape rows have no targets
     yet; casting device settings are not indexed.
+  - Two-pane Settings (`settings_pane.dart`, `SettingsPaneShell` in
+    `settings_screen.dart`). `app_router.dart` builds the shell with
+    `StatefulShellRoute(navigatorContainerBuilder:)` (the same
+    IndexedStack/Offstage/TickerMode container as `.indexedStack`) and wraps only
+    the Settings branch's navigator in `SettingsPaneShell`. A nested `ShellRoute`
+    was tried and dropped: pushing a Settings page from another tab while Settings
+    is mounted put a second match of the nested shell, with the same navigator key,
+    in the tree (duplicate GlobalKey). The gate is the window, not the body, so the
+    layout does not flip when the sidebar widens or a side panel docks:
+    `settingsTwoPane` is desktop windows >= `kSettingsTwoPaneDesktopMin` (950) or
+    landscape non-phone touch windows >= `kSettingsTwoPaneTouchMin` (1100); iPad
+    portrait, Split View and phones push full screen pages as before. Wide: the
+    index (`kSettingsIndexWidth` 280, `kSettingsPaneGap` 32, group at most
+    `kSettingsPaneMaxWidth` 1440, gutter 32 or 48 on desktop >= 1200) beside the
+    branch navigator, which sits under a `SettingsPaneScope` (`pageColumn`,
+    `previewColumn` from `settingsPaneLayout`). `/settings` itself shows Playback
+    (the index is never drawn twice); index taps and search results `go`
+    through `NavService.showSettingsLocation` (the page replaces the open one,
+    so no second copy of a page is alive; a result's `focus` on the open page
+    reveals through `SettingsFocusScope`; tapping the selected row does nothing),
+    and `settingsPageAt` picks the selected row from the top route. The index is
+    built once the Settings branch has been shown, not at app start. Pages read `settingsInPane` (first-level
+    back arrows go away) and `SettingsPageWidth` (720 left-aligned in the pane,
+    centred 1040 outside). A Settings page pushed from another tab (cast picker,
+    ReplayGain chip) is full width over that tab and Back returns. The section
+    preview is a band under body width `kSettingsPreviewBandBelow` (1000) and a
+    pinned column (240-360) beside the options from it, its top level with the
+    first option row (`kSectionPreviewColumnTop`). Playback, Server, Integrations,
+    Sync and Storage & Cache split into two columns from a page column of
+    `kSettingsColumnsMin` (1100): `SettingsColumns.split` turns the children
+    around one `SettingsColumnBreak` into two columns (each a
+    `FocusTraversalGroup`, so Tab finishes the left before the right; the index is
+    a group of its own, ahead of the page); narrower panes keep today's lists.
   - Settings and setup share the option widgets and one `AppearanceOptionSet`
     (`appearance_options.dart`), whose `AppearanceOptionKind` order (OLED,
     Fine-Tune Colors, Night Schedule, Flat Surfaces, Corner Style, Density,

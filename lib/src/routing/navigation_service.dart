@@ -15,6 +15,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/routing/navigation_history.dart' show topLocationOf;
 import 'package:navis/src/routing/navigation_history_provider.dart';
 
 /// Tracks the last back-press timestamp for double-back-to-exit.
@@ -255,6 +256,31 @@ abstract final class NavService {
       return;
     }
     _drillIn(context, ref, page.location);
+  }
+
+  /// Show the Settings page at [location] (a page, or an item's page with its
+  /// `focus`) in the right pane of two-pane Settings.
+  ///
+  /// The page replaces the one that is open (`go`, so the stack is always the
+  /// root and the page and one Back returns to the root), unlike
+  /// [openSettingsPage], which pushes. The page that is already shown stays;
+  /// a new `focus` on it reveals that row.
+  static void showSettingsLocation(
+    BuildContext context,
+    WidgetRef ref,
+    String location,
+  ) {
+    clearExitPrompt();
+    final top = topLocationOf(
+      GoRouter.of(context).routerDelegate.currentConfiguration,
+    ).path;
+    // The pane shows Playback at the Settings root.
+    final shown = top == AppRoutes.settings
+        ? SettingsPage.playback.location
+        : top;
+    final uri = Uri.parse(location);
+    if (!uri.hasQuery && uri.path == shown) return;
+    _navigateVisibly(context, ref, (router) => router.go(location));
   }
 
   /// Open one Appearance page (Colors, Layout or Shape) from its root.

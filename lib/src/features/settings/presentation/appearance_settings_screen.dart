@@ -39,6 +39,7 @@ import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 /// Settings > Appearance: [page] null is the root listing Colors, Layout and
 /// Shape; a page shows that page's controls. The page comes from the
@@ -62,10 +63,12 @@ class AppearanceSettingsScreen extends ConsumerWidget {
       AppearancePage.layout => l10n.appearanceLayoutTitle,
       AppearancePage.shape => l10n.appearanceShapeTitle,
     };
+    // The root is a first-level page; Colors, Layout and Shape keep their arrow.
+    final inPaneRoot = page == null && settingsInPane(context);
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !isDesktop,
-        leading: isDesktop
+        automaticallyImplyLeading: !isDesktop && !inPaneRoot,
+        leading: isDesktop && !inPaneRoot
             ? IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back),
@@ -124,31 +127,25 @@ class _AppearanceRoot extends ConsumerWidget {
             l10n.appearanceShapeSubtitle,
           ),
         ];
-    return Align(
-      alignment: Alignment.topCenter,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 1040),
-        child: ListView(
-          children: <Widget>[
-            for (final (page, highlight, icon, title, subtitle) in rows)
-              ListTile(
-                leading: Icon(icon),
-                title: Text(title),
-                subtitle: Text(subtitle),
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    if (ref.watch(
-                      appearancePageHasNewOptionsProvider(highlight),
-                    ))
-                      const NewFeatureTag(),
-                    const Icon(Icons.chevron_right),
-                  ],
-                ),
-                onTap: () => NavService.openAppearancePage(context, ref, page),
+    return SettingsPageWidth(
+      child: ListView(
+        children: <Widget>[
+          for (final (page, highlight, icon, title, subtitle) in rows)
+            ListTile(
+              leading: Icon(icon),
+              title: Text(title),
+              subtitle: Text(subtitle),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (ref.watch(appearancePageHasNewOptionsProvider(highlight)))
+                    const NewFeatureTag(),
+                  const Icon(Icons.chevron_right),
+                ],
               ),
-          ],
-        ),
+              onTap: () => NavService.openAppearancePage(context, ref, page),
+            ),
+        ],
       ),
     );
   }
@@ -184,12 +181,10 @@ class _AppearancePageBody extends ConsumerWidget {
       );
     }
     return AppearanceVisitScope(
-      child: Align(
-        alignment: Alignment.topCenter,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 1040),
-          child: content,
-        ),
+      child: SettingsPageWidth(
+        // Shape's preview column takes the whole page column.
+        fill: page == AppearancePage.shape,
+        child: content,
       ),
     );
   }

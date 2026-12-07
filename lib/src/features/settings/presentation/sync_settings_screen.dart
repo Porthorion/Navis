@@ -20,6 +20,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/utils/format_utils.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 
 typedef _StatusLine = ({String text, Key? key});
 
@@ -185,8 +186,8 @@ class SyncSettingsScreen extends ConsumerWidget {
 
     return Scaffold(
       appBar: AppBar(
-        automaticallyImplyLeading: !desktopMode,
-        leading: desktopMode
+        automaticallyImplyLeading: !desktopMode && !settingsInPane(context),
+        leading: desktopMode && !settingsInPane(context)
             ? IconButton(
                 tooltip: MaterialLocalizations.of(context).backButtonTooltip,
                 icon: const Icon(Icons.arrow_back),
@@ -211,23 +212,150 @@ class SyncSettingsScreen extends ConsumerWidget {
             : Theme.of(context),
         child: SettingsFocusScope(
           focus: focus,
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1040),
-              child: ListView(
-                scrollCacheExtent: focus != null
-                    ? const ScrollCacheExtent.pixels(20000)
-                    : null,
+          child: SettingsPageWidth(
+            child: ListView(
+              scrollCacheExtent: focus != null
+                  ? const ScrollCacheExtent.pixels(20000)
+                  : null,
 
-                padding: EdgeInsets.fromLTRB(
-                  desktopMode ? 24 : 16,
-                  desktopMode ? 24 : 16,
-                  desktopMode ? 24 : 16,
-                  16,
+              padding: EdgeInsets.fromLTRB(
+                desktopMode ? 24 : 16,
+                desktopMode ? 24 : 16,
+                desktopMode ? 24 : 16,
+                16,
+              ),
+              children: SettingsColumns.split(context, <Widget>[
+                // ---- Sync status card ----
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          l10n.syncSettingsStatusLabel,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          _statusLabel(l10n, syncState),
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        ..._statusLineWidgets(context, leadingLines),
+                        if (desktopMode)
+                          _DesktopSyncStatusMetrics(
+                            plan: syncState.planKind == null
+                                ? null
+                                : '${_humanize(syncState.planKind!.name)}\n'
+                                      '${_humanize(syncState.planReason ?? 'selected by planner')}',
+                            pendingWork: syncState.pendingWorkCount > 0
+                                ? l10n.syncSettingsPendingWorkValue(
+                                    syncState.pendingWorkCount,
+                                  )
+                                : null,
+                            catalogApply: syncState.lastApplyDurationMs == null
+                                ? null
+                                : l10n.syncSettingsCatalogUpdateValue(
+                                    syncState.lastApplyDurationMs!,
+                                  ),
+                            lastRun:
+                                syncState.apiRequests > 0 ||
+                                    syncState.lastRunBytes > 0
+                                ? l10n.syncSettingsLastRunValue(
+                                    syncState.apiRequests,
+                                    formatBytes(syncState.lastRunBytes),
+                                  )
+                                : null,
+                            l10n: l10n,
+                          )
+                        else
+                          ..._statusLineWidgets(context, planLines),
+                        ..._statusLineWidgets(context, trailingLines),
+                        if (destructiveOperation != null) ...<Widget>[
+                          const SizedBox(height: 8),
+                          Text(
+                            l10n.syncSettingsLastLibraryChangeLabel,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            destructiveOperation.summary,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          Text(
+                            _formatTimestamp(
+                              context,
+                              l10n,
+                              destructiveOperation.occurredAt,
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
                 ),
-                children: <Widget>[
-                  // ---- Sync status card ----
+                sectionGap,
+
+                // ---- Domain freshness card ----
+                Card(
+                  child: Column(
+                    children: <Widget>[
+                      ListTile(
+                        title: Text(l10n.syncSettingsLastCheckedLabel),
+                        subtitle: Text(
+                          _formatTimestamp(context, l10n, lastChecked),
+                        ),
+                      ),
+                      ListTile(
+                        title: Text(l10n.syncSettingsNextAutomaticCheckLabel),
+                        subtitle: Text(
+                          currentInterval <= 0
+                              ? l10n.syncSettingsIntervalManual
+                              : syncState.nextAutomaticCheckAt == null
+                              ? l10n.syncSettingsNextAutomaticCheckScheduling
+                              : _formatTimestamp(
+                                  context,
+                                  l10n,
+                                  syncState.nextAutomaticCheckAt,
+                                ),
+                        ),
+                      ),
+                      if (syncState.nextRetryAt != null)
+                        ListTile(
+                          title: Text(l10n.syncSettingsNextRetryLabel),
+                          subtitle: Text(
+                            _formatTimestamp(
+                              context,
+                              l10n,
+                              syncState.nextRetryAt,
+                            ),
+                          ),
+                        ),
+                      ListTile(
+                        title: Text(l10n.syncSettingsLastCatalogUpdateLabel),
+                        subtitle: Text(
+                          '${_formatTimestamp(context, l10n, lastCatalogUpdate)}'
+                          ' • ${_freshnessLabel(l10n, syncState.freshness)}',
+                        ),
+                      ),
+                      ListTile(
+                        title: Text(l10n.syncSettingsLastAuxiliaryUpdateLabel),
+                        subtitle: Text(
+                          _formatTimestamp(
+                            context,
+                            l10n,
+                            syncState.lastAuxiliarySyncedAt,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                sectionGap,
+
+                if (androidBackgroundAvailable &&
+                    serverConfig != null) ...<Widget>[
                   Card(
                     child: Padding(
                       padding: const EdgeInsets.all(16),
@@ -235,61 +363,69 @@ class SyncSettingsScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
-                            l10n.syncSettingsStatusLabel,
+                            l10n.syncSettingsAndroidBackgroundTitle,
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
                           const SizedBox(height: 8),
-                          Text(
-                            _statusLabel(l10n, syncState),
-                            style: Theme.of(context).textTheme.bodyMedium,
-                          ),
-                          ..._statusLineWidgets(context, leadingLines),
-                          if (desktopMode)
-                            _DesktopSyncStatusMetrics(
-                              plan: syncState.planKind == null
-                                  ? null
-                                  : '${_humanize(syncState.planKind!.name)}\n'
-                                        '${_humanize(syncState.planReason ?? 'selected by planner')}',
-                              pendingWork: syncState.pendingWorkCount > 0
-                                  ? l10n.syncSettingsPendingWorkValue(
-                                      syncState.pendingWorkCount,
-                                    )
-                                  : null,
-                              catalogApply:
-                                  syncState.lastApplyDurationMs == null
-                                  ? null
-                                  : l10n.syncSettingsCatalogUpdateValue(
-                                      syncState.lastApplyDurationMs!,
-                                    ),
-                              lastRun:
-                                  syncState.apiRequests > 0 ||
-                                      syncState.lastRunBytes > 0
-                                  ? l10n.syncSettingsLastRunValue(
-                                      syncState.apiRequests,
-                                      formatBytes(syncState.lastRunBytes),
-                                    )
-                                  : null,
-                              l10n: l10n,
+                          if (androidBackgroundState
+                                  ?.androidBackgroundSyncEnabled !=
+                              true)
+                            Text(
+                              l10n.syncSettingsAndroidBackgroundDisabled,
+                              style: Theme.of(context).textTheme.bodySmall,
+                            )
+                          else if (currentInterval <= 0)
+                            Text(
+                              l10n.syncSettingsAndroidBackgroundManual,
+                              style: Theme.of(context).textTheme.bodySmall,
                             )
                           else
-                            ..._statusLineWidgets(context, planLines),
-                          ..._statusLineWidgets(context, trailingLines),
-                          if (destructiveOperation != null) ...<Widget>[
+                            Text(
+                              l10n.syncSettingsAndroidBackgroundCadence(
+                                androidBackgroundState
+                                        ?.androidRequestedIntervalMinutes ??
+                                    currentInterval,
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                          if (androidBackgroundState?.androidWorkState ==
+                                  'blocked' &&
+                              backgroundUnmeteredOnly) ...<Widget>[
                             const SizedBox(height: 8),
                             Text(
-                              l10n.syncSettingsLastLibraryChangeLabel,
+                              l10n.syncSettingsAndroidBackgroundWaitingUnmetered,
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
-                            const SizedBox(height: 2),
+                          ],
+                          const SizedBox(height: 8),
+                          Text(
+                            l10n.syncSettingsAndroidBackgroundLastAttempt,
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          Text(
+                            androidBackgroundState?.androidWorkerCompletedAt ==
+                                    null
+                                ? l10n.syncSettingsAndroidBackgroundNoAttempt
+                                : _formatTimestamp(
+                                    context,
+                                    l10n,
+                                    androidBackgroundState!
+                                        .androidWorkerCompletedAt,
+                                  ),
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                          if (androidBackgroundState?.androidWorkerResult !=
+                              null) ...<Widget>[
+                            const SizedBox(height: 4),
                             Text(
-                              destructiveOperation.summary,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            Text(
-                              _formatTimestamp(
-                                context,
-                                l10n,
-                                destructiveOperation.occurredAt,
+                              l10n.syncSettingsAndroidBackgroundOutcome(
+                                androidBackgroundState!.androidWorkerResult ==
+                                        'deferredSetup'
+                                    ? l10n.syncSettingsAndroidBackgroundDeferredSetup
+                                    : _humanize(
+                                        androidBackgroundState
+                                            .androidWorkerResult!,
+                                      ),
                               ),
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
@@ -299,302 +435,156 @@ class SyncSettingsScreen extends ConsumerWidget {
                     ),
                   ),
                   sectionGap,
+                ],
+                const SettingsColumnBreak(),
+                // ---- Mobile sync guardrails ----
+                SettingsSearchTarget(
+                  item: SettingsSearchItem.syncMobileData,
+                  child: Card(
+                    child: NavisSwitchListTile(
+                      value: backgroundUnmeteredOnly,
+                      onChanged: (enabled) async {
+                        final dao = ref
+                            .read(navisDatabaseProvider)
+                            .appSettingsDao;
+                        await dao.updateBackgroundSyncUnmeteredOnly(
+                          enabled: enabled,
+                        );
+                      },
+                      title: Text(
+                        l10n.syncSettingsBackgroundUnmeteredOnlyLabel,
+                      ),
+                      subtitle: Text(
+                        l10n.syncSettingsBackgroundUnmeteredOnlyDescription,
+                      ),
+                    ),
+                  ),
+                ),
+                sectionGap,
 
-                  // ---- Domain freshness card ----
-                  Card(
+                // ---- Sync interval picker ----
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        ListTile(
-                          title: Text(l10n.syncSettingsLastCheckedLabel),
-                          subtitle: Text(
-                            _formatTimestamp(context, l10n, lastChecked),
-                          ),
+                        Text(
+                          l10n.syncSettingsIntervalLabel,
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        ListTile(
-                          title: Text(l10n.syncSettingsNextAutomaticCheckLabel),
-                          subtitle: Text(
-                            currentInterval <= 0
-                                ? l10n.syncSettingsIntervalManual
-                                : syncState.nextAutomaticCheckAt == null
-                                ? l10n.syncSettingsNextAutomaticCheckScheduling
-                                : _formatTimestamp(
-                                    context,
-                                    l10n,
-                                    syncState.nextAutomaticCheckAt,
-                                  ),
-                          ),
+                        const SizedBox(height: 4),
+                        Text(
+                          l10n.syncSettingsIntervalDescription,
+                          style: Theme.of(context).textTheme.bodySmall,
                         ),
-                        if (syncState.nextRetryAt != null)
-                          ListTile(
-                            title: Text(l10n.syncSettingsNextRetryLabel),
-                            subtitle: Text(
-                              _formatTimestamp(
-                                context,
-                                l10n,
-                                syncState.nextRetryAt,
-                              ),
-                            ),
-                          ),
-                        ListTile(
-                          title: Text(l10n.syncSettingsLastCatalogUpdateLabel),
-                          subtitle: Text(
-                            '${_formatTimestamp(context, l10n, lastCatalogUpdate)}'
-                            ' • ${_freshnessLabel(l10n, syncState.freshness)}',
-                          ),
-                        ),
-                        ListTile(
-                          title: Text(
-                            l10n.syncSettingsLastAuxiliaryUpdateLabel,
-                          ),
-                          subtitle: Text(
-                            _formatTimestamp(
-                              context,
-                              l10n,
-                              syncState.lastAuxiliarySyncedAt,
-                            ),
-                          ),
+                        sectionGap,
+                        DropdownButtonFormField<int>(
+                          isExpanded: true,
+                          initialValue:
+                              _intervalChoices.contains(currentInterval)
+                              ? currentInterval
+                              : 60,
+                          decoration: const InputDecoration(isDense: true),
+                          items: _intervalChoices
+                              .map(
+                                (minutes) => DropdownMenuItem<int>(
+                                  value: minutes,
+                                  child: Text(_intervalLabel(l10n, minutes)),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) async {
+                            if (value == null) return;
+                            final dao = ref
+                                .read(navisDatabaseProvider)
+                                .appSettingsDao;
+                            await dao.updateSyncIntervalMinutes(value);
+                          },
                         ),
                       ],
                     ),
                   ),
-                  sectionGap,
+                ),
+                const SizedBox(height: 16),
 
-                  if (androidBackgroundAvailable &&
-                      serverConfig != null) ...<Widget>[
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(16),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            Text(
-                              l10n.syncSettingsAndroidBackgroundTitle,
-                              style: Theme.of(context).textTheme.titleMedium,
-                            ),
-                            const SizedBox(height: 8),
-                            if (androidBackgroundState
-                                    ?.androidBackgroundSyncEnabled !=
-                                true)
-                              Text(
-                                l10n.syncSettingsAndroidBackgroundDisabled,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              )
-                            else if (currentInterval <= 0)
-                              Text(
-                                l10n.syncSettingsAndroidBackgroundManual,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              )
-                            else
-                              Text(
-                                l10n.syncSettingsAndroidBackgroundCadence(
-                                  androidBackgroundState
-                                          ?.androidRequestedIntervalMinutes ??
-                                      currentInterval,
-                                ),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            if (androidBackgroundState?.androidWorkState ==
-                                    'blocked' &&
-                                backgroundUnmeteredOnly) ...<Widget>[
-                              const SizedBox(height: 8),
-                              Text(
-                                l10n.syncSettingsAndroidBackgroundWaitingUnmetered,
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                            const SizedBox(height: 8),
-                            Text(
-                              l10n.syncSettingsAndroidBackgroundLastAttempt,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            Text(
-                              androidBackgroundState
-                                          ?.androidWorkerCompletedAt ==
-                                      null
-                                  ? l10n.syncSettingsAndroidBackgroundNoAttempt
-                                  : _formatTimestamp(
-                                      context,
-                                      l10n,
-                                      androidBackgroundState!
-                                          .androidWorkerCompletedAt,
-                                    ),
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                            if (androidBackgroundState?.androidWorkerResult !=
-                                null) ...<Widget>[
-                              const SizedBox(height: 4),
-                              Text(
-                                l10n.syncSettingsAndroidBackgroundOutcome(
-                                  androidBackgroundState!.androidWorkerResult ==
-                                          'deferredSetup'
-                                      ? l10n.syncSettingsAndroidBackgroundDeferredSetup
-                                      : _humanize(
-                                          androidBackgroundState
-                                              .androidWorkerResult!,
-                                        ),
-                                ),
-                                style: Theme.of(context).textTheme.bodySmall,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                    sectionGap,
-                  ],
-
-                  // ---- Mobile sync guardrails ----
-                  SettingsSearchTarget(
-                    item: SettingsSearchItem.syncMobileData,
-                    child: Card(
-                      child: NavisSwitchListTile(
-                        value: backgroundUnmeteredOnly,
-                        onChanged: (enabled) async {
-                          final dao = ref
-                              .read(navisDatabaseProvider)
-                              .appSettingsDao;
-                          await dao.updateBackgroundSyncUnmeteredOnly(
-                            enabled: enabled,
-                          );
-                        },
-                        title: Text(
-                          l10n.syncSettingsBackgroundUnmeteredOnlyLabel,
-                        ),
-                        subtitle: Text(
-                          l10n.syncSettingsBackgroundUnmeteredOnlyDescription,
-                        ),
-                      ),
-                    ),
+                OutlinedButton.icon(
+                  onPressed: isRunning
+                      ? null
+                      : () => ref
+                            .read(librarySyncControllerProvider.notifier)
+                            .syncNow(),
+                  icon: const Icon(Icons.refresh),
+                  label: Text(l10n.syncSettingsSyncLibraryNow),
+                ),
+                if (showMobileDataAction) ...<Widget>[
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () async {
+                      await ref
+                          .read(librarySyncControllerProvider.notifier)
+                          .syncUsingMobileData();
+                    },
+                    icon: const Icon(Icons.signal_cellular_alt),
+                    label: Text(l10n.syncSettingsSyncUsingMobileData),
                   ),
-                  sectionGap,
-
-                  // ---- Sync interval picker ----
-                  Card(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 12,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            l10n.syncSettingsIntervalLabel,
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            l10n.syncSettingsIntervalDescription,
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          sectionGap,
-                          DropdownButtonFormField<int>(
-                            isExpanded: true,
-                            initialValue:
-                                _intervalChoices.contains(currentInterval)
-                                ? currentInterval
-                                : 60,
-                            decoration: const InputDecoration(isDense: true),
-                            items: _intervalChoices
-                                .map(
-                                  (minutes) => DropdownMenuItem<int>(
-                                    value: minutes,
-                                    child: Text(_intervalLabel(l10n, minutes)),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: (value) async {
-                              if (value == null) return;
-                              final dao = ref
-                                  .read(navisDatabaseProvider)
-                                  .appSettingsDao;
-                              await dao.updateSyncIntervalMinutes(value);
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
+                ],
+                const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: isRunning
+                      ? null
+                      : () =>
+                            _repairLibrary(context, ref, syncPolicy.isMetered),
+                  icon: const Icon(Icons.sync),
+                  label: Text(
+                    isRunning
+                        ? l10n.syncSettingsRepairLibraryMetadataRunning
+                        : l10n.syncSettingsRepairLibraryMetadata,
                   ),
-                  const SizedBox(height: 16),
-
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  l10n.syncSettingsRepairLibraryMetadataDescription,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                if (awaitingDeletionConfirmation) ...<Widget>[
+                  const SizedBox(height: 8),
                   OutlinedButton.icon(
                     onPressed: isRunning
                         ? null
-                        : () => ref
-                              .read(librarySyncControllerProvider.notifier)
-                              .syncNow(),
-                    icon: const Icon(Icons.refresh),
-                    label: Text(l10n.syncSettingsSyncLibraryNow),
+                        : () => _discardRepairCandidate(context, ref),
+                    icon: const Icon(Icons.delete_outline),
+                    label: Text(l10n.syncSettingsRepairDiscardCandidate),
                   ),
-                  if (showMobileDataAction) ...<Widget>[
-                    const SizedBox(height: 8),
-                    FilledButton.icon(
-                      onPressed: () async {
-                        await ref
-                            .read(librarySyncControllerProvider.notifier)
-                            .syncUsingMobileData();
-                      },
-                      icon: const Icon(Icons.signal_cellular_alt),
-                      label: Text(l10n.syncSettingsSyncUsingMobileData),
-                    ),
-                  ],
+                ],
+                if (isRunning) ...<Widget>[
                   const SizedBox(height: 8),
-                  FilledButton.icon(
+                  OutlinedButton.icon(
+                    onPressed: () => ref
+                        .read(librarySyncControllerProvider.notifier)
+                        .cancelSync(),
+                    icon: const Icon(Icons.cancel_outlined),
+                    label: Text(l10n.commonCancel),
+                  ),
+                ],
+                if (hasFailure) ...<Widget>[
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
                     onPressed: isRunning
                         ? null
-                        : () => _repairLibrary(
-                            context,
-                            ref,
-                            syncPolicy.isMetered,
-                          ),
-                    icon: const Icon(Icons.sync),
-                    label: Text(
-                      isRunning
-                          ? l10n.syncSettingsRepairLibraryMetadataRunning
-                          : l10n.syncSettingsRepairLibraryMetadata,
-                    ),
+                        : () async {
+                            await ref
+                                .read(librarySyncControllerProvider.notifier)
+                                .syncNow();
+                          },
+                    icon: const Icon(Icons.refresh),
+                    label: Text(l10n.commonRetry),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    l10n.syncSettingsRepairLibraryMetadataDescription,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  if (awaitingDeletionConfirmation) ...<Widget>[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: isRunning
-                          ? null
-                          : () => _discardRepairCandidate(context, ref),
-                      icon: const Icon(Icons.delete_outline),
-                      label: Text(l10n.syncSettingsRepairDiscardCandidate),
-                    ),
-                  ],
-                  if (isRunning) ...<Widget>[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: () => ref
-                          .read(librarySyncControllerProvider.notifier)
-                          .cancelSync(),
-                      icon: const Icon(Icons.cancel_outlined),
-                      label: Text(l10n.commonCancel),
-                    ),
-                  ],
-                  if (hasFailure) ...<Widget>[
-                    const SizedBox(height: 8),
-                    OutlinedButton.icon(
-                      onPressed: isRunning
-                          ? null
-                          : () async {
-                              await ref
-                                  .read(librarySyncControllerProvider.notifier)
-                                  .syncNow();
-                            },
-                      icon: const Icon(Icons.refresh),
-                      label: Text(l10n.commonRetry),
-                    ),
-                  ],
                 ],
-              ),
+              ]),
             ),
           ),
         ),
