@@ -224,6 +224,18 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'The mini player shows the song\'s progress as a ring around Play; '
+        'choose Edge Line, Fill, Cover Ring or Off in Settings › Appearance › '
+        'Layout.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The mini player rises in when playback starts, its heart bounces '
+        'when you like a song, and tapping it or opening the queue gives a '
+        'light haptic.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Now Playing Art is now Cover Shape, and the mini player cover '
         'follows it on every device, including the tablet and landscape '
         'strips.',

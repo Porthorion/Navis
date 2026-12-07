@@ -27,6 +27,7 @@ import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations_en.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
@@ -3269,6 +3270,92 @@ void main() {
     expect(find.text('Not available for remote tracks.'), findsOneWidget);
   });
 
+  testWidgets('the queue plays a dragEnd as it opens and as it starts to '
+      'close (S2b)', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    final spy = HapticsSpy.install(tester);
+
+    await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
+    await tester.pump();
+    expect(await spy.take(tester), ['dragEnd'], reason: 'open');
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+    // The scrim tap: the haptic plays before the exit animation finishes.
+    await tester.tapAt(const Offset(360, 40));
+    await tester.pump();
+    expect(container.read(queueOverlayVisibleProvider), isTrue);
+    expect(await spy.take(tester), ['dragEnd'], reason: 'scrim, at start');
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+    expect(await spy.take(tester), isEmpty, reason: 'one per close');
+
+    container.read(playerOverlayStackProvider.notifier).showQueueOnly();
+    await tester.pumpAndSettle();
+    await spy.take(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+    expect(await spy.take(tester), ['dragEnd'], reason: 'Back');
+  });
+
+  testWidgets('Back during an animated queue close adds no second dragEnd '
+      '(S2b)', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    // Installed before the first tap: a haptic fired with no mock handler
+    // fails asynchronously with MissingPluginException, which can land after
+    // a later install and flip NavisHaptics._channelMissing, sending dragEnd
+    // to the framework fallback instead of the spy.
+    final spy = HapticsSpy.install(tester);
+    await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
+    await tester.pumpAndSettle();
+    await spy.take(tester);
+
+    await tester.tapAt(const Offset(360, 40));
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(container.read(queueOverlayVisibleProvider), isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.pumpAndSettle();
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+    expect(await spy.take(tester), ['dragEnd']);
+
+    // Back reaching the controller while the overlay is mid-close.
+    final controller = container.read(playerOverlayStackProvider.notifier);
+    controller.showQueueOnly();
+    await tester.pumpAndSettle();
+    await spy.take(tester);
+    await tester.tapAt(const Offset(360, 40));
+    await tester.pump(const Duration(milliseconds: 30));
+    controller.dismissTop();
+    await tester.pumpAndSettle();
+    expect(await spy.take(tester), ['dragEnd']);
+  });
+
   testWidgets('the mini player swipe is a Player Gesture', (tester) async {
     final container = _createContainerWithDatabase(
       overrides: <Override>[
@@ -4290,6 +4377,9 @@ void main() {
       bool radio = false,
       Size size = const Size(390, 844),
       double textScale = 1,
+      String progress = 'ring',
+      Stream<Duration>? positions,
+      PlaybackSnapshot? snapshot,
     }) async {
       tester.view.devicePixelRatio = 1;
       tester.view.physicalSize = size;
@@ -4317,15 +4407,18 @@ void main() {
                 streamUrl: 'https://example.com/radio',
               ),
             )
-          : _activePlayback;
+          : (snapshot ?? _activePlayback);
       final container = _createContainerWithDatabase(
         overrides: <Override>[
           ..._authenticatedShellOverrides(playback: playback),
           audioHandlerProvider.overrideWithValue(handler),
+          if (positions != null)
+            playbackPositionProvider.overrideWith((ref) => positions),
           appSettingsProvider.overrideWithValue(
             AsyncData(
               const AppSettingsModel.defaults().copyWith(
                 miniPlayerStyle: style,
+                miniPlayerProgress: progress,
                 nowPlayingArtShape: shape,
               ),
             ),
@@ -4372,6 +4465,27 @@ void main() {
         );
         expect(tester.getSize(reserve()).height, t.$5);
       });
+
+      testWidgets(
+        '$style: tapping the card is one dragEnd, Pause only its own haptic',
+        (tester) async {
+          final (container, handler) = await pumpDock(tester, style: style);
+          final spy = HapticsSpy.install(tester);
+          await tester.tap(strip());
+          await tester.pumpAndSettle();
+          expect(expanded(container), isTrue);
+          expect(await spy.take(tester), ['dragEnd']);
+          container.read(playerOverlayStackProvider.notifier).collapse();
+          await tester.pumpAndSettle();
+          await spy.take(tester);
+
+          await tester.tap(find.byTooltip('Pause'));
+          await tester.pump();
+          // Pausing plays `release`; the card's dragEnd must not join it.
+          expect(await spy.take(tester), ['release']);
+          expect(handler.calls, isNotEmpty);
+        },
+      );
 
       testWidgets('$style: tap and fling up expand; vertical never skips', (
         tester,
@@ -4537,6 +4651,256 @@ void main() {
         );
       });
     }
+
+    group('mini progress (S2b)', () {
+      Finder painters<T extends CustomPainter>() =>
+          find.byWidgetPredicate((w) => w is CustomPaint && w.painter is T);
+      T painter<T extends CustomPainter>(WidgetTester tester) =>
+          tester.widget<CustomPaint>(painters<T>()).painter! as T;
+      Finder bar() => find.byType(LinearProgressIndicator);
+      Finder play() => find.byTooltip('Pause');
+      const styles = ['floating', 'docked', 'compact'];
+      const variants = ['ring', 'edgeLine', 'fill', 'coverRing', 'off'];
+
+      for (final style in styles) {
+        for (final variant in variants) {
+          testWidgets('$style x $variant: the expected progress element', (
+            tester,
+          ) async {
+            await pumpDock(tester, style: style, progress: variant);
+            expect(
+              painters<MiniProgressRingPainter>(),
+              findsNWidgets(
+                variant == 'ring' || variant == 'coverRing' ? 1 : 0,
+              ),
+            );
+            expect(
+              painters<MiniProgressFillPainter>(),
+              variant == 'fill' ? findsOneWidget : findsNothing,
+            );
+            expect(
+              bar(),
+              variant == 'edgeLine' ? findsOneWidget : findsNothing,
+            );
+            if (style == 'docked') {
+              expect(tester.getRect(radioStrip()).height, 64);
+            }
+            expect(tester.takeException(), isNull);
+          });
+
+          testWidgets('$style x $variant: radio draws only the Edge Line', (
+            tester,
+          ) async {
+            await pumpDock(
+              tester,
+              style: style,
+              progress: variant,
+              radio: true,
+            );
+            expect(painters<MiniProgressRingPainter>(), findsNothing);
+            expect(painters<MiniProgressFillPainter>(), findsNothing);
+            expect(
+              bar(),
+              variant == 'edgeLine' ? findsOneWidget : findsNothing,
+            );
+            if (style == 'docked') {
+              expect(tester.getRect(radioStrip()).height, 64);
+            }
+          });
+        }
+      }
+
+      // style, width: (button, ring centreline radius)
+      for (final (style, width, visual) in const [
+        ('floating', 390.0, 46.0),
+        ('docked', 390.0, 46.0),
+        ('floating', 360.0, 44.0),
+        ('compact', 390.0, 40.0),
+        ('compact', 360.0, 40.0),
+      ]) {
+        testWidgets('ring around Play: $style at $width is concentric', (
+          tester,
+        ) async {
+          await pumpDock(
+            tester,
+            style: style,
+            size: Size(width, 780),
+            progress: 'ring',
+          );
+          final ring = painters<MiniProgressRingPainter>();
+          final box = tester.getRect(ring);
+          expect(box.center, tester.getCenter(play()));
+          expect(box.size, Size.square(visual + 10));
+          expect(
+            painter<MiniProgressRingPainter>(tester).cornerRadius,
+            visual / 2 + 3.75,
+          );
+          if (style != 'docked') {
+            expect(
+              tester
+                      .getRect(find.byType(MiniDockCard))
+                      .inflate(0)
+                      .contains(box.topLeft) &&
+                  tester
+                      .getRect(find.byType(MiniDockCard))
+                      .contains(box.bottomRight),
+              isTrue,
+            );
+          }
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      for (final (style, slot) in const [
+        ('floating', 48.0),
+        ('compact', 40.0),
+      ]) {
+        testWidgets('cover ring: $style box is the slot plus 6', (
+          tester,
+        ) async {
+          await pumpDock(tester, style: style, progress: 'coverRing');
+          final box = tester.getRect(painters<MiniProgressRingPainter>());
+          expect(box.size, Size.square(slot + 6));
+          final art = slot - 4;
+          expect(
+            painter<MiniProgressRingPainter>(tester).cornerRadius,
+            artworkBorderRadius('rounded', extent: art).topLeft.x + 3.75,
+          );
+        });
+      }
+
+      for (final (style, slot) in const [
+        ('floating', 48.0),
+        ('compact', 40.0),
+      ]) {
+        testWidgets('radio with Cover Ring: $style cover is full size', (
+          tester,
+        ) async {
+          await pumpDock(
+            tester,
+            style: style,
+            progress: 'coverRing',
+            radio: true,
+          );
+          final art = find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_MiniRadioArt',
+          );
+          expect(tester.getSize(art), Size.square(slot));
+          expect(painters<MiniProgressRingPainter>(), findsNothing);
+        });
+      }
+
+      testWidgets('cover ring of a circle cover is a circle', (tester) async {
+        await pumpDock(tester, progress: 'coverRing', shape: 'circle');
+        expect(
+          painter<MiniProgressRingPainter>(tester).cornerRadius,
+          44 / 2 + 3.75,
+        );
+      });
+
+      testWidgets('position ticks repaint the ring without rebuilding the '
+          'strip', (tester) async {
+        final positions = StreamController<Duration>();
+        addTearDown(positions.close);
+        await pumpDock(tester, positions: positions.stream);
+        final button = tester.widget<IconButton>(
+          find.ancestor(
+            of: find.byIcon(Icons.pause_rounded),
+            matching: find.byType(IconButton),
+          ),
+        );
+        final values = <double>[];
+        for (final s in [30, 60, 90]) {
+          positions.add(Duration(seconds: s));
+          // One pump delivers the event, the next rebuilds the leaf.
+          await tester.pump();
+          await tester.pump();
+          values.add(painter<MiniProgressRingPainter>(tester).value);
+        }
+        expect(values, <double>[30 / 210, 60 / 210, 90 / 210]);
+        expect(
+          identical(
+            tester.widget<IconButton>(
+              find.ancestor(
+                of: find.byIcon(Icons.pause_rounded),
+                matching: find.byType(IconButton),
+              ),
+            ),
+            button,
+          ),
+          isTrue,
+        );
+      });
+
+      testWidgets('a pending seek shows the seek target', (tester) async {
+        await pumpDock(
+          tester,
+          progress: 'fill',
+          snapshot: _activePlayback.copyWith(
+            pendingSeekPosition: const Duration(seconds: 105),
+          ),
+        );
+        expect(painter<MiniProgressFillPainter>(tester).value, 0.5);
+      });
+
+      testWidgets('the Edge Line follows the seek target too', (tester) async {
+        await pumpDock(
+          tester,
+          progress: 'edgeLine',
+          snapshot: _activePlayback.copyWith(
+            pendingSeekPosition: const Duration(seconds: 105),
+          ),
+        );
+        expect(tester.widget<LinearProgressIndicator>(bar()).value, 0.5);
+      });
+
+      for (final style in styles) {
+        for (final variant in variants) {
+          testWidgets('$style x $variant: 360 wide, radio and text 1.6 fit', (
+            tester,
+          ) async {
+            await pumpDock(
+              tester,
+              style: style,
+              progress: variant,
+              size: const Size(360, 780),
+              textScale: 1.6,
+            );
+            expect(tester.takeException(), isNull);
+            await tester.pumpWidget(const SizedBox());
+            await pumpDock(
+              tester,
+              style: style,
+              progress: variant,
+              size: const Size(360, 780),
+              radio: true,
+            );
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+
+      testWidgets(
+        'the tablet bottom-nav strip keeps the bar with Ring stored',
+        (tester) async {
+          await pumpDock(tester, size: const Size(800, 1280));
+          expect(bar(), findsOneWidget);
+          expect(painters<MiniProgressRingPainter>(), findsNothing);
+        },
+      );
+
+      for (final variant in ['edgeLine', 'fill', 'coverRing']) {
+        testWidgets('$variant golden', (tester) async {
+          await pumpDock(tester, progress: variant);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile(
+              'goldens/phone_dock_progress_${variant}_390x844.png',
+            ),
+          );
+        });
+      }
+    });
 
     testWidgets('floating drag up never remounts Now Playing', (tester) async {
       final (container, _) = await pumpDock(tester);
@@ -11226,6 +11590,39 @@ void main() {
       await tester.pump();
     }
 
+    const arrivalParts = <String>['cover', 'title', 'play', 'end'];
+    Finder rise(String part) =>
+        find.byKey(ValueKey<String>('miniArrivalRise-$part'));
+    double riseOpacity(WidgetTester tester, String part) =>
+        tester.widget<Opacity>(rise(part).first).opacity;
+    double riseDy(WidgetTester tester, String part) => tester
+        .widget<Transform>(
+          find
+              .descendant(
+                of: rise(part).first,
+                matching: find.byType(Transform),
+              )
+              .first,
+        )
+        .transform
+        .getTranslation()
+        .y;
+    double hostOpacity(WidgetTester tester, Finder host) => tester
+        .widget<FadeTransition>(
+          find
+              .descendant(of: host, matching: find.byType(FadeTransition))
+              .first,
+        )
+        .opacity
+        .value;
+    double hostDy(WidgetTester tester, Finder host) => tester
+        .widget<Transform>(
+          find.descendant(of: host, matching: find.byType(Transform)).first,
+        )
+        .transform
+        .getTranslation()
+        .y;
+
     double slideDy(WidgetTester tester, Finder host) => tester
         .widget<SlideTransition>(
           find
@@ -11305,7 +11702,9 @@ void main() {
         await tester.pumpAndSettle();
       });
 
-      testWidgets('bottom-nav reserve and player slide ($tag)', (tester) async {
+      testWidgets('bottom-nav reserve and player arrival ($tag)', (
+        tester,
+      ) async {
         final playing = ValueNotifier<PlaybackSnapshot>(idlePlayback);
         await pumpShell(
           tester,
@@ -11319,30 +11718,192 @@ void main() {
         expect(host, findsNothing);
 
         await startPlayback(tester, playing);
+        await tester.pump(Duration(milliseconds: reduce ? 30 : 60));
+        expect(tester.getSize(reserve).height, greaterThan(0));
         if (reduce) {
-          expect(tester.getSize(reserve).height, greaterThan(0));
-          expect(slideDy(tester, host), 0);
+          // 30 ms of 120: a crossfade, nothing travels, nothing staggers.
+          expect(hostOpacity(tester, host), inExclusiveRange(0, 1));
+          expect(hostDy(tester, host), 0);
+          for (final part in arrivalParts) {
+            expect(riseOpacity(tester, part), 1, reason: part);
+            expect(riseDy(tester, part), 0, reason: part);
+          }
+          await tester.pump(const Duration(milliseconds: 90));
         } else {
-          await tester.pump(const Duration(milliseconds: 130));
-          expect(tester.getSize(reserve).height, greaterThan(0));
-          expect(slideDy(tester, host), inExclusiveRange(0, 1));
+          expect(hostDy(tester, host), inExclusiveRange(0, 16));
+          expect(hostOpacity(tester, host), inExclusiveRange(0, 1));
+          // Cover 30-150 ms is under way; the heart (120-240 ms) is not.
+          expect(riseOpacity(tester, 'cover'), inExclusiveRange(0, 1));
+          expect(riseOpacity(tester, 'end'), 0);
+          await tester.pump(const Duration(milliseconds: 180));
+        }
+        expect(hostDy(tester, host), 0);
+        expect(hostOpacity(tester, host), 1);
+        for (final part in arrivalParts) {
+          expect(riseOpacity(tester, part), 1, reason: part);
+          expect(riseDy(tester, part), 0, reason: part);
         }
         await tester.pumpAndSettle();
         final settled = tester.getSize(reserve).height;
         expect(settled, greaterThan(0));
-        expect(slideDy(tester, host), 0);
 
         playing.value = idlePlayback;
         await tester.pump();
         await tester.pump();
-        if (reduce) {
-          expect(host, findsNothing);
-          expect(tester.getSize(reserve).height, 0);
-        } else {
-          await tester.pump(const Duration(milliseconds: 100));
-          expect(host, findsOneWidget);
-        }
+        await tester.pump(const Duration(milliseconds: 60));
+        // The exit fades (and drops 16 px unless reduced) before it leaves.
+        expect(host, findsOneWidget);
+        expect(tester.widget<IgnorePointer>(host).ignoring, isTrue);
+        expect(hostOpacity(tester, host), inExclusiveRange(0, 1));
+        expect(hostDy(tester, host), reduce ? 0 : inExclusiveRange(0, 16));
+        await tester.pump(const Duration(milliseconds: 200));
+        expect(host, findsNothing);
         await tester.pumpAndSettle();
+        expect(tester.getSize(reserve).height, 0);
+      });
+
+      testWidgets(
+        'arrival: playback restored at launch starts at rest ($tag)',
+        (tester) async {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(disableAnimations: reduce);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+          setAdaptiveTestViewport(tester, const Size(390, 844));
+          final container = _createContainerWithDatabase(
+            overrides: _authenticatedShellOverrides(playback: _activePlayback),
+          );
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: testNavisApp,
+            ),
+          );
+          final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
+          for (var i = 0; i < 30 && host.evaluate().isEmpty; i++) {
+            await tester.pump(const Duration(milliseconds: 16));
+          }
+          expect(host, findsOneWidget);
+          expect(hostOpacity(tester, host), 1);
+          expect(hostDy(tester, host), 0);
+          expect(riseOpacity(tester, 'end'), 1);
+          await tester.pumpAndSettle();
+        },
+      );
+
+      testWidgets('arrival: a style change while playing does not replay it '
+          '($tag)', (tester) async {
+        final styles = StreamController<AppSettingsModel>();
+        addTearDown(styles.close);
+        const base = AppSettingsModel.defaults();
+        styles.add(base.copyWith(miniPlayerStyle: 'floating'));
+        await pumpShell(
+          tester,
+          const Size(390, 844),
+          reduce: reduce,
+          extra: <Override>[
+            appSettingsProvider.overrideWith((ref) => styles.stream),
+          ],
+          playing: ValueNotifier<PlaybackSnapshot>(_activePlayback),
+        );
+        final host = find.byKey(const ValueKey('playerExitIgnorePointer'));
+        expect(host, findsOneWidget);
+        styles.add(base.copyWith(miniPlayerStyle: 'docked'));
+        await tester.pump();
+        await tester.pump();
+        expect(hostOpacity(tester, host), 1);
+        expect(riseOpacity(tester, 'cover'), 1);
+        expect(riseOpacity(tester, 'end'), 1);
+      });
+
+      testWidgets('arrival: cover and Now Playing are never remounted '
+          '($tag)', (tester) async {
+        final playing = ValueNotifier<PlaybackSnapshot>(idlePlayback);
+        await pumpShell(
+          tester,
+          const Size(390, 844),
+          reduce: reduce,
+          playing: playing,
+        );
+        await startPlayback(tester, playing);
+        await tester.pump(const Duration(milliseconds: 20));
+        Finder coverArt() => find
+            .descendant(
+              of: rise('cover').first,
+              matching: find.byType(ClipRRect),
+            )
+            .first;
+        final cover = tester.element(coverArt());
+        final nowPlaying = tester.element(
+          find.byType(NowPlayingScreen, skipOffstage: false),
+        );
+        await tester.pump(const Duration(milliseconds: 240));
+        expect(tester.element(coverArt()), same(cover));
+        expect(
+          tester.element(find.byType(NowPlayingScreen, skipOffstage: false)),
+          same(nowPlaying),
+        );
+        // Toggling Reduce Motion mid-stream keeps both mounted too.
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: !reduce);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 240));
+        expect(tester.element(coverArt()), same(cover));
+        expect(
+          tester.element(find.byType(NowPlayingScreen, skipOffstage: false)),
+          same(nowPlaying),
+        );
+      });
+
+      group('mini heart bounce ($tag)', () {
+        final bounce = find.byKey(const ValueKey('miniHeartBounce'));
+        Future<ValueNotifier<PlaybackSnapshot>> pumpPlaying(
+          WidgetTester tester,
+        ) async {
+          final playing = ValueNotifier<PlaybackSnapshot>(_activePlayback);
+          await pumpShell(
+            tester,
+            const Size(390, 844),
+            reduce: reduce,
+            playing: playing,
+          );
+          return playing;
+        }
+
+        testWidgets('a like flip bounces the heart', (tester) async {
+          final playing = await pumpPlaying(tester);
+          expect(
+            tester.widget<ScaleTransition>(bounce).scale.value,
+            1,
+            reason: 'at rest',
+          );
+          playing.value = _activePlayback.copyWith(isCurrentSongLiked: true);
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(
+            tester.widget<ScaleTransition>(bounce).scale.value,
+            reduce ? 1 : greaterThan(1),
+          );
+          await tester.pumpAndSettle();
+          expect(tester.widget<ScaleTransition>(bounce).scale.value, 1);
+        });
+
+        testWidgets('skipping to an already liked song does not bounce', (
+          tester,
+        ) async {
+          final playing = await pumpPlaying(tester);
+          playing.value = _activePlayback.copyWith(
+            currentSongId: 'song-2',
+            currentIndex: 1,
+            isCurrentSongLiked: true,
+          );
+          await tester.pump();
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 100));
+          expect(tester.widget<ScaleTransition>(bounce).scale.value, 1);
+        });
       });
 
       testWidgets('NavigationBar indicator duration ($tag)', (tester) async {

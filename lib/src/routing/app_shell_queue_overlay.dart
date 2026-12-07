@@ -108,6 +108,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
 
   void _dismiss({double velocity = 0}) {
     if (_dismissing) return;
+    NavisHaptics.dragEnd(HapticCategory.playerGestures);
     _scrollPullSettleTimer?.cancel();
     _dismissing = true;
     if (MotionPolicy.of(context).reduceMotion) {

@@ -1579,7 +1579,7 @@ class SyncDiagnosticsServer {
           if (visible) {
             controller.hideQueue();
             await waitForUi();
-            controller.showQueueOnly();
+            controller.showQueueOnly(haptic: false);
           } else {
             controller.hideQueue();
           }

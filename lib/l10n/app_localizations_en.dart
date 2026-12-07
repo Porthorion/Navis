@@ -399,7 +399,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hapticsPlayerGesturesSubtitle =>
-      'Dragging the player open or closed, and swiping to skip.';
+      'Opening and closing the player and the queue, and swiping to skip.';
 
   @override
   String get hapticsPlaybackButtonsTitle => 'Playback Buttons';
@@ -524,6 +524,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
       'dock floating docked compact mini player';
+
+  @override
+  String get settingsSearchKeywordsMiniPlayerProgress =>
+      'progress ring edge line fill cover position bar mini player';
 
   @override
   String get settingsSearchKeywordsLibraryPages =>
@@ -5330,6 +5334,48 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceMiniPlayerStyleCompactSub =>
       'A slimmer card with the cover, title and play.';
+
+  @override
+  String get appearanceMiniPlayerProgressLabel => 'Mini Player Progress';
+
+  @override
+  String get appearanceMiniPlayerProgressSub =>
+      'Where the song position shows. Radio never shows one.';
+
+  @override
+  String get appearanceMiniPlayerProgressRing => 'Ring around Play';
+
+  @override
+  String get appearanceMiniPlayerProgressRingSub =>
+      'A thin ring around the play button fills as the song plays.';
+
+  @override
+  String get appearanceMiniPlayerProgressEdgeLine => 'Edge Line';
+
+  @override
+  String get appearanceMiniPlayerProgressEdgeLineSub =>
+      'A line along the bottom edge of the card, following its curve.';
+
+  @override
+  String get appearanceMiniPlayerProgressFill => 'Fill';
+
+  @override
+  String get appearanceMiniPlayerProgressFillSub =>
+      'The card fills with your accent from left to right.';
+
+  @override
+  String get appearanceMiniPlayerProgressCoverRing => 'Cover Ring';
+
+  @override
+  String get appearanceMiniPlayerProgressCoverRingSub =>
+      'A ring around the cover fills as the song plays.';
+
+  @override
+  String get appearanceMiniPlayerProgressOff => 'Off';
+
+  @override
+  String get appearanceMiniPlayerProgressOffSub =>
+      'No progress on the mini player.';
 
   @override
   String get appearanceMiniPlayerCaption => 'Mini Player';

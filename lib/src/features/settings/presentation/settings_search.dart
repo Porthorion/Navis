@@ -36,6 +36,7 @@ enum SettingsSearchItem {
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
+  miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
   libraryPages(SettingsPage.interface),
   keepVersions(SettingsPage.interface),
   hapticsMaster(SettingsPage.haptics),
@@ -189,6 +190,11 @@ enum SettingsSearchItem {
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: l.settingsSearchKeywordsMiniPlayerStyle,
       ),
+      miniPlayerProgress => (
+        title: l.appearanceMiniPlayerProgressLabel,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsMiniPlayerProgress,
+      ),
       libraryPages => (
         title: l.appearancePagesSectionLabel,
         path: l.settingsInterfaceTitle,
@@ -319,7 +325,8 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
-/// [phoneDock] is whether the Mini Player Style row exists (phones only).
+/// [phoneDock] is whether the Mini Player Style and Progress rows exist
+/// (phones only).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
@@ -327,7 +334,9 @@ List<SettingsSearchEntry> settingsSearchEntries(
 }) => <SettingsSearchEntry>[
   ...categories,
   for (final item in SettingsSearchItem.values)
-    if (phoneDock || item != SettingsSearchItem.miniPlayerStyle)
+    if (phoneDock ||
+        (item != SettingsSearchItem.miniPlayerStyle &&
+            item != SettingsSearchItem.miniPlayerProgress))
       if (categories.where((c) => c.page == item.category).firstOrNull
           case final category?)
         SettingsSearchEntry(

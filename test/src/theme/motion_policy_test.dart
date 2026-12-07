@@ -23,6 +23,7 @@ void main() {
     expect(policy.navigationReverse, const Duration(milliseconds: 220));
     expect(policy.feedback, const Duration(milliseconds: 120));
     expect(policy.surface, const Duration(milliseconds: 180));
+    expect(policy.track, const Duration(milliseconds: 240));
   });
 
   testWidgets('removes nonessential motion when the platform requests it', (
@@ -50,5 +51,7 @@ void main() {
     expect(policy.navigationReverse, Duration.zero);
     expect(policy.feedback, Duration.zero);
     expect(policy.surface, Duration.zero);
+    // The one token whose reduced value is a crossfade, not zero.
+    expect(policy.track, const Duration(milliseconds: 120));
   });
 }

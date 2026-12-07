@@ -7,6 +7,7 @@ import 'dart:math';
 
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/color_namer.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -198,6 +199,64 @@ class _MiniPlayerStyleOption extends StatelessWidget {
         ],
         selected: <String>{value},
         onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
+  }
+}
+
+/// Mini Player Progress: where the song position shows on the phone dock.
+class _MiniPlayerProgressOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final copy = <String, (String, String)>{
+      'ring': (
+        l10n.appearanceMiniPlayerProgressRing,
+        l10n.appearanceMiniPlayerProgressRingSub,
+      ),
+      'edgeLine': (
+        l10n.appearanceMiniPlayerProgressEdgeLine,
+        l10n.appearanceMiniPlayerProgressEdgeLineSub,
+      ),
+      'fill': (
+        l10n.appearanceMiniPlayerProgressFill,
+        l10n.appearanceMiniPlayerProgressFillSub,
+      ),
+      'coverRing': (
+        l10n.appearanceMiniPlayerProgressCoverRing,
+        l10n.appearanceMiniPlayerProgressCoverRingSub,
+      ),
+      'off': (
+        l10n.appearanceMiniPlayerProgressOff,
+        l10n.appearanceMiniPlayerProgressOffSub,
+      ),
+    };
+    return AppearanceChoiceSection(
+      title: l10n.appearanceMiniPlayerProgressLabel,
+      description: l10n.appearanceMiniPlayerProgressSub,
+      selector: RadioGroup<String>(
+        key: const ValueKey<String>('miniPlayerProgressSelector'),
+        groupValue: value,
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+        child: Column(
+          children: <Widget>[
+            for (final key in AppSettingsModel.miniPlayerProgressStyles)
+              RadioListTile<String>(
+                key: ValueKey<String>('miniPlayerProgress-$key'),
+                contentPadding: EdgeInsets.zero,
+                value: key,
+                title: Text(copy[key]!.$1),
+                subtitle: Text(copy[key]!.$2),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -467,6 +526,21 @@ class _AppearancePageBody extends ConsumerWidget {
                 .read(navisDatabaseProvider)
                 .appSettingsDao
                 .updateMiniPlayerStyle,
+          ),
+        ),
+      if (showsMiniPlayerStyleRow(context))
+        SettingsSearchTarget(
+          item: SettingsSearchItem.miniPlayerProgress,
+          child: _MiniPlayerProgressOption(
+            value: ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.miniPlayerProgress ?? 'ring',
+              ),
+            ),
+            onChanged: ref
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateMiniPlayerProgress,
           ),
         ),
       ...options.buildAll(const <AppearanceOptionKind>[

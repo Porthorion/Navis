@@ -64,6 +64,16 @@ void main() {
     );
   });
 
+  test('edge line finds Mini Player Progress on phones only', () {
+    final hit = searchSettings('edge line', _entries(_phone)).first;
+    expect(hit.entry.item, SettingsSearchItem.miniPlayerProgress);
+    expect(hit.entry.title, 'Mini Player Progress');
+    expect(
+      searchSettings('edge line', _entries(_phone, phoneDock: false)),
+      isEmpty,
+    );
+  });
+
   test('rep finds the ReplayGain row first', () {
     expect(_items('rep', _phone).first, SettingsSearchItem.replayGain);
   });
