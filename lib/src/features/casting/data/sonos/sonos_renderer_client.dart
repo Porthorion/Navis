@@ -83,6 +83,7 @@ class SonosRendererClient implements RendererClient {
 
   /// The speaker refused to remove items before the playing one.
   var _headTrimRefused = false;
+  var _headTrimFaults = 0;
 
   /// URLs this client put in the queue: the head is only trimmed when the
   /// playing item is one of them, never in a queue someone else loaded.
@@ -109,6 +110,7 @@ class SonosRendererClient implements RendererClient {
     _onlyCurrent = false;
     _transients = 0;
     _headTrimRefused = false;
+    _headTrimFaults = 0;
     _updateId = null;
     _ours.clear();
     final c = _coord;
@@ -222,7 +224,7 @@ class SonosRendererClient implements RendererClient {
         // speaker that refuses keeps its head (and is not asked again) and the
         // add lands behind the playing item all the same.
         if (e.code == null) rethrow;
-        _headTrimRefused = true;
+        _noteHeadTrimFault();
       }
     }
     final queued = tail.length == 1 && tail[0] == uri;
@@ -243,12 +245,14 @@ class SonosRendererClient implements RendererClient {
           'EnqueueAsNext': '0',
         }),
       );
-      _ours.add(uri);
     }
+    if (uri.isNotEmpty) _ours.add(uri);
     _onlyCurrent = uri.isEmpty && current == 1;
   }
 
   /// Remove `count` items from 1-based `from` under the freshest `UpdateID`.
+  /// ponytail: a timed-out remove is abandoned, not cancelled; on a speaker
+  /// that does not enforce UpdateID it may still apply late.
   Future<void> _remove(RendererClient c, int from, int count) async {
     _note(
       await c.avAction('RemoveTrackRangeFromQueue', {
@@ -330,31 +334,34 @@ class SonosRendererClient implements RendererClient {
         !_editing &&
         _trim == null &&
         _ours.contains(at.uri)) {
-      final trim = _trimHead(c, at.track).whenComplete(() => _trim = null);
+      final trim = _trimHead(
+        c,
+        at.track,
+        at.uri,
+      ).whenComplete(() => _trim = null);
       _trim = trim;
       unawaited(trim);
     }
     return (position: at.position, duration: at.duration, trackUri: at.uri);
   }
 
-  Future<void> _trimHead(RendererClient c, int track) async {
-    var fresh = false;
+  Future<void> _trimHead(RendererClient c, int track, String uri) async {
     try {
-      if (_updateId == null) {
-        await _queue(c, count: 1);
-        fresh = true;
-      }
+      // A fresh read (and UpdateID): the speaker may have moved since the
+      // poll read Track; trim only while the playing item is still there.
+      final queue = await _queue(c);
+      if (queue.length < track || queue[track - 1] != uri) return;
       await _remove(c, 1, track - 1);
+      _headTrimFaults = 0;
     } on RendererException catch (e) {
-      // Timeouts and io: the next poll tries again. A fault: a stale
-      // UpdateID is read afresh; one under a fresh read is a refusal.
-      if (e.code == null) return;
-      if (fresh) {
-        _headTrimRefused = true;
-      } else {
-        _updateId = null;
-      }
+      // Timeouts and io: the next poll tries again.
+      if (e.code != null) _noteHeadTrimFault();
     }
+  }
+
+  /// One stray fault is retried; a second in a row is a refusal.
+  void _noteHeadTrimFault() {
+    if (++_headTrimFaults >= 2) _headTrimRefused = true;
   }
 
   @override

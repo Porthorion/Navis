@@ -542,6 +542,63 @@ void main() {
       await settle(rig.all);
     });
 
+    test('a poll never trims a queue someone else loaded', () async {
+      final client = direct();
+      rig.c
+        ..queue.addAll(['http://lan/x1', 'http://lan/x2', 'http://lan/x3'])
+        ..track = 3
+        ..state = 'PLAYING';
+      await client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(rig.c.queue, ['http://lan/x1', 'http://lan/x2', 'http://lan/x3']);
+      await settle(rig.all);
+    });
+
+    test('a queue edit waits for a poll head trim still in flight', () async {
+      final client = direct();
+      rig.c.state = 'PLAYING';
+      await client.setUri('http://lan/a', 'didl');
+      await client.setNext('http://lan/b', 'didl');
+      rig.c
+        ..track = 2
+        ..holds['RemoveTrackRangeFromQueue'] = const Duration(
+          milliseconds: 300,
+        );
+      await client.positionInfo(); // starts the background head trim
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await client.setNext('http://lan/c', 'didl');
+      // Past the held trim: a late remove would have taken b.
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+      expect(rig.c.queue, ['http://lan/b', 'http://lan/c']);
+      await settle(rig.all);
+    });
+
+    test(
+      'a next whose add reply timed out is still trimmed after the flip',
+      () async {
+        final client = SonosRendererClient(
+          coordinator: _c,
+          speaker: (_) => sonosSpeakerClient(
+            rig.c.root,
+            timeout: const Duration(milliseconds: 80),
+          ),
+        );
+        rig.c.state = 'PLAYING';
+        await client.setUri('http://lan/a', 'didl');
+        rig.c.delays['AddURIToQueue'] = const Duration(milliseconds: 300);
+        await expectLater(
+          client.setNext('http://lan/b', 'didl'),
+          throwsA(isA<RendererException>()),
+        );
+        await client.setNext('http://lan/b', 'didl'); // already queued
+        rig.c.flip();
+        await client.positionInfo();
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        expect(rig.c.queue, ['http://lan/b']);
+        await settle(rig.all);
+      },
+    );
+
     test('a timeout during the head trim propagates as timeout', () async {
       final client = SonosRendererClient(
         coordinator: _c,
