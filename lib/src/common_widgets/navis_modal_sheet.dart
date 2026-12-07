@@ -6,6 +6,13 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// The fill is [backgroundColor] or the theme's `bottomSheetTheme`, also over
 /// expanded Now Playing. Every sheet in the app opens through this function
 /// (`navis_modal_sheet_audit_test.dart`).
+///
+/// A sheet on a branch navigator sits under the floating mini-player card,
+/// which the page runs under. The shell reports the card's slot as bottom
+/// padding; the content is lifted by it here, in the sheet's own route context,
+/// where no list between the opener and the sheet can have consumed it. Root
+/// sheets and every layout without a floating card see no padding and stay
+/// untouched.
 Future<T?> showNavisModalSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -29,9 +36,14 @@ Future<T?> showNavisModalSheet<T>({
   AnimationStyle? sheetAnimationStyle,
   bool? requestFocus,
 }) {
+  final liftsAboveDock =
+      Navigator.of(context, rootNavigator: useRootNavigator) !=
+      Navigator.of(context, rootNavigator: true);
   return showModalBottomSheet<T>(
     context: context,
-    builder: builder,
+    builder: liftsAboveDock
+        ? (sheetContext) => _aboveDock(sheetContext, builder)
+        : builder,
     backgroundColor: backgroundColor,
     barrierLabel: barrierLabel,
     elevation: elevation,
@@ -55,5 +67,18 @@ Future<T?> showNavisModalSheet<T>({
             ? AnimationStyle.noAnimation
             : null),
     requestFocus: requestFocus,
+  );
+}
+
+Widget _aboveDock(BuildContext sheetContext, WidgetBuilder builder) {
+  final inset = MediaQuery.paddingOf(sheetContext).bottom;
+  if (inset <= 0) return builder(sheetContext);
+  return Padding(
+    padding: EdgeInsets.only(bottom: inset),
+    child: MediaQuery.removePadding(
+      context: sheetContext,
+      removeBottom: true,
+      child: Builder(builder: builder),
+    ),
   );
 }
