@@ -11,12 +11,27 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// Playback features a receiver may lack; mirrors [CastCapabilities].
 enum CastFeature { seek, volume, crossfade, replayGain, eq, speed }
 
+/// The icon for a receiver row; a Sonos room that leads a group shows the
+/// group icon (known devices carry no group, so they get the single speaker).
+IconData castDeviceIcon(CastDevice d) => switch (d.kind) {
+  CastDeviceKind.upnp => Icons.tv,
+  CastDeviceKind.cast => Icons.cast,
+  CastDeviceKind.sonos =>
+    (d.group?.memberIds.length ?? 0) > 1 ? Icons.speaker_group : Icons.speaker,
+};
+
 /// The device Navis is casting to (or connecting to), null when the flag is
-/// off or playback is local. Surfaces show casting state only while non-null.
+/// off or playback is local. A casting group reads "Living Room + 1". Surfaces
+/// show casting state only while non-null.
 final castActiveDeviceNameProvider = Provider<String?>((ref) {
   if (!ref.watch(castingEnabledProvider)) return null;
   final session = ref.watch(castSessionProvider);
-  return session.status == CastStatus.idle ? null : session.device?.name;
+  if (session.status == CastStatus.idle) return null;
+  final name = session.device?.name;
+  // ponytail: "+ N" is not localized; the provider has no BuildContext.
+  return name != null && session.members.length > 1
+      ? '$name + ${session.members.length - 1}'
+      : name;
 });
 
 /// True when a cast session is not idle (flag on). Surfaces that only appear

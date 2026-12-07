@@ -807,4 +807,165 @@ void main() {
       expect(find.byKey(const ValueKey('castStopCasting')), findsOneWidget);
     });
   });
+
+  group('Sonos rows', () {
+    final livingRow = find.byKey(
+      ValueKey('castDevice-${FakeCastController.sonosLiving}'),
+    );
+    final kitchenRow = find.byKey(
+      ValueKey('castDevice-${FakeCastController.sonosKitchen}'),
+    );
+    final bedroomRow = find.byKey(
+      ValueKey('castDevice-${FakeCastController.sonosBedroom}'),
+    );
+    final officeRow = find.byKey(
+      ValueKey('castDevice-${FakeCastController.sonosOffice}'),
+    );
+
+    Future<void> openSonos(WidgetTester tester) async {
+      await pump(tester);
+      fake.addSonosFixtures();
+      await openPicker(tester);
+    }
+
+    testWidgets('a grouped room shows the group icon, its roommates and Beta', (
+      tester,
+    ) async {
+      await openSonos(tester);
+      expect(
+        find.descendant(
+          of: livingRow,
+          matching: find.byIcon(Icons.speaker_group),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: livingRow, matching: find.text('With Kitchen')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: livingRow, matching: find.text('Beta')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: kitchenRow,
+          matching: find.text('With Living Room'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a lone room has the speaker icon and no subtitle', (
+      tester,
+    ) async {
+      await openSonos(tester);
+      expect(
+        find.descendant(of: bedroomRow, matching: find.byIcon(Icons.speaker)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: bedroomRow, matching: find.textContaining('With')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: bedroomRow, matching: find.text('Beta')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a bigger group names one room and counts the rest', (
+      tester,
+    ) async {
+      await openSonos(tester);
+      fake.addDevice(
+        CastDevice(
+          id: FakeCastController.sonosLiving,
+          name: 'Living Room',
+          kind: CastDeviceKind.sonos,
+          lastSeen: DateTime(2026),
+          group: const CastGroupInfo(
+            id: 'g',
+            coordinatorId: FakeCastController.sonosLiving,
+            memberIds: [
+              FakeCastController.sonosLiving,
+              FakeCastController.sonosKitchen,
+              FakeCastController.sonosBedroom,
+              'uuid:gone',
+            ],
+          ),
+        ),
+      );
+      await tester.pump();
+      // The unknown member is skipped, not counted.
+      expect(
+        find.descendant(of: livingRow, matching: find.text('With Kitchen + 1')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a room with UPnP off is disabled and says why', (
+      tester,
+    ) async {
+      await openSonos(tester);
+      expect(
+        find.descendant(
+          of: officeRow,
+          matching: find.text('Turn on UPnP in the Sonos app to cast here.'),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<ListTile>(officeRow).enabled, isFalse);
+      await tester.tap(officeRow);
+      await tester.pump();
+      expect(fake.session.status, CastStatus.idle);
+    });
+
+    testWidgets('the row label says Sonos, beta and the UPnP reason', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await openSonos(tester);
+      expect(
+        tester.getSemantics(livingRow).label,
+        'Living Room, Sonos, beta, With Kitchen',
+      );
+      expect(
+        tester.getSemantics(officeRow).label,
+        'Office, Sonos, beta, Turn on UPnP in the Sonos app to cast here.',
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the casting header names the group', (tester) async {
+      await pump(tester);
+      fake.addSonosFixtures();
+      await fake.connect(FakeCastController.sonosLiving);
+      await tester.pump();
+      await openPicker(tester);
+      expect(find.text('Playing on Living Room + 1'), findsOneWidget);
+    });
+
+    testWidgets('manual add of a UPnP-off Sonos explains how to fix it', (
+      tester,
+    ) async {
+      await openSonos(tester);
+      fake.manualResult = ManualDeviceResult.upnpDisabled;
+      await tester.tap(find.byKey(const ValueKey('castAddByAddress')));
+      await settle(tester);
+      await tester.enterText(
+        find.byKey(const ValueKey('castAddressField')),
+        '10.0.0.9',
+      );
+      await tester.tap(find.byKey(const ValueKey('castAddAddress')));
+      await settle(tester);
+      expect(
+        find.text(
+          'This Sonos has UPnP turned off. Turn it on in the Sonos app, then '
+          'try again.',
+        ),
+        findsOneWidget,
+      );
+    });
+  });
 }

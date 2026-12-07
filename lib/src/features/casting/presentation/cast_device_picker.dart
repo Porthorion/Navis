@@ -115,6 +115,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
           for (final device in devices)
             _DeviceRow(
               device: device,
+              groupedWith: _groupedWith(device, discovery.devices),
               connecting: connectingNow && session.device?.id == device.id,
               enabled: !busy,
               onTap: () => unawaited(_connect(device.id)),
@@ -149,6 +150,15 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
   }
 }
 
+/// The other rooms of a Sonos room's group that discovery still knows, in
+/// group order; ids discovery lost are skipped.
+List<String> _groupedWith(CastDevice device, List<CastDevice> all) => [
+  for (final id in device.group?.memberIds ?? const <String>[])
+    if (id != device.id)
+      for (final d in all)
+        if (d.id == id) d.name,
+];
+
 class _CastingHeader extends ConsumerWidget {
   const new({required this.session});
 
@@ -164,7 +174,11 @@ class _CastingHeader extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            l10n.castPlayingOn(session.device?.name ?? ''),
+            l10n.castPlayingOn(
+              ref.watch(castActiveDeviceNameProvider) ??
+                  session.device?.name ??
+                  '',
+            ),
             style: Theme.of(context).textTheme.titleSmall,
           ),
           if (session.capabilities.volume)
@@ -227,12 +241,16 @@ class _CastingHeader extends ConsumerWidget {
 class _DeviceRow extends StatelessWidget {
   const new({
     required this.device,
+    required this.groupedWith,
     required this.connecting,
     required this.enabled,
     required this.onTap,
   });
 
   final CastDevice device;
+
+  /// Names of the other rooms in this Sonos room's group.
+  final List<String> groupedWith;
   final bool connecting;
   final bool enabled;
   final VoidCallback onTap;
@@ -243,29 +261,51 @@ class _DeviceRow extends StatelessWidget {
     final kind = switch (device.kind) {
       CastDeviceKind.upnp => l10n.castDeviceKindUpnp,
       CastDeviceKind.cast => l10n.castDeviceKindCast,
-      CastDeviceKind.sonos => 'Sonos',
+      CastDeviceKind.sonos => l10n.castDeviceKindSonos,
     };
+    final sonos = device.kind == CastDeviceKind.sonos;
+    // A room with UPnP off cannot be cast to until the user acts.
+    final tappable = enabled && device.issue == null;
+    final subtitle = switch (device) {
+      CastDevice(issue: != null) => l10n.castSonosUpnpOffRow,
+      _ when groupedWith.isNotEmpty => l10n.castSonosGroupedWith(
+        groupedWith.first,
+        groupedWith.length - 1,
+      ),
+      _ when device.manual => l10n.castDeviceAddedManually,
+      _ => null,
+    };
+    final row = connecting
+        ? l10n.castDeviceRowConnectingLabel(device.name, kind)
+        : l10n.castDeviceRowLabel(device.name, kind);
     return Semantics(
       button: true,
-      enabled: enabled,
+      enabled: tappable,
       excludeSemantics: true,
-      label: connecting
-          ? l10n.castDeviceRowConnectingLabel(device.name, kind)
-          : l10n.castDeviceRowLabel(device.name, kind),
-      onTap: enabled ? onTap : null,
+      label: [
+        row,
+        if (sonos) l10n.castBeta.toLowerCase(),
+        ?subtitle,
+      ].join(', '),
+      onTap: tappable ? onTap : null,
       child: ListTile(
         key: ValueKey<String>('castDevice-${device.id}'),
-        leading: Icon(
-          device.kind == CastDeviceKind.upnp ? Icons.tv : Icons.cast,
-        ),
+        leading: Icon(castDeviceIcon(device)),
         title: Text(device.name),
-        subtitle: device.manual ? Text(l10n.castDeviceAddedManually) : null,
+        subtitle: subtitle == null ? null : Text(subtitle),
         trailing: connecting
             ? CastBusyIndicator(
                 semanticsLabel: l10n.castConnectingTo(device.name),
               )
+            : sonos
+            ? Text(
+                l10n.castBeta,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+              )
             : null,
-        enabled: enabled,
+        enabled: tappable,
         onTap: onTap,
       ),
     );
@@ -322,8 +362,7 @@ class _ManualAddFooterState extends ConsumerState<_ManualAddFooter> {
         ManualDeviceResult.unreachable => l10n.castAddressUnreachable,
         ManualDeviceResult.notARenderer => l10n.castAddressNotRenderer,
         ManualDeviceResult.notLocal => l10n.castAddressNotLocal,
-        // UX replaces this with the "turn UPnP on in the Sonos app" copy.
-        ManualDeviceResult.upnpDisabled => l10n.castAddressUnreachable,
+        ManualDeviceResult.upnpDisabled => l10n.castAddressUpnpDisabled,
       };
       if (result == ManualDeviceResult.ok) {
         _address.clear();

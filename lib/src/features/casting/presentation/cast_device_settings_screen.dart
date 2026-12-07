@@ -162,11 +162,16 @@ class _CastDeviceSettingsScreenState
     availableFlags: s.availableFlags,
   );
 
-  String? _deviceName() {
+  /// The device from the session, then discovery, then the remembered list.
+  CastDevice? _device() {
     final session = ref.watch(castSessionProvider);
-    if (session.device?.id == widget.deviceId) return session.device!.name;
+    if (session.device?.id == widget.deviceId) return session.device;
     for (final d in ref.watch(castDiscoveryProvider).devices) {
-      if (d.id == widget.deviceId) return d.name;
+      if (d.id == widget.deviceId) return d;
+    }
+    for (final d
+        in ref.watch(castKnownDevicesProvider).value ?? const <CastDevice>[]) {
+      if (d.id == widget.deviceId) return d;
     }
     return null;
   }
@@ -179,7 +184,8 @@ class _CastDeviceSettingsScreenState
     final l10n = AppLocalizations.of(context)!;
     final async = ref.watch(_deviceSettingsProvider(widget.deviceId));
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
-    final name = _deviceName();
+    final device = _device();
+    final name = device?.name;
     final textTheme = Theme.of(context).textTheme;
     return Scaffold(
       appBar: AppBar(
@@ -215,7 +221,12 @@ class _CastDeviceSettingsScreenState
       ),
       body: AsyncBody<CastDeviceSettings>(
         value: async,
-        data: (loaded) => _form(context, l10n, _settings ??= loaded),
+        data: (loaded) => _form(
+          context,
+          l10n,
+          _settings ??= loaded,
+          sonos: device?.kind == CastDeviceKind.sonos,
+        ),
         errorTitle: l10n.castDeviceSettingsLoadError,
         onRetry: () => ref.invalidate(_deviceSettingsProvider(widget.deviceId)),
       ),
@@ -225,14 +236,19 @@ class _CastDeviceSettingsScreenState
   Widget _form(
     BuildContext context,
     AppLocalizations l10n,
-    CastDeviceSettings s,
-  ) {
+    CastDeviceSettings s, {
+    required bool sonos,
+  }) {
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final gaplessSupported = s.supportsSetNext != false;
     final keyUnsupported = _keyState == CastApiKeyState.unsupported;
-    final description = switch (s.streamMode) {
+    // A stale token setting on Sonos falls back to the proxy.
+    final mode = sonos && s.streamMode == CastStreamMode.directToken
+        ? CastStreamMode.proxy
+        : s.streamMode;
+    final description = switch (mode) {
       CastStreamMode.proxy => l10n.castStreamModeProxyDescription,
       CastStreamMode.directApiKey => l10n.castStreamModeDirectApiKeyDescription,
       CastStreamMode.directToken => l10n.castStreamModeDirectTokenDescription,
@@ -281,6 +297,13 @@ class _CastDeviceSettingsScreenState
             NavisSpace.md,
           ),
           children: [
+            if (sonos)
+              _note(
+                textTheme,
+                scheme,
+                l10n.castSonosBetaNote,
+                noteKey: 'castSonosBetaNote',
+              ),
             NavisSwitchListTile(
               key: const ValueKey<String>('castGaplessSwitch'),
               contentPadding: EdgeInsets.zero,
@@ -351,10 +374,11 @@ class _CastDeviceSettingsScreenState
                 ),
                 ButtonSegment<CastStreamMode>(
                   value: CastStreamMode.directToken,
+                  enabled: !sonos,
                   label: _modeLabel(l10n.castStreamModeDirectToken),
                 ),
               ],
-              selected: s.streamMode,
+              selected: mode,
               onChanged: (v) => unawaited(_save(_copy(s, streamMode: v))),
             ),
             Padding(
@@ -367,6 +391,13 @@ class _CastDeviceSettingsScreenState
                 ),
               ),
             ),
+            if (sonos)
+              _note(
+                textTheme,
+                scheme,
+                l10n.castSonosTokenUnavailable,
+                noteKey: 'castSonosTokenUnavailable',
+              ),
             if (keyUnsupported)
               _note(textTheme, scheme, l10n.castApiKeyUnsupported)
             else if (s.streamMode == CastStreamMode.directApiKey) ...[
@@ -399,11 +430,16 @@ class _CastDeviceSettingsScreenState
   Widget _modeLabel(String text) =>
       Text(text, maxLines: 2, textAlign: TextAlign.center);
 
-  Widget _note(TextTheme textTheme, ColorScheme scheme, String text) => Padding(
+  Widget _note(
+    TextTheme textTheme,
+    ColorScheme scheme,
+    String text, {
+    String noteKey = 'castApiKeyUnsupported',
+  }) => Padding(
     padding: const EdgeInsets.only(top: NavisSpace.sm),
     child: Text(
       text,
-      key: const ValueKey<String>('castApiKeyUnsupported'),
+      key: ValueKey<String>(noteKey),
       style: textTheme.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
     ),
   );

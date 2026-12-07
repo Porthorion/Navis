@@ -9141,6 +9141,73 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a Sonos room with UPnP off says how to turn it on, once', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpShell(tester);
+      fake.addSonosFixtures();
+      await fake.connect(FakeCastController.sonosOffice);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text(
+          'Office has UPnP turned off. Turn it on in the Sonos app to cast '
+          'there.',
+        ),
+        findsOneWidget,
+      );
+      expect(fake.session.status, CastStatus.idle);
+    });
+
+    testWidgets('Sonos refusing the token explains the proxy fallback', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpShell(tester);
+      fake
+        ..addSonosFixtures()
+        ..connectStreamMode = CastStreamMode.directToken;
+      await fake.connect(FakeCastController.sonosLiving);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(
+        find.text(
+          'Sonos plays through Navis, so Living Room streams through this '
+          'device instead of using your sign-in token.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Settings'), findsNothing);
+    });
+
+    testWidgets('on iOS the token refusal points to device settings', (
+      tester,
+    ) async {
+      final (_, fake) = await pumpShell(tester);
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        fake
+          ..addSonosFixtures()
+          ..connectStreamMode = CastStreamMode.directToken;
+        await fake.connect(FakeCastController.sonosLiving);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(
+          find.text(
+            "Sonos can't use a sign-in token. Choose Direct (API Key) for "
+            'Living Room in device settings.',
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(find.text('Settings'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 500));
+        expect(openedDevice(tester), FakeCastController.sonosLiving);
+        await tester.pumpAndSettle();
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+
     testWidgets('session changes alone show nothing', (tester) async {
       final (_, fake) = await pumpShell(tester);
       fake.addDevice(device0('tv', 'Living Room TV'));

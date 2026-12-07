@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -21,7 +22,7 @@ String? castServerLabel(ServerConfigModel? config) {
   return Uri.tryParse(config.url)?.host ?? config.url;
 }
 
-/// Shows the one notice [notice] stands for. These three are the only cast
+/// Shows the one notice [notice] stands for. These are the only cast
 /// events a person ever sees; the shell calls this for each one.
 ///
 /// [lastDeviceId] is the most recent cast device, used when no session is
@@ -71,8 +72,21 @@ void showCastNotice({
         actionLabel: l10n.navSettings,
         onAction: openDeviceSettings,
       );
-    case SonosUpnpDisabled() || SonosDirectTokenRefused():
-      // UX owns the copy and layout; nothing is shown until it lands.
-      break;
+    case SonosUpnpDisabled(:final deviceName):
+      notices.show(
+        message: l10n.castNoticeSonosUpnpDisabled(deviceName),
+        duration: const Duration(seconds: 8),
+      );
+    case SonosDirectTokenRefused(:final deviceName):
+      // iOS has no proxy: the connect was abandoned, so point at the setting.
+      final ios = defaultTargetPlatform == TargetPlatform.iOS;
+      notices.show(
+        message: ios
+            ? l10n.castNoticeSonosTokenIos(deviceName)
+            : l10n.castNoticeSonosProxy(deviceName),
+        duration: const Duration(seconds: 6),
+        actionLabel: ios ? l10n.navSettings : null,
+        onAction: ios ? openDeviceSettings : null,
+      );
   }
 }

@@ -65,7 +65,8 @@ class _CastButtonState extends ConsumerState<CastButton> {
       return const SizedBox.shrink();
     }
     final blocked = ref.watch(castRadioBlockedProvider);
-    final device = session.device?.name ?? '';
+    final device =
+        ref.watch(castActiveDeviceNameProvider) ?? session.device?.name ?? '';
     final connecting = session.device == null
         ? l10n.loginConnecting
         : l10n.castConnectingTo(device);

@@ -866,7 +866,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
     });
 
-    // The three cast events a person sees (flag off: no listener at all).
+    // The cast events a person sees (flag off: no listener at all).
     if (ref.watch(castingEnabledProvider)) {
       ref.listen(castSessionProvider.select((s) => s.device?.id), (_, id) {
         if (id != null) _lastCastDeviceId = id;

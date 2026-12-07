@@ -3537,5 +3537,19 @@
   "@castNoticeApiKeyRejected": {"placeholders": {"server": {"type": "String"}}},
   "castNoticeFix": "Fix",
   "castNoticeDirectToken": "Casting with a password token, which is less secure. You can change this in device settings.",
-  "castServerFallback": "Your server"
+  "castServerFallback": "Your server",
+  "castDeviceKindSonos": "Sonos",
+  "castBeta": "Beta",
+  "castSonosGroupedWith": "{count, plural, =0{With {name}} other{With {name} + {count}}}",
+  "@castSonosGroupedWith": {"placeholders": {"name": {"type": "String"}, "count": {"type": "int"}}},
+  "castSonosUpnpOffRow": "Turn on UPnP in the Sonos app to cast here.",
+  "castAddressUpnpDisabled": "This Sonos has UPnP turned off. Turn it on in the Sonos app, then try again.",
+  "castNoticeSonosUpnpDisabled": "{device} has UPnP turned off. Turn it on in the Sonos app to cast there.",
+  "@castNoticeSonosUpnpDisabled": {"placeholders": {"device": {"type": "String"}}},
+  "castNoticeSonosProxy": "Sonos plays through Navis, so {device} streams through this device instead of using your sign-in token.",
+  "@castNoticeSonosProxy": {"placeholders": {"device": {"type": "String"}}},
+  "castNoticeSonosTokenIos": "Sonos can't use a sign-in token. Choose Direct (API Key) for {device} in device settings.",
+  "@castNoticeSonosTokenIos": {"placeholders": {"device": {"type": "String"}}},
+  "castSonosBetaNote": "Sonos support is in beta and hasn't been tested on every speaker yet. If something doesn't work, please tell us.",
+  "castSonosTokenUnavailable": "Sonos plays through Navis, so password token mode isn't available."
 }

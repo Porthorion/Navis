@@ -191,6 +191,31 @@ void main() {
     }
   });
 
+  group('CastTitleWithStatus on Sonos', () {
+    for (final (room, label) in <(String, String)>[
+      (FakeCastController.sonosLiving, 'Playing on Living Room + 1'),
+      (FakeCastController.sonosBedroom, 'Playing on Bedroom'),
+    ]) {
+      testWidgets('casting to $room reads "$label"', (tester) async {
+        final fake = FakeCastController()..addSonosFixtures();
+        addTearDown(fake.dispose);
+        await fake.connect(room);
+        await tester.pumpWidget(
+          _app(_container(fake), const CastTitleWithStatus(title: 'Queue')),
+        );
+        expect(find.text(label), findsOneWidget);
+      });
+    }
+
+    testWidgets('the cast button tooltip names the group', (tester) async {
+      final fake = FakeCastController()..addSonosFixtures();
+      addTearDown(fake.dispose);
+      await fake.connect(FakeCastController.sonosLiving);
+      await tester.pumpWidget(_app(_container(fake), const CastButton()));
+      expect(find.byTooltip('Casting to Living Room + 1'), findsOneWidget);
+    });
+  });
+
   group('CastAwareVolumeSlider', () {
     var localChanges = 0;
     Widget slider() => CastAwareVolumeSlider(

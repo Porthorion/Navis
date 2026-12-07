@@ -10,6 +10,8 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart'
+    show kSonosCompatibilityFlags, kUpnpCompatibilityFlags;
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
@@ -161,22 +163,22 @@ void main() {
     CastDeviceSettings? settings,
     CastApiKeyState? keyState,
     bool discovered = false,
+    bool remembered = false,
+    CastDeviceKind kind = CastDeviceKind.upnp,
     String deviceId = 'tv',
     bool canCreate = true,
   }) async {
     fake = _KeyFake()
       ..seed = keyState
       ..canCreate = canCreate;
-    if (discovered) {
-      fake.addDevice(
-        CastDevice(
-          id: deviceId,
-          name: 'Living Room TV',
-          kind: CastDeviceKind.upnp,
-          lastSeen: DateTime(2026),
-        ),
-      );
-    }
+    final device = CastDevice(
+      id: deviceId,
+      name: 'Living Room TV',
+      kind: kind,
+      lastSeen: DateTime(2026),
+    );
+    if (discovered) fake.addDevice(device);
+    if (remembered) await fake.remember(device);
     addTearDown(fake.dispose);
     addTearDown(fake.keyChanges.close);
     if (settings != null) await fake.write(settings);
@@ -217,7 +219,12 @@ void main() {
       );
       expect(
         tester
-            .widget<SegmentedButton<CastStreamMode>>(key('castStreamMode'))
+            .widget<SegmentedButton<CastStreamMode>>(
+              find.byKey(
+                const ValueKey<String>('castStreamMode'),
+                skipOffstage: false,
+              ),
+            )
             .selected,
         {CastStreamMode.directToken},
       );
@@ -779,6 +786,96 @@ void main() {
     testWidgets('not shown while idle', (tester) async {
       await pumpPicker(tester, casting: false);
       expect(key('castDeviceSettingsAction'), findsNothing);
+    });
+  });
+
+  group('Sonos device settings', () {
+    const betaNote =
+        "Sonos support is in beta and hasn't been tested on every speaker "
+        "yet. If something doesn't work, please tell us.";
+    const tokenNote =
+        "Sonos plays through Navis, so password token mode isn't available.";
+    Finder flagSwitches() =>
+        find.byWidgetPredicate((w) => w.key.toString().contains('castFlag-'));
+    bool tokenEnabled(WidgetTester tester) => tester
+        .widget<SegmentedButton<CastStreamMode>>(
+          find.byKey(
+            const ValueKey<String>('castStreamMode'),
+            skipOffstage: false,
+          ),
+        )
+        .segments
+        .singleWhere((s) => s.value == CastStreamMode.directToken)
+        .enabled;
+
+    testWidgets('a Sonos room has two flags, the beta note and no token mode', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: kSonosCompatibilityFlags,
+        ),
+        discovered: true,
+        kind: CastDeviceKind.sonos,
+      );
+      expect(flagSwitches(), findsNWidgets(2));
+      expect(find.text(betaNote), findsOneWidget);
+      expect(find.text(tokenNote, skipOffstage: false), findsOneWidget);
+      expect(tokenEnabled(tester), isFalse);
+    });
+
+    testWidgets(
+      'a stale token mode on Sonos shows the proxy it falls back to',
+      (tester) async {
+        await pump(
+          tester,
+          settings: const CastDeviceSettings(
+            deviceId: 'tv',
+            availableFlags: kSonosCompatibilityFlags,
+            streamMode: CastStreamMode.directToken,
+          ),
+          discovered: true,
+          kind: CastDeviceKind.sonos,
+        );
+        expect(
+          tester
+              .widget<SegmentedButton<CastStreamMode>>(
+                find.byKey(
+                  const ValueKey<String>('castStreamMode'),
+                  skipOffstage: false,
+                ),
+              )
+              .selected,
+          {CastStreamMode.proxy},
+        );
+      },
+    );
+
+    testWidgets('a remembered Sonos room is recognised without discovery', (
+      tester,
+    ) async {
+      await pump(tester, remembered: true, kind: CastDeviceKind.sonos);
+      expect(find.text(betaNote), findsOneWidget);
+      expect(tokenEnabled(tester), isFalse);
+    });
+
+    testWidgets('a UPnP device keeps five flags and the token mode', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: kUpnpCompatibilityFlags,
+        ),
+        discovered: true,
+      );
+      expect(flagSwitches(), findsNWidgets(5));
+      expect(find.text(betaNote), findsNothing);
+      expect(find.text(tokenNote), findsNothing);
+      expect(tokenEnabled(tester), isTrue);
     });
   });
 }

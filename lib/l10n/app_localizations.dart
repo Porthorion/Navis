@@ -12372,6 +12372,66 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Your server'**
   String get castServerFallback;
+
+  /// No description provided for @castDeviceKindSonos.
+  ///
+  /// In en, this message translates to:
+  /// **'Sonos'**
+  String get castDeviceKindSonos;
+
+  /// No description provided for @castBeta.
+  ///
+  /// In en, this message translates to:
+  /// **'Beta'**
+  String get castBeta;
+
+  /// No description provided for @castSonosGroupedWith.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{With {name}} other{With {name} + {count}}}'**
+  String castSonosGroupedWith(String name, int count);
+
+  /// No description provided for @castSonosUpnpOffRow.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on UPnP in the Sonos app to cast here.'**
+  String get castSonosUpnpOffRow;
+
+  /// No description provided for @castAddressUpnpDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'This Sonos has UPnP turned off. Turn it on in the Sonos app, then try again.'**
+  String get castAddressUpnpDisabled;
+
+  /// No description provided for @castNoticeSonosUpnpDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} has UPnP turned off. Turn it on in the Sonos app to cast there.'**
+  String castNoticeSonosUpnpDisabled(String device);
+
+  /// No description provided for @castNoticeSonosProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'Sonos plays through Navis, so {device} streams through this device instead of using your sign-in token.'**
+  String castNoticeSonosProxy(String device);
+
+  /// No description provided for @castNoticeSonosTokenIos.
+  ///
+  /// In en, this message translates to:
+  /// **'Sonos can\'t use a sign-in token. Choose Direct (API Key) for {device} in device settings.'**
+  String castNoticeSonosTokenIos(String device);
+
+  /// No description provided for @castSonosBetaNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Sonos support is in beta and hasn\'t been tested on every speaker yet. If something doesn\'t work, please tell us.'**
+  String get castSonosBetaNote;
+
+  /// No description provided for @castSonosTokenUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Sonos plays through Navis, so password token mode isn\'t available.'**
+  String get castSonosTokenUnavailable;
 }
 
 class _AppLocalizationsDelegate
