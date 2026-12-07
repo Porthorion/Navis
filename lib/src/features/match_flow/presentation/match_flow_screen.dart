@@ -18,6 +18,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 final matchFlowsProvider = StreamProvider<List<MatchFlowWithSongs>>((ref) {
   return ref.watch(matchFlowDaoProvider).watchFlowsWithSongs();
@@ -61,16 +62,21 @@ class MatchFlowScreen extends ConsumerWidget {
               onCreate: () => _createFlow(context, ref),
             );
           }
-          return ListView.separated(
-            padding: EdgeInsets.fromLTRB(
-              desktopMode ? 24 : 16,
-              desktopMode ? 24 : 16,
-              desktopMode ? 24 : 16,
-              desktopMode ? 24 : 96,
+          return DockInsetBuilder(
+            builder: (context, dockInset) => ListView.separated(
+              padding:
+                  EdgeInsets.fromLTRB(
+                    desktopMode ? 24 : 16,
+                    desktopMode ? 24 : 16,
+                    desktopMode ? 24 : 16,
+                    desktopMode ? 24 : 96,
+                  ) +
+                  EdgeInsets.only(bottom: dockInset),
+              itemCount: flows.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 12),
+              itemBuilder: (context, index) =>
+                  _MatchFlowCard(flow: flows[index]),
             ),
-            itemCount: flows.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 12),
-            itemBuilder: (context, index) => _MatchFlowCard(flow: flows[index]),
           );
         },
         errorTitle: l10n.matchFlowLoadError,

@@ -9,6 +9,7 @@ import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// Where an artist or album page stands while the library does not hold
 /// enough of its entity to show (a remote `ext-…` entity, or one not synced
@@ -82,45 +83,47 @@ class DetailLoadingView extends StatelessWidget {
       key: loadingKey,
       label: status,
       liveRegion: true,
-      child: ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(
-          NavisSpace.md,
-          NavisSpace.lg,
-          NavisSpace.md,
-          NavisSpace.xl,
-        ),
-        children: <Widget>[
-          _DetailStateHeader(
-            artwork: artwork,
-            name: name,
-            isRemote: isRemote,
-            details: <Widget>[
-              Row(
-                children: <Widget>[
-                  SizedBox.square(
-                    dimension: NavisSpace.md,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: secondary,
-                    ),
-                  ),
-                  const SizedBox(width: NavisSpace.xs),
-                  Flexible(
-                    child: Text(
-                      status,
-                      style: theme.textTheme.bodyMedium?.copyWith(
+      child: DockInsetBuilder(
+        builder: (context, dockInset) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(
+            NavisSpace.md,
+            NavisSpace.lg,
+            NavisSpace.md,
+            NavisSpace.xl,
+          ).add(EdgeInsets.only(bottom: dockInset)),
+          children: <Widget>[
+            _DetailStateHeader(
+              artwork: artwork,
+              name: name,
+              isRemote: isRemote,
+              details: <Widget>[
+                Row(
+                  children: <Widget>[
+                    SizedBox.square(
+                      dimension: NavisSpace.md,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
                         color: secondary,
                       ),
                     ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: NavisSpace.xxl),
-          ExcludeSemantics(child: content),
-        ],
+                    const SizedBox(width: NavisSpace.xs),
+                    Flexible(
+                      child: Text(
+                        status,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: NavisSpace.xxl),
+            ExcludeSemantics(child: content),
+          ],
+        ),
       ),
     );
   }
@@ -160,53 +163,55 @@ class DetailLoadFailedView extends StatelessWidget {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
     final searchName = name;
-    return ListView(
-      key: failedKey,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.fromLTRB(
-        NavisSpace.md,
-        NavisSpace.lg,
-        NavisSpace.md,
-        NavisSpace.xl,
+    return DockInsetBuilder(
+      builder: (context, dockInset) => ListView(
+        key: failedKey,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          NavisSpace.md,
+          NavisSpace.lg,
+          NavisSpace.md,
+          NavisSpace.xl,
+        ).add(EdgeInsets.only(bottom: dockInset)),
+        children: <Widget>[
+          _DetailStateHeader(
+            artwork: artwork,
+            name: name,
+            isRemote: isRemote,
+            details: <Widget>[
+              Text(title, style: theme.textTheme.titleMedium),
+              const SizedBox(height: NavisSpace.xxs),
+              Text(
+                l10n.detailLoadFailedMessage,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: NavisSpace.xl),
+          Wrap(
+            spacing: NavisSpace.xs,
+            runSpacing: NavisSpace.xs,
+            children: <Widget>[
+              FilledButton.tonalIcon(
+                style: NavisColorStyleData.tonalStyleOf(context),
+                key: retryKey,
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh),
+                label: Text(l10n.commonRetry),
+              ),
+              if (onSearch != null && searchName != null)
+                OutlinedButton.icon(
+                  key: searchKey,
+                  onPressed: onSearch,
+                  icon: const Icon(Icons.search_rounded),
+                  label: Text(l10n.detailSearchFor(searchName)),
+                ),
+            ],
+          ),
+        ],
       ),
-      children: <Widget>[
-        _DetailStateHeader(
-          artwork: artwork,
-          name: name,
-          isRemote: isRemote,
-          details: <Widget>[
-            Text(title, style: theme.textTheme.titleMedium),
-            const SizedBox(height: NavisSpace.xxs),
-            Text(
-              l10n.detailLoadFailedMessage,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: NavisSpace.xl),
-        Wrap(
-          spacing: NavisSpace.xs,
-          runSpacing: NavisSpace.xs,
-          children: <Widget>[
-            FilledButton.tonalIcon(
-              style: NavisColorStyleData.tonalStyleOf(context),
-              key: retryKey,
-              onPressed: onRetry,
-              icon: const Icon(Icons.refresh),
-              label: Text(l10n.commonRetry),
-            ),
-            if (onSearch != null && searchName != null)
-              OutlinedButton.icon(
-                key: searchKey,
-                onPressed: onSearch,
-                icon: const Icon(Icons.search_rounded),
-                label: Text(l10n.detailSearchFor(searchName)),
-              ),
-          ],
-        ),
-      ],
     );
   }
 }

@@ -2185,7 +2185,9 @@ void main() {
 
       // Floating card: 8 px above the home indicator, slot 76 tall.
       expect(tester.getRect(_miniPlayerStrip()).bottom, 678 - 34 - 8);
-      expect(pageRect(tester).bottom, lessThanOrEqualTo(678 - 34 - 76));
+      // S2d: the page scrolls under the card (the slot is bottom padding), so
+      // it runs down to the home-indicator edge instead of stopping at the slot.
+      expect(pageRect(tester).bottom, 678 - 34);
     });
 
     _testApp('floating card clears the Android gesture area without an inset', (
@@ -2201,7 +2203,7 @@ void main() {
         tester.getRect(_miniPlayerStrip()).bottom,
         lessThanOrEqualTo(678 - 24),
       );
-      expect(pageRect(tester).bottom, lessThanOrEqualTo(678 - 24 - 68));
+      expect(pageRect(tester).bottom, 678);
     });
 
     _testApp('floating card and slot keep their size with the keyboard open', (
@@ -2222,7 +2224,7 @@ void main() {
       // The slot is the same 76 px: the card rides 8 px above the keyboard
       // (the Android gesture floor must not kick in once padding.bottom is 0).
       expect(open.bottom, 678 - 250 - 8);
-      expect(pageRect(tester).bottom, lessThanOrEqualTo(open.bottom - 68));
+      expect(pageRect(tester).bottom, 678 - 250);
     });
 
     Finder panelClip() => find

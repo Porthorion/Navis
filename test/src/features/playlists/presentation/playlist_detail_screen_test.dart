@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import '../../../../helpers/dock_inset_probe.dart';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -224,6 +226,16 @@ Future<ProviderContainer> _pumpWithSync(
 }
 
 void main() {
+  testWidgets('phone playlist pads for the floating dock', (tester) async {
+    await expectPageScrollsUnderDock(
+      tester,
+      () => _pumpWithSync(
+        tester,
+        songs: <SongsTableData>[for (var i = 0; i < 12; i++) ..._twoSongs],
+      ),
+    );
+  });
+
   setUpAll(() {
     registerFallbackValue(_playlist);
     registerFallbackValue(<String>[]);

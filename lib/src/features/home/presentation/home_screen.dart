@@ -81,6 +81,7 @@ import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 export 'package:navis/src/features/home/domain/home_section_ids.dart';
 
@@ -410,116 +411,119 @@ class _ListenBrainzWeeklyDetailContentState
     final gradientScrollFade = ((0.9 - _headerProgress) / 0.3).clamp(0.0, 1.0);
     final toolbarTitleOpacity = ((_headerProgress - 0.8) / 0.2).clamp(0.0, 1.0);
 
-    return CustomScrollView(
-      controller: _scrollController,
-      slivers: <Widget>[
-        SliverAppBar(
-          key: const ValueKey<String>('albumDetailMobileExpandedArtAppBar'),
-          automaticallyImplyLeading: false,
-          pinned: true,
-          toolbarHeight: kToolbarHeight,
-          expandedHeight: screenWidth,
-          backgroundColor: Color.lerp(
-            Colors.transparent,
-            colors.surfaceContainerHighest,
-            _headerProgress,
-          ),
-          systemOverlayStyle: kNavisOverlayStyle,
-          leading: _buildAnimatedNavButton(
-            icon: Icons.arrow_back,
-            onPressed: () => NavService.back(context),
-          ),
-          title: Opacity(
-            opacity: toolbarTitleOpacity,
-            child: Text(
-              playlist.localizedTitle(AppLocalizations.of(context)!),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    return DockInsetBuilder(
+      builder: (context, dockInset) => CustomScrollView(
+        controller: _scrollController,
+        slivers: <Widget>[
+          SliverAppBar(
+            key: const ValueKey<String>('albumDetailMobileExpandedArtAppBar'),
+            automaticallyImplyLeading: false,
+            pinned: true,
+            toolbarHeight: kToolbarHeight,
+            expandedHeight: screenWidth,
+            backgroundColor: Color.lerp(
+              Colors.transparent,
+              colors.surfaceContainerHighest,
+              _headerProgress,
             ),
-          ),
-          flexibleSpace: FlexibleSpaceBar(
-            collapseMode: CollapseMode.pin,
-            background: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                _ListenBrainzArtwork(playlist: playlist, size: screenWidth),
-                // Flat text over artwork keeps the art unobstructed: no fade
-                // and no overlaid title; the title sits under the art.
-                if (!flatArtworkText) ...<Widget>[
-                  Positioned.fill(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: <Color>[
-                            Colors.transparent,
-                            Colors.transparent,
-                            Theme.of(context).scaffoldBackgroundColor,
-                          ],
-                          stops: const <double>[0, 0.60, 0.85],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    bottom: 0,
-                    left: 0,
-                    right: 0,
-                    child: Opacity(
-                      opacity: gradientScrollFade,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                        child: Text(
-                          playlist.localizedTitle(
-                            AppLocalizations.of(context)!,
-                          ),
-                          style: textTheme.displayMedium?.copyWith(
-                            color: Colors.white,
-                            shadows: <Shadow>[
-                              Shadow(
-                                color: NavisColorStyleData.of(context)
-                                    .artworkScrim
-                                    .withValues(alpha: 0.55),
-                                blurRadius: 12,
-                                offset: const Offset(0, 2),
-                              ),
+            systemOverlayStyle: kNavisOverlayStyle,
+            leading: _buildAnimatedNavButton(
+              icon: Icons.arrow_back,
+              onPressed: () => NavService.back(context),
+            ),
+            title: Opacity(
+              opacity: toolbarTitleOpacity,
+              child: Text(
+                playlist.localizedTitle(AppLocalizations.of(context)!),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            flexibleSpace: FlexibleSpaceBar(
+              collapseMode: CollapseMode.pin,
+              background: Stack(
+                fit: StackFit.expand,
+                children: <Widget>[
+                  _ListenBrainzArtwork(playlist: playlist, size: screenWidth),
+                  // Flat text over artwork keeps the art unobstructed: no fade
+                  // and no overlaid title; the title sits under the art.
+                  if (!flatArtworkText) ...<Widget>[
+                    Positioned.fill(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: <Color>[
+                              Colors.transparent,
+                              Colors.transparent,
+                              Theme.of(context).scaffoldBackgroundColor,
                             ],
+                            stops: const <double>[0, 0.60, 0.85],
                           ),
-                          textAlign: TextAlign.center,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                     ),
-                  ),
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      child: Opacity(
+                        opacity: gradientScrollFade,
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                          child: Text(
+                            playlist.localizedTitle(
+                              AppLocalizations.of(context)!,
+                            ),
+                            style: textTheme.displayMedium?.copyWith(
+                              color: Colors.white,
+                              shadows: <Shadow>[
+                                Shadow(
+                                  color: NavisColorStyleData.of(context)
+                                      .artworkScrim
+                                      .withValues(alpha: 0.55),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 2),
+                                ),
+                              ],
+                            ),
+                            textAlign: TextAlign.center,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
-              ],
-            ),
-          ),
-        ),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-            child: _VirtualAlbumHeaderText(
-              playlist: playlist,
-              showTitle: flatArtworkText,
-              titleStyle: textTheme.headlineMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
-              metadataStyle: textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-              actions: Padding(
-                padding: const EdgeInsets.only(top: 16),
-                child: _buildActions(serverSongs),
               ),
             ),
           ),
-        ),
-        _buildTrackSliver(compact: false),
-        const SliverToBoxAdapter(child: SizedBox(height: 16)),
-      ],
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: _VirtualAlbumHeaderText(
+                playlist: playlist,
+                showTitle: flatArtworkText,
+                titleStyle: textTheme.headlineMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+                metadataStyle: textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+                actions: Padding(
+                  padding: const EdgeInsets.only(top: 16),
+                  child: _buildActions(serverSongs),
+                ),
+              ),
+            ),
+          ),
+          _buildTrackSliver(compact: false),
+          const SliverToBoxAdapter(child: SizedBox(height: 16)),
+          SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+        ],
+      ),
     );
   }
 
@@ -1145,6 +1149,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // stays the page's root so a rebuild never re-lays out the page.
     return Scaffold(
       body: SafeArea(
+        // The floating dock's slot is bottom padding the list keeps (S2d).
+        bottom: false,
         left: !compactWideLandscapeMode,
         right: !compactWideLandscapeMode,
         child: LayoutBuilder(
@@ -1213,47 +1219,88 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       persistedOrder: persistedOrder,
     );
 
-    final content = ListView(
-      controller: _scrollController,
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: EdgeInsets.fromLTRB(
-        compactHorizontalInset,
-        0,
-        compactHorizontalInset,
-        24,
-      ),
-      children: <Widget>[
-        if (desktopMode)
-          Padding(
-            key: const ValueKey<String>('homeDesktopBrandRow'),
-            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-            child: Row(
-              children: <Widget>[
-                _HomeSyncLogo(
-                  size: 48,
-                  pullProgress: 0,
-                  showImmediateRefreshRing: false,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    l10n.appName,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
+    final content = DockInsetBuilder(
+      builder: (context, dockInset) => ListView(
+        controller: _scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(
+          compactHorizontalInset,
+          0,
+          compactHorizontalInset,
+          24,
+        ).add(EdgeInsets.only(bottom: dockInset)),
+        children: <Widget>[
+          if (desktopMode)
+            Padding(
+              key: const ValueKey<String>('homeDesktopBrandRow'),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+              child: Row(
+                children: <Widget>[
+                  _HomeSyncLogo(
+                    size: 48,
+                    pullProgress: 0,
+                    showImmediateRefreshRing: false,
                   ),
-                ),
-                const _HomeActionRow(variant: _HomeActionRowVariant.desktop),
-              ],
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.appName,
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const _HomeActionRow(variant: _HomeActionRowVariant.desktop),
+                ],
+              ),
+            )
+          else if (compactWideLandscapeMode || wideHome)
+            Padding(
+              key: const ValueKey<String>('homeCompactWideHeaderRow'),
+              padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+              child: Row(
+                children: <Widget>[
+                  _HomeSyncLogo(
+                    size: 60,
+                    pullProgress: useCustomHomePullRefresh
+                        ? _homePullProgress
+                        : 0,
+                    showImmediateRefreshRing:
+                        useCustomHomePullRefresh &&
+                        _homeImmediateTriggerRingVisible &&
+                        !syncRunning,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      l10n.appName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge
+                          ?.copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                  const _HomeActionRow(
+                    variant: _HomeActionRowVariant.compactWide,
+                  ),
+                ],
+              ),
             ),
-          )
-        else if (compactWideLandscapeMode || wideHome)
-          Padding(
-            key: const ValueKey<String>('homeCompactWideHeaderRow'),
-            padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
-            child: Row(
-              children: <Widget>[
-                _HomeSyncLogo(
-                  size: 60,
+          // ponytail: two spacers keep the child count of the centred header
+          // below, so a resize across 720 doesn't shift every section's element
+          // (carousel page, shelf offsets); give the list keyed children if the
+          // header ever changes shape again.
+          if (wideHome) ...const <Widget>[SizedBox.shrink(), SizedBox.shrink()],
+          if (!desktopMode &&
+              !compactWideLandscapeMode &&
+              !wideHome) ...<Widget>[
+            Padding(
+              key: const ValueKey<String>('homeCenteredLogoHeader'),
+              padding: phoneHeader
+                  ? const EdgeInsets.fromLTRB(0, 16, 0, 4)
+                  : const EdgeInsets.fromLTRB(0, 48, 0, 14),
+              child: Center(
+                child: _HomeSyncLogo(
+                  size: phoneHeader ? 104 : 96,
                   pullProgress: useCustomHomePullRefresh
                       ? _homePullProgress
                       : 0,
@@ -1262,73 +1309,38 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       _homeImmediateTriggerRingVisible &&
                       !syncRunning,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    l10n.appName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const _HomeActionRow(
-                  variant: _HomeActionRowVariant.compactWide,
-                ),
-              ],
-            ),
-          ),
-        // ponytail: two spacers keep the child count of the centred header
-        // below, so a resize across 720 doesn't shift every section's element
-        // (carousel page, shelf offsets); give the list keyed children if the
-        // header ever changes shape again.
-        if (wideHome) ...const <Widget>[SizedBox.shrink(), SizedBox.shrink()],
-        if (!desktopMode && !compactWideLandscapeMode && !wideHome) ...<Widget>[
-          Padding(
-            key: const ValueKey<String>('homeCenteredLogoHeader'),
-            padding: phoneHeader
-                ? const EdgeInsets.fromLTRB(0, 16, 0, 4)
-                : const EdgeInsets.fromLTRB(0, 48, 0, 14),
-            child: Center(
-              child: _HomeSyncLogo(
-                size: phoneHeader ? 104 : 96,
-                pullProgress: useCustomHomePullRefresh ? _homePullProgress : 0,
-                showImmediateRefreshRing:
-                    useCustomHomePullRefresh &&
-                    _homeImmediateTriggerRingVisible &&
-                    !syncRunning,
               ),
             ),
-          ),
-          const _HomeActionRow(variant: _HomeActionRowVariant.mobile),
-          SizedBox(height: phoneHeader ? 4 : 10),
+            const _HomeActionRow(variant: _HomeActionRowVariant.mobile),
+            SizedBox(height: phoneHeader ? 4 : 10),
+          ],
+          // One notice at a time: the Integrations (privacy) notice first, then
+          // the setup invitation, then the What's New row.
+          if (ref.watch(integrationsNoticeVisibleProvider))
+            const IntegrationsNoticeCard()
+          else if (ref.watch(setupHighlightsCardVisibleProvider))
+            const SetupHighlightsCard()
+          else
+            const ChangelogDiscoveryCard(),
+          const _UpdateTile(),
+          for (final sectionId in order)
+            if (!hidden.contains(sectionId))
+              ..._buildSection(
+                context,
+                ref,
+                sectionId,
+                downloadedOnly,
+                likedOnly,
+                syncRunning,
+                homeDensity,
+                desktopRuntime,
+                desktopMode,
+                adaptiveLayoutClass,
+                compactWideLandscapeMode,
+                wideHome,
+              ),
         ],
-        // One notice at a time: the Integrations (privacy) notice first, then
-        // the setup invitation, then the What's New row.
-        if (ref.watch(integrationsNoticeVisibleProvider))
-          const IntegrationsNoticeCard()
-        else if (ref.watch(setupHighlightsCardVisibleProvider))
-          const SetupHighlightsCard()
-        else
-          const ChangelogDiscoveryCard(),
-        const _UpdateTile(),
-        for (final sectionId in order)
-          if (!hidden.contains(sectionId))
-            ..._buildSection(
-              context,
-              ref,
-              sectionId,
-              downloadedOnly,
-              likedOnly,
-              syncRunning,
-              homeDensity,
-              desktopRuntime,
-              desktopMode,
-              adaptiveLayoutClass,
-              compactWideLandscapeMode,
-              wideHome,
-            ),
-      ],
+      ),
     );
 
     final resolvedContent = content;

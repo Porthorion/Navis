@@ -21,37 +21,43 @@ class EmptyState extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(NavisSpace.xl),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            NoticeIconDisc(icon: icon, size: 64, iconSize: 28),
-            const SizedBox(height: NavisSpace.md),
-            Text(
-              title,
-              style: theme.textTheme.titleMedium,
-              textAlign: TextAlign.center,
-            ),
-            if (subtitle != null) ...<Widget>[
-              const SizedBox(height: NavisSpace.xs),
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 320),
-                child: Text(
-                  subtitle!,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: theme.colorScheme.onSurfaceVariant,
-                  ),
-                  textAlign: TextAlign.center,
-                ),
+    // The shell reports the floating dock as bottom padding: centre above it.
+    return SafeArea(
+      top: false,
+      left: false,
+      right: false,
+      child: Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(NavisSpace.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              NoticeIconDisc(icon: icon, size: 64, iconSize: 28),
+              const SizedBox(height: NavisSpace.md),
+              Text(
+                title,
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
               ),
+              if (subtitle != null) ...<Widget>[
+                const SizedBox(height: NavisSpace.xs),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 320),
+                  child: Text(
+                    subtitle!,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ],
+              if (action != null) ...<Widget>[
+                const SizedBox(height: NavisSpace.lg),
+                action!,
+              ],
             ],
-            if (action != null) ...<Widget>[
-              const SizedBox(height: NavisSpace.lg),
-              action!,
-            ],
-          ],
+          ),
         ),
       ),
     );

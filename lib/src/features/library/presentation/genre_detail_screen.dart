@@ -32,6 +32,7 @@ import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// Songs per page of the Songs tab; the tab loads the next page on scroll.
 const int _songPageSize = 100;
@@ -293,97 +294,100 @@ class _GenreAlbumsTabState extends ConsumerState<_GenreAlbumsTab>
     final albums = async.asData?.value ?? _last;
     _last = albums;
 
-    return CustomScrollView(
-      controller: _scroll,
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: _filters(
-            controller: search,
-            hint: l10n.genreAlbumsSearchHint,
-            onChanged: onSearchChanged,
-            onClear: clearSearch,
-            sortRow: LibrarySortFilterRow<AlbumSortOrder>(
-              sortKey: const ValueKey<String>('genreAlbumsSortControl'),
-              sortLabel: l10n.libraryAlbumsSortLabel,
-              sortValue: _sort,
-              sortItems: <DropdownMenuItem<AlbumSortOrder>>[
-                DropdownMenuItem(
-                  value: AlbumSortOrder.name,
-                  child: Text(l10n.librarySortName),
-                ),
-                DropdownMenuItem(
-                  value: AlbumSortOrder.artist,
-                  child: Text(l10n.librarySortArtist),
-                ),
-                DropdownMenuItem(
-                  value: AlbumSortOrder.newest,
-                  child: Text(l10n.librarySortNewest),
-                ),
-                DropdownMenuItem(
-                  value: AlbumSortOrder.recentlyAdded,
-                  child: Text(l10n.librarySortRecentlyAdded),
-                ),
-              ],
-              onSortChanged: (value) {
-                if (value != null) setState(() => _sort = value);
-              },
-              downloadedOnly: downloadedOnly,
-              onDownloadedOnlyChanged: (value) =>
-                  ref.read(downloadedOnlyFilterProvider.notifier).enabled =
-                      value,
-            ),
-          ),
-        ),
-        if (albums == null && async.hasError)
+    return DockInsetBuilder(
+      builder: (context, dockInset) => CustomScrollView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: <Widget>[
           SliverToBoxAdapter(
-            child: ErrorState(
-              title: l10n.libraryAlbumsErrorTitle,
-              onRetry: () => ref.invalidate(genreAlbumsProvider),
-              retryLabel: l10n.commonRetry,
-            ),
-          )
-        else if (albums == null)
-          const SliverToBoxAdapter(child: ShimmerListPage(count: 6))
-        else if (albums.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: _EmptyResults(
-              query: query,
-              downloadedOnly: downloadedOnly,
-              emptyTitle: l10n.libraryAlbumsEmptyTitle,
-            ),
-          )
-        else
-          ResponsiveContentSliverGrid(
-            itemCount: albums.length,
-            itemBuilder: (context, index) {
-              final album = albums[index];
-              return RepaintBoundary(
-                child: AlbumCard(
-                  key: ValueKey('genre-album-${album.id}'),
-                  album: album,
-                  size: AlbumCardSize.library,
-                  badge: AlbumDownloadBadge(albumId: album.id),
-                  onTap: () {
-                    ref
-                        .read(librarySyncControllerProvider.notifier)
-                        .registerAlbumInteraction(album.id);
-                    NavService.openAlbumDetail(context, ref, album.id);
-                  },
-                  onLongPress: () =>
-                      showAlbumContextMenu(context, ref, album.id),
-                  onSecondaryTapDown: (details) => showAlbumContextMenu(
-                    context,
-                    ref,
-                    album.id,
-                    anchor: details.globalPosition,
+            child: _filters(
+              controller: search,
+              hint: l10n.genreAlbumsSearchHint,
+              onChanged: onSearchChanged,
+              onClear: clearSearch,
+              sortRow: LibrarySortFilterRow<AlbumSortOrder>(
+                sortKey: const ValueKey<String>('genreAlbumsSortControl'),
+                sortLabel: l10n.libraryAlbumsSortLabel,
+                sortValue: _sort,
+                sortItems: <DropdownMenuItem<AlbumSortOrder>>[
+                  DropdownMenuItem(
+                    value: AlbumSortOrder.name,
+                    child: Text(l10n.librarySortName),
                   ),
-                ),
-              );
-            },
+                  DropdownMenuItem(
+                    value: AlbumSortOrder.artist,
+                    child: Text(l10n.librarySortArtist),
+                  ),
+                  DropdownMenuItem(
+                    value: AlbumSortOrder.newest,
+                    child: Text(l10n.librarySortNewest),
+                  ),
+                  DropdownMenuItem(
+                    value: AlbumSortOrder.recentlyAdded,
+                    child: Text(l10n.librarySortRecentlyAdded),
+                  ),
+                ],
+                onSortChanged: (value) {
+                  if (value != null) setState(() => _sort = value);
+                },
+                downloadedOnly: downloadedOnly,
+                onDownloadedOnlyChanged: (value) =>
+                    ref.read(downloadedOnlyFilterProvider.notifier).enabled =
+                        value,
+              ),
+            ),
           ),
-      ],
+          if (albums == null && async.hasError)
+            SliverToBoxAdapter(
+              child: ErrorState(
+                title: l10n.libraryAlbumsErrorTitle,
+                onRetry: () => ref.invalidate(genreAlbumsProvider),
+                retryLabel: l10n.commonRetry,
+              ),
+            )
+          else if (albums == null)
+            const SliverToBoxAdapter(child: ShimmerListPage(count: 6))
+          else if (albums.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _EmptyResults(
+                query: query,
+                downloadedOnly: downloadedOnly,
+                emptyTitle: l10n.libraryAlbumsEmptyTitle,
+              ),
+            )
+          else
+            ResponsiveContentSliverGrid(
+              itemCount: albums.length,
+              itemBuilder: (context, index) {
+                final album = albums[index];
+                return RepaintBoundary(
+                  child: AlbumCard(
+                    key: ValueKey('genre-album-${album.id}'),
+                    album: album,
+                    size: AlbumCardSize.library,
+                    badge: AlbumDownloadBadge(albumId: album.id),
+                    onTap: () {
+                      ref
+                          .read(librarySyncControllerProvider.notifier)
+                          .registerAlbumInteraction(album.id);
+                      NavService.openAlbumDetail(context, ref, album.id);
+                    },
+                    onLongPress: () =>
+                        showAlbumContextMenu(context, ref, album.id),
+                    onSecondaryTapDown: (details) => showAlbumContextMenu(
+                      context,
+                      ref,
+                      album.id,
+                      anchor: details.globalPosition,
+                    ),
+                  ),
+                );
+              },
+            ),
+          SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+        ],
+      ),
     );
   }
 }
@@ -484,94 +488,97 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
     final songs = async.asData?.value ?? _last;
     _last = songs;
 
-    return CustomScrollView(
-      controller: _scroll,
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: <Widget>[
-        SliverToBoxAdapter(
-          child: _filters(
-            controller: search,
-            hint: l10n.matchFlowSearchHint,
-            onChanged: onSearchChanged,
-            onClear: clearSearch,
-            alignWithGrid: false,
-            sortRow: LibrarySortFilterRow<GenreSongSort>(
+    return DockInsetBuilder(
+      builder: (context, dockInset) => CustomScrollView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: <Widget>[
+          SliverToBoxAdapter(
+            child: _filters(
+              controller: search,
+              hint: l10n.matchFlowSearchHint,
+              onChanged: onSearchChanged,
+              onClear: clearSearch,
               alignWithGrid: false,
-              sortKey: const ValueKey<String>('genreSongsSortControl'),
-              sortLabel: l10n.genreSongsSortLabel,
-              sortValue: _sort,
-              sortItems: <DropdownMenuItem<GenreSongSort>>[
-                DropdownMenuItem(
-                  value: GenreSongSort.title,
-                  child: Text(l10n.genreSongsSortTitle),
-                ),
-                DropdownMenuItem(
-                  value: GenreSongSort.artist,
-                  child: Text(l10n.librarySortArtist),
-                ),
-                DropdownMenuItem(
-                  value: GenreSongSort.album,
-                  child: Text(l10n.genreSongsSortAlbum),
-                ),
-              ],
-              onSortChanged: (value) {
-                if (value != null) setState(() => _sort = value);
-              },
-              downloadedOnly: downloadedOnly,
-              onDownloadedOnlyChanged: (value) =>
-                  ref.read(downloadedOnlyFilterProvider.notifier).enabled =
-                      value,
+              sortRow: LibrarySortFilterRow<GenreSongSort>(
+                alignWithGrid: false,
+                sortKey: const ValueKey<String>('genreSongsSortControl'),
+                sortLabel: l10n.genreSongsSortLabel,
+                sortValue: _sort,
+                sortItems: <DropdownMenuItem<GenreSongSort>>[
+                  DropdownMenuItem(
+                    value: GenreSongSort.title,
+                    child: Text(l10n.genreSongsSortTitle),
+                  ),
+                  DropdownMenuItem(
+                    value: GenreSongSort.artist,
+                    child: Text(l10n.librarySortArtist),
+                  ),
+                  DropdownMenuItem(
+                    value: GenreSongSort.album,
+                    child: Text(l10n.genreSongsSortAlbum),
+                  ),
+                ],
+                onSortChanged: (value) {
+                  if (value != null) setState(() => _sort = value);
+                },
+                downloadedOnly: downloadedOnly,
+                onDownloadedOnlyChanged: (value) =>
+                    ref.read(downloadedOnlyFilterProvider.notifier).enabled =
+                        value,
+              ),
             ),
           ),
-        ),
-        if (songs == null && async.hasError)
-          SliverToBoxAdapter(
-            child: ErrorState(
-              title: l10n.genresLoadError,
-              onRetry: () => ref.invalidate(genreSongsProvider),
-              retryLabel: l10n.commonRetry,
+          if (songs == null && async.hasError)
+            SliverToBoxAdapter(
+              child: ErrorState(
+                title: l10n.genresLoadError,
+                onRetry: () => ref.invalidate(genreSongsProvider),
+                retryLabel: l10n.commonRetry,
+              ),
+            )
+          else if (songs == null)
+            const SliverToBoxAdapter(
+              child: ShimmerListPage(count: 6, songRows: true),
+            )
+          else if (songs.isEmpty)
+            SliverFillRemaining(
+              hasScrollBody: false,
+              child: _EmptyResults(
+                query: query,
+                downloadedOnly: downloadedOnly,
+                emptyTitle: l10n.genreSongsEmpty,
+              ),
+            )
+          else ...<Widget>[
+            SliverToBoxAdapter(
+              child: AdaptiveTrackHeader(actionExtent: desktopMode ? null : 48),
             ),
-          )
-        else if (songs == null)
-          const SliverToBoxAdapter(
-            child: ShimmerListPage(count: 6, songRows: true),
-          )
-        else if (songs.isEmpty)
-          SliverFillRemaining(
-            hasScrollBody: false,
-            child: _EmptyResults(
-              query: query,
-              downloadedOnly: downloadedOnly,
-              emptyTitle: l10n.genreSongsEmpty,
+            SliverList(
+              delegate: SliverChildBuilderDelegate((context, index) {
+                final song = songs[index];
+                return TrackListTile(
+                  key: ValueKey<String>('genre-song-${song.id}'),
+                  song: song,
+                  actionExtent: desktopMode ? null : 48,
+                  trailing: desktopMode
+                      ? DesktopSongActions(song: song, keyPrefix: 'genre-song')
+                      : IconButton(
+                          tooltip: MaterialLocalizations.of(context)
+                              .showMenuTooltip,
+                          icon: const Icon(Icons.more_vert),
+                          onPressed: () =>
+                              showSongContextMenu(context, ref, song),
+                        ),
+                  onTap: () => unawaited(_playFrom(songs, index)),
+                  onLongPress: () => showSongContextMenu(context, ref, song),
+                );
+              }, childCount: songs.length),
             ),
-          )
-        else ...<Widget>[
-          SliverToBoxAdapter(
-            child: AdaptiveTrackHeader(actionExtent: desktopMode ? null : 48),
-          ),
-          SliverList(
-            delegate: SliverChildBuilderDelegate((context, index) {
-              final song = songs[index];
-              return TrackListTile(
-                key: ValueKey<String>('genre-song-${song.id}'),
-                song: song,
-                actionExtent: desktopMode ? null : 48,
-                trailing: desktopMode
-                    ? DesktopSongActions(song: song, keyPrefix: 'genre-song')
-                    : IconButton(
-                        tooltip: MaterialLocalizations.of(context)
-                            .showMenuTooltip,
-                        icon: const Icon(Icons.more_vert),
-                        onPressed: () =>
-                            showSongContextMenu(context, ref, song),
-                      ),
-                onTap: () => unawaited(_playFrom(songs, index)),
-                onLongPress: () => showSongContextMenu(context, ref, song),
-              );
-            }, childCount: songs.length),
-          ),
+          ],
+          SliverToBoxAdapter(child: SizedBox(height: dockInset)),
         ],
-      ],
+      ),
     );
   }
 }

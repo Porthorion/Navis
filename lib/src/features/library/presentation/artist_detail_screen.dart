@@ -52,6 +52,7 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// The hero's artist-name size; the header height reserves its line.
 const double _artistNameFontSize = 64;
@@ -408,191 +409,198 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
         return NavisRefreshIndicator(
           noSpinner: true,
           onRefresh: _refresh,
-          child: CustomScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: <Widget>[
-              SliverList.list(
-                children: [
-                  // ── Artist image header with name + heart overlaid ──────────
-                  _ArtistHeader(
-                    key: ValueKey<int>(_headerGeneration),
-                    artist: artistData,
-                    imageUrls: headerImageUrls,
-                    summary: headerSummary,
-                    // The server's photo may still arrive; until then the
-                    // plain header stands in and the heart waits.
-                    waitingForServerPhoto:
-                        artistInfo.isLoading && !artistInfo.hasValue,
-                    isStarred: isStarred,
-                    isStarring: _isStarring,
-                    onStarToggle: _isStarring
-                        ? null
-                        : () => _toggleStar(isStarred: isStarred),
-                    starTooltip: l10n.albumDetailStarAction,
-                  ),
-                  // ── Bio ─────────────────────────────────────────────────────
-                  artistInfo.when(
-                    data: (info) {
-                      if (info == null) {
-                        return const SizedBox.shrink();
-                      }
-                      return _ArtistInfoSection(
-                        info: info,
-                        albumCount: albumCount,
-                      );
-                    },
-                    loading: () => const Padding(
-                      padding: EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 4,
-                      ),
-                      child: LinearProgressIndicator(minHeight: 2),
+          child: DockInsetBuilder(
+            builder: (context, dockInset) => CustomScrollView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: <Widget>[
+                SliverList.list(
+                  children: [
+                    // ── Artist image header with name + heart overlaid ──────────
+                    _ArtistHeader(
+                      key: ValueKey<int>(_headerGeneration),
+                      artist: artistData,
+                      imageUrls: headerImageUrls,
+                      summary: headerSummary,
+                      // The server's photo may still arrive; until then the
+                      // plain header stands in and the heart waits.
+                      waitingForServerPhoto:
+                          artistInfo.isLoading && !artistInfo.hasValue,
+                      isStarred: isStarred,
+                      isStarring: _isStarring,
+                      onStarToggle: _isStarring
+                          ? null
+                          : () => _toggleStar(isStarred: isStarred),
+                      starTooltip: l10n.albumDetailStarAction,
                     ),
-                    error: (_, _) => const SizedBox.shrink(),
-                  ),
-                  // ── Play / Shuffle buttons ────────────────────────────────
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-                    child: EntityActionBar(
-                      playKey: const ValueKey('artist-play'),
-                      shuffleKey: const ValueKey('artist-shuffle'),
-                      onPlay: () => unawaited(
-                        startArtistPlayback(
-                          ProviderScope.containerOf(context, listen: false),
-                          widget.artistId,
-                          ArtistPlaybackAction.play,
+                    // ── Bio ─────────────────────────────────────────────────────
+                    artistInfo.when(
+                      data: (info) {
+                        if (info == null) {
+                          return const SizedBox.shrink();
+                        }
+                        return _ArtistInfoSection(
+                          info: info,
+                          albumCount: albumCount,
+                        );
+                      },
+                      loading: () => const Padding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 4,
                         ),
+                        child: LinearProgressIndicator(minHeight: 2),
                       ),
-                      onShuffle: () => unawaited(
-                        startArtistPlayback(
-                          ProviderScope.containerOf(context, listen: false),
-                          widget.artistId,
-                          ArtistPlaybackAction.shuffle,
-                        ),
-                      ),
-                      secondary: <Widget>[
-                        // Repeats the app-bar menu within thumb reach on
-                        // phones.
-                        EntitySecondaryAction(
-                          icon: const Icon(Icons.more_horiz),
-                          label: l10n.actionMore,
-                          onPressed: () => unawaited(
-                            showArtistContextMenu(context, ref, artistData.id),
+                      error: (_, _) => const SizedBox.shrink(),
+                    ),
+                    // ── Play / Shuffle buttons ────────────────────────────────
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                      child: EntityActionBar(
+                        playKey: const ValueKey('artist-play'),
+                        shuffleKey: const ValueKey('artist-shuffle'),
+                        onPlay: () => unawaited(
+                          startArtistPlayback(
+                            ProviderScope.containerOf(context, listen: false),
+                            widget.artistId,
+                            ArtistPlaybackAction.play,
                           ),
                         ),
-                      ],
+                        onShuffle: () => unawaited(
+                          startArtistPlayback(
+                            ProviderScope.containerOf(context, listen: false),
+                            widget.artistId,
+                            ArtistPlaybackAction.shuffle,
+                          ),
+                        ),
+                        secondary: <Widget>[
+                          // Repeats the app-bar menu within thumb reach on
+                          // phones.
+                          EntitySecondaryAction(
+                            icon: const Icon(Icons.more_horiz),
+                            label: l10n.actionMore,
+                            onPressed: () => unawaited(
+                              showArtistContextMenu(
+                                context,
+                                ref,
+                                artistData.id,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  ArtistPlaybackProgressIndicator(artistId: widget.artistId),
-                  if (!desktopMode)
-                    ListFilterField(
-                      controller: search,
-                      hint: l10n.artistDetailFilterHint,
-                      onChanged: onSearchChanged,
-                      onClear: _clearFilter,
-                    ),
-                  // ── Top Tracks (Deezer, else Last.fm; hidden without either) ──
-                  if (ref.watch(artistTopSongsAllowedProvider))
-                    ArtistTopTracksSection(
+                    ArtistPlaybackProgressIndicator(artistId: widget.artistId),
+                    if (!desktopMode)
+                      ListFilterField(
+                        controller: search,
+                        hint: l10n.artistDetailFilterHint,
+                        onChanged: onSearchChanged,
+                        onClear: _clearFilter,
+                      ),
+                    // ── Top Tracks (Deezer, else Last.fm; hidden without either) ──
+                    if (ref.watch(artistTopSongsAllowedProvider))
+                      ArtistTopTracksSection(
+                        artistId: artistData.id,
+                        artistName: artistData.name,
+                        filterQuery: _filterQuery,
+                      ),
+                    _ArtistTopTracksPlaylistCard(
                       artistId: artistData.id,
                       artistName: artistData.name,
-                      filterQuery: _filterQuery,
+                      imageUrl: headerImageUrls.firstOrNull,
                     ),
-                  _ArtistTopTracksPlaylistCard(
-                    artistId: artistData.id,
-                    artistName: artistData.name,
-                    imageUrl: headerImageUrls.firstOrNull,
-                  ),
-                ],
-              ),
-              albumSections.when(
-                data: (sections) {
-                  if (sections.isEmpty) {
-                    return SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        child: EmptyState(
-                          title: l10n.artistDetailAlbumsEmptyTitle,
-                          subtitle: l10n.artistDetailAlbumsEmptySubtitle,
-                          icon: Icons.album_outlined,
-                        ),
-                      ),
-                    );
-                  }
-
-                  final filter = normalizeSearchText(_filterQuery);
-                  List<AlbumsTableData> matching(List<AlbumsTableData> a) =>
-                      filter.isEmpty
-                      ? a
-                      : a
-                            .where((x) => searchTextMatches(filter, [x.name]))
-                            .toList(growable: false);
-                  final albums = matching(sections.albums);
-                  final featuredIn = matching(sections.featuredIn);
-                  // Nothing matched in albums or in the top songs above.
-                  final noMatches =
-                      filter.isNotEmpty &&
-                      albums.isEmpty &&
-                      featuredIn.isEmpty &&
-                      (!ref.watch(artistTopSongsAllowedProvider) ||
-                          filterArtistTopTracks(
-                            ref
-                                    .watch(artistTopTracksProvider(artistKey))
-                                    .value ??
-                                const <ResolvedArtistTopTrack>[],
-                            _filterQuery,
-                          ).isEmpty);
-
-                  return SliverMainAxisGroup(
-                    slivers: <Widget>[
-                      if (noMatches)
-                        SliverToBoxAdapter(
-                          child: FilterNoResults(
-                            query: _filterQuery,
-                            onClear: _clearFilter,
+                  ],
+                ),
+                albumSections.when(
+                  data: (sections) {
+                    if (sections.isEmpty) {
+                      return SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: EmptyState(
+                            title: l10n.artistDetailAlbumsEmptyTitle,
+                            subtitle: l10n.artistDetailAlbumsEmptySubtitle,
+                            icon: Icons.album_outlined,
                           ),
                         ),
-                      if (albums.isNotEmpty)
-                        _ArtistAlbumSection(
-                          title: l10n.artistDetailAlbumsSection,
-                          albums: albums,
-                        ),
-                      if (featuredIn.isNotEmpty)
-                        _ArtistAlbumSection(
-                          title: l10n.artistDetailFeaturedSection,
-                          albums: featuredIn,
-                        ),
-                    ],
-                  );
-                },
-                loading: () => const SliverToBoxAdapter(
-                  child: ShimmerListPage(count: 4, leadingSize: 56),
-                ),
-                error: (error, _) => SliverToBoxAdapter(
-                  child: ErrorState(
-                    title: l10n.artistDetailAlbumsErrorTitle,
-                    onRetry: () => ref.invalidate(
-                      artistAlbumSectionsProvider(widget.artistId),
+                      );
+                    }
+
+                    final filter = normalizeSearchText(_filterQuery);
+                    List<AlbumsTableData> matching(List<AlbumsTableData> a) =>
+                        filter.isEmpty
+                        ? a
+                        : a
+                              .where((x) => searchTextMatches(filter, [x.name]))
+                              .toList(growable: false);
+                    final albums = matching(sections.albums);
+                    final featuredIn = matching(sections.featuredIn);
+                    // Nothing matched in albums or in the top songs above.
+                    final noMatches =
+                        filter.isNotEmpty &&
+                        albums.isEmpty &&
+                        featuredIn.isEmpty &&
+                        (!ref.watch(artistTopSongsAllowedProvider) ||
+                            filterArtistTopTracks(
+                              ref
+                                      .watch(artistTopTracksProvider(artistKey))
+                                      .value ??
+                                  const <ResolvedArtistTopTrack>[],
+                              _filterQuery,
+                            ).isEmpty);
+
+                    return SliverMainAxisGroup(
+                      slivers: <Widget>[
+                        if (noMatches)
+                          SliverToBoxAdapter(
+                            child: FilterNoResults(
+                              query: _filterQuery,
+                              onClear: _clearFilter,
+                            ),
+                          ),
+                        if (albums.isNotEmpty)
+                          _ArtistAlbumSection(
+                            title: l10n.artistDetailAlbumsSection,
+                            albums: albums,
+                          ),
+                        if (featuredIn.isNotEmpty)
+                          _ArtistAlbumSection(
+                            title: l10n.artistDetailFeaturedSection,
+                            albums: featuredIn,
+                          ),
+                      ],
+                    );
+                  },
+                  loading: () => const SliverToBoxAdapter(
+                    child: ShimmerListPage(count: 4, leadingSize: 56),
+                  ),
+                  error: (error, _) => SliverToBoxAdapter(
+                    child: ErrorState(
+                      title: l10n.artistDetailAlbumsErrorTitle,
+                      onRetry: () => ref.invalidate(
+                        artistAlbumSectionsProvider(widget.artistId),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              // ── Missing albums (Deezer releases the server lacks) ───────
-              _MissingAlbumsSection(
-                artistKey: artistKey,
-                artistName: artistData.name,
-              ),
-              SliverList.list(
-                children: [
-                  // ── Fans also like / Similar Artists (below albums) ─────────
-                  _RelatedArtistsSection(
-                    artistKey: artistKey,
-                    artistInfo: artistInfo,
-                  ),
-                  const SizedBox(height: 12),
-                ],
-              ),
-            ],
+                // ── Missing albums (Deezer releases the server lacks) ───────
+                _MissingAlbumsSection(
+                  artistKey: artistKey,
+                  artistName: artistData.name,
+                ),
+                SliverList.list(
+                  children: [
+                    // ── Fans also like / Similar Artists (below albums) ─────────
+                    _RelatedArtistsSection(
+                      artistKey: artistKey,
+                      artistInfo: artistInfo,
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+                SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+              ],
+            ),
           ),
         );
       },

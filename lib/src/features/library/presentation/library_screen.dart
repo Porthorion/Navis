@@ -63,6 +63,7 @@ import 'package:navis/src/features/library/presentation/liked_playback_provider.
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 part 'library_support_widgets.dart';
 part 'library_tabs.dart';
@@ -1162,55 +1163,70 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
                 return Stack(
                   children: <Widget>[
-                    ScrollablePositionedList.builder(
-                      itemCount: _artistListItems.length,
-                      initialScrollIndex: _artistsFirstIndex.clamp(
-                        0,
-                        _artistListItems.length - 1,
-                      ),
-                      itemScrollController: _artistsItemScrollController,
-                      itemPositionsListener: _artistsItemPositionsListener,
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: EdgeInsets.only(
-                        bottom: 16,
-                        right: 28 + sectionRailEndGap(context),
-                      ),
-                      itemBuilder: (context, index) {
-                        final item = _artistListItems[index];
-                        if (item.artist == null) {
-                          return Padding(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                            child: Text(
-                              item.letter,
-                              style: Theme.of(context).textTheme.titleMedium,
+                    DockInsetBuilder(
+                      builder: (context, dockInset) =>
+                          ScrollablePositionedList.builder(
+                            itemCount: _artistListItems.length,
+                            initialScrollIndex: _artistsFirstIndex.clamp(
+                              0,
+                              _artistListItems.length - 1,
                             ),
-                          );
-                        }
-                        final artist = item.artist!;
-                        return RepaintBoundary(
-                          child: ArtistCard(
-                            artist: artist,
-                            onTap: () => NavService.openArtistDetail(
-                              context,
-                              ref,
-                              artist.id,
-                            ),
-                            onLongPress: () =>
-                                _showArtistActions(context, artist.id),
-                            onMorePressed: (anchor) => _showArtistActions(
-                              context,
-                              artist.id,
-                              anchor: anchor,
-                            ),
-                            onSecondaryTapDown: (details) => _showArtistActions(
-                              context,
-                              artist.id,
-                              anchor: details.globalPosition,
-                            ),
-                            onStarToggled: () => _toggleArtistStar(artist),
+                            itemScrollController: _artistsItemScrollController,
+                            itemPositionsListener:
+                                _artistsItemPositionsListener,
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            padding:
+                                EdgeInsets.only(
+                                  bottom: 16,
+                                  right: 28 + sectionRailEndGap(context),
+                                ) +
+                                EdgeInsets.only(bottom: dockInset),
+                            itemBuilder: (context, index) {
+                              final item = _artistListItems[index];
+                              if (item.artist == null) {
+                                return Padding(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    16,
+                                    12,
+                                    16,
+                                    4,
+                                  ),
+                                  child: Text(
+                                    item.letter,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleMedium,
+                                  ),
+                                );
+                              }
+                              final artist = item.artist!;
+                              return RepaintBoundary(
+                                child: ArtistCard(
+                                  artist: artist,
+                                  onTap: () => NavService.openArtistDetail(
+                                    context,
+                                    ref,
+                                    artist.id,
+                                  ),
+                                  onLongPress: () =>
+                                      _showArtistActions(context, artist.id),
+                                  onMorePressed: (anchor) => _showArtistActions(
+                                    context,
+                                    artist.id,
+                                    anchor: anchor,
+                                  ),
+                                  onSecondaryTapDown: (details) =>
+                                      _showArtistActions(
+                                        context,
+                                        artist.id,
+                                        anchor: details.globalPosition,
+                                      ),
+                                  onStarToggled: () =>
+                                      _toggleArtistStar(artist),
+                                ),
+                              );
+                            },
                           ),
-                        );
-                      },
                     ),
                     Positioned(
                       right: 0,
@@ -1431,91 +1447,97 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                 controller: _albumsScrollController,
                 thumbVisibility: false,
                 interactive: true,
-                child: CustomScrollView(
-                  // The page storage key restores the offset when a layout
-                  // class change (fold, rotation) rebuilds this subtree.
-                  key: const PageStorageKey<String>('library-albums'),
-                  controller: _albumsScrollController,
-                  physics: const AlwaysScrollableScrollPhysics(),
-                  slivers: <Widget>[
-                    if (!sortInFieldRow)
-                      SliverToBoxAdapter(child: _albumSortRow(l10n)),
-                    if (typeFiltered.isEmpty)
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: EmptyState(
-                          title: _albumsQuery.isNotEmpty
-                              ? l10n.libraryFilterNoResults(_albumsQuery)
-                              : _downloadedOnly
-                              ? l10n.libraryDownloadedOnlyEmpty
-                              : l10n.libraryAlbumsEmptyTitle,
-                          subtitle: _albumsQuery.isNotEmpty
-                              ? null
-                              : _downloadedOnly
-                              ? l10n.libraryDownloadedOnlyEmptySubtitle
-                              : l10n.libraryAlbumsEmptySubtitle,
-                          icon: _albumsQuery.isNotEmpty
-                              ? Icons.search_off
-                              : _downloadedOnly
-                              ? Icons.download_done_outlined
-                              : Icons.album_outlined,
-                          action: _buildClearFiltersAction(
-                            includesAlbumsText: true,
+                child: DockInsetBuilder(
+                  builder: (context, dockInset) => CustomScrollView(
+                    // The page storage key restores the offset when a layout
+                    // class change (fold, rotation) rebuilds this subtree.
+                    key: const PageStorageKey<String>('library-albums'),
+                    controller: _albumsScrollController,
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    slivers: <Widget>[
+                      if (!sortInFieldRow)
+                        SliverToBoxAdapter(child: _albumSortRow(l10n)),
+                      if (typeFiltered.isEmpty)
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: EmptyState(
+                            title: _albumsQuery.isNotEmpty
+                                ? l10n.libraryFilterNoResults(_albumsQuery)
+                                : _downloadedOnly
+                                ? l10n.libraryDownloadedOnlyEmpty
+                                : l10n.libraryAlbumsEmptyTitle,
+                            subtitle: _albumsQuery.isNotEmpty
+                                ? null
+                                : _downloadedOnly
+                                ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                : l10n.libraryAlbumsEmptySubtitle,
+                            icon: _albumsQuery.isNotEmpty
+                                ? Icons.search_off
+                                : _downloadedOnly
+                                ? Icons.download_done_outlined
+                                : Icons.album_outlined,
+                            action: _buildClearFiltersAction(
+                              includesAlbumsText: true,
+                            ),
                           ),
-                        ),
-                      )
-                    else
-                      ResponsiveContentSliverGrid(
-                        anchor: _albumsGridAnchor,
-                        itemCount: typeFiltered.length,
-                        itemBuilder: (context, index) {
-                          final album = typeFiltered[index];
-                          return RepaintBoundary(
-                            child: AlbumCard(
-                              key: ValueKey(album.id),
-                              album: album,
-                              size: AlbumCardSize.library,
-                              badge: AlbumDownloadBadge(albumId: album.id),
-                              onTap: () {
-                                ref
-                                    .read(
-                                      librarySyncControllerProvider.notifier,
-                                    )
-                                    .registerAlbumInteraction(album.id);
-                                NavService.openAlbumDetail(
-                                  context,
-                                  ref,
-                                  album.id,
-                                );
-                              },
-                              onLongPress: () =>
-                                  showAlbumContextMenu(context, ref, album.id),
-                              onSecondaryTapDown: (details) =>
-                                  showAlbumContextMenu(
+                        )
+                      else
+                        ResponsiveContentSliverGrid(
+                          anchor: _albumsGridAnchor,
+                          itemCount: typeFiltered.length,
+                          itemBuilder: (context, index) {
+                            final album = typeFiltered[index];
+                            return RepaintBoundary(
+                              child: AlbumCard(
+                                key: ValueKey(album.id),
+                                album: album,
+                                size: AlbumCardSize.library,
+                                badge: AlbumDownloadBadge(albumId: album.id),
+                                onTap: () {
+                                  ref
+                                      .read(
+                                        librarySyncControllerProvider.notifier,
+                                      )
+                                      .registerAlbumInteraction(album.id);
+                                  NavService.openAlbumDetail(
                                     context,
                                     ref,
                                     album.id,
-                                    anchor: details.globalPosition,
-                                  ),
+                                  );
+                                },
+                                onLongPress: () => showAlbumContextMenu(
+                                  context,
+                                  ref,
+                                  album.id,
+                                ),
+                                onSecondaryTapDown: (details) =>
+                                    showAlbumContextMenu(
+                                      context,
+                                      ref,
+                                      album.id,
+                                      anchor: details.globalPosition,
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
+                      if (hasMore)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
+                            child: Text(
+                              l10n.libraryAlbumsPagingProgress(
+                                items.length,
+                                totalAlbums,
+                              ),
+                              style: Theme.of(context).textTheme.bodySmall,
+                              textAlign: TextAlign.center,
                             ),
-                          );
-                        },
-                      ),
-                    if (hasMore)
-                      SliverToBoxAdapter(
-                        child: Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 0, 12, 16),
-                          child: Text(
-                            l10n.libraryAlbumsPagingProgress(
-                              items.length,
-                              totalAlbums,
-                            ),
-                            style: Theme.of(context).textTheme.bodySmall,
-                            textAlign: TextAlign.center,
                           ),
                         ),
-                      ),
-                  ],
+                      SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+                    ],
+                  ),
                 ),
               );
             },
@@ -1599,59 +1621,72 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                   )
                 : Stack(
                     children: <Widget>[
-                      ScrollablePositionedList.builder(
-                        itemCount: _yearListItems.length,
-                        initialScrollIndex: _yearFirstIndex.clamp(
-                          0,
-                          _yearListItems.length - 1,
-                        ),
-                        itemScrollController: _yearItemScrollController,
-                        itemPositionsListener: _yearItemPositionsListener,
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.fromLTRB(
-                          12,
-                          0,
-                          52 + sectionRailEndGap(context),
-                          12,
-                        ),
-                        itemBuilder: (context, index) {
-                          final item = _yearListItems[index];
-                          if (item.isHeader) {
-                            return Padding(
-                              padding: const EdgeInsets.fromLTRB(4, 16, 4, 8),
-                              child: Text(
-                                item.isUnknownYear
-                                    ? l10n.libraryUnknownYear
-                                    : item.label,
-                                style: Theme.of(context).textTheme.titleLarge,
+                      DockInsetBuilder(
+                        builder: (context, dockInset) =>
+                            ScrollablePositionedList.builder(
+                              itemCount: _yearListItems.length,
+                              initialScrollIndex: _yearFirstIndex.clamp(
+                                0,
+                                _yearListItems.length - 1,
                               ),
-                            );
-                          }
-                          // Album pair row.
-                          return Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: <Widget>[
-                                Expanded(
-                                  child: _buildYearAlbumCard(
-                                    context,
-                                    item.albums[0],
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: item.albums.length > 1
-                                      ? _buildYearAlbumCard(
+                              itemScrollController: _yearItemScrollController,
+                              itemPositionsListener: _yearItemPositionsListener,
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding:
+                                  EdgeInsets.fromLTRB(
+                                    12,
+                                    0,
+                                    52 + sectionRailEndGap(context),
+                                    12,
+                                  ) +
+                                  EdgeInsets.only(bottom: dockInset),
+                              itemBuilder: (context, index) {
+                                final item = _yearListItems[index];
+                                if (item.isHeader) {
+                                  return Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      4,
+                                      16,
+                                      4,
+                                      8,
+                                    ),
+                                    child: Text(
+                                      item.isUnknownYear
+                                          ? l10n.libraryUnknownYear
+                                          : item.label,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleLarge,
+                                    ),
+                                  );
+                                }
+                                // Album pair row.
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      Expanded(
+                                        child: _buildYearAlbumCard(
                                           context,
-                                          item.albums[1],
-                                        )
-                                      : const SizedBox.shrink(),
-                                ),
-                              ],
+                                          item.albums[0],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: item.albums.length > 1
+                                            ? _buildYearAlbumCard(
+                                                context,
+                                                item.albums[1],
+                                              )
+                                            : const SizedBox.shrink(),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
                       ),
                       Positioned(
                         right: 0,
@@ -1875,224 +1910,231 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           final albumPreview = filteredAlbums
               .take(ContentLayout.shelfLimit(width, albumExtent))
               .toList(growable: false);
-          return CustomScrollView(
-            key: const PageStorageKey<String>('library-liked'),
-            controller: _likedScrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: <Widget>[
-              if (filteredAlbums.isEmpty &&
-                  filteredArtists.isEmpty &&
-                  filteredSongs.isEmpty &&
-                  filteredPlaybackSongs.isEmpty)
-                SliverFillRemaining(
-                  hasScrollBody: false,
-                  child: likedQuery.isNotEmpty
-                      ? FilterNoResults(
-                          query: likedQuery,
-                          onClear: _clearLikedFilter,
-                        )
-                      : EmptyState(
-                          title: _downloadedOnly
-                              ? l10n.libraryDownloadedOnlyEmpty
-                              : l10n.libraryLikedEmptyTitle,
-                          subtitle: _downloadedOnly
-                              ? l10n.libraryDownloadedOnlyEmptySubtitle
-                              : l10n.libraryLikedEmptySubtitle,
-                          icon: _downloadedOnly
-                              ? Icons.download_done_outlined
-                              : Icons.favorite_border_outlined,
-                          action: _buildClearFiltersAction(),
-                        ),
-                )
-              else ...<Widget>[
-                if (filteredArtists.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: NavisSectionHeader(
-                      title: l10n.libraryLikedArtistsSectionTitle,
-                      compact: compactTitles,
-                      padding: sectionHeaderPadding,
-                      onSeeAll: _openLikedArtistsAll,
-                    ),
-                  ),
-                if (filteredArtists.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.symmetric(horizontal: padding),
-                      child: ContentShelf(
-                        key: const ValueKey('liked-artists-shelf'),
-                        extent: artistWidth,
-                        height:
-                            artistTileHeight(context, artistWidth) -
-                            artistWidth +
-                            artistExtent +
-                            8,
-                        gap: gap,
-                        itemCount: artistPreview.length,
-                        itemBuilder: (context, index) {
-                          final artist = artistPreview[index];
-                          return SizedBox(
-                            width: artistWidth,
-                            child: _LikedArtistStripTile(
-                              artist: artist,
-                              artworkExtent: artistExtent,
-                              onTap: () => NavService.openArtistDetail(
-                                context,
-                                ref,
-                                artist.id,
-                              ),
-                              onLongPress: () =>
-                                  _showArtistActions(context, artist.id),
-                              onSecondaryTapDown: (details) =>
-                                  _showArtistActions(
-                                    context,
-                                    artist.id,
-                                    anchor: details.globalPosition,
-                                  ),
-                            ),
-                          );
-                        },
+          return DockInsetBuilder(
+            builder: (context, dockInset) => CustomScrollView(
+              key: const PageStorageKey<String>('library-liked'),
+              controller: _likedScrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: <Widget>[
+                if (filteredAlbums.isEmpty &&
+                    filteredArtists.isEmpty &&
+                    filteredSongs.isEmpty &&
+                    filteredPlaybackSongs.isEmpty)
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: likedQuery.isNotEmpty
+                        ? FilterNoResults(
+                            query: likedQuery,
+                            onClear: _clearLikedFilter,
+                          )
+                        : EmptyState(
+                            title: _downloadedOnly
+                                ? l10n.libraryDownloadedOnlyEmpty
+                                : l10n.libraryLikedEmptyTitle,
+                            subtitle: _downloadedOnly
+                                ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                : l10n.libraryLikedEmptySubtitle,
+                            icon: _downloadedOnly
+                                ? Icons.download_done_outlined
+                                : Icons.favorite_border_outlined,
+                            action: _buildClearFiltersAction(),
+                          ),
+                  )
+                else ...<Widget>[
+                  if (filteredArtists.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: NavisSectionHeader(
+                        title: l10n.libraryLikedArtistsSectionTitle,
+                        compact: compactTitles,
+                        padding: sectionHeaderPadding,
+                        onSeeAll: _openLikedArtistsAll,
                       ),
                     ),
-                  ),
-                if (filteredAlbums.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: NavisSectionHeader(
-                      title: l10n.libraryLikedAlbumsSectionTitle,
-                      compact: compactTitles,
-                      padding: sectionHeaderPadding,
-                      onSeeAll: () => NavService.openLikedAlbums(context, ref),
-                    ),
-                  ),
-                if (filteredAlbums.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(padding, 4, padding, 4),
-                      child: ContentShelf(
-                        key: const ValueKey('liked-albums-shelf'),
-                        showNextTooltip: false,
-                        extent: albumExtent,
-                        height: albumExtent + albumCardExtraHeight(context),
-                        gap: gap,
-                        itemCount: albumPreview.length,
-                        itemBuilder: (context, index) {
-                          final album = albumPreview[index];
-                          return RepaintBoundary(
-                            child: AlbumCard(
-                              key: ValueKey('liked-album-${album.id}'),
-                              album: album,
-                              size: AlbumCardSize.compact,
-                              extent: albumExtent,
-                              badge: AlbumDownloadBadge(albumId: album.id),
-                              onTap: () {
-                                ref
-                                    .read(
-                                      librarySyncControllerProvider.notifier,
-                                    )
-                                    .registerAlbumInteraction(album.id);
-                                NavService.openAlbumDetail(
+                  if (filteredArtists.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.symmetric(horizontal: padding),
+                        child: ContentShelf(
+                          key: const ValueKey('liked-artists-shelf'),
+                          extent: artistWidth,
+                          height:
+                              artistTileHeight(context, artistWidth) -
+                              artistWidth +
+                              artistExtent +
+                              8,
+                          gap: gap,
+                          itemCount: artistPreview.length,
+                          itemBuilder: (context, index) {
+                            final artist = artistPreview[index];
+                            return SizedBox(
+                              width: artistWidth,
+                              child: _LikedArtistStripTile(
+                                artist: artist,
+                                artworkExtent: artistExtent,
+                                onTap: () => NavService.openArtistDetail(
                                   context,
                                   ref,
-                                  album.id,
-                                );
-                              },
-                              onLongPress: () =>
-                                  showAlbumContextMenu(context, ref, album.id),
-                              onSecondaryTapDown: (details) =>
-                                  showAlbumContextMenu(
+                                  artist.id,
+                                ),
+                                onLongPress: () =>
+                                    _showArtistActions(context, artist.id),
+                                onSecondaryTapDown: (details) =>
+                                    _showArtistActions(
+                                      context,
+                                      artist.id,
+                                      anchor: details.globalPosition,
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  if (filteredAlbums.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: NavisSectionHeader(
+                        title: l10n.libraryLikedAlbumsSectionTitle,
+                        compact: compactTitles,
+                        padding: sectionHeaderPadding,
+                        onSeeAll: () =>
+                            NavService.openLikedAlbums(context, ref),
+                      ),
+                    ),
+                  if (filteredAlbums.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: EdgeInsets.fromLTRB(padding, 4, padding, 4),
+                        child: ContentShelf(
+                          key: const ValueKey('liked-albums-shelf'),
+                          showNextTooltip: false,
+                          extent: albumExtent,
+                          height: albumExtent + albumCardExtraHeight(context),
+                          gap: gap,
+                          itemCount: albumPreview.length,
+                          itemBuilder: (context, index) {
+                            final album = albumPreview[index];
+                            return RepaintBoundary(
+                              child: AlbumCard(
+                                key: ValueKey('liked-album-${album.id}'),
+                                album: album,
+                                size: AlbumCardSize.compact,
+                                extent: albumExtent,
+                                badge: AlbumDownloadBadge(albumId: album.id),
+                                onTap: () {
+                                  ref
+                                      .read(
+                                        librarySyncControllerProvider.notifier,
+                                      )
+                                      .registerAlbumInteraction(album.id);
+                                  NavService.openAlbumDetail(
                                     context,
                                     ref,
                                     album.id,
-                                    anchor: details.globalPosition,
-                                  ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-                if (filteredSongs.isNotEmpty ||
-                    filteredPlaybackSongs.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsetsDirectional.fromSTEB(
-                        16,
-                        12,
-                        16,
-                        8,
-                      ),
-                      child: Wrap(
-                        spacing: 12,
-                        runSpacing: 8,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Semantics(
-                            header: true,
-                            child: Text(
-                              l10n.libraryLikedSongsSectionTitle,
-                              style: titleStyle,
-                            ),
-                          ),
-                          if (filteredPlaybackSongs.isNotEmpty)
-                            EntityActionBar(
-                              compact: width < kAdaptiveMediumWidth,
-                              onPlay: () => unawaited(
-                                _queueLikedSongs(filteredPlaybackSongs),
-                              ),
-                              onShuffle: () => unawaited(
-                                _queueLikedSongs(
-                                  filteredPlaybackSongs,
-                                  shuffle: true,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                if (filteredSongs.isNotEmpty)
-                  SliverToBoxAdapter(
-                    child: AdaptiveTrackHeader(
-                      actionExtent: desktopMode ? null : 96,
-                    ),
-                  ),
-                if (filteredSongs.isNotEmpty)
-                  SliverList(
-                    delegate: SliverChildBuilderDelegate((context, index) {
-                      final song = filteredSongs[index];
-                      return TrackListTile(
-                        song: song,
-                        actionExtent: desktopMode ? null : 96,
-                        downloadStatus: desktopMode
-                            ? null
-                            : SongDownloadStatusGlyph(songId: song.id),
-                        trailing: desktopMode
-                            ? DesktopSongActions(
-                                song: song,
-                                keyPrefix: 'liked-song',
-                              )
-                            : IconButton(
-                                tooltip: MaterialLocalizations.of(context)
-                                    .showMenuTooltip,
-                                icon: const Icon(Icons.more_vert),
-                                onPressed: () => showSongContextMenu(
-                                  this.context,
+                                  );
+                                },
+                                onLongPress: () => showAlbumContextMenu(
+                                  context,
                                   ref,
-                                  song,
+                                  album.id,
+                                ),
+                                onSecondaryTapDown: (details) =>
+                                    showAlbumContextMenu(
+                                      context,
+                                      ref,
+                                      album.id,
+                                      anchor: details.globalPosition,
+                                    ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ),
+                  if (filteredSongs.isNotEmpty ||
+                      filteredPlaybackSongs.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsetsDirectional.fromSTEB(
+                          16,
+                          12,
+                          16,
+                          8,
+                        ),
+                        child: Wrap(
+                          spacing: 12,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            Semantics(
+                              header: true,
+                              child: Text(
+                                l10n.libraryLikedSongsSectionTitle,
+                                style: titleStyle,
+                              ),
+                            ),
+                            if (filteredPlaybackSongs.isNotEmpty)
+                              EntityActionBar(
+                                compact: width < kAdaptiveMediumWidth,
+                                onPlay: () => unawaited(
+                                  _queueLikedSongs(filteredPlaybackSongs),
+                                ),
+                                onShuffle: () => unawaited(
+                                  _queueLikedSongs(
+                                    filteredPlaybackSongs,
+                                    shuffle: true,
+                                  ),
                                 ),
                               ),
-                        onTap: () {
-                          _handleLikedSongTap(
-                            song,
-                            playbackSongs: filteredPlaybackSongs,
-                          );
-                        },
-                        onLongPress: () =>
-                            showSongContextMenu(this.context, ref, song),
-                      );
-                    }, childCount: filteredSongs.length),
-                  ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  if (filteredSongs.isNotEmpty)
+                    SliverToBoxAdapter(
+                      child: AdaptiveTrackHeader(
+                        actionExtent: desktopMode ? null : 96,
+                      ),
+                    ),
+                  if (filteredSongs.isNotEmpty)
+                    SliverList(
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final song = filteredSongs[index];
+                        return TrackListTile(
+                          song: song,
+                          actionExtent: desktopMode ? null : 96,
+                          downloadStatus: desktopMode
+                              ? null
+                              : SongDownloadStatusGlyph(songId: song.id),
+                          trailing: desktopMode
+                              ? DesktopSongActions(
+                                  song: song,
+                                  keyPrefix: 'liked-song',
+                                )
+                              : IconButton(
+                                  tooltip: MaterialLocalizations.of(context)
+                                      .showMenuTooltip,
+                                  icon: const Icon(Icons.more_vert),
+                                  onPressed: () => showSongContextMenu(
+                                    this.context,
+                                    ref,
+                                    song,
+                                  ),
+                                ),
+                          onTap: () {
+                            _handleLikedSongTap(
+                              song,
+                              playbackSongs: filteredPlaybackSongs,
+                            );
+                          },
+                          onLongPress: () =>
+                              showSongContextMenu(this.context, ref, song),
+                        );
+                      }, childCount: filteredSongs.length),
+                    ),
+                ],
+                SliverToBoxAdapter(child: SizedBox(height: dockInset)),
               ],
-            ],
+            ),
           );
         },
       ),
@@ -2332,57 +2374,60 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
             _onArtistsGridScrolled();
             return false;
           },
-          child: CustomScrollView(
-            key: const PageStorageKey<String>('library-artists-grid'),
-            controller: _artistsGridScrollController,
-            physics: const AlwaysScrollableScrollPhysics(),
-            slivers: <Widget>[
-              for (final letter in letters) ...<Widget>[
-                SliverToBoxAdapter(
-                  // The key sits on the box child: a sliver's render object is
-                  // not a RenderBox, so the scroll tracking could not measure it.
-                  child: Padding(
-                    key: _artistGridSectionKeys[letter],
-                    padding: EdgeInsets.fromLTRB(inset, 10, inset, 6),
-                    child: Text(
-                      letter,
-                      style: Theme.of(context).textTheme.titleMedium,
+          child: DockInsetBuilder(
+            builder: (context, dockInset) => CustomScrollView(
+              key: const PageStorageKey<String>('library-artists-grid'),
+              controller: _artistsGridScrollController,
+              physics: const AlwaysScrollableScrollPhysics(),
+              slivers: <Widget>[
+                for (final letter in letters) ...<Widget>[
+                  SliverToBoxAdapter(
+                    // The key sits on the box child: a sliver's render object is
+                    // not a RenderBox, so the scroll tracking could not measure it.
+                    child: Padding(
+                      key: _artistGridSectionKeys[letter],
+                      padding: EdgeInsets.fromLTRB(inset, 10, inset, 6),
+                      child: Text(
+                        letter,
+                        style: Theme.of(context).textTheme.titleMedium,
+                      ),
                     ),
                   ),
-                ),
-                ResponsiveContentSliverGrid(
-                  anchor: _artistsGridAnchor,
-                  anchorId: letter,
-                  itemCount: grouped[letter]?.length ?? 0,
-                  artists: true,
-                  trailingInset: 28 + sectionRailEndGap(context),
-                  itemBuilder: (context, index) {
-                    final byLetter =
-                        grouped[letter] ?? const <ArtistsTableData>[];
-                    final artist = byLetter[index];
-                    return RepaintBoundary(
-                      child: ArtistCard.grid(
-                        key: ValueKey(artist.id),
-                        artist: artist,
-                        onTap: () => NavService.openArtistDetail(
-                          context,
-                          ref,
-                          artist.id,
+                  ResponsiveContentSliverGrid(
+                    anchor: _artistsGridAnchor,
+                    anchorId: letter,
+                    itemCount: grouped[letter]?.length ?? 0,
+                    artists: true,
+                    trailingInset: 28 + sectionRailEndGap(context),
+                    itemBuilder: (context, index) {
+                      final byLetter =
+                          grouped[letter] ?? const <ArtistsTableData>[];
+                      final artist = byLetter[index];
+                      return RepaintBoundary(
+                        child: ArtistCard.grid(
+                          key: ValueKey(artist.id),
+                          artist: artist,
+                          onTap: () => NavService.openArtistDetail(
+                            context,
+                            ref,
+                            artist.id,
+                          ),
+                          onLongPress: () =>
+                              _showArtistActions(context, artist.id),
+                          onSecondaryTapDown: (details) => _showArtistActions(
+                            context,
+                            artist.id,
+                            anchor: details.globalPosition,
+                          ),
                         ),
-                        onLongPress: () =>
-                            _showArtistActions(context, artist.id),
-                        onSecondaryTapDown: (details) => _showArtistActions(
-                          context,
-                          artist.id,
-                          anchor: details.globalPosition,
-                        ),
-                      ),
-                    );
-                  },
-                ),
+                      );
+                    },
+                  ),
+                ],
+                const SliverToBoxAdapter(child: SizedBox(height: 72)),
+                SliverToBoxAdapter(child: SizedBox(height: dockInset)),
               ],
-              const SliverToBoxAdapter(child: SizedBox(height: 72)),
-            ],
+            ),
           ),
         );
       },

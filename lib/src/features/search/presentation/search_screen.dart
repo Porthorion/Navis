@@ -32,6 +32,7 @@ import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/catalog_source.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 class SearchScreen extends ConsumerStatefulWidget {
   const new({super.key});
@@ -368,6 +369,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
       );
       return Scaffold(
         body: SafeArea(
+          // The floating dock's slot is bottom padding the lists keep (S2d).
+          bottom: false,
           left: !compactWideLandscapeMode,
           right: !compactWideLandscapeMode,
           child: compactWideLandscapeMode
@@ -454,94 +457,104 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           children: <Widget>[
             if (state.isWaitingForApi) const LinearProgressIndicator(),
             Expanded(
-              child: ListView(
-                controller: _listScrollController,
-                padding: desktopMode
-                    ? const EdgeInsets.fromLTRB(16, 6, 16, 20)
-                    : EdgeInsets.zero,
-                children: <Widget>[
-                  if (state.topResults.isNotEmpty)
-                    SearchTopResultsSection(
-                      topResults: state.topResults,
-                      desktopMode: desktopMode,
-                    ),
-                  if (data.artists.isNotEmpty)
-                    _ArtistResultsSection(
-                      artists: data.artists,
-                      desktopMode: desktopMode,
-                      expanded: isExpanded(SearchResultType.artists),
-                      onToggleExpanded: () {
-                        if (filter == SearchResultType.artists) {
-                          ref.read(searchFilterProvider.notifier).select(null);
-                        } else {
-                          ref
-                              .read(searchFilterProvider.notifier)
-                              .select(SearchResultType.artists);
-                        }
-                      },
-                    ),
-                  if (state.genres.isNotEmpty)
-                    _GenreResultsSection(
-                      genres: state.genres,
-                      desktopMode: desktopMode,
-                    ),
-                  if (data.albums.isNotEmpty)
-                    _AlbumResultsSection(
-                      albums: data.albums,
-                      desktopMode: desktopMode,
-                      expanded: isExpanded(SearchResultType.albums),
-                      onToggleExpanded: () {
-                        if (filter == SearchResultType.albums) {
-                          ref.read(searchFilterProvider.notifier).select(null);
-                        } else {
-                          ref
-                              .read(searchFilterProvider.notifier)
-                              .select(SearchResultType.albums);
-                        }
-                      },
-                    ),
-                  if (data.songs.isNotEmpty)
-                    _SongResultsSection(
-                      songs: data.songs,
-                      desktopMode: desktopMode,
-                      expanded: isExpanded(SearchResultType.songs),
-                      onToggleExpanded: () {
-                        if (filter == SearchResultType.songs) {
-                          ref.read(searchFilterProvider.notifier).select(null);
-                        } else {
-                          ref
-                              .read(searchFilterProvider.notifier)
-                              .select(SearchResultType.songs);
-                        }
-                      },
-                    ),
-                  if (showPlaylists)
-                    _PlaylistResultsSection(
-                      playlists: collections.playlists,
-                      desktopMode: desktopMode,
-                      expanded: isExpanded(SearchResultType.playlists),
-                      onToggleExpanded: () => ref
-                          .read(searchFilterProvider.notifier)
-                          .select(
-                            filter == SearchResultType.playlists
-                                ? null
-                                : SearchResultType.playlists,
-                          ),
-                    ),
-                  if (showRadio)
-                    _RadioResultsSection(
-                      stations: collections.stations,
-                      desktopMode: desktopMode,
-                      expanded: isExpanded(SearchResultType.radio),
-                      onToggleExpanded: () => ref
-                          .read(searchFilterProvider.notifier)
-                          .select(
-                            filter == SearchResultType.radio
-                                ? null
-                                : SearchResultType.radio,
-                          ),
-                    ),
-                ],
+              child: DockInsetBuilder(
+                builder: (context, dockInset) => ListView(
+                  controller: _listScrollController,
+                  padding:
+                      (desktopMode
+                              ? const EdgeInsets.fromLTRB(16, 6, 16, 20)
+                              : EdgeInsets.zero)
+                          .add(EdgeInsets.only(bottom: dockInset)),
+                  children: <Widget>[
+                    if (state.topResults.isNotEmpty)
+                      SearchTopResultsSection(
+                        topResults: state.topResults,
+                        desktopMode: desktopMode,
+                      ),
+                    if (data.artists.isNotEmpty)
+                      _ArtistResultsSection(
+                        artists: data.artists,
+                        desktopMode: desktopMode,
+                        expanded: isExpanded(SearchResultType.artists),
+                        onToggleExpanded: () {
+                          if (filter == SearchResultType.artists) {
+                            ref
+                                .read(searchFilterProvider.notifier)
+                                .select(null);
+                          } else {
+                            ref
+                                .read(searchFilterProvider.notifier)
+                                .select(SearchResultType.artists);
+                          }
+                        },
+                      ),
+                    if (state.genres.isNotEmpty)
+                      _GenreResultsSection(
+                        genres: state.genres,
+                        desktopMode: desktopMode,
+                      ),
+                    if (data.albums.isNotEmpty)
+                      _AlbumResultsSection(
+                        albums: data.albums,
+                        desktopMode: desktopMode,
+                        expanded: isExpanded(SearchResultType.albums),
+                        onToggleExpanded: () {
+                          if (filter == SearchResultType.albums) {
+                            ref
+                                .read(searchFilterProvider.notifier)
+                                .select(null);
+                          } else {
+                            ref
+                                .read(searchFilterProvider.notifier)
+                                .select(SearchResultType.albums);
+                          }
+                        },
+                      ),
+                    if (data.songs.isNotEmpty)
+                      _SongResultsSection(
+                        songs: data.songs,
+                        desktopMode: desktopMode,
+                        expanded: isExpanded(SearchResultType.songs),
+                        onToggleExpanded: () {
+                          if (filter == SearchResultType.songs) {
+                            ref
+                                .read(searchFilterProvider.notifier)
+                                .select(null);
+                          } else {
+                            ref
+                                .read(searchFilterProvider.notifier)
+                                .select(SearchResultType.songs);
+                          }
+                        },
+                      ),
+                    if (showPlaylists)
+                      _PlaylistResultsSection(
+                        playlists: collections.playlists,
+                        desktopMode: desktopMode,
+                        expanded: isExpanded(SearchResultType.playlists),
+                        onToggleExpanded: () => ref
+                            .read(searchFilterProvider.notifier)
+                            .select(
+                              filter == SearchResultType.playlists
+                                  ? null
+                                  : SearchResultType.playlists,
+                            ),
+                      ),
+                    if (showRadio)
+                      _RadioResultsSection(
+                        stations: collections.stations,
+                        desktopMode: desktopMode,
+                        expanded: isExpanded(SearchResultType.radio),
+                        onToggleExpanded: () => ref
+                            .read(searchFilterProvider.notifier)
+                            .select(
+                              filter == SearchResultType.radio
+                                  ? null
+                                  : SearchResultType.radio,
+                            ),
+                      ),
+                  ],
+                ),
               ),
             ),
             if (state.isWaitingForApi) const LinearProgressIndicator(),
@@ -566,42 +579,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         if (searches.isEmpty) {
           return EmptyState(title: l10n.searchHint, icon: Icons.search);
         }
-        return ListView(
-          controller: _listScrollController,
-          padding: desktopMode
-              ? (compactWideLandscapeMode
-                    ? const EdgeInsets.fromLTRB(0, 8, 0, 8)
-                    : const EdgeInsets.fromLTRB(8, 8, 8, 8))
-              : EdgeInsets.zero,
-          children: <Widget>[
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
-              child: Row(
-                children: <Widget>[
-                  Expanded(
-                    child: Text(
-                      l10n.searchRecentTitle,
-                      style: Theme.of(context).textTheme.titleSmall,
+        return DockInsetBuilder(
+          builder: (context, dockInset) => ListView(
+            controller: _listScrollController,
+            padding:
+                (desktopMode
+                        ? (compactWideLandscapeMode
+                              ? const EdgeInsets.fromLTRB(0, 8, 0, 8)
+                              : const EdgeInsets.fromLTRB(8, 8, 8, 8))
+                        : EdgeInsets.zero)
+                    .add(EdgeInsets.only(bottom: dockInset)),
+            children: <Widget>[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
+                child: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        l10n.searchRecentTitle,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
                     ),
-                  ),
-                  TextButton(
-                    onPressed: () {
-                      final dao = ref.read(navisDatabaseProvider).historyDao;
-                      unawaited(dao.clearAllHistory());
-                    },
-                    child: Text(l10n.searchClearRecent),
-                  ),
-                ],
+                    TextButton(
+                      onPressed: () {
+                        final dao = ref.read(navisDatabaseProvider).historyDao;
+                        unawaited(dao.clearAllHistory());
+                      },
+                      child: Text(l10n.searchClearRecent),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            ...searches.map(
-              (s) => ListTile(
-                leading: const Icon(Icons.history),
-                title: Text(s.query),
-                onTap: () => _applyRecentSearch(s.query),
+              ...searches.map(
+                (s) => ListTile(
+                  leading: const Icon(Icons.history),
+                  title: Text(s.query),
+                  onTap: () => _applyRecentSearch(s.query),
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
       loading: () => const SizedBox.shrink(),

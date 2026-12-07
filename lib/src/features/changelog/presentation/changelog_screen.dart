@@ -9,6 +9,7 @@ import 'package:navis/src/features/changelog/presentation/changelog_release_row.
 import 'package:navis/src/features/changelog/presentation/changelog_style.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/common_widgets/dock_inset.dart';
 
 /// Every app release, accessible from Settings > About.
 ///
@@ -104,46 +105,48 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
         .toList();
     final focusedIsNewest = focused.version == widget.versions.first.version;
 
-    return ListView.builder(
-      key: const ValueKey<String>('changelogList'),
-      controller: _scrollController,
-      padding: const EdgeInsets.fromLTRB(
-        NavisSpace.md,
-        NavisSpace.xs,
-        NavisSpace.md,
-        NavisSpace.xxl,
+    return DockInsetBuilder(
+      builder: (context, dockInset) => ListView.builder(
+        key: const ValueKey<String>('changelogList'),
+        controller: _scrollController,
+        padding: const EdgeInsets.fromLTRB(
+          NavisSpace.md,
+          NavisSpace.xs,
+          NavisSpace.md,
+          NavisSpace.xxl,
+        ).add(EdgeInsets.only(bottom: dockInset)),
+        itemCount: others.isEmpty ? 1 : others.length + 2,
+        itemBuilder: (context, index) {
+          if (index == 0) {
+            return _ReleaseBody(
+              key: ValueKey<String>('changelogFocused-${focused.version}'),
+              version: focused,
+              parentMajor: _parentMajor(focused),
+              onOpen: _focus,
+            );
+          }
+          if (index == 1) {
+            return Padding(
+              padding: const EdgeInsets.only(
+                top: NavisSpace.xxl,
+                bottom: NavisSpace.xs,
+              ),
+              child: NavisSectionHeader(
+                title: focusedIsNewest
+                    ? l10n.changelogEarlierReleases
+                    : l10n.changelogReleases,
+                compact: true,
+              ),
+            );
+          }
+          final version = others[index - 2];
+          return ChangelogReleaseRow(
+            version: version,
+            showChevron: true,
+            onTap: () => _focus(version),
+          );
+        },
       ),
-      itemCount: others.isEmpty ? 1 : others.length + 2,
-      itemBuilder: (context, index) {
-        if (index == 0) {
-          return _ReleaseBody(
-            key: ValueKey<String>('changelogFocused-${focused.version}'),
-            version: focused,
-            parentMajor: _parentMajor(focused),
-            onOpen: _focus,
-          );
-        }
-        if (index == 1) {
-          return Padding(
-            padding: const EdgeInsets.only(
-              top: NavisSpace.xxl,
-              bottom: NavisSpace.xs,
-            ),
-            child: NavisSectionHeader(
-              title: focusedIsNewest
-                  ? l10n.changelogEarlierReleases
-                  : l10n.changelogReleases,
-              compact: true,
-            ),
-          );
-        }
-        final version = others[index - 2];
-        return ChangelogReleaseRow(
-          version: version,
-          showChevron: true,
-          onTap: () => _focus(version),
-        );
-      },
     );
   }
 
