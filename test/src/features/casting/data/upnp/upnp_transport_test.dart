@@ -697,6 +697,62 @@ void main() {
       expect(rig.r.calls.where((c) => c == 'positionInfo').length, before + 1);
     }, withGena: true);
 
+    GenaEvent staleSnapshot(GenaEventKind kind) => GenaEvent(
+      kind,
+      const AvTransportChange(
+        transportState: TransportState.stopped,
+        currentTrackUri: 'http://old-session.invalid/track.mp3',
+        nextUri: '',
+      ),
+    );
+
+    rigTest('a resync snapshot of a stale URI is no takeover, it polls', (rig) {
+      rig.load(1);
+      final before = rig.r.calls.where((c) => c == 'positionInfo').length;
+      rig.gena.controller.add(staleSnapshot(GenaEventKind.resync));
+      rig.pump();
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.r.calls.where((c) => c == 'positionInfo').length, before + 1);
+    }, withGena: true);
+
+    rigTest(
+      'a poll that still shows a foreign URI after a resync is a takeover',
+      (rig) {
+        rig.load(1);
+        rig.gena.controller.add(staleSnapshot(GenaEventKind.resync));
+        rig.pump();
+        expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+        rig.r.trackUri = 'http://old-session.invalid/track.mp3';
+        rig.seconds(2);
+        expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      },
+      withGena: true,
+    );
+
+    rigTest('a resync during load polls only after SetAVTransportURI', (rig) {
+      rig.r.trackUri = 'http://old-session.invalid/track.mp3';
+      final gate = rig.r.gates['setUri'] = Completer<void>();
+      rig.load(1);
+      rig.gena.controller.add(staleSnapshot(GenaEventKind.resync));
+      rig.pump();
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      expect(rig.r.calls.where((c) => c == 'positionInfo'), isEmpty);
+      gate.complete();
+      rig.seconds(2);
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+      final calls = rig.r.calls;
+      final poll = calls.indexOf('positionInfo');
+      expect(poll, greaterThan(calls.indexOf('play')));
+      expect(calls.indexWhere((c) => c.startsWith('setUri')), lessThan(poll));
+    }, withGena: true);
+
+    rigTest('a plain GENA change of a foreign URI is still a takeover', (rig) {
+      rig.load(1);
+      rig.gena.controller.add(staleSnapshot(GenaEventKind.change));
+      rig.pump();
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+    }, withGena: true);
+
     rigTest('a replaced next still queued on the renderer is re-issued', (rig) {
       rig.load(1);
       rig.seconds(4);
