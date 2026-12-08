@@ -16,6 +16,7 @@ class _DesktopPlayerBar extends ConsumerStatefulWidget {
     required this.queueToggleFocusNode,
     required this.lyricsActive,
     required this.onToggleLyrics,
+    required this.onOpenNowPlaying,
   });
 
   final PlaybackSnapshot playback;
@@ -34,6 +35,9 @@ class _DesktopPlayerBar extends ConsumerStatefulWidget {
   final FocusNode queueToggleFocusNode;
   final bool lyricsActive;
   final VoidCallback onToggleLyrics;
+
+  /// Opens the Now Playing stage from the cover.
+  final VoidCallback onOpenNowPlaying;
 
   @override
   ConsumerState<_DesktopPlayerBar> createState() => _DesktopPlayerBarState();
@@ -271,12 +275,6 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                   );
                 }
 
-                final resolvedAlbumId = (widget.albumId ?? '').trim();
-                // Like Now Playing, the album link also works without an
-                // album id: the navigator falls back to the track's album
-                // name, then to an album search.
-                final canOpenAlbum = hasPlayback && !playback.isRadioMode;
-
                 Widget coverArtWidget;
                 if (!hasPlayback) {
                   // The empty artwork slot takes the cover shape too.
@@ -307,34 +305,17 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                   );
                 }
 
-                if (canOpenAlbum) {
-                  coverArtWidget = MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () => unawaited(
-                        NormalPlaybackMetadataNavigator.goToAlbum(
-                          context,
-                          ref,
-                          albumId: resolvedAlbumId.isEmpty
-                              ? null
-                              : resolvedAlbumId,
-                          artistId: widget.artistId,
-                          artistName: widget.songArtist,
-                        ),
+                // The cover opens the Now Playing stage for every source,
+                // radio included; the title and artist links go to pages.
+                if (hasPlayback) {
+                  coverArtWidget = Tooltip(
+                    message: l10n.nowPlayingTitle,
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: widget.onOpenNowPlaying,
+                        child: coverArtWidget,
                       ),
-                      child: coverArtWidget,
-                    ),
-                  );
-                } else if (playback.isRadioMode &&
-                    (widget.coverArtUrl ?? '').trim().isNotEmpty) {
-                  coverArtWidget = MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      onTap: () => showRemoteArtViewer(
-                        context,
-                        artUrl: widget.coverArtUrl,
-                      ),
-                      child: coverArtWidget,
                     ),
                   );
                 }

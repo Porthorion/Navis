@@ -118,8 +118,8 @@ final syncDiagnosticsOverridesProvider =
 
 /// Clone-diagnostics-only override for the desktop Now Playing surface.
 ///
-/// Desktop intentionally presents the player as a lyrics overlay rather than
-/// the phone/tablet expanded sheet. The diagnostics API uses this narrow
+/// Desktop intentionally presents the player as the Now Playing stage in the
+/// page area rather than the phone/tablet expanded sheet. The diagnostics API uses this narrow
 /// override so its `nowPlaying` control captures the same surface a desktop
 /// user opens from the player bar, without changing production interaction.
 class DesktopNowPlayingDiagnosticsController extends Notifier<bool?> {

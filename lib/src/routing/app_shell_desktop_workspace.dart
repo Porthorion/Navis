@@ -36,8 +36,9 @@ class _DesktopWorkspace extends StatefulWidget {
     required this.onSidePanelTab,
     required this.onToggleInfo,
     required this.onCloseDockedSidePanel,
-    required this.showLyricsOverlay,
-    required this.onToggleLyrics,
+    required this.stage,
+    required this.onOpenStage,
+    required this.onOpenStageOnLyrics,
     this.onToggleAutohide,
     this.onSystemBack,
   });
@@ -82,8 +83,12 @@ class _DesktopWorkspace extends StatefulWidget {
   final ValueChanged<String> onSidePanelTab;
   final VoidCallback onToggleInfo;
   final VoidCallback onCloseDockedSidePanel;
-  final bool showLyricsOverlay;
-  final VoidCallback onToggleLyrics;
+
+  /// The desktop Now Playing stage (built by the shell), or null when closed.
+  /// While it shows, the bar slides away and the stage takes its height.
+  final Widget? stage;
+  final VoidCallback onOpenStage;
+  final VoidCallback onOpenStageOnLyrics;
   final VoidCallback? onToggleAutohide;
   final VoidCallback? onSystemBack;
 
@@ -334,14 +339,15 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                                       child: widget.navigationShell,
                                     ),
                                   ),
-                                  if (widget.showLyricsOverlay)
-                                    Positioned.fill(
-                                      child: _DesktopLyricsOverlay(
-                                        onClose: widget.onToggleLyrics,
-                                        songTitle: widget.songTitle,
-                                        songArtist: widget.songArtist,
-                                      ),
+                                  Positioned.fill(
+                                    child: AnimatedSwitcher(
+                                      duration: MotionPolicy.of(context)
+                                          .surface,
+                                      child:
+                                          widget.stage ??
+                                          const SizedBox.shrink(),
                                     ),
+                                  ),
                                   if (widget.showPlayer &&
                                       widget.showQueueOverlay)
                                     Positioned.fill(
@@ -464,23 +470,47 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
         ),
         FocusTraversalOrder(
           order: const NumericFocusOrder(30),
-          child: _DesktopPlayerBar(
-            playback: widget.playback,
-            songTitle: widget.songTitle,
-            songArtist: widget.songArtist,
-            artistId: widget.artistId,
-            albumId: widget.albumId,
-            coverArtId: widget.coverArtId,
-            coverArtUrl: widget.playback.isRadioMode
-                ? widget.playback.radioStation?.nowPlayingArtUrl
-                : widget.coverArtUrl,
-            isExternalSource: widget.isExternalSource,
-            onToggleQueue: widget.onToggleQueue,
-            onToggleInfo: widget.onToggleInfo,
-            sidePanelTab: widget.shownSidePanelTab,
-            queueToggleFocusNode: widget.queueToggleFocusNode,
-            lyricsActive: widget.showLyricsOverlay,
-            onToggleLyrics: widget.onToggleLyrics,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(end: widget.stage != null ? 0 : 1),
+            duration: MotionPolicy.of(context).surface,
+            builder: (context, t, bar) {
+              // Fully hidden: unmounted, so it has no semantics or focus.
+              if (t == 0) return const SizedBox.shrink();
+              if (t == 1) return bar!;
+              // Slides down while its box shrinks, so the stage grows into
+              // the freed height; no focus lands on a moving bar.
+              return ExcludeFocus(
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: t,
+                    child: FractionalTranslation(
+                      translation: Offset(0, 1 - t),
+                      child: Opacity(opacity: t, child: bar),
+                    ),
+                  ),
+                ),
+              );
+            },
+            child: _DesktopPlayerBar(
+              playback: widget.playback,
+              songTitle: widget.songTitle,
+              songArtist: widget.songArtist,
+              artistId: widget.artistId,
+              albumId: widget.albumId,
+              coverArtId: widget.coverArtId,
+              coverArtUrl: widget.playback.isRadioMode
+                  ? widget.playback.radioStation?.nowPlayingArtUrl
+                  : widget.coverArtUrl,
+              isExternalSource: widget.isExternalSource,
+              onToggleQueue: widget.onToggleQueue,
+              onToggleInfo: widget.onToggleInfo,
+              sidePanelTab: widget.shownSidePanelTab,
+              queueToggleFocusNode: widget.queueToggleFocusNode,
+              lyricsActive: false,
+              onToggleLyrics: widget.onOpenStageOnLyrics,
+              onOpenNowPlaying: widget.onOpenStage,
+            ),
           ),
         ),
       ],

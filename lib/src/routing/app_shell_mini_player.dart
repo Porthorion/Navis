@@ -1388,6 +1388,3 @@ class _MiniRemoteArt extends ConsumerWidget {
     );
   }
 }
-
-/// Fullscreen lyrics overlay shown inside the desktop content area (excluding
-/// the sidebar and the bottom player bar).

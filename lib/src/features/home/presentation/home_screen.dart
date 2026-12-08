@@ -4616,8 +4616,8 @@ class _HomeActionRow extends ConsumerWidget {
       ref.read(downloadedOnlyFilterProvider.notifier).enabled = !downloadedOnly;
     }
 
-    // Desktop View has no expanded player; its Now Playing surface is the
-    // lyrics overlay, which radio does not open.
+    // Desktop View has no expanded player here; its Now Playing surface is
+    // the stage, which the player bar opens.
     void expandPlayer() {
       if (resolveAdaptiveContextFor(context).desktopRuntime) {
         return;
