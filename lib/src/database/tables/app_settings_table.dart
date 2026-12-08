@@ -488,6 +488,11 @@ class AppSettingsTable extends Table {
   BoolColumn get castDirectTokenNoteShown =>
       boolean().withDefault(const Constant(false))();
 
+  /// True once the one-time "Cast plays with a key on the receiver" note was
+  /// shown; the cast controller emits it at most once ever.
+  BoolColumn get castKeyNoteShown =>
+      boolean().withDefault(const Constant(false))();
+
   /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
   /// What's Next) or 'justTheMusic'. Default 'classic'.
   TextColumn get nowPlayingLayout =>

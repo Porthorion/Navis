@@ -61,6 +61,10 @@ class FakeCastController
   int revokedCastKeyCount = 0;
   final revokeCastKeysCalls = <String>[];
 
+  /// What [sweepSessionKeys] returns, and the server ids it was called with.
+  bool sweepSessionKeysResult = true;
+  final sweepSessionKeysCalls = <String>[];
+
   // Sonos scripting.
   static const sonosLiving = 'uuid:RINCON_LIVING01400';
   static const sonosKitchen = 'uuid:RINCON_KITCHEN01400';
@@ -531,6 +535,12 @@ class FakeCastController
   Future<int> revokeCastKeys(String serverId) async {
     revokeCastKeysCalls.add(serverId);
     return revokedCastKeyCount;
+  }
+
+  @override
+  Future<bool> sweepSessionKeys(String serverId) async {
+    sweepSessionKeysCalls.add(serverId);
+    return sweepSessionKeysResult;
   }
 
   @override

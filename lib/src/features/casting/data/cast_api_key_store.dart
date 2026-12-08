@@ -55,6 +55,14 @@ abstract class CastApiKeyStore {
   Future<void> write(String serverId, CastApiKeyEntry entry);
   Future<void> delete(String serverId);
 
+  /// Names of the Cast session players minted for [serverId] and not yet
+  /// confirmed deleted, kept apart from [read]'s entry (and from [delete]).
+  /// Throws [CredentialReadException] when storage cannot be read.
+  Future<List<String>> readSessionPlayers(String serverId);
+
+  /// Replaces the record; an empty list removes it.
+  Future<void> writeSessionPlayers(String serverId, List<String> names);
+
   /// Deletes every stored key, whichever server it belongs to. Sign-out uses it
   /// because the server row may already be gone. [activeServerId] is deleted by
   /// name first, so it goes even when listing the other entries fails.
@@ -65,6 +73,7 @@ abstract class CastApiKeyStore {
 /// device credential store.
 class CloneDiagnosticsCastApiKeyStore implements CastApiKeyStore {
   final _entries = <String, CastApiKeyEntry>{};
+  final _sessions = <String, List<String>>{};
 
   @override
   Future<CastApiKeyEntry?> read(String serverId) async => _entries[serverId];
@@ -78,7 +87,23 @@ class CloneDiagnosticsCastApiKeyStore implements CastApiKeyStore {
   Future<void> delete(String serverId) async => _entries.remove(serverId);
 
   @override
-  Future<void> deleteAll({String? activeServerId}) async => _entries.clear();
+  Future<List<String>> readSessionPlayers(String serverId) async =>
+      _sessions[serverId] ?? const [];
+
+  @override
+  Future<void> writeSessionPlayers(String serverId, List<String> names) async {
+    if (names.isEmpty) {
+      _sessions.remove(serverId);
+    } else {
+      _sessions[serverId] = List.of(names);
+    }
+  }
+
+  @override
+  Future<void> deleteAll({String? activeServerId}) async {
+    _entries.clear();
+    _sessions.clear();
+  }
 }
 
 class FlutterCastApiKeyStore implements CastApiKeyStore {
@@ -130,6 +155,55 @@ class FlutterCastApiKeyStore implements CastApiKeyStore {
   @override
   Future<void> delete(String serverId) =>
       deleteSecureEntry(_storage, '$_prefix$serverId', storageDeadline);
+
+  /// Under [_prefix] so `deleteAll` takes it, but with a suffix no account
+  /// scope id has, so [read] and [delete] never meet it.
+  String _sessionKey(String serverId) => '$_prefix$serverId.session';
+
+  @override
+  Future<List<String>> readSessionPlayers(String serverId) async {
+    final String? text;
+    try {
+      text = await readSecureEntry(
+        _storage,
+        _sessionKey(serverId),
+        storageDeadline,
+      );
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Cast session record read failed: ${error.runtimeType}',
+      );
+      throw const CredentialReadException();
+    }
+    if (text == null) return const [];
+    try {
+      final json = jsonDecode(text);
+      return json is List ? json.whereType<String>().toList() : const [];
+    } on FormatException {
+      return const [];
+    }
+  }
+
+  @override
+  Future<void> writeSessionPlayers(String serverId, List<String> names) async {
+    if (names.isEmpty) {
+      await deleteSecureEntry(_storage, _sessionKey(serverId), storageDeadline);
+      return;
+    }
+    try {
+      await writeSecureEntry(
+        _storage,
+        _sessionKey(serverId),
+        jsonEncode(names),
+        storageDeadline,
+      );
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Cast session record save failed: ${error.runtimeType}',
+      );
+      throw const CredentialWriteException();
+    }
+  }
 
   @override
   Future<void> deleteAll({String? activeServerId}) async {

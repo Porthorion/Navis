@@ -32,6 +32,19 @@ void main() {
       expect(await dao.claimCastDirectTokenNote(), isFalse);
     });
 
+    test('the Cast key note is claimed exactly once', () async {
+      await database.appSettingsDao.getSettings();
+      final dao = database.appSettingsDao;
+      final results = await Future.wait([
+        dao.claimCastKeyNote(),
+        dao.claimCastKeyNote(),
+      ]);
+      expect(results.where((r) => r), hasLength(1));
+      expect(await dao.claimCastKeyNote(), isFalse);
+      // Independent of the direct-token note.
+      expect(await dao.claimCastDirectTokenNote(), isTrue);
+    });
+
     group('redesign layout settings', () {
       Future<List<Object>> snapshot() async {
         final r = (await database.appSettingsDao.getSettings())!;
