@@ -461,6 +461,45 @@ void main() {
       expect(r.headers['transfer-encoding'], 'chunked');
     });
 
+    test(
+      'an origin shorter than its declared length delivers every real '
+      'byte before the renderer connection ends (S7a, estimated length)',
+      () async {
+        const real = 3000;
+        final raw = await ServerSocket.bind('127.0.0.1', 0);
+        addTearDown(raw.close);
+        raw.listen((socket) async {
+          socket.listen((_) {});
+          socket.write(
+            'HTTP/1.1 200 OK\r\ncontent-type: audio/mpeg\r\n'
+            'content-length: ${real + 1000}\r\n\r\n',
+          );
+          socket.add(_body.sublist(0, real));
+          await socket.flush();
+          socket.destroy();
+        });
+        await open();
+        final url = session.registerUpstream(
+          Uri.parse('http://127.0.0.1:${raw.port}/rest/stream?format=mp3'),
+          format: 'mp3',
+        );
+        final client = HttpClient();
+        addTearDown(() => client.close(force: true));
+        final response = await (await client.getUrl(url)).close();
+        expect(response.headers.value('content-length'), '${real + 1000}');
+        final got = <int>[];
+        final done = Completer<void>();
+        response.listen(
+          got.addAll,
+          onError: (Object _) => done.complete(),
+          onDone: done.complete,
+          cancelOnError: true,
+        );
+        await done.future.timeout(const Duration(seconds: 10));
+        expect(got, _body.sublist(0, real));
+      },
+    );
+
     test('an origin 416 is a 416', () async {
       final o = await origin();
       await open();

@@ -184,7 +184,7 @@ class UpnpSourceBridge {
     if (!_transcoded.contains(source)) return present(entry);
     final tag = source is IndexedAudioSource ? source.tag : null;
     final item = tag is MediaItem ? tag : null;
-    final url = item == null ? null : mp3Url(item);
+    final url = item == null ? null : _forSonos(mp3Url(item));
     if (item == null || url == null) {
       throw UnsupportedError('No MP3 transcode for this source');
     }
@@ -233,6 +233,19 @@ bool sonosNeedsMp3({
 /// parameter, so a song queued twice is two URLs (the renderer only reports
 /// URIs).
 extension on UpnpSourceBridge {
+  /// A Sonos transcode URL asks Navidrome for an estimated `Content-Length`
+  /// (Sonos refuses a chunked body) at the 320 kbit/s cap. Only transcodes are
+  /// passed in; other renderers keep the chunked answer.
+  Uri? _forSonos(Uri? u) => sonos == null || u == null
+      ? u
+      : u.replace(
+          queryParameters: {
+            ...u.queryParameters,
+            'estimateContentLength': 'true',
+            'maxBitRate': '320',
+          },
+        );
+
   /// A Sonos station: the broadcast DIDL (it throws for anything but MP3 and
   /// AAC before a relay is registered), the relay URL from the proxy.
   // ponytail: live sources always map to audio/mpeg, so a FLAC or Opus
@@ -256,9 +269,9 @@ extension on UpnpSourceBridge {
     final source = entry.source;
     final tag = source is IndexedAudioSource ? source.tag : null;
     final item = tag is MediaItem ? tag : null;
-    final base = item == null
-        ? null
-        : direct(item, mp3: _transcoded.contains(source));
+    final transcoded = _transcoded.contains(source);
+    final plain = item == null ? null : direct(item, mp3: transcoded);
+    final base = transcoded ? _forSonos(plain) : plain;
     if (item == null || base == null) {
       throw UnsupportedError('No direct URL for this source');
     }

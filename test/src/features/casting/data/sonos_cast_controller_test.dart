@@ -1928,5 +1928,98 @@ void main() {
       expect(r.notices, isEmpty);
       expect(r.living.t.calls('AddURIToQueue'), isEmpty);
     });
+
+    group('estimated transcode length (S7a)', () {
+      final mp3Url = Uri.parse('https://srv/stream?id=x&format=mp3&u=a');
+
+      Uri registeredUri(_Session s) =>
+          (s.registered.single as UriAudioSource).uri;
+
+      Future<Uri> proxyUrl(String format, int rate) async {
+        final s = _Session();
+        final b = UpnpSourceBridge(
+          session: s,
+          sink: sink,
+          alwaysTranscodeMp3: false,
+          plainProtocolInfo: true,
+          mp3Url: (_) => mp3Url,
+          sonos: (s1: false),
+        );
+        final source = song(format, rate: rate);
+        await b.present(
+          RemoteEntry(token: 1, source: source, media: b.map(source)),
+        );
+        return registeredUri(s);
+      }
+
+      Future<Uri> directUrl(String format, int rate) async {
+        final b = UpnpSourceBridge(
+          session: null,
+          sink: sink,
+          alwaysTranscodeMp3: false,
+          plainProtocolInfo: true,
+          mp3Url: (_) => null,
+          directUrl: (item, {required mp3}) => Uri.parse(
+            'https://srv/stream?id=x&apiKey=k&format=${mp3 ? 'mp3' : 'raw'}',
+          ),
+          sonos: (s1: false),
+        );
+        final source = song(format, rate: rate);
+        return (await b.present(
+          RemoteEntry(token: 3, source: source, media: b.map(source)),
+        )).url;
+      }
+
+      test('a Sonos transcode asks for the estimate and a 320 cap', () async {
+        final q = (await proxyUrl('flac', 96000)).queryParameters;
+        expect(q['format'], 'mp3');
+        expect(q['estimateContentLength'], 'true');
+        expect(q['maxBitRate'], '320');
+      });
+
+      test('a Sonos passthrough asks for neither', () async {
+        final q = (await proxyUrl('flac', 44100)).queryParameters;
+        expect(q.containsKey('estimateContentLength'), isFalse);
+        expect(q.containsKey('maxBitRate'), isFalse);
+        final mp3 = (await proxyUrl('mp3', 44100)).queryParameters;
+        expect(mp3.containsKey('estimateContentLength'), isFalse);
+        expect(mp3.containsKey('maxBitRate'), isFalse);
+      });
+
+      test('a station relay URL is unchanged', () async {
+        final s = _Session();
+        final b = UpnpSourceBridge(
+          session: s,
+          sink: sink,
+          alwaysTranscodeMp3: false,
+          plainProtocolInfo: true,
+          mp3Url: (_) => mp3Url,
+          sonos: (s1: false),
+        );
+        final p = await b.present(station('audio/mpeg'));
+        expect(
+          p.url.queryParameters.containsKey('estimateContentLength'),
+          isFalse,
+        );
+        expect(p.url.queryParameters.containsKey('maxBitRate'), isFalse);
+      });
+
+      test('direct mode: a transcode gets both and the occurrence', () async {
+        final q = (await directUrl('flac', 96000)).queryParameters;
+        expect(q['format'], 'mp3');
+        expect(q['estimateContentLength'], 'true');
+        expect(q['maxBitRate'], '320');
+        expect(q['navisOccurrence'], '3');
+        expect(q['apiKey'], 'k');
+      });
+
+      test('direct mode: an original gets neither', () async {
+        final q = (await directUrl('flac', 44100)).queryParameters;
+        expect(q['format'], 'raw');
+        expect(q.containsKey('estimateContentLength'), isFalse);
+        expect(q.containsKey('maxBitRate'), isFalse);
+        expect(q['navisOccurrence'], '3');
+      });
+    });
   });
 }

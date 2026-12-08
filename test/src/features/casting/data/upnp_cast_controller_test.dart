@@ -922,6 +922,21 @@ void main() {
       );
       expect(bridge(s, always: true).map(mp3).ranged, isFalse);
     });
+
+    test(
+      'a generic renderer transcode stays chunked: no estimate, no cap',
+      () async {
+        final s = FakeSession();
+        final b = bridge(s, always: true);
+        await b.present(
+          RemoteEntry(token: 1, source: flac, media: b.map(flac)),
+        );
+        final q = (s.registered.single as UriAudioSource).uri.queryParameters;
+        expect(q['format'], 'mp3');
+        expect(q.containsKey('estimateContentLength'), isFalse);
+        expect(q.containsKey('maxBitRate'), isFalse);
+      },
+    );
   });
 
   group('fix round 1', () {
