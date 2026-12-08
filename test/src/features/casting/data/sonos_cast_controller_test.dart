@@ -7,6 +7,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
@@ -451,12 +452,29 @@ void main() {
     expect(known.single.kind, CastDeviceKind.sonos);
   });
 
+  test('f: the diagnostics state lists the UPnP-off notice', () async {
+    final r = await make();
+    r.io.forbidden.add(r.kitchen.rincon);
+    await r.controller.connect(r.kitchen.id);
+    expect(castStateJson(r.controller)['notices'], ['SonosUpnpDisabled']);
+  });
+
+  test('f: the diagnostics notice list keeps the last 50', () async {
+    final r = await make();
+    r.io.forbidden.add(r.kitchen.rincon);
+    for (var i = 0; i < 55; i++) {
+      await r.controller.connect(r.kitchen.id);
+    }
+    expect(r.controller.debugNotices, hasLength(50));
+  });
+
   test('f: UPnP switched off is one notice and no session', () async {
     final r = await make();
     r.io.forbidden.add(r.kitchen.rincon);
     await r.controller.connect(r.kitchen.id);
     expect(r.notices.map((n) => n.runtimeType), [SonosUpnpDisabled]);
     expect((r.notices.single as SonosUpnpDisabled).deviceName, 'Kitchen');
+    expect(r.controller.debugNotices, ['SonosUpnpDisabled']);
     expect(r.controller.session.status, CastStatus.idle);
     expect(r.switches, isEmpty);
     expect(r.opens, isEmpty);
@@ -585,6 +603,7 @@ void main() {
       ms: 20000,
     );
     expect(r.notices.map((n) => n.runtimeType), [HandedBackAfterFailure]);
+    expect(r.controller.debugNotices, ['HandedBackAfterFailure']);
   });
 
   test('k: another app taking over is left alone', () async {
@@ -750,6 +769,10 @@ void main() {
       expect(s.members.last.deviceId, r.bath.id);
       expect(s.device?.group?.memberIds, contains(r.bath.id));
       expect(s.device?.group?.coordinatorId, r.living.id);
+      expect(
+        r.controller.diagnostics!['topologyPolls'],
+        greaterThanOrEqualTo(1),
+      );
     });
 
     test('a: a new coordinator updates the group and the volume', () async {
@@ -1097,6 +1120,7 @@ void main() {
       expect(s.device?.id, r.kitchen.id);
       expect(s.device?.group?.coordinatorId, r.kitchen.id);
       expect(ids(s), [r.kitchen.id]);
+      expect(r.controller.diagnostics!['coordinatorChanges'], 1);
       await r.transport.pause();
       expect(r.kitchen.t.calls('Pause'), hasLength(1));
       expect(r.living.t.calls('Pause'), isEmpty);

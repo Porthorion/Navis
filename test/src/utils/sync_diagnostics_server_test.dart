@@ -28,6 +28,7 @@ import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/linux_mpris_bridge.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -4747,6 +4748,7 @@ void main() {
       ('POST', '/v1/cast/connect'),
       ('POST', '/v1/cast/disconnect'),
       ('POST', '/v1/cast/debug'),
+      ('POST', '/v1/cast/group'),
     ];
 
     Future<_Response> call(
@@ -4862,6 +4864,138 @@ void main() {
       }
     });
 
+    test('group: bad bodies 400, not casting 409', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      for (final bad in <Map<String, Object?>>[
+        {},
+        {'action': 'nope'},
+        {'action': 'join'},
+        {'action': 'join', 'deviceId': ''},
+        {'action': 'leave', 'deviceId': 3},
+        {'action': 'leave', 'deviceId': 'x' * 257},
+        {'action': 'volume'},
+        {'action': 'volume', 'volume': '0.5'},
+        {'action': 'volume', 'volume': 1.5},
+        {'action': 'volume', 'volume': -0.1},
+        {'action': 'memberVolume', 'volume': 0.5},
+        {'action': 'memberVolume', 'deviceId': 'x'},
+      ]) {
+        final reply = await clone.post('/v1/cast/group', bad);
+        expect(reply.statusCode, HttpStatus.badRequest, reason: '$bad');
+        expect(reply.body['error'], 'invalid cast group request');
+      }
+      for (final ok in <Map<String, Object?>>[
+        {'action': 'join', 'deviceId': 'x'},
+        {'action': 'leave', 'deviceId': 'x'},
+        {'action': 'volume', 'volume': 0.5},
+        {'action': 'memberVolume', 'deviceId': 'x', 'volume': 0.5},
+      ]) {
+        final reply = await clone.post('/v1/cast/group', ok);
+        expect(reply.statusCode, HttpStatus.conflict, reason: '$ok');
+        expect(reply.body, {'error': 'not casting'});
+      }
+    });
+
+    test('group: join, volumes and leave answer with the state', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      final fake =
+          clone.container.read(castControllerProvider) as FakeCastController
+            ..addSonosFixtures();
+      await clone.post('/v1/cast/connect', {
+        'deviceId': FakeCastController.sonosLiving,
+      });
+      Map<String, Object?> group(_Response r) =>
+          ((r.body['session'] as Map)['group']! as Map<String, Object?>);
+      List<Object?> memberIds(_Response r) => [
+        for (final m in group(r)['members']! as List) (m as Map)['id'],
+      ];
+
+      var reply = await clone.post('/v1/cast/group', {
+        'action': 'join',
+        'deviceId': FakeCastController.sonosBedroom,
+      });
+      expect(reply.statusCode, HttpStatus.ok);
+      expect(group(reply)['coordinatorId'], FakeCastController.sonosLiving);
+      expect(memberIds(reply), contains(FakeCastController.sonosBedroom));
+
+      reply = await clone.post('/v1/cast/group', {
+        'action': 'volume',
+        'volume': 0.25,
+      });
+      expect(reply.statusCode, HttpStatus.ok);
+      expect((reply.body['session'] as Map)['volume'], 0.25);
+
+      reply = await clone.post('/v1/cast/group', {
+        'action': 'memberVolume',
+        'deviceId': FakeCastController.sonosBedroom,
+        'volume': 0.4,
+      });
+      expect(reply.statusCode, HttpStatus.ok);
+      final bedroom = (group(reply)['members']! as List)
+          .cast<Map<String, Object?>>()
+          .firstWhere((m) => m['id'] == FakeCastController.sonosBedroom);
+      expect(bedroom['volume'], 0.4);
+
+      reply = await clone.post('/v1/cast/group', {
+        'action': 'leave',
+        'deviceId': FakeCastController.sonosBedroom,
+      });
+      expect(reply.statusCode, HttpStatus.ok);
+      expect(
+        memberIds(reply),
+        isNot(contains(FakeCastController.sonosBedroom)),
+      );
+      expect(fake.session.status, CastStatus.casting);
+    });
+
+    test('group: a RendererException is a 409 with its kind', () async {
+      final fake = _RejectingJoinCast()..addSonosFixtures();
+      addTearDown(fake.dispose);
+      final clone = await _startFixture(
+        SyncDiagnosticsMode.clone,
+        overrides: [castControllerProvider.overrideWithValue(fake)],
+      );
+      addTearDown(clone.close);
+      await clone.post('/v1/cast/connect', {
+        'deviceId': FakeCastController.sonosLiving,
+      });
+      final reply = await clone.post('/v1/cast/group', {
+        'action': 'join',
+        'deviceId': FakeCastController.sonosBedroom,
+      });
+      expect(reply.statusCode, HttpStatus.conflict);
+      expect(reply.body, {'error': 'rejected'});
+      expect(fake.session.status, CastStatus.casting);
+    });
+
+    test(
+      'discover with an address adds the device and never connects',
+      () async {
+        final clone = await _startFixture(SyncDiagnosticsMode.clone);
+        addTearDown(clone.close);
+        final fake =
+            clone.container.read(castControllerProvider) as FakeCastController;
+        var reply = await clone.post('/v1/cast/discover', {
+          'address': '10.0.0.9',
+        });
+        expect(reply.statusCode, HttpStatus.ok);
+        expect((reply.body['devices'] as List).map((d) => (d as Map)['id']), [
+          'manual:10.0.0.9',
+        ]);
+        expect((reply.body['session'] as Map)['status'], 'idle');
+        fake.manualResult = ManualDeviceResult.invalidAddress;
+        reply = await clone.post('/v1/cast/discover', {'address': 'not-an-ip'});
+        expect(reply.statusCode, HttpStatus.conflict);
+        expect(reply.body, {'error': 'invalidAddress'});
+        // No body: the scan alone, as before.
+        reply = await clone.post('/v1/cast/discover', {});
+        expect(reply.statusCode, HttpStatus.ok);
+        expect(reply.body['scanning'], isTrue);
+      },
+    );
+
     test('no response carries credentials or stream URL parameters', () async {
       final clone = await _startFixture(SyncDiagnosticsMode.clone);
       addTearDown(clone.close);
@@ -4939,6 +5073,16 @@ void main() {
       isFalse,
     );
   });
+}
+
+/// A Sonos fake whose join is refused by the speaker.
+class _RejectingJoinCast extends FakeCastController {
+  @override
+  Future<void> joinGroup(String deviceId) => throw const RendererException(
+    RendererErrorKind.rejected,
+    'join',
+    message: 'http://10.0.0.1/secret',
+  );
 }
 
 final _signedIn = <Override>[

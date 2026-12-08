@@ -149,6 +149,9 @@ class SonosRendererClient implements RendererClient {
   /// The bare id of the group's coordinator. Not final: it moves when the
   /// topology says the group's coordinator changed.
   String coordinator;
+
+  /// How often the session moved to another coordinator (clone diagnostics).
+  int coordinatorChanges = 0;
   final RendererClient Function(String rincon) _resolve;
   final DateTime Function() _now;
 
@@ -373,6 +376,7 @@ class SonosRendererClient implements RendererClient {
     if (live?.call() == false) return;
     // Committed in one synchronous step.
     _gen++;
+    if (id != coordinator) coordinatorChanges++;
     coordinator = id;
     _known.add(id);
     _onlyCurrent = false;

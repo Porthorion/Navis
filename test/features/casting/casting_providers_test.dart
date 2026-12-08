@@ -4,6 +4,7 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
+import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 
 import '../../helpers/test_database.dart';
@@ -14,6 +15,33 @@ void main() {
     addTearDown(container.dispose);
     expect(container.read(castingEnabledProvider), isFalse);
   });
+
+  test('loopback Sonos rooms are refused outside a clone build', () {
+    expect(castAllowsLoopbackSonos, isFalse);
+  });
+
+  test(
+    'the real controller refuses loopback Sonos rooms in a normal build',
+    () {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          db,
+          overrides: [castingEnabledProvider.overrideWithValue(true)],
+        ),
+      );
+      addTearDown(container.dispose);
+      final controller = container.read(castControllerProvider);
+      expect(controller, isA<UpnpCastController>());
+      expect(
+        (controller as UpnpCastController).debugAllowsLoopbackSonos,
+        isFalse,
+      );
+    },
+    skip: !sqliteAvailable,
+  );
 
   test('the settings store is the fake when off, drift when on', () {
     final off = ProviderContainer();
