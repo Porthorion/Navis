@@ -20,6 +20,8 @@ import 'package:navis/src/features/casting/data/googlecast/castv2_channel.dart'
     show CastChannel;
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
+    show CastSessionKey;
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
@@ -307,6 +309,17 @@ class Rig {
         },
         coverArtUrl: (item, {apiKey}) =>
             Uri.parse('https://srv/art?id=art-${item.id}&apiKey=$apiKey'),
+        // Cast session keys (default: none minted, nothing to sweep).
+        mintCastKey: () async => mint?.call(),
+        revokeCastKey: (key) async {
+          revoked.add(key);
+          await onRevoke?.call(key);
+        },
+        sweepCastKeys: () async {
+          sweeps++;
+          return await sweep?.call() ?? true;
+        },
+        claimCastKeyNote: () async => castKeyNoteClaimed.add(true),
       ),
       transportFactory:
           ({
@@ -362,12 +375,23 @@ class Rig {
   final bool isIOS;
   final bool signedIn;
   var actives = 0;
-  final ApiKeyCheck keyCheck;
+  ApiKeyCheck keyCheck;
+
+  /// The stored key fails its check from now on.
+  void rejectKeys() => keyCheck = ApiKeyCheck.rejected;
 
   /// Stands for app_settings.cast_direct_token_note_shown: shared by two rigs
   /// it models a restart.
   final Set<bool> noteClaimed;
   final rejected = <String>[];
+
+  /// Cast session-key hooks: what a mint / sweep answers, what a revoke does.
+  Future<CastSessionKey?> Function()? mint;
+  Future<bool> Function()? sweep;
+  Future<void> Function(CastSessionKey key)? onRevoke;
+  final revoked = <CastSessionKey>[];
+  var sweeps = 0;
+  final castKeyNoteClaimed = <bool>{};
   final io = FakeSsdpIo();
   var session = FakeSession();
   final renderer = FakeRenderer();

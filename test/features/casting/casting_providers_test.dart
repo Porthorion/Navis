@@ -141,4 +141,38 @@ void main() {
     expect(container.read(castControllerProvider), same(real));
     expect(container.read(castSessionProvider).volume, 0.4);
   });
+
+  group('Revoke Cast Keys hands a live Cast session back first', () {
+    Future<(FakeCastController, Future<void> Function())> rig(
+      CastDeviceKind kind,
+    ) async {
+      final fake = FakeCastController()
+        ..addDevice(
+          CastDevice(id: 'd', name: 'D', kind: kind, lastSeen: DateTime(2026)),
+        );
+      addTearDown(fake.dispose);
+      final container = ProviderContainer(
+        overrides: [castControllerProvider.overrideWithValue(fake)],
+      );
+      addTearDown(container.dispose);
+      final keys = container.read(
+        castApiKeyControllerProvider,
+      ) as NavisCastApiKeyController;
+      await fake.connect('d');
+      expect(fake.session.status, CastStatus.casting);
+      return (fake, keys.beforeRevokeAll!);
+    }
+
+    test('a Cast session is disconnected', () async {
+      final (fake, before) = await rig(CastDeviceKind.cast);
+      await before();
+      expect(fake.session.status, CastStatus.idle);
+    });
+
+    test('a UPnP session is left alone', () async {
+      final (fake, before) = await rig(CastDeviceKind.upnp);
+      await before();
+      expect(fake.session.status, CastStatus.casting);
+    });
+  });
 }

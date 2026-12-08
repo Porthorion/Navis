@@ -341,7 +341,11 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
 inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost` (the relay host, `cast://ip:port`
 parses as the renderer address), `UpnpSourceBridge(cast: true, sink: castSinkProtocols)`, a `CastReceiverSession` dialled
 through `CastDiscovery.dial(location)` (the manual probe's seam), a `CastTransport` and `_goLive` (seek on, gapless,
-speed and volume off for now). There is no API-key direct mode yet: every Cast item is a proxy URL, never a credential.
+speed and volume off for now). `_resolveMode(cast: true)` picks the mode: `directToken` is `directApiKey` (the account token never
+goes to a Cast device), which first mints a dedicated session key (after the once-per-run launch sweep), else uses the stored
+key if it still verifies, else falls back to the proxy (no `ApiKeyNeeded`, no abort). A proxy item is never a credential;
+notices (`FirstCastKeyDirect`, `CastKeepAppOpen` on iOS, `DirectTokenRefused` once per device per run) follow go-live.
+The hand-back revokes the session key after the receiver STOP (never awaited, not even at sign-out).
 
 - **One teardown path:** the session goes into `_castSession` right after an overtaken check with no await between, so
   an overtaking hand-back or `dispose` always releases it; `_release` clears the field.

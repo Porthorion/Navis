@@ -123,6 +123,26 @@ final castControllerProvider = Provider<CastController>((ref) {
           .read(navisDatabaseProvider)
           .appSettingsDao
           .claimCastDirectTokenNote(),
+      mintCastKey: () async {
+        final id = ref.read(integrationAccountScopeProvider);
+        final keys = ref.read(castApiKeyControllerProvider);
+        return id == null || keys is! NavisCastApiKeyController
+            ? null
+            : keys.mintSessionKey(id);
+      },
+      revokeCastKey: (key) async {
+        final keys = ref.read(castApiKeyControllerProvider);
+        if (keys is NavisCastApiKeyController) await keys.revokeSessionKey(key);
+      },
+      sweepCastKeys: () async {
+        final id = ref.read(integrationAccountScopeProvider);
+        final keys = ref.read(castApiKeyControllerProvider);
+        return id != null &&
+            keys is NavisCastApiKeyController &&
+            await keys.sweepSessionKeys(id);
+      },
+      claimCastKeyNote: () =>
+          ref.read(navisDatabaseProvider).appSettingsDao.claimCastKeyNote(),
       coverArtUrl: (item, {apiKey}) {
         final art = item.artUri;
         final id = art == null || art.scheme == 'file'
@@ -169,11 +189,22 @@ final castDeviceSettingsStoreProvider = Provider<CastDeviceSettingsStore>(
 
 /// Standalone: keys follow the signed-in account, need no cast session and
 /// are reviewed apart from the controller. Lazy, no I/O until a state is read.
-final castApiKeyControllerProvider = Provider<CastApiKeyController>((ref) {
+// Typed explicitly: `beforeRevokeAll` reads `castControllerProvider`, which
+// reads this one (an inferred type would be circular).
+final Provider<CastApiKeyController>
+castApiKeyControllerProvider = Provider<CastApiKeyController>((ref) {
   final controller = NavisCastApiKeyController(
     readServer: () =>
         ref.read(serverConfigRepositoryProvider).getActiveServer(),
     store: ref.watch(castApiKeyStoreProvider),
+    // Read lazily (no provider cycle): a live Cast session is handed back, and
+    // so revokes its own key, before every key is deleted.
+    beforeRevokeAll: () async {
+      final cast = ref.read(castControllerProvider);
+      if (cast.session.device?.kind == CastDeviceKind.cast) {
+        await cast.disconnect();
+      }
+    },
   );
   ref.onDispose(controller.dispose);
   return controller;

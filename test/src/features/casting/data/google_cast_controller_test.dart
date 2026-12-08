@@ -5,8 +5,12 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:logger/logger.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
+    show CastSessionKey;
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/utils/app_logger.dart';
 
 import '../../../../features/casting/googlecast/cast_test_support.dart' as cs;
 import '../../../../features/casting/googlecast/cast_transport_test.dart'
@@ -17,6 +21,13 @@ import 'upnp_cast_controller_test.dart'
     show FakeCastMdns, GatedStore, Rig;
 
 const _s = Duration(seconds: 1);
+const _key = CastSessionKey(
+  serverId: 'acct',
+  key: 'cast_key_1',
+  playerId: 'p1',
+  name: 'navis-cast-aa11bb22',
+);
+final _leak = RegExp('[?&](u|t|s|p|apiKey|jwt)=');
 const _castTxt = {'id': 'cast-1', 'fn': 'Kitchen', 'md': 'Chromecast'};
 
 /// A song as the queue hands it to the deck.
@@ -54,12 +65,18 @@ Uri _served(IndexedAudioSource s) {
 
 /// A UPnP controller with a Cast receiver behind it, driven in fakeAsync.
 class H {
-  new(this.async, {List<AudioSource>? preload, this.store}) {
+  new(
+    this.async, {
+    List<AudioSource>? preload,
+    this.store,
+    bool isIOS = false,
+  }) {
     mdns = up.FakeCastMdns();
     cast = cs.Rig(async);
     fake = ct.FakeReceiver(cast);
     cast.media = fake.on;
     r = up.Rig(
+      isIOS: isIOS,
       castStore: store,
       castDiscovery: CastDiscovery(
         io: mdns,
@@ -85,6 +102,24 @@ class H {
   late final ct.FakeReceiver fake;
   late final up.Rig r;
   late int baseTimers;
+  int mints = 0;
+
+  /// The receiver STOPs already sent each time a key was revoked.
+  final stopsAtRevoke = <int>[];
+
+  /// Mints [key] (null: none) at once; the revoke records [stopsAtRevoke].
+  void keys([CastSessionKey? key = _key]) {
+    r
+      ..mint = () async {
+        mints++;
+        return key;
+      }
+      ..onRevoke = (_) async => stopsAtRevoke.add(appStops);
+  }
+
+  /// The stream mode chosen for a receiver.
+  void mode(CastStreamMode m, {String id = 'cast-1'}) =>
+      unawaited(r.store.write(CastDeviceSettings(deviceId: id, streamMode: m)));
 
   void pump([Duration d = Duration.zero]) {
     async.flushMicrotasks();
@@ -161,6 +196,22 @@ class H {
       .where((m) => m.namespace == cs.castRecvNs && m.json!['type'] == 'STOP')
       .length;
 
+  /// Each queued item's `contentId`.
+  List<String> get contentIds => [
+    for (final i in items)
+      (i['media'] as Map<String, dynamic>)['contentId'] as String,
+  ];
+
+  /// Each queued item's cover URL, null when it has none.
+  List<String?> get imageUrls => [
+    for (final i in items)
+      (((i['media'] as Map<String, dynamic>)['metadata']
+                  as Map<String, dynamic>)['images']
+              as List?)
+          ?.map((e) => (e as Map)['url'] as String)
+          .firstOrNull,
+  ];
+
   List<Map<String, dynamic>> get items =>
       (fake.of('QUEUE_LOAD').single['items'] as List)
           .cast<Map<String, dynamic>>();
@@ -171,6 +222,7 @@ void _t(
   void Function(H h) body, {
   List<AudioSource>? preload,
   bool gated = false,
+  bool isIOS = false,
 }) => test(
   name,
   () => fakeAsync((async) {
@@ -178,6 +230,7 @@ void _t(
       async,
       preload: preload ?? [_song('1'), _song('2', format: 'alac')],
       store: gated ? up.GatedStore() : null,
+      isIOS: isIOS,
     );
     addTearDown(h.r.controller.dispose);
     body(h);
@@ -714,4 +767,368 @@ void main() {
       expect(h.s.status, CastStatus.idle);
     });
   });
+
+  group('F1 the mode truth table', () {
+    // Every frame of a proxy session is free of credentials.
+    void expectProxy(H h) {
+      expect(h.s.status, CastStatus.casting);
+      expect(h.s.streamMode, CastStreamMode.proxy);
+      expect(_leak.hasMatch(h.payloads.join('\n')), isFalse);
+      for (final id in h.contentIds) {
+        expect(id, startsWith('http://192.168.1.2:9/s/tok/'));
+      }
+    }
+
+    // A direct session: the key on the stream and on the cover, a distinct
+    // occurrence per queued song.
+    void expectDirect(H h, String key) {
+      expect(h.s.status, CastStatus.casting);
+      expect(h.s.streamMode, CastStreamMode.directApiKey);
+      expect(h.r.opens, 0, reason: 'no relay host in direct mode');
+      for (final id in h.contentIds) {
+        final q = Uri.parse(id).queryParameters;
+        expect(q['apiKey'], key);
+        expect(q['navisOccurrence'], isNotEmpty);
+        expect(q.containsKey('t'), isFalse, reason: 'the token never goes');
+      }
+      expect(
+        h.contentIds.map(
+          (i) => Uri.parse(i).queryParameters['navisOccurrence'],
+        ),
+        hasLength(2),
+      );
+      expect(h.imageUrls.first, contains('apiKey=$key'));
+    }
+
+    _t('R1 Android, proxy chosen: no key tried, no notice', (h) {
+      h.keys();
+      h.discover();
+      unawaited(h.connect());
+      expectProxy(h);
+      expect(h.mints, 0);
+      expect(h.r.notices, isEmpty);
+    });
+
+    _t('R2 Android, directToken, key minted: direct with the session key', (h) {
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      expectDirect(h, 'cast_key_1');
+      expect(h.r.notices.map((n) => n.runtimeType), [FirstCastKeyDirect]);
+      expect((h.r.notices.single as FirstCastKeyDirect).deviceName, 'Kitchen');
+      expect(h.r.revoked, isEmpty, reason: 'revoked at hand-back only');
+    });
+
+    _t('R3 Android, directApiKey, no mint but a stored key: direct, kept', (h) {
+      h.keys(null);
+      h.mode(CastStreamMode.directApiKey);
+      h.discover();
+      unawaited(h.connect());
+      expectDirect(h, 'nds_key');
+      expect(h.r.notices.map((n) => n.runtimeType), [FirstCastKeyDirect]);
+      unawaited(h.disconnect());
+      expect(h.r.revoked, isEmpty, reason: 'the stored key is never revoked');
+    });
+
+    _t(
+      'R4 Android, no usable key: proxy, DirectTokenRefused, no ApiKeyNeeded',
+      (h) {
+        h.keys(null);
+        h.r.rejectKeys();
+        h.mode(CastStreamMode.directToken);
+        h.discover();
+        unawaited(h.connect());
+        expectProxy(h);
+        expect(h.r.notices.map((n) => n.runtimeType), [DirectTokenRefused]);
+        final n = h.r.notices.single as DirectTokenRefused;
+        expect((n.deviceName, n.kind), ('Kitchen', CastDeviceKind.cast));
+        expect(h.r.rejected, ['acct'], reason: 'the stored key is marked');
+      },
+    );
+
+    _t('R5 iOS, key minted: direct with the session key', (h) {
+      h.keys();
+      h.discover();
+      unawaited(h.connect());
+      expectDirect(h, 'cast_key_1');
+      expect(h.r.notices.map((n) => n.runtimeType), [FirstCastKeyDirect]);
+    }, isIOS: true);
+
+    _t(
+      'R6 iOS, no key: proxy, CastKeepAppOpen every session, no ApiKeyNeeded',
+      (h) {
+        h.keys(null);
+        h.r.rejectKeys();
+        h.discover();
+        unawaited(h.connect());
+        expectProxy(h);
+        expect(h.r.notices.map((n) => n.runtimeType), [CastKeepAppOpen]);
+        unawaited(h.disconnect());
+        unawaited(h.connect(const Duration(seconds: 8)));
+        expect(h.s.status, CastStatus.casting);
+        expect(h.r.notices.map((n) => n.runtimeType), [
+          CastKeepAppOpen,
+          CastKeepAppOpen,
+        ]);
+      },
+      isIOS: true,
+    );
+
+    _t('DirectTokenRefused: once per device per run', (h) {
+      h.keys(null);
+      h.r.rejectKeys();
+      h.mode(CastStreamMode.directToken);
+      h.mode(CastStreamMode.directToken, id: 'cast-2');
+      h.discover();
+      h.addDevice('cast-2', 'Bedroom', '192.168.1.21');
+      unawaited(h.connect());
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(seconds: 8));
+      unawaited(h.r.controller.connect('cast-2'));
+      h.pump(const Duration(seconds: 8));
+      expect(h.s.device?.id, 'cast-2');
+      expect(h.r.notices.map((n) => (n as DirectTokenRefused).deviceName), [
+        'Kitchen',
+        'Bedroom',
+      ]);
+    });
+
+    _t('a mint that returns null or throws: the table decides', (h) {
+      h.r.rejectKeys();
+      h.mode(CastStreamMode.directToken);
+      h.r.mint = () async => throw StateError('offline');
+      h.discover();
+      unawaited(h.connect());
+      expectProxy(h);
+      expect(h.r.notices.map((n) => n.runtimeType), [DirectTokenRefused]);
+    });
+  });
+
+  group('F2 the session key follows the hand-back', () {
+    void connectDirect(H h) {
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.streamMode, CastStreamMode.directApiKey);
+    }
+
+    _t('overtaken during the mint: revoked, nothing dialled or announced', (h) {
+      final gate = Completer<CastSessionKey?>();
+      h.r.mint = () => gate.future;
+      h.r.onRevoke = (_) async => h.stopsAtRevoke.add(h.appStops);
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(_s);
+      unawaited(h.disconnect());
+      gate.complete(_key);
+      h.pump(const Duration(seconds: 3));
+      unawaited(f);
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.s.status, CastStatus.idle);
+      expect(h.cast.channels, isEmpty, reason: 'never dialled');
+      expect(h.r.opens, 0);
+      expect(h.r.notices, isEmpty);
+    });
+
+    _t('normal hand-back: the receiver STOP, then the revoke', (h) {
+      connectDirect(h);
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.stopsAtRevoke, [1], reason: 'the STOP was already out');
+    });
+
+    _t('a slow GET_STATUS: the revoke still follows the STOP', (h) {
+      connectDirect(h);
+      h.cast.statusDelay = const Duration(milliseconds: 1500);
+      unawaited(h.disconnect(d: const Duration(milliseconds: 1100)));
+      expect(h.s.status, CastStatus.idle);
+      expect(h.r.revoked, isEmpty, reason: 'the STOP has not gone out yet');
+      h.pump(const Duration(seconds: 3));
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.stopsAtRevoke, [1]);
+    });
+
+    _t('a takeover: revoked at once, no STOP', (h) {
+      connectDirect(h);
+      h.playOn();
+      h.cast.apps = [cs.castApp('other', 'YouTube')];
+      h.cast.channels.last.push(cs.castRecvNs, h.cast.status(0));
+      h.pump(const Duration(seconds: 2));
+      expect(h.s.status, CastStatus.idle);
+      expect(h.appStops, 0);
+      expect(h.r.revoked, [same(_key)]);
+    });
+
+    _t('RemoteFailed: the receiver STOP, then the revoke', (h) {
+      h.fake.silent = true;
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect(const Duration(seconds: 40)));
+      expect(h.s.status, CastStatus.idle);
+      expect(h.r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.stopsAtRevoke, [1]);
+    });
+
+    _t('sign-out never waits for the revoke', (h) {
+      connectDirect(h);
+      h.r.onRevoke = (_) => Completer<void>().future;
+      var done = false;
+      unawaited(
+        h.r.controller.disconnect(signOut: true).then((_) => done = true),
+      );
+      h.pump(const Duration(seconds: 8));
+      expect(done, isTrue);
+      expect(h.s.status, CastStatus.idle);
+      expect(h.r.revoked, [same(_key)], reason: 'the revoke was started');
+    });
+
+    _t('a revoke that throws: the hand-back is idle, no extra notice', (h) {
+      connectDirect(h);
+      h.r.onRevoke = (_) async => throw StateError('offline');
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.s.status, CastStatus.idle);
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.r.notices.map((n) => n.runtimeType), [FirstCastKeyDirect]);
+    });
+
+    _t('controller dispose() revokes after the STOP', (h) {
+      connectDirect(h);
+      h.cast.statusDelay = const Duration(milliseconds: 1500);
+      h.r.controller.dispose();
+      h.pump(const Duration(seconds: 3));
+      expect(h.appStops, 1);
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.stopsAtRevoke, [1]);
+    });
+
+    _t('a rejoin keeps the key: one mint, no revoke', (h) {
+      connectDirect(h);
+      h.cast.channels.last.fail();
+      h.pump(const Duration(seconds: 5));
+      expect(h.s.status, CastStatus.casting);
+      expect(h.mints, 1);
+      expect(h.r.revoked, isEmpty);
+    });
+  });
+
+  group('F3 the launch sweep', () {
+    _t('runs once across discovery and every connect', (h) {
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.disconnect());
+      unawaited(h.connect(const Duration(seconds: 8)));
+      expect(h.s.status, CastStatus.casting);
+      expect(h.r.sweeps, 1);
+      expect(h.mints, 2);
+    });
+
+    _t('no mint starts before the sweep finished', (h) {
+      final sweep = Completer<bool>();
+      h.r.sweep = () => sweep.future;
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(milliseconds: 500));
+      expect(h.r.sweeps, 1);
+      expect(h.mints, 0, reason: 'the sweep is still running');
+      sweep.complete(true);
+      h.pump(const Duration(seconds: 3));
+      expect(h.mints, 1);
+      expect(h.s.status, CastStatus.casting);
+    });
+
+    _t('a hung sweep delays the mint by the settle cap only', (h) {
+      h.r.sweep = () => Completer<bool>().future;
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(seconds: 1));
+      expect(h.mints, 0);
+      h.pump(const Duration(seconds: 3));
+      expect(h.mints, 1);
+    });
+
+    _t('a sweep that could not run (signed out) runs again', (h) {
+      var ran = false;
+      h.r.sweep = () async {
+        final first = !ran;
+        ran = true;
+        return !first;
+      };
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      expect(h.r.sweeps, 1, reason: 'the first use started it');
+      unawaited(h.connect());
+      expect(h.r.sweeps, 2);
+      unawaited(h.disconnect());
+      unawaited(h.connect(const Duration(seconds: 8)));
+      expect(h.r.sweeps, 2, reason: 'done once it ran for an account');
+    });
+  });
+
+  test('F4 no key reaches the logs or the diagnostics', () {
+    final lines = <String>[];
+    AppLogger.debugWarningSink = lines.add;
+    AppLogger.debugLogger = Logger(
+      filter: _AllowAll(),
+      printer: SimplePrinter(printTime: false, colors: false),
+      output: _Lines(lines),
+    );
+    addTearDown(() {
+      AppLogger.debugWarningSink = null;
+      AppLogger.debugLogger = Logger(level: Level.warning);
+    });
+    fakeAsync((async) {
+      final h = H(async, preload: [_song('1')]);
+      addTearDown(h.r.controller.dispose);
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      // A LOAD nobody acknowledges.
+      h.fake.silent = true;
+      unawaited(h.connect(const Duration(seconds: 40)));
+      expect(h.s.status, CastStatus.idle);
+      // A failed connect: the launch never answers.
+      h.fake.silent = false;
+      h.cast.launch = 'silent';
+      unawaited(h.connect(const Duration(seconds: 40)));
+      h.pump(const Duration(seconds: 30));
+      expect(h.s.status, CastStatus.idle);
+      final seen = [
+        ...lines,
+        '${h.r.controller.diagnostics}',
+        ...h.r.controller.debugNotices,
+        '$_key',
+      ].join('\n');
+      expect(h.r.revoked, hasLength(2), reason: 'both sessions minted a key');
+      expect(lines, isNotEmpty);
+      expect(seen, isNot(contains('cast_key_1')));
+      h.r.controller.dispose();
+      async.flushMicrotasks();
+    });
+  });
+}
+
+class _AllowAll extends LogFilter {
+  @override
+  bool shouldLog(LogEvent event) => true;
+}
+
+class _Lines extends LogOutput {
+  new(this.lines);
+  final List<String> lines;
+  @override
+  void output(OutputEvent event) => lines.addAll(event.lines);
 }
