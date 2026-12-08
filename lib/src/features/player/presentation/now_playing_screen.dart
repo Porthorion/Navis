@@ -481,11 +481,13 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       mediaQuery.viewPadding.bottom,
       mediaQuery.padding.bottom,
     );
+    // N0: the wide page is window-level (over the rail), so it takes the
+    // bottom inset the shell pane's SafeArea used to supply (0 on desktop).
     final bottomSafeInset = effectiveWideMode
-        ? 0.0
+        ? mediaQuery.viewPadding.bottom
         : math.max(androidBottomInsetFloor, inheritedBottomInset);
     final resolvedBottomSafeInset = effectiveWideMode
-        ? 0.0
+        ? mediaQuery.viewPadding.bottom
         : math.max(
             bottomSafeInset,
             math.max(
@@ -1137,8 +1139,18 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     return _TrackArtworkMotion.automatic;
   }
 
-  _NowPlayingLayoutMode _resolveLayoutMode(double width) {
-    if (width >= 920) {
+  _NowPlayingLayoutMode _resolveLayoutMode(
+    BoxConstraints constraints,
+    TextScaler textScaler,
+  ) {
+    final width = constraints.maxWidth;
+    // The split column scrolls its transport below the fold on a short window.
+    // Measured (constraint height, any inset): Pause fits from ~641 px at
+    // 1.0x, ~659 at 1.05x and ~675 at 1.1x; the scaled 600 px plus 45 covers
+    // them and keeps the 951x669 unfolded Duo (648 px under a 21 px inset)
+    // split.
+    final splitFitsHeight = constraints.maxHeight >= textScaler.scale(600) + 45;
+    if (width >= 920 && splitFitsHeight) {
       return _NowPlayingLayoutMode.split;
     }
     if (width >= 760) {
@@ -1935,7 +1947,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final layoutMode = _resolveLayoutMode(constraints.maxWidth);
+        final layoutMode = _resolveLayoutMode(
+          constraints,
+          MediaQuery.textScalerOf(context),
+        );
         final splitMetrics = layoutMode == _NowPlayingLayoutMode.split
             ? _resolveSplitMetrics(constraints)
             : null;

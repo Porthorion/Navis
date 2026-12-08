@@ -52,6 +52,7 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/notice_icon_disc.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
@@ -4556,10 +4557,11 @@ void main() {
         tester.getRect(find.byKey(strip)).bottom,
         lessThanOrEqualTo(size.height - bottomInset),
       );
-      // The rail stays clear of the scrim and the panel.
+      // N0: Now Playing (and the queue over it) is a window-level page, so
+      // the rail is covered and inert; the panel is clear of it by position.
       expect(
         find.byKey(const ValueKey('railNavTile-0')).hitTestable(),
-        findsOneWidget,
+        findsNothing,
       );
     }
 
@@ -5447,6 +5449,20 @@ void main() {
         },
       );
     }
+
+    testWidgets('tablet Now Playing golden 1194x834 (N0): window-wide, no rail '
+        'and no card', (tester) async {
+      final (container, _) = await pumpDock(
+        tester,
+        size: const Size(1194, 834),
+      );
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byKey(const ValueKey<String>('appShellScaffold')),
+        matchesGoldenFile('goldens/tablet_now_playing_1194x834.png'),
+      );
+    });
 
     group('mini progress (S2b)', () {
       Finder painters<T extends CustomPainter>() =>
@@ -13429,6 +13445,322 @@ void main() {
           expect(mid, inExclusiveRange(72, before));
           expect(tester.getSize(region).width, 72);
         }
+      });
+    }
+  });
+
+  group('full-window Now Playing (N0)', () {
+    const railTile = ValueKey<String>('railNavTile-0');
+    const region = ValueKey<String>('touchRailRegion');
+    const radioPlayback = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+      radioStation: RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Test Radio',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    final nowPlaying = find.byType(NowPlayingScreen);
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot playback = _activePlayback,
+      double bottomInset = 0,
+      bool expand = true,
+      List<Override> extra = const <Override>[],
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      if (bottomInset > 0) {
+        tester.view.padding = FakeViewPadding(bottom: bottomInset);
+        tester.view.viewPadding = FakeViewPadding(bottom: bottomInset);
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
+      }
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(playback: playback),
+          ...extra,
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      if (expand) {
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+      }
+      return container;
+    }
+
+    void expectFullWindow(WidgetTester tester, Size size) {
+      expect(nowPlaying, findsOneWidget);
+      expect(tester.getRect(nowPlaying), Offset.zero & size);
+      expect(tester.takeException(), isNull);
+    }
+
+    String location(ProviderContainer c) => topLocationOf(
+      c.read(appRouterProvider).routerDelegate.currentConfiguration,
+    ).path;
+
+    bool inSemantics(WidgetTester tester, String label) => tester
+        .binding
+        .renderViews
+        .first
+        .owner!
+        .semanticsOwner!
+        .rootSemanticsNode!
+        .toStringDeep()
+        .contains(label);
+
+    bool focusInRail() {
+      final context = FocusManager.instance.primaryFocus?.context;
+      var inside = false;
+      context?.visitAncestorElements((e) {
+        inside = inside || e.widget.key == region;
+        return !inside;
+      });
+      return inside;
+    }
+
+    // 390x844 and 834x1194 are the bottom-nav sheet: pins that stay green.
+    for (final size in const <Size>[
+      Size(390, 844),
+      Size(834, 1194),
+      Size(1194, 834),
+      Size(1032, 1376),
+      Size(841, 701),
+    ]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: Now Playing '
+          'fills the window', (tester) async {
+        await pump(tester, size);
+        expectFullWindow(tester, size);
+      });
+    }
+
+    for (final size in const <Size>[Size(390, 844), Size(834, 1194)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the '
+          'navigation bar is not reachable while open', (tester) async {
+        await pump(tester, size);
+        expect(find.byType(NavigationBar).hitTestable(), findsNothing);
+      });
+    }
+
+    for (final size in const <Size>[
+      Size(1194, 834),
+      Size(1032, 1376),
+      Size(841, 701),
+    ]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: the rail is '
+          'covered, inert, out of focus and out of semantics', (tester) async {
+        final handle = tester.ensureSemantics();
+        final container = await pump(tester, size, expand: false);
+        expect(find.byKey(railTile).hitTestable(), findsOneWidget);
+        expect(inSemantics(tester, 'Home'), isTrue);
+        final before = location(container);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+        expect(find.byKey(railTile).hitTestable(), findsNothing);
+        await tester.tapAt(tester.getCenter(find.byKey(railTile)));
+        await tester.pumpAndSettle();
+        expect(location(container), before);
+        expect(container.read(playerSheetExpandedProvider), isTrue);
+        expect(inSemantics(tester, 'Home'), isFalse);
+        for (var i = 0; i < 12; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+          expect(focusInRail(), isFalse, reason: 'tab $i');
+        }
+        container.read(playerOverlayStackProvider.notifier).collapse();
+        await tester.pumpAndSettle();
+        expect(find.byKey(railTile).hitTestable(), findsOneWidget);
+        expect(inSemantics(tester, 'Home'), isTrue);
+        handle.dispose();
+      });
+    }
+
+    testWidgets('1194x834 with a 20 px system inset: the page is window-wide '
+        'and its controls stay above the inset', (tester) async {
+      await pump(tester, const Size(1194, 834), bottomInset: 20);
+      expect(tester.getRect(nowPlaying).bottom, 834);
+      final controls = find.descendant(
+        of: nowPlaying,
+        matching: find.byType(IconButton),
+      );
+      final bottoms = [
+        for (final e in controls.hitTestable().evaluate())
+          tester.getRect(find.byWidget(e.widget)).bottom,
+      ];
+      expect(bottoms, isNotEmpty);
+      expect(bottoms.reduce(math.max), lessThanOrEqualTo(814));
+    });
+
+    // The split layout needs ~641 px of height under the inset for its
+    // transport (measured), so a short rail window falls back to the standard
+    // page instead of pushing Pause under the inset.
+    for (final (size, inset, split) in const <(Size, double, bool)>[
+      (Size(951, 600), 20.0, false),
+      (Size(920, 640), 20.0, false),
+      (Size(1032, 560), 20.0, false),
+      (Size(951, 669), 21.0, true),
+    ]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} with a '
+          '${inset.toInt()} px inset: Pause is above the inset, '
+          '${split ? 'split' : 'standard'} layout', (tester) async {
+        await pump(tester, size, bottomInset: inset);
+        final pause = tester.getRect(
+          find.descendant(of: nowPlaying, matching: find.byIcon(Icons.pause)),
+        );
+        expect(pause.bottom, lessThanOrEqualTo(size.height - inset));
+        // The split layout keeps the transport in its right column.
+        expect(pause.center.dx > size.width * 0.6, split);
+      });
+    }
+
+    group('dismissal at 1194x834', () {
+      const size = Size(1194, 834);
+
+      testWidgets('system back collapses and keeps the location', (
+        tester,
+      ) async {
+        final container = await pump(tester, size);
+        final before = location(container);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+        expect(location(container), before);
+      });
+
+      testWidgets('Escape collapses', (tester) async {
+        final container = await pump(tester, size);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+      });
+
+      testWidgets('the collapse button collapses', (tester) async {
+        final container = await pump(tester, size);
+        await tester.tap(find.byKey(const Key('nowPlayingCloseButton')));
+        await tester.pumpAndSettle();
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+        expect(find.byKey(railTile).hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('a downward fling on the page collapses', (tester) async {
+        final container = await pump(tester, size);
+        await tester.fling(nowPlaying, const Offset(0, 400), 1000);
+        await tester.pumpAndSettle();
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+      });
+
+      testWidgets('with the queue open, back closes the queue first', (
+        tester,
+      ) async {
+        final container = await pump(tester, size);
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(container.read(playerSheetExpandedProvider), isTrue);
+        expect(nowPlaying, findsOneWidget);
+      });
+    });
+
+    testWidgets('1194x834: a radio artist link collapses Now Playing, opens '
+        'search and brings the rail back', (tester) async {
+      final container = await pump(
+        tester,
+        const Size(1194, 834),
+        playback: radioPlayback.copyWith(
+          radioStation: const RadioStationMetadata(
+            stationId: 'radio-1',
+            stationName: 'Test Radio',
+            streamUrl: 'https://example.com/radio',
+            nowPlayingArtist: 'Short Artist',
+          ),
+        ),
+      );
+      await tester.tap(
+        find.descendant(of: nowPlaying, matching: find.text('Short Artist')),
+      );
+      await tester.pumpAndSettle();
+      expect(container.read(playerSheetExpandedProvider), isFalse);
+      expect(location(container), AppRoutes.search);
+      expect(find.byKey(railTile).hitTestable(), findsOneWidget);
+      // The search page leaves provider retry timers; drop them with the tree.
+      await tester.pumpWidget(const SizedBox());
+      container.dispose();
+    });
+
+    testWidgets('rotating while open keeps one full-window page', (
+      tester,
+    ) async {
+      final container = await pump(tester, const Size(1194, 834));
+      for (final size in const <Size>[Size(834, 1194), Size(1194, 834)]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(container.read(playerSheetExpandedProvider), isTrue);
+        expectFullWindow(tester, size);
+      }
+    });
+
+    testWidgets('1194x834 radio: full window, no seek slider, Stop stays '
+        'reachable', (tester) async {
+      await pump(tester, const Size(1194, 834), playback: radioPlayback);
+      expectFullWindow(tester, const Size(1194, 834));
+      expect(find.byKey(const ValueKey('nowPlayingSeekSlider')), findsNothing);
+      expect(find.byTooltip('Stop Radio').hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('1194x834 with casting on: the cast button is reachable', (
+      tester,
+    ) async {
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      await pump(
+        tester,
+        const Size(1194, 834),
+        extra: <Override>[
+          castingEnabledProvider.overrideWithValue(true),
+          castControllerProvider.overrideWithValue(fake),
+        ],
+      );
+      expect(
+        find
+            .descendant(of: nowPlaying, matching: find.byType(CastButton))
+            .hitTestable(),
+        findsOneWidget,
+      );
+    });
+
+    for (final reduce in [true, false]) {
+      testWidgets('rail Now Playing slide duration (reduce motion $reduce)', (
+        tester,
+      ) async {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            FakeAccessibilityFeatures(disableAnimations: reduce);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+        await pump(tester, const Size(1194, 834), expand: false);
+        final slide = tester.widget<AnimatedSlide>(
+          find.byKey(const ValueKey('railNowPlayingSlide')),
+        );
+        expect(
+          slide.duration,
+          reduce ? Duration.zero : const Duration(milliseconds: 280),
+        );
       });
     }
   });
