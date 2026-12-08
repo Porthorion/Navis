@@ -2627,6 +2627,26 @@ void main() {
       },
     );
 
+    test('N1 no topology (ungrouped room): a load after a pointer was seen '
+        'never null-derefs', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (id) => rig.speakers[id]!,
+      );
+      rig.c.pointTo(_d);
+      try {
+        await client.positionInfo();
+      } on RendererException catch (_) {}
+      Object? error;
+      try {
+        await client.setUri('http://lan/a', 'didl');
+      } catch (e) {
+        error = e;
+      }
+      expect(error, anyOf(isNull, isA<RendererException>()));
+      await settle(rig.all);
+    });
+
     test('X2 a load after a pointer was seen re-reads the topology first: '
         'it lands on D, C is never written', () async {
       final client = rig.client;

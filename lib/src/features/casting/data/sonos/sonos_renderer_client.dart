@@ -550,7 +550,7 @@ class SonosRendererClient implements RendererClient {
     // A pointer was seen and the topology may have moved since: the load goes
     // to the coordinator it shows now, never to the member.
     await _handing;
-    if (_stateFrom?.gen == _gen) await _refresh();
+    if (topology != null && _stateFrom?.gen == _gen) await _refresh();
     await _on(
       (c) => station == null
           ? _load(c, uri, didl)
