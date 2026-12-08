@@ -158,8 +158,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   final Set<String> _queueCoverArtPrefetchedKeys = <String>{};
   final ListQueue<String> _queueCoverArtPrefetchedOrder = ListQueue<String>();
   bool _sidePanelGuardScheduled = false;
-  // The queue route was up when the window was below 1200: the overlay shows
-  // the persisted tab, so a hand-off to the docked panel keeps it.
+  // The queue route was raised while the panel was not docked (below 1200 or
+  // Floating): the overlay shows the persisted tab, so a hand-off to the
+  // docked panel keeps it.
   bool _queueRoutedBelowDock = false;
   final GlobalKey<_QueueOverlayState> _queueOverlayKey =
       GlobalKey<_QueueOverlayState>();
@@ -1190,22 +1191,25 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (useDesktopShell && !isMiniPlayerMode) {
       _lastDesktopViewSize = mediaSize;
     }
-    // S4: from 1200 px the desktop Queue · Info panel docks beside the page,
-    // driven by the persisted settings alone (never the queue route). Below
-    // that it is the queue route's overlay.
+    final (open: sidePanelOpen, tab: sidePanelTab, style: sidePanelStyle) = ref
+        .watch(
+          appSettingsProvider.select((s) {
+            final v = s.asData?.value;
+            return (
+              open: v?.desktopSidePanelOpen ?? false,
+              tab: v?.desktopSidePanelTab ?? 'queue',
+              style: v?.desktopSidePanelStyle ?? 'docked',
+            );
+          }),
+        );
+    // S4: with style Docked, from 1200 px the desktop Queue · Info panel docks
+    // beside the page, driven by the persisted settings alone (never the queue
+    // route). Below that, or with style Floating, it is the queue route's
+    // overlay.
     final dockSidePanel =
         useDesktopShell &&
-        mediaSize.width >= kSidePanelDockWidth &&
+        desktopSidePanelDocks(width: mediaSize.width, style: sidePanelStyle) &&
         !isMiniPlayerMode;
-    final (open: sidePanelOpen, tab: sidePanelTab) = ref.watch(
-      appSettingsProvider.select((s) {
-        final v = s.asData?.value;
-        return (
-          open: v?.desktopSidePanelOpen ?? false,
-          tab: v?.desktopSidePanelTab ?? 'queue',
-        );
-      }),
-    );
     if (!showQueueOverlay) {
       _queueRoutedBelowDock = false;
     } else if (!dockSidePanel) {
@@ -1233,7 +1237,8 @@ class _AppShellState extends ConsumerState<AppShell> {
         if (!mounted) {
           return;
         }
-        // Re-read: the window may have settled below 1200 since this build.
+        // Re-read: the window may have settled below 1200, or the style
+        // flipped to Floating, since this build.
         final size = MediaQuery.sizeOf(context);
         final stillDocked =
             resolveAdaptiveContext(
@@ -1241,7 +1246,16 @@ class _AppShellState extends ConsumerState<AppShell> {
               viewportSize: size,
               safePadding: MediaQuery.viewPaddingOf(context),
             ).useDesktopShell &&
-            size.width >= kSidePanelDockWidth &&
+            desktopSidePanelDocks(
+              width: size.width,
+              style:
+                  ref
+                      .read(appSettingsProvider)
+                      .asData
+                      ?.value
+                      .desktopSidePanelStyle ??
+                  'docked',
+            ) &&
             !(desktopRuntime &&
                 ref.read(desktopWindowControllerProvider).isMiniPlayerMode);
         if (!stillDocked || !ref.read(queueOverlayVisibleProvider)) {
@@ -1644,7 +1658,8 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     // S4: the Queue and Info buttons and Cmd+J. Same tab on screen closes the
     // panel, another tab switches to it. Docked (1200+) only the settings
-    // change; below that the queue route carries the overlay.
+    // change; below that, or when the style is Floating, the queue route
+    // carries the overlay.
     Future<void> toggleSidePanel(String tab, {FocusNode? invoker}) async {
       if (!useDesktopShell) {
         if (showQueueOverlay) {

@@ -28,6 +28,20 @@ void main() {
     });
   });
 
+  group('desktopSidePanelDocks', () {
+    const table = <(double, String, bool)>[
+      (1200, 'docked', true),
+      (1199, 'docked', false),
+      (1920, 'floating', false),
+      (1200, 'floating', false),
+    ];
+    for (final (width, style, docks) in table) {
+      test('$width $style -> $docks', () {
+        expect(desktopSidePanelDocks(width: width, style: style), docks);
+      });
+    }
+  });
+
   group('desktopPlayerBarClusters', () {
     // (width, actions, centre, side, slot, oneRow); right derives from oneRow.
     const table = <(double, int, double, double, double, bool)>[

@@ -14220,6 +14220,8 @@ void main() {
       PlaybackSnapshot playback = _activePlayback,
       bool? open,
       String? tab,
+      String? style,
+      DesktopWindowController? window,
       bool casting = false,
       bool reduce = false,
       double? textScale,
@@ -14250,6 +14252,8 @@ void main() {
           songByIdProvider.overrideWith(
             (ref, songId) => Stream.value(_longMetadataSong),
           ),
+          if (window != null)
+            desktopWindowControllerProvider.overrideWith((ref) => window),
           if (casting) ...<Override>[
             castingEnabledProvider.overrideWithValue(true),
             connectivityProvider.overrideWith((_) => const Stream.empty()),
@@ -14263,6 +14267,12 @@ void main() {
             .read(navisDatabaseProvider)
             .appSettingsDao
             .updateDesktopSidePanel(open: open, tab: tab);
+      }
+      if (style != null) {
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanelStyle(style);
       }
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -14702,6 +14712,270 @@ void main() {
         expect(panel, findsOneWidget, reason: route);
         expect(tester.takeException(), isNull, reason: route);
       }
+    });
+
+    group('S4b floating', () {
+      Future<void> setStyle(
+        WidgetTester tester,
+        ProviderContainer container,
+        String style,
+      ) async {
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanelStyle(style);
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('floating 1280x800: the queue is an overlay over the page', (
+        tester,
+      ) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          style: 'floating',
+        );
+        final before = pageRect(tester);
+        await tester.tap(byKey('desktopQueueButton'));
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        expect(tester.getRect(panel).width, 360);
+        expect(tester.getRect(panel).right, 1280);
+        expect(pageRect(tester), before, reason: 'the page does not move');
+        expect(settings(container).desktopSidePanelOpen, isFalse);
+
+        await tester.tapAt(const Offset(300, 300));
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(panel, findsNothing);
+
+        await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+        await tester.pumpAndSettle();
+        expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(settings(container).desktopSidePanelTab, 'info');
+        expect(settings(container).desktopSidePanelOpen, isFalse);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('floating 1920x1080 with persisted open: true shows no '
+          'panel', (tester) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1920, 1080),
+          open: true,
+          tab: 'info',
+          style: 'floating',
+        );
+        expect(panel, findsNothing);
+        expect(settings(container).desktopSidePanelOpen, isTrue);
+      });
+
+      testWidgets('floating: resizing across 1200 keeps the overlay and '
+          'never docks', (tester) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1024, 768),
+          style: 'floating',
+        );
+        await tester.tap(byKey('desktopQueueButton'));
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+        await resize(tester, const Size(1280, 800));
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        expect(tester.getRect(panel).right, 1280);
+        expect(settings(container).desktopSidePanelOpen, isFalse);
+
+        await resize(tester, const Size(1100, 800));
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        expect(tester.getRect(panel).right, 1100);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Ctrl+J toggles the overlay at 1280 in floating', (
+        tester,
+      ) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          style: 'floating',
+        );
+        await ctrlJ(tester);
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        await ctrlJ(tester);
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(settings(container).desktopSidePanelOpen, isFalse);
+      });
+
+      testWidgets('docked -> floating while docked hides the panel and '
+          'keeps open; back to docked restores it', (tester) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+        await tester.pumpAndSettle();
+        expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+
+        await setStyle(tester, container, 'floating');
+        expect(panel, findsNothing);
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(settings(container).desktopSidePanelOpen, isTrue);
+        expect(pageRect(tester).right, closeTo(1280, 1));
+
+        await setStyle(tester, container, 'docked');
+        expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+        expect(tester.getRect(panel).right, 1280);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('floating -> docked with the overlay open hands over to '
+          'the docked panel on the overlay tab', (tester) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          style: 'floating',
+        );
+        await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+        await setStyle(tester, container, 'docked');
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(tester.getRect(panel).right, 1280);
+        expect(pageRect(tester).right, closeTo(920, 1));
+        expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+        expect(settings(container).desktopSidePanelTab, 'info');
+        expect(settings(container).desktopSidePanelOpen, isTrue);
+        expect(tester.takeException(), isNull);
+      });
+
+      // The post-frame guard re-reads the style through the same helper; the
+      // same-frame race is not widget-testable (pump runs the callback), so
+      // this pins the settled path: a queue route raised in Floating at 1280
+      // stays an overlay and never persists open.
+      testWidgets('a queue route raised at 1280 in floating stays an '
+          'overlay after settling', (tester) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          style: 'floating',
+        );
+        container
+            .read(playerOverlayStackProvider.notifier)
+            .showQueueOnly(haptic: false);
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        expect(panel, findsOneWidget);
+        expect(tester.getRect(panel).right, 1280);
+        expect(settings(container).desktopSidePanelOpen, isFalse);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('RTL floating at 1280: panel at left 0', (tester) async {
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          style: 'floating',
+          direction: TextDirection.rtl,
+        );
+        await tester.tap(byKey('desktopQueueButton'));
+        await tester.pumpAndSettle();
+        final rect = tester.getRect(panel);
+        expect(rect.left, 0);
+        expect(rect.width, 360);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Reduced Motion floating at 1280: one pump reaches the '
+          'final rect', (tester) async {
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          style: 'floating',
+          reduce: true,
+        );
+        await tester.tap(byKey('desktopQueueButton'));
+        await tester.pump();
+        expect(tester.getRect(panel).right, 1280, reason: 'nothing travels');
+        expect(tester.takeException(), isNull);
+      });
+
+      for (final tab in const <String>['queue', 'info']) {
+        testWidgets('text 2.0 floating 1280 ($tab): no exception', (
+          tester,
+        ) async {
+          await pumpPanel(
+            tester,
+            const Size(1280, 800),
+            style: 'floating',
+            textScale: 2,
+          );
+          await tester.tap(
+            byKey(
+              tab == 'queue'
+                  ? 'desktopQueueButton'
+                  : 'desktopPlayerMediaInfoButton',
+            ),
+          );
+          await tester.pumpAndSettle();
+          expect(panel, findsOneWidget);
+          expect(tester.getSize(panel).width, 360);
+          expectSidePanelLabelsUnclipped(tester);
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('the queue button is primary while the floating overlay '
+          'shows', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800), style: 'floating');
+        final primary = Theme.of(tester.element(byKey('desktopPlayerBar')))
+            .colorScheme
+            .primary;
+        Color? colorOf(String key) => tester
+            .widget<Icon>(
+              find
+                  .descendant(of: byKey(key), matching: find.byType(Icon))
+                  .first,
+            )
+            .color;
+        expect(colorOf('desktopQueueButton'), isNot(primary));
+        await tester.tap(byKey('desktopQueueButton'));
+        await tester.pumpAndSettle();
+        expect(colorOf('desktopQueueButton'), primary);
+        expect(colorOf('desktopPlayerMediaInfoButton'), isNot(primary));
+      });
+
+      testWidgets('Mini Player mode ignores the style', (tester) async {
+        final window = DesktopWindowController.fallback(desktopRuntime: true);
+        final container = await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          open: true,
+          style: 'floating',
+          window: window,
+        );
+        expect(panel, findsNothing);
+        await window.setMiniPlayerMode(true);
+        tester.view.physicalSize = const Size(720, 405);
+        // The playing Mini Player never settles; a few frames are enough.
+        for (var i = 0; i < 5; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(
+          find.byKey(const ValueKey('desktopMiniPlayerSurface')),
+          findsOneWidget,
+        );
+        expect(panel, findsNothing);
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+
+        await window.setMiniPlayerMode(false);
+        tester.view.physicalSize = const Size(1280, 800);
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing, reason: 'floating: persisted open is idle');
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(tester.takeException(), isNull);
+      });
     });
 
     Future<void> goldenAfterRest(WidgetTester tester, String name) async {
