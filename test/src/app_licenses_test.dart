@@ -67,7 +67,13 @@ void main() {
         final packages = licenses.expand((entry) => entry.packages).toSet();
         expect(
           packages,
-          containsAll(['Navis', 'Inter font', 'AutoEq', 'color-names']),
+          containsAll([
+            'Navis',
+            'Inter font',
+            'AutoEq',
+            'color-names',
+            'dart_cast (vendored)',
+          ]),
         );
         expect(packages.contains('mimalloc'), platform == TargetPlatform.linux);
         expect(
@@ -180,7 +186,13 @@ void main() {
         );
         expect(
           licenses.expand((entry) => entry.packages),
-          unorderedEquals(['Navis', 'Inter font', 'AutoEq', 'color-names']),
+          unorderedEquals([
+            'Navis',
+            'Inter font',
+            'AutoEq',
+            'color-names',
+            'dart_cast (vendored)',
+          ]),
         );
       },
     );
@@ -193,7 +205,13 @@ void main() {
     );
     expect(
       licenses.expand((entry) => entry.packages),
-      unorderedEquals(['Navis', 'Inter font', 'AutoEq', 'color-names']),
+      unorderedEquals([
+        'Navis',
+        'Inter font',
+        'AutoEq',
+        'color-names',
+        'dart_cast (vendored)',
+      ]),
     );
   });
 }

@@ -19,6 +19,7 @@ void registerBundledLicenses({
       (['Inter font'], 'assets/fonts/OFL.txt'),
       (['AutoEq'], 'assets/autoeq/LICENSE'),
       (['color-names'], 'assets/licenses/color-names-MIT.txt'),
+      (['dart_cast (vendored)'], 'assets/licenses/dart_cast-MIT.txt'),
     ]) {
       yield LicenseEntryWithLineBreaks(
         packages,
