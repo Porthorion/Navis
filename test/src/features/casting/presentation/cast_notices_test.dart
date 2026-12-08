@@ -88,13 +88,14 @@ void main() {
     notices.dismiss();
   });
 
-  testWidgets('CastKeepAppOpen right after DirectTokenRefused is dropped, not '
-      'queued, and the first stays', (tester) async {
+  testWidgets('CastKeepAppOpen right after DirectTokenRefused replaces it', (
+    tester,
+  ) async {
     await show(tester, const [
       DirectTokenRefused('Living Room TV', CastDeviceKind.cast),
       CastKeepAppOpen('Living Room TV'),
     ]);
-    expect(notices.notice!.message, contains("can't use your sign-in token"));
+    expect(notices.notice!.message, contains('Keep Navis open'));
     notices.dismiss();
     expect(notices.notice, isNull);
   });
