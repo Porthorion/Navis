@@ -1139,8 +1139,17 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     return _TrackArtworkMotion.automatic;
   }
 
-  _NowPlayingLayoutMode _resolveLayoutMode(double width) {
-    if (width >= 920) {
+  _NowPlayingLayoutMode _resolveLayoutMode(
+    BoxConstraints constraints,
+    TextScaler textScaler,
+  ) {
+    final width = constraints.maxWidth;
+    // The split column scrolls its transport below the fold on a short window
+    // with enlarged text, so it needs 600 px of scaled height.
+    final splitFitsText =
+        textScaler.scale(1) <= 1 ||
+        constraints.maxHeight >= textScaler.scale(600);
+    if (width >= 920 && splitFitsText) {
       return _NowPlayingLayoutMode.split;
     }
     if (width >= 760) {
@@ -1937,7 +1946,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        final layoutMode = _resolveLayoutMode(constraints.maxWidth);
+        final layoutMode = _resolveLayoutMode(
+          constraints,
+          MediaQuery.textScalerOf(context),
+        );
         final splitMetrics = layoutMode == _NowPlayingLayoutMode.split
             ? _resolveSplitMetrics(constraints)
             : null;

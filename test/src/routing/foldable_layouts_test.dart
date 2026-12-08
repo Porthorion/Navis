@@ -134,6 +134,8 @@ const _duoLandscape = (
   size: Size(951, 669),
   padding: EdgeInsets.only(bottom: 21),
 );
+// A 10" Android tablet landscape: window-wide Now Playing is 1280 px wide.
+const _tabletLandscape = (size: Size(1280, 800), padding: EdgeInsets.zero);
 // A rail window just under the 920 px split breakpoint: Now Playing, now
 // window-wide (N0), keeps the standard layout with its inline lyrics toggle.
 const _railStandard = (
@@ -949,6 +951,17 @@ void main() {
 
       expect(tester.takeException(), isNull);
       _expectNowPlayingControlsFit(tester, _duoLandscape);
+    });
+
+    // The split layout scrolls its transport below the fold on a short window
+    // with enlarged text; it falls back to the standard layout instead.
+    _testApp('text scale 2.0 keeps the controls on screen on a 1280x800 '
+        'rail window', (tester) async {
+      final container = await _pumpApp(tester, _tabletLandscape, textScale: 2);
+      await _openNowPlaying(tester, container);
+
+      expect(tester.takeException(), isNull);
+      _expectNowPlayingControlsFit(tester, _tabletLandscape);
     });
 
     for (final (name, viewport) in <(String, _Viewport)>[
