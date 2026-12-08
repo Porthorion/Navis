@@ -4,6 +4,30 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/desktop_window_controller.dart';
 
 void main() {
+  group('touchSidePanelFits', () {
+    // (width, height, fits): large/xl and not portrait (H >= W * 0.95).
+    const table = <(double, double, bool)>[
+      (1280, 800, true),
+      (1376, 1032, true),
+      (1199, 800, false),
+      (1194, 834, false),
+      (1032, 1376, false),
+      (1200, 1139, true),
+      (1200, 1140, false),
+    ];
+    for (final (width, height, fits) in table) {
+      test('${width}x$height ${fits ? 'fits' : 'does not fit'}', () {
+        expect(touchSidePanelFits(Size(width, height)), fits);
+      });
+    }
+
+    test('panel widths and dock threshold', () {
+      expect(kSidePanelDockWidth, 1200);
+      expect(kDesktopSidePanelWidth, 360);
+      expect(kTouchSidePanelWidth, 400);
+    });
+  });
+
   group('desktopPlayerBarClusters', () {
     // (width, actions, centre, side, slot, oneRow); right derives from oneRow.
     const table = <(double, int, double, double, double, bool)>[

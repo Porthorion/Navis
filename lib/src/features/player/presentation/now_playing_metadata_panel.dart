@@ -353,6 +353,46 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
   }
 }
 
+/// The Info tab of the Queue · Info side panel: the same info grid the Now
+/// Playing split layout shows, fed from the providers Now Playing watches.
+class NowPlayingInfoSidePanel extends ConsumerWidget {
+  const new({super.key, this.onOpenQueue});
+
+  /// What the Queue cell opens (the panel's Queue tab); null opens the shell
+  /// queue.
+  final VoidCallback? onOpenQueue;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playback = ref.watch(playerStateProvider);
+    final songId = playback.currentSongId;
+    final song = songId == null
+        ? null
+        : ref.watch(songByIdProvider(songId)).asData?.value;
+    final albumId = song?.albumId;
+    final album = !playback.isRadioMode && albumId != null && albumId.isNotEmpty
+        ? ref.watch(albumProvider(albumId)).asData?.value?.album
+        : null;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: <Widget>[
+        _NowPlayingInfoGrid(
+          song: song,
+          album: album,
+          playback: playback,
+          currentMediaItem: ref.watch(currentMediaItemProvider).asData?.value,
+          playbackSpeed: ref.watch(
+            appSettingsProvider.select(
+              (settings) => settings.asData?.value.playbackSpeed ?? 1,
+            ),
+          ),
+          onOpenQueue: onOpenQueue,
+        ),
+      ],
+    );
+  }
+}
+
 class _NowPlayingInfoGridCell extends StatelessWidget {
   const new({
     required this.page,

@@ -33,6 +33,7 @@ class QueueSheet extends ConsumerWidget {
     this.onItemSwipeActiveChanged,
     this.onClose,
     this.embeddedMode = false,
+    this.showCloseButton = true,
     super.key,
   });
 
@@ -43,6 +44,9 @@ class QueueSheet extends ConsumerWidget {
   final VoidCallback? onClose;
   final bool embeddedMode;
 
+  /// False when the host draws its own close button (the side panel).
+  final bool showCloseButton;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
@@ -52,12 +56,15 @@ class QueueSheet extends ConsumerWidget {
     final playingIndex = queuePlayingIndex(playerSnapshot, queueIds);
     final actionsDisabled = queueActionsDisabled(playerSnapshot);
     final close = onClose ?? () => Navigator.of(context).pop();
+    final isRadio = playerSnapshot.isRadioMode;
 
     final body = Column(
       children: <Widget>[
         _QueueSheetHeader(
           queueIds: queueIds,
           actionsDisabled: actionsDisabled,
+          isRadio: isRadio,
+          showCloseButton: showCloseButton,
           onClose: close,
           // The _CompactWideOverlaySheet already draws a drag pill at the
           // top of the panel, so suppress the header's own pill in embedded
@@ -65,7 +72,12 @@ class QueueSheet extends ConsumerWidget {
           showDragPill: !embeddedMode,
         ),
         Expanded(
-          child: queueIds.isEmpty && retained.isEmpty
+          child: isRadio
+              ? EmptyState(
+                  title: l10n.desktopQueueUnavailableForRadio,
+                  icon: Icons.radio,
+                )
+              : queueIds.isEmpty && retained.isEmpty
               ? EmptyState(
                   title: l10n.queueEmptyTitle,
                   subtitle: l10n.queueEmptySubtitle,
@@ -164,12 +176,16 @@ class _QueueSheetHeader extends ConsumerWidget {
   const new({
     required this.queueIds,
     required this.actionsDisabled,
+    required this.isRadio,
+    required this.showCloseButton,
     required this.onClose,
     this.showDragPill = true,
   });
 
   final List<String> queueIds;
   final bool actionsDisabled;
+  final bool isRadio;
+  final bool showCloseButton;
   final VoidCallback onClose;
   final bool showDragPill;
 
@@ -201,37 +217,42 @@ class _QueueSheetHeader extends ConsumerWidget {
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           child: Row(
             children: <Widget>[
-              IconButton(
-                tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-                icon: const Icon(Icons.close),
-                onPressed: () {
-                  NavService.dismissKeyboard(context);
-                  onClose();
-                },
-              ),
-              const SizedBox(width: 4),
+              if (showCloseButton) ...<Widget>[
+                IconButton(
+                  tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+                  icon: const Icon(Icons.close),
+                  onPressed: () {
+                    NavService.dismissKeyboard(context);
+                    onClose();
+                  },
+                ),
+                const SizedBox(width: 4),
+              ],
               Expanded(
                 child: CastTitleWithStatus(
                   title: l10n.queueTitle,
                   titleStyle: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              if (queueIds.isNotEmpty) const QueueShuffleToggle(),
-              if (queueIds.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.playlist_add),
-                  tooltip: l10n.queueSaveAsPlaylist,
-                  onPressed: () =>
-                      showCreatePlaylistDialog(context, ref, songIds: queueIds),
-                ),
-              if (queueIds.isNotEmpty)
-                IconButton(
-                  icon: const Icon(Icons.clear_all),
-                  tooltip: l10n.queueClearAction,
-                  onPressed: actionsDisabled
-                      ? null
-                      : () => confirmAndClearQueue(context, ref),
-                ),
+              if (queueIds.isNotEmpty && !isRadio) const QueueShuffleToggle(),
+              IconButton(
+                icon: const Icon(Icons.playlist_add),
+                tooltip: l10n.queueSaveAsPlaylist,
+                onPressed: queueIds.isEmpty || isRadio
+                    ? null
+                    : () => showCreatePlaylistDialog(
+                        context,
+                        ref,
+                        songIds: queueIds,
+                      ),
+              ),
+              IconButton(
+                icon: const Icon(Icons.clear_all),
+                tooltip: l10n.queueClearAction,
+                onPressed: queueIds.isEmpty || isRadio || actionsDisabled
+                    ? null
+                    : () => confirmAndClearQueue(context, ref),
+              ),
             ],
           ),
         ),

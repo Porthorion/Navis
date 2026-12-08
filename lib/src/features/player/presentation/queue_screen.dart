@@ -33,19 +33,21 @@ class QueueScreen extends ConsumerWidget {
       appBar: AppBar(
         title: CastTitleWithStatus(title: l10n.queueTitle),
         actions: [
-          if (queueIds.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.playlist_add),
-              tooltip: l10n.queueSaveAsPlaylist,
-              onPressed: () =>
-                  showCreatePlaylistDialog(context, ref, songIds: queueIds),
-            ),
-          if (queueIds.isNotEmpty)
-            IconButton(
-              icon: const Icon(Icons.clear_all),
-              tooltip: l10n.queueClearAction,
-              onPressed: () => confirmAndClearQueue(context, ref),
-            ),
+          IconButton(
+            icon: const Icon(Icons.playlist_add),
+            tooltip: l10n.queueSaveAsPlaylist,
+            onPressed: queueIds.isEmpty
+                ? null
+                : () =>
+                      showCreatePlaylistDialog(context, ref, songIds: queueIds),
+          ),
+          IconButton(
+            icon: const Icon(Icons.clear_all),
+            tooltip: l10n.queueClearAction,
+            onPressed: queueIds.isEmpty
+                ? null
+                : () => confirmAndClearQueue(context, ref),
+          ),
         ],
       ),
       body: queueIds.isEmpty && retained.isEmpty

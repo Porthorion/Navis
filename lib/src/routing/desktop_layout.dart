@@ -46,6 +46,22 @@ const Size kDesktopMiniPlayerDefaultSize = Size(720, 405);
 /// is centred in the window.
 const double kDesktopPlayerBarGroupMax = 1440;
 
+/// From this window width the desktop Queue/Info side panel docks beside the
+/// page; below it the panel overlays the page area.
+const double kSidePanelDockWidth = 1200;
+
+/// Width of the desktop side panel, docked or overlaid.
+const double kDesktopSidePanelWidth = 360;
+
+/// Width of the side panel beside the full-window Now Playing on large/xl
+/// touch layouts.
+const double kTouchSidePanelWidth = 400;
+
+/// Whether a touch window has room for the Now Playing side panel: wide
+/// enough to dock and not portrait (height below 95 percent of the width).
+bool touchSidePanelFits(Size window) =>
+    window.width >= kSidePanelDockWidth && window.height < window.width * 0.95;
+
 /// Widths of the desktop player bar's three clusters (left metadata, centre
 /// transport and seek, right actions and volume) for a window [width], with
 /// [actions] buttons in the right cluster. [slot] is one transport slot (the
