@@ -3,6 +3,17 @@ name: CI
 # Every PR and push runs this workflow, so the required `ci` check always
 # reports. The `changes` job skips the heavy jobs for docs-only changes and the
 # `ci` aggregate then expects them skipped, not successful.
+#
+# Tested-tree skip: a passing same-repo pull request run leaves a `tested-tree-<sha>`
+# artifact (7 days) naming the git tree it tested (`tested-tree` job). A push whose
+# tree matches one skips the heavy jobs and links the run in its step summary, so a
+# squash-merge of an already-tested PR is not tested twice. Pushes that change
+# pubspec.lock, pubspec.yaml or the workflows never skip: push runs are the only
+# writers of the shared caches. Any lookup problem runs everything.
+#
+# Windows: the `windows` job (`flutter build windows --debug`) runs for pull requests
+# touching windows/, third_party/, pubspec.*, tool/libmpv or the workflows, and for
+# every non-docs push (even when the tested-tree skip applies).
 on:
   pull_request:
     branches: [dev, main, 'release/**']
@@ -17,13 +28,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # code=false only when every changed file is documentation; any doubt (new
-  # branch, force-push, diff error, empty diff) fails open to code=true.
+  # code=false only when every changed file is documentation, or (push, with a
+  # readable diff that leaves pubspec and workflows alone) when the tree was
+  # already tested by a passing same-repo PR run; any doubt (new branch, diff or
+  # lookup error, empty diff; force-push for the docs rule) fails open to code=true.
+  # windows: pull request touching Windows-relevant paths, or any non-docs push.
   changes:
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      windows: ${{ steps.diff.outputs.windows }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,18 +52,44 @@ jobs:
           FORCED: ${{ github.event.forced }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           range="$BASE..$HEAD"
           [ "$EVENT" = pull_request ] && range="$BASE...$HEAD"
           code=true
+          windows=true
+          files=
           # --no-renames: a tool/ file renamed into docs/ must still list its old path.
-          if [ "$FORCED" != true ] && [[ ! "$BASE" =~ ^0*$ ]] && files="$(git diff --no-renames --name-only "$range")" && [ -n "$files" ]; then
+          if [[ ! "$BASE" =~ ^0*$ ]]; then files="$(git diff --no-renames --name-only "$range")" || files=; fi
+          if [ "$FORCED" != true ] && [ -n "$files" ]; then
             docs='^(docs/|\.github/ISSUE_TEMPLATE/|\.github/DISCUSSION_TEMPLATE/)|\.md$'
             if ! grep -E -q '^(\.github/workflows/|tool/)' <<<"$files" && ! grep -E -v -q "$docs" <<<"$files"; then
               code=false
             fi
           fi
+          if [ "$EVENT" = pull_request ] && [ -n "$files" ]; then
+            grep -E -q '^(windows/|third_party/|pubspec\.(yaml|lock)|tool/libmpv|\.github/workflows/)' <<<"$files" || windows=false
+          fi
+          [ "$EVENT" = push ] && windows=$code
+          # Push of a tree a passing same-repo PR run already tested: skip the heavy
+          # jobs, except when the push changes the shared-cache keys or workflows.
+          if [ "$EVENT" = push ] && [ "$code" = true ] && [ -n "$files" ] && ! grep -E -q '^(pubspec\.(lock|yaml)|\.github/workflows/)' <<<"$files"; then
+            tree="$(git rev-parse "$HEAD^{tree}")" || tree=
+            run=
+            # A merge right after `ci` turns green can beat the tested-tree
+            # upload, so look twice. Nobody waits on dev push runs.
+            for attempt in 1 2; do
+              [ -z "$tree" ] || run="$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=tested-tree-$tree&per_page=100" --jq '[.artifacts[] | select(.expired == false and .workflow_run.repository_id == .workflow_run.head_repository_id)] | first | .workflow_run.id // empty')" || run=
+              [ -n "$run" ] || [ -z "$tree" ] || [ "$attempt" = 2 ] || sleep 45
+              [ -z "$run" ] || break
+            done
+            if [[ "$run" =~ ^[0-9]+$ ]]; then
+              code=false
+              echo "Skipped heavy jobs: tree $tree passed in run $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "windows=$windows" >> "$GITHUB_OUTPUT"
 
   tooling:
     needs: changes
@@ -254,10 +298,28 @@ jobs:
           -derivedDataPath build/macos-test
           CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
 
+  # Proves the Windows runner and its Rust SMTC plugin (cargokit) compile. The
+  # bootstrap script is skipped: it needs python3 and only resolves dev dependencies.
+  windows:
+    needs: changes
+    if: needs.changes.outputs.windows == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: 3.47.5
+          cache: true
+      - run: flutter pub get
+      - run: flutter build windows --debug
+
   # One stable name to require in branch protection. Code changes need every
-  # heavy job to succeed; docs-only changes need them all skipped.
+  # heavy job to succeed; docs-only (or already tested) changes need them all
+  # skipped. The windows job has its own switch.
   ci:
-    needs: [changes, static, test, tooling, native, ios]
+    needs: [changes, static, test, tooling, native, ios, windows]
     if: always()
     runs-on: ubuntu-latest
     steps:
@@ -269,9 +331,37 @@ jobs:
           TOOLING: ${{ needs.tooling.result }}
           NATIVE: ${{ needs.native.result }}
           IOS: ${{ needs.ios.result }}
+          WINDOWS_WANTED: ${{ needs.changes.outputs.windows }}
+          WINDOWS: ${{ needs.windows.result }}
         run: |
           test "$CHANGES" = success
           case "$CODE" in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
           for result in "$STATIC" "$TEST" "$TOOLING" "$NATIVE" "$IOS"; do
             test "$result" = "$want"
           done
+          case "$WINDOWS_WANTED" in true) test "$WINDOWS" = success ;; false) test "$WINDOWS" = skipped ;; *) exit 1 ;; esac
+
+  # Records the tested git tree for the push-side skip in `changes`. Not part of
+  # the required `ci` result: a failed upload only means a full run on push.
+  tested-tree:
+    needs: [changes, ci]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true' && needs.ci.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - id: tree
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tree="$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)"
+          echo "$tree" > tested-tree.txt
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+      - if: steps.tree.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-tree-${{ steps.tree.outputs.tree }}
+          path: tested-tree.txt
+          retention-days: 7
+          overwrite: true
