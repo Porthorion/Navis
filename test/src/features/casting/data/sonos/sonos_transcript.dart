@@ -50,6 +50,10 @@ class SonosTranscript {
 
   /// A member that names its coordinator in AVTransportURI only.
   var hideTrackUri = false;
+
+  /// The `Track` a member answers while it names its coordinator (a real
+  /// member answers 0 or 1; the emulator answers 1).
+  var memberTrack = '0';
   var volume = 20;
 
   /// A queue edit carrying a stale non-zero `UpdateID` answers 701.
@@ -346,7 +350,7 @@ class SonosTranscript {
           // A station has no duration and no RelTime worth reading; a member
           // names its coordinator instead of a track.
           return {
-            'Track': _radio ? '1' : '0',
+            'Track': _radio ? '1' : memberTrack,
             'TrackDuration': _radio ? '0:00:00' : 'NOT_IMPLEMENTED',
             'TrackMetaData': '',
             'TrackURI': hideTrackUri && _pointer ? '' : avUri,
