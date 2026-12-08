@@ -87,10 +87,11 @@ class _SidePanelState extends State<_SidePanel> {
                                 key: const ValueKey<String>(
                                   'sidePanelTab-queue',
                                 ),
-                                child: Text(
-                                  l10n.queueTitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                // Scales to the segment at large text
+                                // instead of ellipsizing (R7).
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(l10n.queueTitle),
                                 ),
                               ),
                             ),
@@ -100,10 +101,11 @@ class _SidePanelState extends State<_SidePanel> {
                                 key: const ValueKey<String>(
                                   'sidePanelTab-info',
                                 ),
-                                child: Text(
-                                  l10n.sidePanelInfoTab,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                                // Scales to the segment at large text
+                                // instead of ellipsizing (R7).
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(l10n.sidePanelInfoTab),
                                 ),
                               ),
                             ),

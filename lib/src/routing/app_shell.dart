@@ -10,6 +10,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
+import 'package:navis/src/database/daos/app_settings_dao.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
@@ -157,6 +158,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   final Set<String> _queueCoverArtPrefetchedKeys = <String>{};
   final ListQueue<String> _queueCoverArtPrefetchedOrder = ListQueue<String>();
   bool _sidePanelGuardScheduled = false;
+  // The queue route was up when the window was below 1200: the overlay shows
+  // the persisted tab, so a hand-off to the docked panel keeps it.
+  bool _queueRoutedBelowDock = false;
   final GlobalKey<_QueueOverlayState> _queueOverlayKey =
       GlobalKey<_QueueOverlayState>();
   final FocusNode _shellFocusNode = FocusNode(debugLabel: 'appShellRoot');
@@ -584,6 +588,29 @@ class _AppShellState extends ConsumerState<AppShell> {
       overlay.showQueueOnly();
     } else {
       overlay.showQueue();
+    }
+  }
+
+  /// Persists a side panel change. A failed write is logged and the panel
+  /// stays as it is: nothing the user can act on.
+  Future<void> _writeSidePanel(
+    Future<void> Function(AppSettingsDao dao) write,
+  ) async {
+    try {
+      await write(ref.read(navisDatabaseProvider).appSettingsDao);
+    } on Object catch (error) {
+      AppLogger.warning('[SIDE_PANEL] settings write failed: $error');
+    }
+  }
+
+  /// The touch Now Playing queue button. The panel opens on Queue whichever
+  /// tab was saved last, so the tab lands before the route is raised.
+  Future<void> _showTouchQueue(bool writeQueueTabFirst) async {
+    if (writeQueueTabFirst) {
+      await _writeSidePanel((dao) => dao.updateDesktopSidePanel(tab: 'queue'));
+    }
+    if (mounted) {
+      NavService.showQueue(context, ref);
     }
   }
 
@@ -1179,9 +1206,17 @@ class _AppShellState extends ConsumerState<AppShell> {
         );
       }),
     );
-    final dockedSidePanelTab = dockSidePanel && showPlayer && sidePanelOpen
-        ? sidePanelTab
+    if (!dockSidePanel) {
+      _queueRoutedBelowDock = showQueueOverlay;
+    }
+    // A queue route at 1200+ is docked in this same frame (the guard below
+    // persists it): the overlay's tab if it was raised below 1200, else Queue.
+    final routedDockTab = dockSidePanel && showPlayer && showQueueOverlay
+        ? (_queueRoutedBelowDock ? sidePanelTab : 'queue')
         : null;
+    final dockedSidePanelTab =
+        routedDockTab ??
+        (dockSidePanel && showPlayer && sidePanelOpen ? sidePanelTab : null);
     final shownSidePanelTab =
         dockedSidePanelTab ??
         (useDesktopShell && !dockSidePanel && showQueueOverlay
@@ -1213,10 +1248,12 @@ class _AppShellState extends ConsumerState<AppShell> {
         _hideQueueImmediately(restoreFocus: true);
         if (ref.read(playerStateProvider).hasActivePlayback) {
           unawaited(
-            ref
-                .read(navisDatabaseProvider)
-                .appSettingsDao
-                .updateDesktopSidePanel(open: true),
+            _writeSidePanel(
+              (dao) => dao.updateDesktopSidePanel(
+                open: true,
+                tab: _queueRoutedBelowDock ? null : 'queue',
+              ),
+            ),
           );
         }
       });
@@ -1607,7 +1644,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     // panel, another tab switches to it. Docked (1200+) only the settings
     // change; below that the queue route carries the overlay.
     Future<void> toggleSidePanel(String tab, {FocusNode? invoker}) async {
-      final dao = ref.read(navisDatabaseProvider).appSettingsDao;
       if (!useDesktopShell) {
         if (showQueueOverlay) {
           _hideQueueWithAnimation();
@@ -1618,7 +1654,9 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
       final shown = shownSidePanelTab == tab;
       if (dockSidePanel) {
-        await dao.updateDesktopSidePanel(open: !shown, tab: tab);
+        // Read-modify-write in the DAO: a second click before the settings
+        // stream re-emits still sees the first.
+        await _writeSidePanel((dao) => dao.toggleDesktopSidePanel(tab));
         return;
       }
       if (shown) {
@@ -1627,7 +1665,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       }
       // The tab lands first so the overlay never paints the stale one.
       if (sidePanelTab != tab) {
-        await dao.updateDesktopSidePanel(tab: tab);
+        await _writeSidePanel((dao) => dao.updateDesktopSidePanel(tab: tab));
       }
       if (!showQueueOverlay && mounted) {
         _showQueueOverlay(queueOnly: true, invokerFocusNode: invoker);
@@ -1931,19 +1969,19 @@ class _AppShellState extends ConsumerState<AppShell> {
                                     unawaited(toggleSidePanel('info')),
                                 onDismissQueue: _hideQueueWithAnimation,
                                 onCloseDockedSidePanel: () => unawaited(
-                                  ref
-                                      .read(navisDatabaseProvider)
-                                      .appSettingsDao
-                                      .updateDesktopSidePanel(open: false),
+                                  _writeSidePanel(
+                                    (dao) =>
+                                        dao.updateDesktopSidePanel(open: false),
+                                  ),
                                 ),
                                 sidePanelTab: sidePanelTab,
                                 dockedSidePanelTab: dockedSidePanelTab,
                                 shownSidePanelTab: shownSidePanelTab,
                                 onSidePanelTab: (tab) => unawaited(
-                                  ref
-                                      .read(navisDatabaseProvider)
-                                      .appSettingsDao
-                                      .updateDesktopSidePanel(tab: tab),
+                                  _writeSidePanel(
+                                    (dao) =>
+                                        dao.updateDesktopSidePanel(tab: tab),
+                                  ),
                                 ),
                                 queueToggleFocusNode:
                                     _desktopQueueToggleFocusNode,
@@ -2665,8 +2703,12 @@ class _AppShellState extends ConsumerState<AppShell> {
                                         sheetProgress: _playerSheetProgress,
                                         artworkFailedKey:
                                             _nowPlayingArtworkFailedKey,
-                                        onShowQueue: () =>
-                                            NavService.showQueue(context, ref),
+                                        onShowQueue: () => unawaited(
+                                          _showTouchQueue(
+                                            touchSidePanel &&
+                                                sidePanelTab != 'queue',
+                                          ),
+                                        ),
                                         onCollapse: () => ref
                                             .read(
                                               playerOverlayStackProvider
@@ -2703,10 +2745,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 child: _SidePanel(
                                   tab: sidePanelTab,
                                   onTab: (tab) => unawaited(
-                                    ref
-                                        .read(navisDatabaseProvider)
-                                        .appSettingsDao
-                                        .updateDesktopSidePanel(tab: tab),
+                                    _writeSidePanel(
+                                      (dao) =>
+                                          dao.updateDesktopSidePanel(tab: tab),
+                                    ),
                                   ),
                                   onClose: _hideQueueWithAnimation,
                                 ),

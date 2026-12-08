@@ -16,7 +16,8 @@ import 'package:flutter/foundation.dart'
         debugPrint,
         defaultTargetPlatform,
         describeIdentity;
-import 'package:flutter/rendering.dart' show RenderBox, debugPrintLayouts;
+import 'package:flutter/rendering.dart'
+    show RenderBox, RenderParagraph, debugPrintLayouts;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -490,6 +491,26 @@ const SongsTableData _remoteMetadataSong = SongsTableData(
   isProvisional: false,
   isExternal: true,
 );
+
+/// R7: the side panel's tab labels lay out whole (no ellipsis, no clipping by
+/// the segmented button) whatever the text scale.
+void expectSidePanelLabelsUnclipped(WidgetTester tester) {
+  final button = tester.getRect(find.byType(SegmentedButton<String>));
+  for (final key in const <String>['sidePanelTab-queue', 'sidePanelTab-info']) {
+    final text = find.descendant(
+      of: find.byKey(ValueKey<String>(key)),
+      matching: find.byType(Text),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(text);
+    expect(paragraph.didExceedMaxLines, isFalse, reason: '$key ellipsized');
+    final rect = tester.getRect(text);
+    expect(
+      button.top <= rect.top + 0.5 && rect.bottom <= button.bottom + 0.5,
+      isTrue,
+      reason: '$key is clipped by the button: $rect vs $button',
+    );
+  }
+}
 
 void main() {
   testWidgets('download folder requests use the existing app notice', (
@@ -4854,6 +4875,25 @@ void main() {
         expect(tester.getRect(panel).width, 400);
       });
 
+      testWidgets('(d2) the NP queue button opens the Queue tab even when '
+          'Info was the saved tab', (tester) async {
+        final container = await openQueue(
+          tester,
+          const Size(1376, 1032),
+          showQueue: false,
+        );
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanel(tab: 'info');
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Playing 1 of').first);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(find.byType(QueueSheet), findsOneWidget);
+        expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      });
+
       testWidgets('(e) rotating floats the panel and back docks it, one Now '
           'Playing throughout', (tester) async {
         await openQueue(tester, const Size(1376, 1032));
@@ -4946,9 +4986,10 @@ void main() {
       }
 
       testWidgets('(j) text 2.0 at 400 px: no exception, tabs and close '
-          'stay reachable', (tester) async {
+          'stay reachable, labels are not clipped', (tester) async {
         await openQueue(tester, const Size(1280, 800), textScale: 2);
         expect(tester.getRect(panel).width, 400);
+        expectSidePanelLabelsUnclipped(tester);
         expect(byKey('sidePanelClose').hitTestable(), findsOneWidget);
         await tester.tap(byKey('sidePanelTab-info'));
         await tester.pumpAndSettle();
@@ -14253,6 +14294,56 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('a queue route raised at 1280 docks the Queue tab even when '
+        'Info was saved (R3)', (tester) async {
+      final container = await pumpPanel(
+        tester,
+        const Size(1280, 800),
+        tab: 'info',
+      );
+      container
+          .read(playerOverlayStackProvider.notifier)
+          .showQueueOnly(haptic: false);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      expect(settings(container).desktopSidePanelTab, 'queue');
+    });
+
+    testWidgets('widening past 1200 with the overlay open shows the docked '
+        'panel in the same frame', (tester) async {
+      await pumpPanel(tester, const Size(1199, 800));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pump();
+      expect(panel, findsOneWidget, reason: 'no frame without a panel');
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+    });
+
+    testWidgets('two quick toggles at 1280 both count: the second sees the '
+        'first', (tester) async {
+      final container = await pumpPanel(tester, const Size(1280, 800));
+      // No pump between the taps: the settings stream has not re-emitted.
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+      expect(panel, findsNothing);
+
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+      expect(settings(container).desktopSidePanelTab, 'info');
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     Future<void> ctrlJ(WidgetTester tester) async {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyJ);
@@ -14360,6 +14451,7 @@ void main() {
         );
         expect(panel, findsOneWidget);
         expect(tester.getSize(panel).width, 360);
+        expectSidePanelLabelsUnclipped(tester);
         expect(tester.takeException(), isNull);
       });
     }

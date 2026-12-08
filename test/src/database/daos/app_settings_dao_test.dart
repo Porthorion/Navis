@@ -94,6 +94,26 @@ void main() {
         await dao.updateDesktopSidePanel();
         expect((await snapshot()).sublist(3), [true, 'queue']);
       }, skip: !sqliteAvailable);
+
+      test(
+        'toggling the side panel reads the state the last write left',
+        () async {
+          final dao = database.appSettingsDao;
+          // Sent back to back, as two quick clicks are.
+          await Future.wait([
+            dao.toggleDesktopSidePanel('queue'),
+            dao.toggleDesktopSidePanel('queue'),
+          ]);
+          expect((await snapshot()).sublist(3), [false, 'queue']);
+          await dao.toggleDesktopSidePanel('info');
+          expect((await snapshot()).sublist(3), [true, 'info']);
+          await dao.toggleDesktopSidePanel('queue');
+          expect((await snapshot()).sublist(3), [true, 'queue']);
+          await dao.toggleDesktopSidePanel('queue');
+          expect((await snapshot()).sublist(3), [false, 'queue']);
+        },
+        skip: !sqliteAvailable,
+      );
     });
 
     group('haptics', () {
