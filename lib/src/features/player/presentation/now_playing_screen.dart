@@ -1865,7 +1865,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     // Local factory for the cover the three layouts (compact-wide, standard
     // and split) construct identically. Each layout still supplies its own
     // keys, geometry, swipe and animation wrappers.
-    Widget buildCurrentArt(double maxSize, {Key? key}) => NowPlayingCover(
+    Widget buildCurrentArt(
+      double maxSize, {
+      Key? key,
+      bool ignoreArtShape = false,
+    }) => NowPlayingCover(
       key: key,
       coverArtId: coverArtId,
       artUrl: artUrl,
@@ -1873,6 +1877,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       isExternal: song?.isExternal ?? false,
       semanticLabel: title,
       maxSize: maxSize,
+      ignoreArtShape: ignoreArtShape,
     );
 
     Widget buildTrackInfo({

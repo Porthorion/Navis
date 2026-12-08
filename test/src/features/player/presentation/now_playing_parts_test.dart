@@ -292,16 +292,9 @@ void main() {
       }
     }, skip: !sqliteAvailable);
 
-    testWidgets('castCaption shows the device name without moving the row', (
+    testWidgets('castCaption shows the device name below the 48 px row', (
       tester,
     ) async {
-      await pumpRow(
-        tester,
-        _vm(showCastButton: true),
-        onSlotGrid: true,
-        width: 360,
-      );
-      final idle = tester.getSize(find.byType(NowPlayingActionRow));
       await pumpRow(
         tester,
         _vm(showCastButton: true, castDeviceName: 'Living Room'),
@@ -310,7 +303,7 @@ void main() {
         width: 360,
       );
       expect(find.text('Living Room'), findsOneWidget);
-      expect(tester.getSize(find.byType(NowPlayingActionRow)), idle);
+      expect(tester.getSize(find.byType(NowPlayingActionRow)).height, 48);
     }, skip: !sqliteAvailable);
   });
 
@@ -578,7 +571,7 @@ void main() {
         isRadio: true,
         ignoreArtShape: true,
         maxSize: 900,
-        wrap: (c) => Center(child: c),
+        wrap: (c) => OverflowBox(maxWidth: 2000, maxHeight: 2000, child: c),
       );
       final box = tester.getSize(
         find

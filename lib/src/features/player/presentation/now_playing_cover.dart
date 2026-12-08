@@ -39,6 +39,7 @@ class NowPlayingCover extends StatelessWidget {
     required this.isExternal,
     required this.semanticLabel,
     required this.maxSize,
+    this.ignoreArtShape = false,
   });
 
   final String? coverArtId;
@@ -50,28 +51,43 @@ class NowPlayingCover extends StatelessWidget {
   final String semanticLabel;
   final double maxSize;
 
+  /// Cover First: square corners and no radio size clamp (the band crops).
+  final bool ignoreArtShape;
+
   @override
   Widget build(BuildContext context) {
     final id = coverArtId;
     final url = artUrl;
-    if (isRadio) return _RadioCoverArt(artUrl: url, maxSize: maxSize);
+    if (isRadio) {
+      return _RadioCoverArt(
+        artUrl: url,
+        maxSize: maxSize,
+        ignoreArtShape: ignoreArtShape,
+      );
+    }
     if (id != null && id.trim().isNotEmpty) {
       return _squareArt(
         _CoverArt(
           coverArtId: id,
           semanticLabel: semanticLabel,
           isExternalSource: isExternal,
+          ignoreArtShape: ignoreArtShape,
         ),
       );
     }
     if (url != null && url.trim().isNotEmpty) {
-      return _RadioCoverArt(artUrl: url, maxSize: maxSize);
+      return _RadioCoverArt(
+        artUrl: url,
+        maxSize: maxSize,
+        ignoreArtShape: ignoreArtShape,
+      );
     }
     return _squareArt(
       _CoverArt(
         coverArtId: null,
         semanticLabel: semanticLabel,
         isExternalSource: isExternal,
+        ignoreArtShape: ignoreArtShape,
       ),
     );
   }
@@ -93,18 +109,20 @@ class _CoverArt extends StatelessWidget {
     this.coverArtId,
     this.semanticLabel,
     this.isExternalSource = false,
+    this.ignoreArtShape = false,
   });
 
   final String? coverArtId;
   final String? semanticLabel;
   final bool isExternalSource;
+  final bool ignoreArtShape;
 
   @override
   Widget build(BuildContext context) {
     return CoverArtImage(
       coverArtId: coverArtId,
       size: kCoverArtStandardSize,
-      shape: ArtworkShapeRole.nowPlaying,
+      shape: ignoreArtShape ? null : ArtworkShapeRole.nowPlaying,
       semanticLabel: semanticLabel,
       loadPriority: CoverArtLoadPriority.critical,
       isExternalSource: isExternalSource,
@@ -114,18 +132,23 @@ class _CoverArt extends StatelessWidget {
 }
 
 class _RadioCoverArt extends ConsumerWidget {
-  const new({this.artUrl, this.maxSize});
+  const new({this.artUrl, this.maxSize, this.ignoreArtShape = false});
 
   final String? artUrl;
   final double? maxSize;
+  final bool ignoreArtShape;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final npShape = ref.watch(nowPlayingArtShapeProvider);
-    final npRadius = artworkBorderRadius(npShape, extent: double.infinity);
+    final npRadius = ignoreArtShape
+        ? BorderRadius.zero
+        : artworkBorderRadius(npShape, extent: double.infinity);
     final explicitMaxSize = maxSize;
     if (explicitMaxSize != null) {
-      final artSize = explicitMaxSize.clamp(180.0, 680.0);
+      final artSize = ignoreArtShape
+          ? explicitMaxSize
+          : explicitMaxSize.clamp(180.0, 680.0);
       if (artUrl != null) {
         return ClipRRect(
           borderRadius: npRadius,
