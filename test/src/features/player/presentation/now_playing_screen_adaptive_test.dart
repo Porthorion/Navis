@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
@@ -29,6 +30,8 @@ import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
@@ -122,6 +125,7 @@ Future<void> _pumpNowPlaying(
   bool desktopRuntime = false,
   VoidCallback onCollapse = _noopCollapse,
   TextDirection? textDirection,
+  VoidCallback? onShowQueue,
 }) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -151,6 +155,7 @@ Future<void> _pumpNowPlaying(
               wideEmbeddedMode: wideEmbeddedMode,
               compactWideLandscapeMode: compactWideLandscapeMode,
               onCollapse: onCollapse,
+              onShowQueue: onShowQueue,
             ),
           ),
         ),
@@ -3160,6 +3165,466 @@ void main() {
 
   // A3: the desktop gate stays where N0 put it (green on the base): split needs
   // textScaler.scale(600) + 45 of height; touch never reaches it.
+  // N2b: Cover First (opt-in layout). Red until the bodies land (phase 3).
+  group('N2b Cover First', () {
+    const item = MediaItem(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artist: 'The Night Owls',
+      album: 'City Lights',
+    );
+    const song = SongsTableData(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artistName: 'The Night Owls',
+      albumName: 'City Lights',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+    );
+    final radio = _songPlayback.copyWith(
+      radioStation: const RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Night Drive FM',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+    final band = byKey('nowPlayingCoverFirstBand');
+    final castAction = byKey('nowPlayingCastAction');
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      String layout = 'coverFirst',
+      PlaybackSnapshot? playback,
+      bool wide = false,
+      bool compactWideLandscape = false,
+      bool desktop = false,
+      bool cast = false,
+      TextScaler? textScaler,
+      TextDirection? direction,
+      VoidCallback? onShowQueue,
+      VoidCallback? onCollapse,
+      bool casting = false,
+      double bottomPadding = 0,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      if (bottomPadding > 0) {
+        tester.view.viewPadding = FakeViewPadding(bottom: bottomPadding);
+        tester.view.padding = FakeViewPadding(bottom: bottomPadding);
+        addTearDown(tester.view.resetViewPadding);
+        addTearDown(tester.view.resetPadding);
+      }
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      if (casting) {
+        fake.forceSession(
+          CastSessionState(
+            status: CastStatus.casting,
+            device: CastDevice(
+              id: 'lr',
+              name: 'Living Room',
+              kind: CastDeviceKind.upnp,
+              lastSeen: DateTime(2026),
+            ),
+            capabilities: const CastCapabilities(seek: true, volume: true),
+            volume: 0.4,
+            volumeStep: 5,
+            streamMode: CastStreamMode.proxy,
+            queueOnReceiver: false,
+          ),
+        );
+      }
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream<SongsTableData?>.value(song),
+          ),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+          castingEnabledProvider.overrideWithValue(cast),
+          castControllerProvider.overrideWithValue(fake),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          playback ?? _songPlayback;
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateNowPlayingLayout(layout);
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: wide,
+        compactWideLandscapeMode: compactWideLandscape,
+        desktopRuntime: desktop,
+        platform: desktop ? TargetPlatform.linux : TargetPlatform.android,
+        textScaler: textScaler,
+        textDirection: direction,
+        onShowQueue: onShowQueue,
+        onCollapse: onCollapse ?? _noopCollapse,
+      );
+      expect(tester.takeException(), isNull);
+      return container;
+    }
+
+    final actionKeys = <String>[
+      'nowPlayingQueueAction',
+      'nowPlayingLikeAction',
+      'nowPlayingLyricsAction',
+      'nowPlayingSettingsAction',
+    ];
+
+    for (final (size, scale) in <(Size, double)>[
+      (const Size(390, 844), 1.0),
+      (const Size(320, 568), 1.0),
+      (const Size(430, 932), 1.0),
+      (const Size(320, 568), 2.0),
+    ]) {
+      testWidgets('(a) phone ${size.width.toInt()}x${size.height.toInt()} '
+          'x$scale: edge-to-edge band, handle, no overflow', (tester) async {
+        await pump(tester, size, textScaler: TextScaler.linear(scale));
+        final bandRect = tester.getRect(band);
+        expect(bandRect.left, 0);
+        expect(bandRect.width, size.width);
+        expect(bandRect.top, lessThanOrEqualTo(0));
+        expect(byKey('nowPlayingHandle'), findsOneWidget);
+        for (final key in actionKeys) {
+          expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+        }
+        expect(find.byTooltip('Pause').hitTestable(), findsOneWidget);
+        expect(
+          find.ancestor(
+            of: find.byType(CoverArtImage),
+            matching: find.byWidgetPredicate(
+              (w) => w is ClipRRect && w.borderRadius != BorderRadius.zero,
+            ),
+          ),
+          findsNothing,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(b) phone, flag on: cast in the row, order, centred', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844), cast: true);
+      expect(castAction, findsNothing);
+      final row = find.byType(NowPlayingActionRow);
+      final cast = find.descendant(of: row, matching: find.byType(CastButton));
+      expect(cast, findsOneWidget);
+      final xs = <double>[
+        for (final k in actionKeys) tester.getCenter(byKey(k)).dx,
+        tester.getCenter(cast).dx,
+      ];
+      for (var i = 1; i < xs.length; i++) {
+        expect(xs[i], greaterThan(xs[i - 1]));
+      }
+      expect(tester.getCenter(row).dx, closeTo(195, 1));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(b) phone casting: caption shown, row height unchanged', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844), cast: true, casting: true);
+      expect(find.text('Living Room'), findsOneWidget);
+      expect(
+        tester.getSize(find.text('Living Room')).width,
+        lessThanOrEqualTo(72),
+      );
+      expect(
+        tester.getSize(find.byType(NowPlayingActionRow)).height,
+        tester.getSize(byKey('nowPlayingQueueAction')).height,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(c) phone radio, flag on: cast top-end, no action row', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844), cast: true, playback: radio);
+      expect(find.byType(NowPlayingActionRow), findsNothing);
+      expect(castAction, findsOneWidget);
+      expect(tester.getRect(castAction).right, greaterThan(390 - 20));
+      expect(tester.getRect(band).width, 390);
+    }, skip: !sqliteAvailable);
+
+    for (final rtl in const <bool>[false, true]) {
+      testWidgets('(d) tablet 1280x800${rtl ? ' RTL' : ''}: side form, 5 '
+          'actions on 0/2/3/4/6', (tester) async {
+        await pump(
+          tester,
+          const Size(1280, 800),
+          wide: true,
+          cast: true,
+          direction: rtl ? TextDirection.rtl : null,
+        );
+        final b = tester.getRect(band);
+        expect(b.left, rtl ? 640 : 0);
+        expect(b.width, greaterThanOrEqualTo(640));
+        final titleX = tester.getCenter(find.text('Midnight Drive')).dx;
+        expect(rtl ? titleX < 640 : titleX > 640, isTrue);
+        expect(
+          tester.getCenter(byKey('nowPlayingHandle')).dx,
+          closeTo(rtl ? 960 : 320, 1),
+        );
+        double cx(Finder f) => tester.getCenter(f).dx;
+        expect(
+          cx(byKey('nowPlayingQueueAction')),
+          closeTo(cx(byKey('nowPlayingEqualizerButton')), 1),
+        );
+        expect(
+          cx(byKey('nowPlayingSettingsAction')),
+          closeTo(cx(find.byTooltip('Next')), 1),
+        );
+        expect(
+          cx(
+            find.descendant(
+              of: find.byType(NowPlayingActionRow),
+              matching: find.byType(CastButton),
+            ),
+          ),
+          closeTo(cx(byKey('nowPlayingSpeedButton')), 1),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('1000x801 with a bottom inset: top bar and body agree on '
+        'the side form', (tester) async {
+      // 1000x801 alone is a stack; the 40 dp inset makes the body 1000x761.
+      await pump(tester, const Size(1000, 801), wide: true, bottomPadding: 40);
+      final b = tester.getRect(band);
+      expect(b.left, 0);
+      expect(b.width, 500);
+      expect(tester.getCenter(byKey('nowPlayingHandle')).dx, closeTo(250, 1));
+    }, skip: !sqliteAvailable);
+
+    for (final size in const <Size>[Size(834, 1100), Size(880, 800)]) {
+      testWidgets('(e) tablet ${size.width.toInt()}x${size.height.toInt()}: '
+          'stack, band full width at the top, sized by the controls', (
+        tester,
+      ) async {
+        await pump(tester, size, wide: true);
+        final b = tester.getRect(band);
+        expect(b.top, 0);
+        expect(b.left, 0);
+        expect(b.width, size.width);
+        // The controls are pinned 24 dp above the bottom; the label is their
+        // first child, so its top is the controls' top.
+        final controls =
+            size.height - 24 - tester.getTopLeft(find.text('Now Playing')).dy;
+        expect(
+          b.height,
+          closeTo(
+            nowPlayingCoverFirstBand(
+              page: size,
+              controls: controls,
+              tablet: true,
+            ),
+            2,
+          ),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    for (final size in const <Size>[Size(834, 1100), Size(1280, 800)]) {
+      testWidgets('(f) ${size.width.toInt()}x${size.height.toInt()}: fling up '
+          'opens the queue once', (tester) async {
+        var queue = 0;
+        var collapsed = 0;
+        await pump(
+          tester,
+          size,
+          wide: true,
+          onShowQueue: () => queue++,
+          onCollapse: () => collapsed++,
+        );
+        expect(band, findsOneWidget);
+        await tester.fling(find.byTooltip('Pause'), const Offset(0, -200), 800);
+        await tester.pumpAndSettle();
+        expect(queue, 1);
+        expect(collapsed, 0);
+        await tester.fling(find.byTooltip('Pause'), const Offset(0, 200), 800);
+        await tester.pumpAndSettle();
+        expect(collapsed, 1);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(g) desktop runtime renders Classic', (tester) async {
+      await pump(tester, const Size(1280, 800), wide: true, desktop: true);
+      expect(band, findsNothing);
+      expect(
+        find.byWidgetPredicate((w) {
+          final key = w.key;
+          return key is ValueKey<String> &&
+              key.value.startsWith('split-cover-');
+        }),
+        findsOneWidget,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(g) compact-wide landscape keeps its own tree', (
+      tester,
+    ) async {
+      await pump(tester, const Size(800, 360), compactWideLandscape: true);
+      expect(band, findsNothing);
+      expect(byKey('compactWideNowPlayingArtLyricsSwitcher'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    for (final value in const <String>['upNext', 'garbage']) {
+      testWidgets('(h) stored "$value" renders Classic', (tester) async {
+        await pump(tester, const Size(390, 844), layout: value);
+        expect(band, findsNothing);
+        // Classic's framed cover, not an edge-to-edge one.
+        expect(
+          tester.getSize(find.byType(NowPlayingCover)).width,
+          lessThan(390),
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(i) lyrics swap inside the band, clear of the controls', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844));
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      final lyrics = find.byWidgetPredicate((w) {
+        final key = w.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('inline-lyrics-');
+      });
+      expect(find.descendant(of: band, matching: lyrics), findsOneWidget);
+      final lyricsRect = tester.getRect(lyrics);
+      final bandRect = tester.getRect(band);
+      expect(lyricsRect.top, greaterThanOrEqualTo(18));
+      expect(lyricsRect.bottom, lessThanOrEqualTo(bandRect.bottom - 56 + 1));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(i2) side form lyrics do not reserve a stack overlap', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800), wide: true);
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      final lyrics = find.byWidgetPredicate((w) {
+        final key = w.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('inline-lyrics-');
+      });
+      final bandRect = tester.getRect(band);
+      expect(
+        tester.getSize(lyrics).height,
+        closeTo(math.min(bandRect.width - 48, bandRect.height - 18), 1),
+      );
+    }, skip: !sqliteAvailable);
+
+    for (final size in const <Size>[Size(320, 568), Size(844, 390)]) {
+      testWidgets('(k) ${size.width.toInt()}x${size.height.toInt()} x2.0: '
+          'at least the art floor shows above the controls', (tester) async {
+        await pump(tester, size, textScaler: const TextScaler.linear(2));
+        final controls = find.byWidgetPredicate(
+          (w) => w is LayoutId && w.id == 'controls',
+        );
+        if (size.width > size.height &&
+            (band.evaluate().isEmpty || controls.evaluate().isEmpty)) {
+          return; // Cover First does not apply to the landscape phone.
+        }
+        expect(band, findsOneWidget);
+        expect(controls, findsOneWidget);
+        expect(
+          tester.getTopLeft(controls).dy - tester.getRect(band).top,
+          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin - 0.5),
+        );
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(j) classic stored: no Cover First band', (tester) async {
+      await pump(tester, const Size(390, 844), layout: 'classic');
+      expect(band, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    Future<void> coverFirstGolden(
+      WidgetTester tester,
+      String name,
+      Size size, {
+      PlaybackSnapshot? playback,
+      bool wide = false,
+      bool cast = false,
+      bool casting = false,
+    }) async {
+      await pump(
+        tester,
+        size,
+        playback: playback,
+        wide: wide,
+        cast: cast,
+        casting: casting,
+      );
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('golden phone 390x844', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_phone_390x844',
+        const Size(390, 844),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden phone 390x844 casting', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_phone_390x844_casting',
+        const Size(390, 844),
+        cast: true,
+        casting: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden phone 390x844 radio', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_phone_390x844_radio',
+        const Size(390, 844),
+        playback: radio,
+        cast: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden tablet 1280x800', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_1280x800',
+        const Size(1280, 800),
+        wide: true,
+        cast: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden tablet 834x1100', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_834x1100',
+        const Size(834, 1100),
+        wide: true,
+        cast: true,
+      );
+    }, skip: !sqliteAvailable);
+  });
+
   group('A3 desktop split gate', () {
     for (final (scale, size, split) in const <(double, Size, bool)>[
       (1.0, Size(1280, 645), true),

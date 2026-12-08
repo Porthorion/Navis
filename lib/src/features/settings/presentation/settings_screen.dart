@@ -487,6 +487,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             categories,
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
+            touchNowPlaying: showsNowPlayingLayoutRow(context),
           ),
         );
   final inPane = settingsInPane(context);

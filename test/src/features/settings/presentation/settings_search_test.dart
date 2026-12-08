@@ -12,6 +12,7 @@ final _l10n = lookupAppLocalizations(const Locale('en'));
 List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
   bool touchDock = true,
+  bool touchNowPlaying = true,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
     for (final page in pages)
@@ -31,6 +32,7 @@ List<SettingsSearchEntry> _entries(
   ],
   _l10n,
   touchDock: touchDock,
+  touchNowPlaying: touchNowPlaying,
 );
 
 const _phone = <SettingsPage>{
@@ -54,6 +56,18 @@ List<SettingsSearchItem?> _items(String query, Set<SettingsPage> pages) => [
 ];
 
 void main() {
+  test('full screen finds Now Playing Layout on touch only', () {
+    final hit = searchSettings('full screen', _entries(_phone)).first;
+    expect(hit.entry.item, SettingsSearchItem.nowPlayingLayout);
+    expect(
+      searchSettings(
+        'full screen',
+        _entries(_phone, touchNowPlaying: false),
+      ).map((h) => h.entry.item),
+      isNot(contains(SettingsSearchItem.nowPlayingLayout)),
+    );
+  });
+
   test('floating finds Mini Player Style on phones only', () {
     final hit = searchSettings('floating', _entries(_phone)).first;
     expect(hit.entry.item, SettingsSearchItem.miniPlayerStyle);

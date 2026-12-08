@@ -102,6 +102,7 @@ void main() {
     bool settle = true,
     NowPlayingBackground? nowPlayingBackground,
     String? miniPlayerStyle,
+    String? nowPlayingLayout,
     bool flatSurfaces = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
@@ -126,6 +127,7 @@ void main() {
       colorStyle: colorStyle,
       nowPlayingBackground: nowPlayingBackground,
       miniPlayerStyle: miniPlayerStyle,
+      nowPlayingLayout: nowPlayingLayout,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
       albumArtShade: albumArtShade,
@@ -2322,6 +2324,71 @@ void main() {
       });
     });
   });
+  // N2b: red until the Appearance row lands (phase 4).
+  group('Now Playing Layout row', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final selector = find.byKey(
+      const ValueKey<String>('nowPlayingLayoutSelector'),
+    );
+
+    testWidgets('Layout shows Classic and Cover First, Classic selected', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(find.text(l10n.appearanceNowPlayingLayoutLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.segments.map((s) => s.value), ['classic', 'coverFirst']);
+      expect(button.selected, {'classic'});
+    });
+
+    testWidgets('tapping Cover First writes coverFirst', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      await tester.tap(
+        find.descendant(
+          of: selector,
+          matching: find.text(l10n.appearanceNowPlayingLayoutCoverFirst),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingLayout, 'coverFirst');
+    });
+
+    testWidgets('a stored upNext shows Classic selected', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'upNext',
+      );
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.selected, {'classic'});
+    });
+
+    testWidgets('desktop runtime has no row', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1800),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(selector, findsNothing);
+    });
+  });
+
   group('Mini Player Style row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(

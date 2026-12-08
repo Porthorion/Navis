@@ -950,6 +950,22 @@ void main() {
     ),
 
     for (final (name, label) in <(String, String)>[
+      ('coverFirst', l10n.appearanceNowPlayingLayoutCoverFirst),
+    ])
+      _Control(
+        search: SettingsSearchItem.nowPlayingLayout,
+        'Now Playing Layout: $name',
+        page: _Page.layout,
+        writers: {'updateNowPlayingLayout'},
+        columns: {'nowPlayingLayout'},
+        act: (t) => tap(t, inSelector('nowPlayingLayoutSelector', label)),
+        effect: (c) => expect(
+          c.read(appSettingsProvider).asData?.value.nowPlayingLayout,
+          name,
+        ),
+      ),
+
+    for (final (name, label) in <(String, String)>[
       ('docked', l10n.appearanceMiniPlayerStyleDocked),
       ('compact', l10n.appearanceMiniPlayerStyleCompact),
     ])

@@ -1006,6 +1006,12 @@ abstract class AppLocalizations {
   /// **'grid covers density'**
   String get settingsSearchKeywordsArtworkSize;
 
+  /// No description provided for @settingsSearchKeywordsNowPlayingLayout.
+  ///
+  /// In en, this message translates to:
+  /// **'layout, cover, full screen, player, now playing'**
+  String get settingsSearchKeywordsNowPlayingLayout;
+
   /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
   ///
   /// In en, this message translates to:
@@ -8396,6 +8402,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cover Shape'**
   String get appearanceNpArtShapeLabel;
+
+  /// No description provided for @appearanceNowPlayingLayoutLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Now Playing Layout'**
+  String get appearanceNowPlayingLayoutLabel;
+
+  /// No description provided for @appearanceNowPlayingLayoutSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How the full player arranges the cover and controls.'**
+  String get appearanceNowPlayingLayoutSub;
+
+  /// No description provided for @appearanceNowPlayingLayoutClassic.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic'**
+  String get appearanceNowPlayingLayoutClassic;
+
+  /// No description provided for @appearanceNowPlayingLayoutClassicSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Framed cover above the controls.'**
+  String get appearanceNowPlayingLayoutClassicSub;
+
+  /// No description provided for @appearanceNowPlayingLayoutCoverFirst.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover First'**
+  String get appearanceNowPlayingLayoutCoverFirst;
+
+  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.'**
+  String get appearanceNowPlayingLayoutCoverFirstSub;
 
   /// No description provided for @appearanceMiniPlayerStyleLabel.
   ///

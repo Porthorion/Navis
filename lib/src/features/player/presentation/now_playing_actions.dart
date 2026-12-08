@@ -12,7 +12,7 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 /// [NowPlayingViewModel.showCastButton]) the cast button. Takes data from the
 /// view model and actions as callbacks; the Queue shuffle badge and the cast
 /// button read their own state. With [onSlotGrid] the four actions sit on
-/// slots 1, 3, 5 and 7 of the transport row. [includeCast] false leaves the
+/// slots 1, 3, 5 and 7 of the transport row (1, 3, 4, 5, 7 with the cast button). [includeCast] false leaves the
 /// cast button to the top bar ([NowPlayingCastAction]).
 class NowPlayingActionRow extends StatefulWidget {
   const new({
@@ -25,6 +25,7 @@ class NowPlayingActionRow extends StatefulWidget {
     this.onLyrics,
     this.onSlotGrid = false,
     this.includeCast = true,
+    this.castCaption = false,
   });
 
   final NowPlayingViewModel vm;
@@ -37,6 +38,9 @@ class NowPlayingActionRow extends StatefulWidget {
   final VoidCallback onSettings;
   final bool onSlotGrid;
   final bool includeCast;
+
+  /// While casting, the device name sits under the cast icon (Cover First).
+  final bool castCaption;
 
   @override
   State<NowPlayingActionRow> createState() => _NowPlayingActionRowState();
@@ -79,6 +83,8 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
+    final captionStyle = Theme.of(context).textTheme.labelSmall
+        ?.copyWith(color: colorScheme.primary);
 
     final vm = widget.vm;
     final isRemote = vm.likeUnavailableRemote;
@@ -167,23 +173,81 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
     ];
 
     if (widget.onSlotGrid) {
+      // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
       const slots = nowPlayingSlotWidths;
+      final onSlot = actionButtons.length > 4
+          ? const <int>[0, 2, 3, 4, 6]
+          : const <int>[0, 2, 4, 6];
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          for (var i = 0; i < 4; i++) ...<Widget>[
-            SizedBox(width: 48, child: actionButtons[i]),
-            if (i < 3) SizedBox(width: slots[2 * i + 1]),
-          ],
+          for (var s = 0; s < slots.length; s++)
+            SizedBox(
+              width: slots[s],
+              child: onSlot.contains(s)
+                  ? _slotButton(
+                      actionButtons[onSlot.indexOf(s)],
+                      caption: onSlot.indexOf(s) == 4 && widget.castCaption
+                          ? vm.castDeviceName
+                          : null,
+                      captionStyle: captionStyle,
+                    )
+                  : null,
+            ),
         ],
       );
     }
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: actionButtons,
+      children: <Widget>[
+        for (var i = 0; i < actionButtons.length; i++)
+          if (i == 4 && widget.castCaption && vm.castDeviceName != null)
+            _slotButton(
+              actionButtons[i],
+              caption: vm.castDeviceName,
+              captionStyle: captionStyle,
+            )
+          else
+            actionButtons[i],
+      ],
     );
   }
 }
+
+/// A 48 px button centred in its slot, with an optional device caption under
+/// it that does not change the row height.
+Widget _slotButton(
+  Widget button, {
+  required String? caption,
+  required TextStyle? captionStyle,
+}) => Center(
+  heightFactor: 1,
+  child: SizedBox(
+    width: 48,
+    child: caption == null
+        ? button
+        : Stack(
+            clipBehavior: Clip.none,
+            children: <Widget>[
+              button,
+              Positioned(
+                top: 48,
+                left: -12,
+                width: 72,
+                child: ExcludeSemantics(
+                  child: Text(
+                    caption,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: captionStyle,
+                  ),
+                ),
+              ),
+            ],
+          ),
+  ),
+);
 
 class _NowPlayingActionButton extends StatelessWidget {
   const new({
@@ -223,9 +287,13 @@ class _NowPlayingActionButton extends StatelessWidget {
 /// nothing when casting is off and disables itself for a blocked radio
 /// station.
 class NowPlayingCastAction extends StatelessWidget {
-  const new({super.key, this.deviceName});
+  const new({super.key, this.deviceName, this.onArt = false});
 
   final String? deviceName;
+
+  /// Over the Cover First art: the idle glyph is white (the casting pill keeps
+  /// its own tonal colours).
+  final bool onArt;
 
   @override
   Widget build(BuildContext context) => CastButton(
@@ -236,7 +304,15 @@ class NowPlayingCastAction extends StatelessWidget {
           key: const ValueKey('nowPlayingCastAction'),
           tooltip: tooltip,
           onPressed: onPressed,
-          icon: icon,
+          icon: onArt
+              ? ColorFiltered(
+                  colorFilter: const ColorFilter.mode(
+                    Colors.white,
+                    BlendMode.srcIn,
+                  ),
+                  child: icon,
+                )
+              : icon,
         );
       }
       return FilledButton.tonalIcon(

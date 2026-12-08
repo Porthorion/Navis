@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'New Cover First layout for Now Playing: the album art fills the top '
+        'of the screen. Pick it in Appearance › Layout.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'On tablets, Now Playing puts the cover beside the controls in '
         'landscape, and the cast button moves to the top right, showing the '
         'device you are playing on.',

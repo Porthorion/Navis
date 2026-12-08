@@ -205,6 +205,48 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   }
 }
 
+/// Now Playing layouts the screen can render; N2c adds Up Next.
+const List<String> _builtNowPlayingLayouts = <String>['classic', 'coverFirst'];
+
+/// Now Playing Layout: Classic or Cover First.
+class _NowPlayingLayoutOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final shown = _builtNowPlayingLayouts.contains(value) ? value : 'classic';
+    final sub = shown == 'coverFirst'
+        ? l10n.appearanceNowPlayingLayoutCoverFirstSub
+        : l10n.appearanceNowPlayingLayoutClassicSub;
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNowPlayingLayoutLabel,
+      description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
+      selector: _FullWidthSegments(
+        selectorKey: const ValueKey<String>('nowPlayingLayoutSelector'),
+        inSection: true,
+        value: shown,
+        segments: <(String, String, IconData)>[
+          (
+            'classic',
+            l10n.appearanceNowPlayingLayoutClassic,
+            Icons.crop_portrait,
+          ),
+          (
+            'coverFirst',
+            l10n.appearanceNowPlayingLayoutCoverFirst,
+            Icons.fit_screen_outlined,
+          ),
+        ],
+        onChanged: onChanged,
+      ),
+    );
+  }
+}
+
 /// Mini Player Progress: where the song position shows on the phone dock.
 class _MiniPlayerProgressOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
@@ -516,6 +558,21 @@ class _AppearancePageBody extends ConsumerWidget {
         level: AppearanceHeadingLevel.section,
         topPadding: 0,
       ),
+      if (showsNowPlayingLayoutRow(context))
+        SettingsSearchTarget(
+          item: SettingsSearchItem.nowPlayingLayout,
+          child: _NowPlayingLayoutOption(
+            value: ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+              ),
+            ),
+            onChanged: ref
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateNowPlayingLayout,
+          ),
+        ),
       ...options.buildAll(const <AppearanceOptionKind>[
         AppearanceOptionKind.nowPlayingBackground,
       ]),
@@ -1738,8 +1795,14 @@ class _FullWidthSegments extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.selectorKey,
+    this.inSection = false,
   });
 
+  final Key? selectorKey;
+
+  /// Inside an [AppearanceChoiceSection], which already pads the selector.
+  final bool inSection;
   final List<(String value, String label, IconData icon)> segments;
   final String value;
   final ValueChanged<String> onChanged;
@@ -1755,10 +1818,12 @@ class _FullWidthSegments extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppearanceLayout.gutterOf(context),
-        vertical: 8,
-      ),
+      padding: inSection
+          ? EdgeInsets.zero
+          : EdgeInsets.symmetric(
+              horizontal: AppearanceLayout.gutterOf(context),
+              vertical: 8,
+            ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.maxWidth / segments.length;
@@ -1771,6 +1836,7 @@ class _FullWidthSegments extends StatelessWidget {
             return painter.width + _iconSegmentChrome <= room;
           });
           return SegmentedButton<String>(
+            key: selectorKey,
             expandedInsets: EdgeInsets.zero,
             showSelectedIcon: false,
             segments: <ButtonSegment<String>>[
