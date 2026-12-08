@@ -229,36 +229,41 @@ class _NowPlayingLayoutOption extends StatelessWidget {
       _ => l10n.appearanceNowPlayingLayoutClassicSub,
     };
     // Three segments: the long name clips on a narrow column or at large text.
-    final room =
-        MediaQuery.sizeOf(context).width /
-        MediaQuery.textScalerOf(context).scale(1);
-    final upNextLabel = room < 340
-        ? l10n.nowPlayingUpNextTitle
-        : room < 480
-        ? l10n.appearanceNowPlayingLayoutUpNextShort
-        : l10n.appearanceNowPlayingLayoutUpNext;
-    return AppearanceChoiceSection(
-      title: l10n.appearanceNowPlayingLayoutLabel,
-      description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
-      selector: _FullWidthSegments(
-        selectorKey: const ValueKey<String>('nowPlayingLayoutSelector'),
-        inSection: true,
-        value: shown,
-        segments: <(String, String, IconData)>[
-          (
-            'classic',
-            l10n.appearanceNowPlayingLayoutClassic,
-            Icons.crop_portrait,
+    // Measure the column the section gets (a settings pane can be narrower
+    // than the window), not the window.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room =
+            constraints.maxWidth / MediaQuery.textScalerOf(context).scale(1);
+        final upNextLabel = room < 340
+            ? l10n.nowPlayingUpNextTitle
+            : room < 480
+            ? l10n.appearanceNowPlayingLayoutUpNextShort
+            : l10n.appearanceNowPlayingLayoutUpNext;
+        return AppearanceChoiceSection(
+          title: l10n.appearanceNowPlayingLayoutLabel,
+          description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
+          selector: _FullWidthSegments(
+            selectorKey: const ValueKey<String>('nowPlayingLayoutSelector'),
+            inSection: true,
+            value: shown,
+            segments: <(String, String, IconData)>[
+              (
+                'classic',
+                l10n.appearanceNowPlayingLayoutClassic,
+                Icons.crop_portrait,
+              ),
+              (
+                'coverFirst',
+                l10n.appearanceNowPlayingLayoutCoverFirst,
+                Icons.fit_screen_outlined,
+              ),
+              ('upNext', upNextLabel, Icons.queue_music),
+            ],
+            onChanged: onChanged,
           ),
-          (
-            'coverFirst',
-            l10n.appearanceNowPlayingLayoutCoverFirst,
-            Icons.fit_screen_outlined,
-          ),
-          ('upNext', upNextLabel, Icons.queue_music),
-        ],
-        onChanged: onChanged,
-      ),
+        );
+      },
     );
   }
 }
