@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_panel.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
@@ -162,6 +163,10 @@ void main() {
         await tester.pumpWidget(
           ProviderScope(
             overrides: [
+              // The Cast Devices section names the server; no real database.
+              serverConfigStateProvider.overrideWithValue(
+                const AsyncData(null),
+              ),
               ...extra,
               replayGainLibraryGainsProvider.overrideWith(
                 (ref) async => (count: 0, median: null, total: 0, withData: 0),
@@ -1315,6 +1320,7 @@ void main() {
         await pump(
           tester,
           extra: <Override>[
+            serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
             castingEnabledProvider.overrideWithValue(true),
             castControllerProvider.overrideWithValue(fake),
             castDeviceSettingsStoreProvider.overrideWithValue(fake),

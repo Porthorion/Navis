@@ -12391,6 +12391,48 @@ abstract class AppLocalizations {
   /// **'Forget'**
   String get castForgetDeviceConfirm;
 
+  /// No description provided for @castRevokeKeysTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke Cast Keys'**
+  String get castRevokeKeysTitle;
+
+  /// No description provided for @castRevokeKeysSubtitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Removes the keys Navis created for casting on {server}.'**
+  String castRevokeKeysSubtitle(String server);
+
+  /// No description provided for @castRevokeKeysConfirmTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke Cast Keys?'**
+  String get castRevokeKeysConfirmTitle;
+
+  /// No description provided for @castRevokeKeysConfirmMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis will remove every cast key it created on {server}. A cast that uses one may stop.'**
+  String castRevokeKeysConfirmMessage(String server);
+
+  /// No description provided for @castRevokeKeysConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Revoke'**
+  String get castRevokeKeysConfirm;
+
+  /// No description provided for @castRevokedKeys.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No cast keys to revoke} =1{Revoked 1 cast key} other{Revoked {count} cast keys}}'**
+  String castRevokedKeys(int count);
+
+  /// No description provided for @castRevokeKeysFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t revoke cast keys. Try again.'**
+  String get castRevokeKeysFailed;
+
   /// No description provided for @castDeviceKindUpnp.
   ///
   /// In en, this message translates to:
@@ -12546,6 +12588,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sonos can\'t use a sign-in token. Choose Direct (API Key) for {device} in device settings.'**
   String castNoticeSonosTokenIos(String device);
+
+  /// No description provided for @castNoticeTokenProxy.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} can\'t use your sign-in token, so it plays through this device instead.'**
+  String castNoticeTokenProxy(String device);
+
+  /// No description provided for @castNoticeKeepAppOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep Navis open while casting to {device}. Playback stops if Navis closes.'**
+  String castNoticeKeepAppOpen(String device);
+
+  /// No description provided for @castNoticeFirstCastKey.
+  ///
+  /// In en, this message translates to:
+  /// **'{device} plays with a cast key. Devices on your network can read the stream link while it plays, and the key is revoked when casting stops.'**
+  String castNoticeFirstCastKey(String device);
 
   /// No description provided for @castSonosBetaNote.
   ///
