@@ -60,6 +60,10 @@ abstract interface class OutputSwitchingHandler {
     Duration? position,
     bool? play,
   });
+
+  /// The cover file of [item] for a renderer: the art cache's file, fetched
+  /// within a short cap; null without one (never throws).
+  Future<File?> castArt(MediaItem item);
 }
 
 abstract class NavisPlaybackHandler {

@@ -101,6 +101,7 @@ class UpnpSourceBridge {
     this.directArt,
     this.onIcyTitle,
     this.sonos,
+    this.artFile,
   }) : _lan = session;
 
   final List<ProtocolInfo> sink;
@@ -121,6 +122,9 @@ class UpnpSourceBridge {
 
   /// A Sonos room: [s1] is the coordinator's generation (SWGen 1).
   final ({bool s1})? sonos;
+
+  /// The local cover file of an item (proxy mode), null without one.
+  final Future<File?> Function(MediaItem item)? artFile;
   final CastMediaSession? _lan;
   late final UpnpPresenter? _present = _lan == null
       ? null
@@ -128,6 +132,7 @@ class UpnpSourceBridge {
           _lan,
           sink: sink,
           plainProtocolInfo: plainProtocolInfo,
+          artFile: artFile,
           onIcyTitle: (entry, title) {
             // Only the latest live registration speaks: a replaced station's
             // late title must not reach the next one.
@@ -319,6 +324,7 @@ class UpnpCastController implements CastController {
     this._radioMode,
     this._radioNow,
     this._direct,
+    this._artFile,
     this._onActive,
     this._sonosIo,
     this._sonosPoll = const Duration(seconds: 5),
@@ -356,6 +362,7 @@ class UpnpCastController implements CastController {
   /// does not replay).
   final bool Function()? _radioNow;
   final CastDirectAccess? _direct;
+  final Future<File?> Function(MediaItem item)? _artFile;
   final void Function()? _onActive;
   final bool _isIOS;
   final UpnpTransportFactory _transportFactory;
@@ -704,6 +711,7 @@ class UpnpCastController implements CastController {
           if (!icy.isClosed) icy.add(title);
         },
         sonos: link == null ? null : (s1: link.coordinatorIsS1),
+        artFile: _artFile,
       );
       final transport = _transportFactory(
         client: client,
