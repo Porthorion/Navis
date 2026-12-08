@@ -62,9 +62,11 @@ class _FullscreenLyricsPage extends ConsumerWidget {
               Expanded(child: PlaybackLyricsContent(songId: shownSongId)),
               const SizedBox(height: 8),
               _TransportControls(
-                playback: playback,
-                isExternalSource: song?.isExternal ?? false,
-                isRadio: playback.isRadioMode,
+                vm: _watchNowPlayingViewModel(
+                  ref,
+                  playback: playback,
+                  song: song,
+                ),
                 compact: true,
               ),
             ],

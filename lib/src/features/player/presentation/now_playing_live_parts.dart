@@ -1,0 +1,139 @@
+part of 'now_playing_screen.dart';
+
+/// The view model every Now Playing part reads. Watches the cast and queue
+/// state `map` needs, so the caller rebuilds when one of them changes.
+NowPlayingViewModel _watchNowPlayingViewModel(
+  WidgetRef ref, {
+  required PlaybackSnapshot playback,
+  required SongsTableData? song,
+}) => NowPlayingViewModel.map(
+  playback: playback,
+  song: song,
+  castingEnabled: ref.watch(castingEnabledProvider),
+  castSeekUnavailable: ref.watch(
+    castFeatureUnavailableProvider(CastFeature.seek),
+  ),
+  castDeviceName: ref.watch(castActiveDeviceNameProvider),
+  shuffleOn: ref.watch(queueShuffleEnabledProvider),
+);
+
+/// Connects [NowPlayingSeekBar] to the player: mirrors the displayed position
+/// (a seek in flight, else the stream, else the snapshot) and the buffer into
+/// a [ValueNotifier] the part listens to.
+///
+/// All three sources are listened to for the whole life of the widget. A
+/// `pending ?? watch(stream)` chain once skipped the stream while a seek was
+/// pending, so Riverpod dropped it and the bar froze on the seek target
+/// (most visibly with Repeat One, where no song change rebuilds the bar).
+class _SeekBar extends ConsumerStatefulWidget {
+  const new({required this.vm});
+
+  final NowPlayingViewModel vm;
+
+  @override
+  ConsumerState<_SeekBar> createState() => _SeekBarState();
+}
+
+class _SeekBarState extends ConsumerState<_SeekBar> {
+  final _progress = ValueNotifier<NowPlayingProgress>((
+    position: Duration.zero,
+    buffer: const PlaybackBufferState.idle(),
+  ));
+
+  NowPlayingProgress _read() {
+    final player = ref.read(playerStateProvider);
+    final streamed = ref.read(playbackPositionProvider).asData?.value;
+    return (
+      position: player.pendingSeekPosition ?? streamed ?? player.position,
+      buffer:
+          ref.read(playbackBufferStateProvider).asData?.value ??
+          const PlaybackBufferState.idle(),
+    );
+  }
+
+  void _refresh(Object? _, Object? next) => _progress.value = _read();
+
+  @override
+  void initState() {
+    super.initState();
+    ref
+      ..listenManual(playbackPositionProvider, _refresh, fireImmediately: true)
+      ..listenManual(
+        playerStateProvider.select((s) => (s.pendingSeekPosition, s.position)),
+        _refresh,
+        fireImmediately: true,
+      )
+      ..listenManual(
+        playbackBufferStateProvider,
+        _refresh,
+        fireImmediately: true,
+      );
+  }
+
+  @override
+  void dispose() {
+    _progress.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => NowPlayingSeekBar(
+    vm: widget.vm,
+    progress: _progress,
+    readHandler: () => ref.read(audioHandlerProvider),
+  );
+}
+
+/// Connects [NowPlayingTransport] to the player. [onSkipPrevious] and
+/// [onSkipNext] replace the plain skip (a layout that animates the artwork
+/// supplies them); without them a skip is a firm haptic and the handler call.
+class _TransportControls extends ConsumerWidget {
+  const new({
+    required this.vm,
+    this.compact = false,
+    this.large = false,
+    this.showVolumeControl = false,
+    this.quickActionsShown,
+    this.onSkipPrevious,
+    this.onSkipNext,
+  });
+
+  final NowPlayingViewModel vm;
+  final bool compact;
+  final bool large;
+  final bool showVolumeControl;
+  final ValueNotifier<bool>? quickActionsShown;
+  final VoidCallback? onSkipPrevious;
+  final VoidCallback? onSkipNext;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => NowPlayingTransport(
+    vm: vm,
+    compact: compact,
+    large: large,
+    showVolumeControl: showVolumeControl,
+    quickActionsShown: quickActionsShown,
+    onPlayPause: () => unawaited(togglePlayPause(ref, isPlaying: vm.playing)),
+    onPrevious:
+        onSkipPrevious ??
+        () {
+          NavisHaptics.firm(HapticCategory.playbackButtons);
+          unawaited(ref.read(audioHandlerProvider)?.skipToPrevious());
+        },
+    onNext:
+        onSkipNext ??
+        () {
+          NavisHaptics.firm(HapticCategory.playbackButtons);
+          unawaited(ref.read(audioHandlerProvider)?.skipToNext());
+        },
+    onRepeat: () {
+      NavisHaptics.tick(HapticCategory.playbackButtons);
+      unawaited(
+        ref
+            .read(audioHandlerProvider)
+            ?.setRepeatMode(nextRepeatMode(vm.repeatMode)),
+      );
+    },
+    onStopRadio: () => unawaited(ref.read(audioHandlerProvider)?.stopRadio()),
+  );
+}

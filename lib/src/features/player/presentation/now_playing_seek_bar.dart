@@ -1,19 +1,45 @@
-part of 'now_playing_screen.dart';
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/navis_haptics.dart';
+import 'package:navis/src/common_widgets/navis_slider.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
+import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
+import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
+import 'package:navis/src/utils/format_utils.dart';
+
+/// The live progress a seek bar shows: a seek in flight, else the streamed
+/// position, and the buffered ranges. A listenable, so a position tick
+/// rebuilds the seek bar only.
+typedef NowPlayingProgress = ({Duration position, PlaybackBufferState buffer});
 
 const _kSeekSemanticsStepMs = 10000;
 
-class _SeekBar extends ConsumerStatefulWidget {
-  const new({required this.playback});
+/// The Now Playing seek slider with its elapsed and total labels. Provider-free:
+/// it reads [vm], [progress] and [readHandler] (null while no handler exists,
+/// which makes a drag release silent).
+class NowPlayingSeekBar extends StatefulWidget {
+  const new({
+    super.key,
+    required this.vm,
+    required this.progress,
+    required this.readHandler,
+  });
 
-  final PlaybackSnapshot playback;
+  final NowPlayingViewModel vm;
+  final ValueListenable<NowPlayingProgress> progress;
+  final NavisPlaybackHandler? Function() readHandler;
 
   @override
-  ConsumerState<_SeekBar> createState() => _SeekBarState();
+  State<NowPlayingSeekBar> createState() => _NowPlayingSeekBarState();
 }
 
-class _SeekBarState extends ConsumerState<_SeekBar> {
+class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
   double? _draggingValue;
-  late final _seekDrag = SeekDragPreview(() => ref.read(audioHandlerProvider));
+  late final _seekDrag = SeekDragPreview(() => widget.readHandler());
 
   @override
   void dispose() {
@@ -22,10 +48,10 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
   }
 
   @override
-  void didUpdateWidget(_SeekBar oldWidget) {
+  void didUpdateWidget(NowPlayingSeekBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.playback.currentSongId != oldWidget.playback.currentSongId ||
-        widget.playback.currentIndex != oldWidget.playback.currentIndex) {
+    if (widget.vm.songId != oldWidget.vm.songId ||
+        widget.vm.queueIndex != oldWidget.vm.queueIndex) {
       _seekDrag.cancel();
       _draggingValue = null;
     }
@@ -33,12 +59,15 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
 
   @override
   Widget build(BuildContext context) {
-    final position = watchDisplayedPlaybackPosition(ref, widget.playback);
-    final seekOk = !ref.watch(castFeatureUnavailableProvider(CastFeature.seek));
-    final bufferState =
-        ref.watch(playbackBufferStateProvider).asData?.value ??
-        const PlaybackBufferState.idle();
-    final duration = widget.playback.duration;
+    return ListenableBuilder(listenable: widget.progress, builder: _buildBar);
+  }
+
+  Widget _buildBar(BuildContext context, Widget? _) {
+    final vm = widget.vm;
+    final position = widget.progress.value.position;
+    final bufferState = widget.progress.value.buffer;
+    final seekOk = vm.canSeek;
+    final duration = vm.duration;
     final durationMs = duration.inMilliseconds;
     final positionMs = position.inMilliseconds;
 
@@ -49,7 +78,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
             : 0.0);
     final sliderMax = durationMs > 0 ? durationMs.toDouble() : 1.0;
     final bufferedValue = resolveBufferedSeekValue(
-      currentSongId: widget.playback.currentSongId,
+      currentSongId: vm.songId,
       bufferState: bufferState,
       duration: duration,
     );
@@ -70,7 +99,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
             trackHeight: 4,
             trackShape: resolveAheadTrackShape(
               context,
-              currentSongId: widget.playback.currentSongId,
+              currentSongId: vm.songId,
               bufferState: bufferState,
               duration: duration,
               max: sliderMax,
@@ -90,7 +119,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
             onIncrease: !seekOk
                 ? null
                 : () {
-                    final handler = ref.read(audioHandlerProvider);
+                    final handler = widget.readHandler();
                     if (handler == null) {
                       return;
                     }
@@ -106,7 +135,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
             onDecrease: !seekOk
                 ? null
                 : () {
-                    final handler = ref.read(audioHandlerProvider);
+                    final handler = widget.readHandler();
                     if (handler == null) {
                       return;
                     }
@@ -128,7 +157,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                 max: sliderMax,
                 semanticFormatterCallback: (value) {
                   final pos = Duration(milliseconds: value.round());
-                  return '${formatDuration(pos)} of ${formatDuration(widget.playback.duration)}';
+                  return '${formatDuration(pos)} of ${formatDuration(duration)}';
                 },
                 onChanged: !seekOk
                     ? null
@@ -139,7 +168,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
                 onChangeEnd: (value) {
                   _seekDrag.finish();
                   setState(() => _draggingValue = null);
-                  final handler = ref.read(audioHandlerProvider);
+                  final handler = widget.readHandler();
                   if (handler == null) {
                     return;
                   }
