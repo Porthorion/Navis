@@ -335,7 +335,7 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   ignored, a foreign load still hands back) and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
   transitioning.
 
-## Google Cast sessions (proxy mode)
+## Google Cast sessions
 
 `UpnpCastController.connect` dispatches a `CastDeviceKind.cast` device to `_connectCast` right after the settings read,
 inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost` (the relay host, `cast://ip:port`

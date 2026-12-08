@@ -7,6 +7,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:logger/logger.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
+    show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
     show CastSessionKey;
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -70,6 +72,7 @@ class H {
     List<AudioSource>? preload,
     this.store,
     bool isIOS = false,
+    bool rejected = false,
   }) {
     mdns = up.FakeCastMdns();
     cast = cs.Rig(async);
@@ -77,6 +80,7 @@ class H {
     cast.media = fake.on;
     r = up.Rig(
       isIOS: isIOS,
+      keyCheck: rejected ? ApiKeyCheck.rejected : ApiKeyCheck.ok,
       castStore: store,
       castDiscovery: CastDiscovery(
         io: mdns,
@@ -223,6 +227,7 @@ void _t(
   List<AudioSource>? preload,
   bool gated = false,
   bool isIOS = false,
+  bool rejected = false,
 }) => test(
   name,
   () => fakeAsync((async) {
@@ -231,6 +236,7 @@ void _t(
       preload: preload ?? [_song('1'), _song('2', format: 'alac')],
       store: gated ? up.GatedStore() : null,
       isIOS: isIOS,
+      rejected: rejected,
     );
     addTearDown(h.r.controller.dispose);
     body(h);
@@ -792,9 +798,9 @@ void main() {
         expect(q.containsKey('t'), isFalse, reason: 'the token never goes');
       }
       expect(
-        h.contentIds.map(
-          (i) => Uri.parse(i).queryParameters['navisOccurrence'],
-        ),
+        h.contentIds
+            .map((i) => Uri.parse(i).queryParameters['navisOccurrence'])
+            .toSet(),
         hasLength(2),
       );
       expect(h.imageUrls.first, contains('apiKey=$key'));
@@ -835,7 +841,6 @@ void main() {
       'R4 Android, no usable key: proxy, DirectTokenRefused, no ApiKeyNeeded',
       (h) {
         h.keys(null);
-        h.r.rejectKeys();
         h.mode(CastStreamMode.directToken);
         h.discover();
         unawaited(h.connect());
@@ -845,6 +850,7 @@ void main() {
         expect((n.deviceName, n.kind), ('Kitchen', CastDeviceKind.cast));
         expect(h.r.rejected, ['acct'], reason: 'the stored key is marked');
       },
+      rejected: true,
     );
 
     _t('R5 iOS, key minted: direct with the session key', (h) {
@@ -859,7 +865,6 @@ void main() {
       'R6 iOS, no key: proxy, CastKeepAppOpen every session, no ApiKeyNeeded',
       (h) {
         h.keys(null);
-        h.r.rejectKeys();
         h.discover();
         unawaited(h.connect());
         expectProxy(h);
@@ -873,11 +878,11 @@ void main() {
         ]);
       },
       isIOS: true,
+      rejected: true,
     );
 
     _t('DirectTokenRefused: once per device per run', (h) {
       h.keys(null);
-      h.r.rejectKeys();
       h.mode(CastStreamMode.directToken);
       h.mode(CastStreamMode.directToken, id: 'cast-2');
       h.discover();
@@ -892,17 +897,16 @@ void main() {
         'Kitchen',
         'Bedroom',
       ]);
-    });
+    }, rejected: true);
 
     _t('a mint that returns null or throws: the table decides', (h) {
-      h.r.rejectKeys();
       h.mode(CastStreamMode.directToken);
       h.r.mint = () async => throw StateError('offline');
       h.discover();
       unawaited(h.connect());
       expectProxy(h);
       expect(h.r.notices.map((n) => n.runtimeType), [DirectTokenRefused]);
-    });
+    }, rejected: true);
   });
 
   group('F2 the session key follows the hand-back', () {
@@ -931,7 +935,7 @@ void main() {
       expect(h.cast.channels, isEmpty, reason: 'never dialled');
       expect(h.r.opens, 0);
       expect(h.r.notices, isEmpty);
-    });
+    }, rejected: true);
 
     _t('normal hand-back: the receiver STOP, then the revoke', (h) {
       connectDirect(h);
@@ -1096,9 +1100,22 @@ void main() {
       h.keys();
       h.mode(CastStreamMode.directToken);
       h.discover();
-      // A LOAD nobody acknowledges.
-      h.fake.silent = true;
-      unawaited(h.connect(const Duration(seconds: 40)));
+      // A LOAD the receiver answers with an error, a diagnostics read while
+      // the session is up, then a LOAD nobody acknowledges.
+      h.fake.refuse['QUEUE_LOAD'] = 5;
+      final during = <String>[];
+      unawaited(h.connect(const Duration(seconds: 1)));
+      during.add('${h.r.controller.diagnostics}');
+      h.pump(const Duration(seconds: 10));
+      expect(h.s.status, CastStatus.casting, reason: 'the queue falls back');
+      during.add('${h.r.controller.diagnostics}');
+      unawaited(h.disconnect());
+      h.fake
+        ..refuse.clear()
+        ..silent = true;
+      unawaited(h.connect(const Duration(seconds: 3)));
+      during.add('${h.r.controller.diagnostics}');
+      h.pump(const Duration(seconds: 40));
       expect(h.s.status, CastStatus.idle);
       // A failed connect: the launch never answers.
       h.fake.silent = false;
@@ -1108,12 +1125,14 @@ void main() {
       expect(h.s.status, CastStatus.idle);
       final seen = [
         ...lines,
+        ...during,
         '${h.r.controller.diagnostics}',
         ...h.r.controller.debugNotices,
         '$_key',
       ].join('\n');
-      expect(h.r.revoked, hasLength(2), reason: 'both sessions minted a key');
+      expect(h.r.revoked, hasLength(3), reason: 'every session minted a key');
       expect(lines, isNotEmpty);
+      expect(during.any((d) => d != 'null'), isTrue, reason: 'diagnostics up');
       expect(seen, isNot(contains('cast_key_1')));
       h.r.controller.dispose();
       async.flushMicrotasks();

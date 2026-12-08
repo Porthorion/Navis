@@ -375,10 +375,7 @@ class Rig {
   final bool isIOS;
   final bool signedIn;
   var actives = 0;
-  ApiKeyCheck keyCheck;
-
-  /// The stored key fails its check from now on.
-  void rejectKeys() => keyCheck = ApiKeyCheck.rejected;
+  final ApiKeyCheck keyCheck;
 
   /// Stands for app_settings.cast_direct_token_note_shown: shared by two rigs
   /// it models a restart.

@@ -57,6 +57,11 @@ final castControllerProvider = Provider<CastController>((ref) {
   AppLifecycleListener? lifecycle;
   var currentHandler = ref.read(audioHandlerProvider);
   ref.listen(audioHandlerProvider, (_, next) => currentHandler = next);
+  // A listened copy as well: the dispose hand-back revokes the session key
+  // inside ref.onDispose, where ref.read is not allowed. The key provider
+  // reads this one only lazily (`beforeRevokeAll`), so there is no cycle.
+  var keys = ref.read(castApiKeyControllerProvider);
+  ref.listen(castApiKeyControllerProvider, (_, next) => keys = next);
   late final UpnpCastController controller;
   controller = UpnpCastController(
     onActive: () => lifecycle ??= AppLifecycleListener(
@@ -125,21 +130,21 @@ final castControllerProvider = Provider<CastController>((ref) {
           .claimCastDirectTokenNote(),
       mintCastKey: () async {
         final id = ref.read(integrationAccountScopeProvider);
-        final keys = ref.read(castApiKeyControllerProvider);
-        return id == null || keys is! NavisCastApiKeyController
+        final k = keys;
+        return id == null || k is! NavisCastApiKeyController
             ? null
-            : keys.mintSessionKey(id);
+            : await k.mintSessionKey(id);
       },
       revokeCastKey: (key) async {
-        final keys = ref.read(castApiKeyControllerProvider);
-        if (keys is NavisCastApiKeyController) await keys.revokeSessionKey(key);
+        final k = keys;
+        if (k is NavisCastApiKeyController) await k.revokeSessionKey(key);
       },
       sweepCastKeys: () async {
         final id = ref.read(integrationAccountScopeProvider);
-        final keys = ref.read(castApiKeyControllerProvider);
+        final k = keys;
         return id != null &&
-            keys is NavisCastApiKeyController &&
-            await keys.sweepSessionKeys(id);
+            k is NavisCastApiKeyController &&
+            await k.sweepSessionKeys(id);
       },
       claimCastKeyNote: () =>
           ref.read(navisDatabaseProvider).appSettingsDao.claimCastKeyNote(),
