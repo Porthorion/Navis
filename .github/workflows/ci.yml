@@ -28,9 +28,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # code=false only when every changed file is documentation, or (push) when the
-  # tree was already tested by a passing same-repo PR run; any doubt (new branch,
-  # force-push, diff or lookup error, empty diff) fails open to code=true.
+  # code=false only when every changed file is documentation, or (push, with a
+  # readable diff that leaves pubspec and workflows alone) when the tree was
+  # already tested by a passing same-repo PR run; any doubt (new branch, diff or
+  # lookup error, empty diff; force-push for the docs rule) fails open to code=true.
   # windows: pull request touching Windows-relevant paths, or any non-docs push.
   changes:
     runs-on: ubuntu-latest
@@ -72,7 +73,7 @@ jobs:
           [ "$EVENT" = push ] && windows=$code
           # Push of a tree a passing same-repo PR run already tested: skip the heavy
           # jobs, except when the push changes the shared-cache keys or workflows.
-          if [ "$EVENT" = push ] && [ "$code" = true ] && ! grep -E -q '^(pubspec\.(lock|yaml)|\.github/workflows/)' <<<"$files"; then
+          if [ "$EVENT" = push ] && [ "$code" = true ] && [ -n "$files" ] && ! grep -E -q '^(pubspec\.(lock|yaml)|\.github/workflows/)' <<<"$files"; then
             tree="$(git rev-parse "$HEAD^{tree}")" || tree=
             run=
             # A merge right after `ci` turns green can beat the tested-tree
