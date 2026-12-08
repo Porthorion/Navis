@@ -191,6 +191,84 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   stream mode and the compatibility flags `poll_only`, `stop_before_load`,
   `plain_protocol_info`, `always_transcode_mp3`, `no_volume`.
 
+## Sonos
+
+Beta, help us test: Sonos is built against Sonos's public UPnP documentation, SoCo's
+behaviour and a software emulator, not against speakers (no hardware was bought).
+It stays a beta until the matrix below has real results. Sonos shares the whole UPnP
+stack: `SonosRendererClient` (`data/sonos/sonos_renderer_client.dart`) implements
+`RendererClient`, so `UpnpTransport`, the advance reducer and the media server are
+unchanged. The controller adds a topology poll (`GetZoneGroupState` on the session's
+coordinator every 5 s while casting) and the media server's peer set (every visible
+member of the group may fetch a track right after a hand-over).
+
+- **Device = room.** One device per visible room; connecting to any room casts to
+  its whole group through the coordinator. "Just this room" is `leaveGroup`, then
+  connect. Subs, surrounds, bonded channels and bridges are never listed.
+- **Two-slot queue.** Navis stays the queue owner; the speaker holds exactly the
+  current and the next track (`AddURIToQueue`, `RemoveTrackRangeFromQueue`,
+  `Seek(TRACK_NR)`), which gives Sonos-native gapless. The reducer contract needs
+  it: the client must report plain current/next HTTP URLs and `Track` positions,
+  and an old queue left on the speaker would let a Previous land on a track the
+  reducer has already passed. The group's previous Sonos queue is replaced, not
+  restored. `SetNextAVTransportURI` is not used.
+- **Coordinator follow** lives in the client: a member fault, an unrequested stop
+  or a `Track` jump refreshes the topology and, when our queue now plays on another
+  coordinator, the session moves there (`coordinatorChanges` counts it).
+- **Join, leave, delegate.** `joinGroup` points the room at the coordinator
+  (`x-rincon:RINCON_...`); `leaveGroup` makes a member standalone. When the
+  coordinator leaves, the coordinator role is delegated (`RejoinGroup` 0) so the
+  others keep playing. Whether the queue follows the new coordinator or stays
+  behind is unproven on hardware (H3); the client handles both.
+- **Volume.** The session volume is the group volume (`GroupRenderingControl`
+  on the coordinator; each set takes a `SnapshotGroupVolume` first so the rooms
+  keep their proportions, skipped while a drag goes on and the last set is under
+  3 s old); each room has its own `RenderingControl` volume (`session.members`). A
+  room reporting `GetOutputFixed` has no adjustable volume. Speaker play mode and
+  crossfade are set to normal/off at connect and written back on hand-back.
+- **Radio.** A station is sent as `x-rincon-mp3radio://host:port/path` pointing
+  at the relay with a broadcast DIDL item. Only MP3 and AAC stations are meant
+  to work (the broadcast DIDL refuses anything else before a relay is registered).
+  Pause is stop.
+- **Format gate** (`sonosNeedsMp3`, from the song row, not the file): above
+  48 kHz, an unknown sample rate on a lossless file, Opus, or any lossless file on
+  an S1 room is played as MP3 instead; other originals pass through the proxy with
+  their real length.
+- **Credentials.** Direct mode with the account token is refused for Sonos (it
+  logs the URLs it plays): the session uses the proxy and shows
+  `SonosDirectTokenRefused` once per device. Direct mode with an API key is allowed.
+  A room with UPnP switched off in the Sonos app (Privacy) is listed with
+  `CastDeviceIssue.upnpDisabled` and one `SonosUpnpDisabled` notice.
+- **Known gaps:** a FLAC or Opus station passes the gate and fails on the
+  speaker (the watchdog hands back); the bit depth of a song never reaches the
+  gate, so S1 converts all lossless files and S2 trusts the sample rate; a
+  Navidrome transcode reaches Sonos without a `Content-Length` because casting
+  never asks for the estimate (H6).
+
+### Testing on real speakers
+
+If you own a Sonos, you can close the gaps above. Cast with Sonos on a normal
+network, note which of these worked, then open Settings > About > Save Recent Logs
+and send us the file with your results (the existing redacted export; it holds the
+UI isolate's info, warning and error lines, so casting failures are in it but
+`debug` detail is not: say what you did and when). Report each as works, partly
+works (what happened) or fails:
+
+- H1 S2 speaker, UPnP on: discovery, topology, FLAC 16/44 and 24/48 through the
+  proxy, DIDL and cover art.
+- H2 UPnP off: what port 1400 answers.
+- H3 group of 2 to 3: the fault code a member gives, removing the coordinator
+  mid-play (does the queue follow?), group versus room volume.
+- H4 stereo pair and a soundbar with sub and surrounds.
+- H5 20 tracks: gaps across FLAC tracks and sample rates, skip, seek.
+- H6 an estimated-length MP3 plays to the end and the speaker sends Range.
+- H7 a 24/96 FLAC is refused and the MP3 fallback plays.
+- H8 an S1 device, if you have one.
+- H9 the Sonos app edits the queue mid-play.
+- H10 the phone sleeps or the app is killed.
+- H11 radio, MP3 and AAC, with ICY titles.
+- H12 the speaker's own next, previous and pause; the queue head while playing.
+
 ## LAN media server (proxy mode)
 
 `CastMediaServer.openSession` (`data/cast_media_server.dart`) binds the private
@@ -302,11 +380,12 @@ keys, passwords or full stream URLs.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume}, scanning, block, devices: [{id, name, kind, manual}], transport}`; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported}` |
-| `POST /v1/cast/discover` | none | starts discovery, same body as state |
+| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume, group, capabilities}, scanning, block, devices: [{id, name, kind, manual, group, issue}], transport, notices}`; `session.group` is null unless the device is a Sonos room, else `{id, coordinatorId, members: [{id, volume, fixed}]}`; `capabilities` has every `CastCapabilities` flag by name; `devices[].group` is `{coordinatorId, memberIds}` or null and `issue` a `CastDeviceIssue` name or null; `notices` is the last 50 notice class names, oldest first; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported, coordinatorChanges, topologyPolls}` |
+| `POST /v1/cast/discover` | none, or `{address}` | starts discovery, same body as state; with `address` a manual add comes first and never connects (409 `{error: <ManualDeviceResult name>}` when it fails) |
 | `POST /v1/cast/connect` | `{deviceId}` or `{address}`, optional `advertiseHost` | `address` is a manual add first (`deviceId` wins when both are given); `advertiseHost` applies to this connect only; 400 bad body, 404 unknown device, 409 `{error: <ManualDeviceResult name>}` when the add fails; else state after the connect |
 | `POST /v1/cast/disconnect` | none | hand-back, same body as state |
 | `POST /v1/cast/debug` | `{action: dropNotify, enabled?}` or `{action: revokeCurrent}` | `dropNotify` makes GENA ignore NOTIFYs until `enabled: false`; `revokeCurrent` unregisters the current and queued next entries so the renderer's next GET fails (watchdog recovery, then hand-back). 400 bad action, 409 `not casting`, or `not supported by this session` (`dropNotify` on a poll-only session) |
+| `POST /v1/cast/group` | `{action: join\|leave, deviceId}`, `{action: volume, volume}` or `{action: memberVolume, deviceId, volume}` | acts on the casting session; `volume` is 0..1, `deviceId` a non-empty string of at most 256 characters, else 400 `invalid cast group request`; 409 `{error: not casting}` when idle, 409 `{error: <RendererErrorKind name>}` when the speaker refuses; else state after the action |
 
 `advertiseHost` (an IP literal) only sets the address the media server
 advertises to the renderer for this clone session, like `advertiseHost` on
@@ -314,5 +393,10 @@ advertises to the renderer for this clone session, like `advertiseHost` on
 (GENA, poll or manual), `watchdogRecoveries` every recovery attempt,
 `polls` every renderer poll, `notifies` every received NOTIFY (dropped ones
 included), `wrongPeerDrops` the media server's peer-check drops.
+`coordinatorChanges` counts how often a Sonos session moved to another coordinator
+and `topologyPolls` the session's topology reads (both 0 off Sonos). A clone build
+also lets discovery list loopback Sonos rooms (`castAllowsLoopbackSonos`: both
+`NAVIS_SYNC_DIAGNOSTICS` and mode `clone`), which the emulator needs; release and
+primary builds refuse them.
 `POST /v1/playback/recovery-fixture` finds the handler behind the desktop
 MPRIS/SMTC wrappers (`navisAudioHandlerOf`), so it no longer answers 503 there.

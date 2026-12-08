@@ -27,6 +27,13 @@ final castingEnabledProvider = Provider<bool>(
   (ref) => AppConstants.castingEnabled,
 );
 
+/// Clone diagnostics builds only (both defines, as in the app settings DAO):
+/// the emulated Sonos rooms answer on loopback, which discovery refuses
+/// everywhere else.
+const castAllowsLoopbackSonos =
+    bool.fromEnvironment('NAVIS_SYNC_DIAGNOSTICS') &&
+    String.fromEnvironment('NAVIS_SYNC_DIAGNOSTICS_MODE') == 'clone';
+
 /// One fake backs the controller and settings store until the real
 /// implementations override them.
 final _fakeCastProvider = Provider<FakeCastController>((ref) {
@@ -54,6 +61,7 @@ final castControllerProvider = Provider<CastController>((ref) {
       io: io,
       connectivity: () => Connectivity().checkConnectivity(),
       lock: MulticastLock(),
+      allowLoopbackSonos: castAllowsLoopbackSonos,
     ),
     store: ref.watch(castDeviceSettingsStoreProvider),
     host: ref.watch(castMediaServerProvider),

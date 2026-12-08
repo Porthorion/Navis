@@ -66,6 +66,7 @@ import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_controller.dart';
+import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/recommendation_service.dart';
@@ -3638,6 +3639,7 @@ class SyncDiagnosticsServer {
             '/v1/cast/connect',
             '/v1/cast/disconnect',
             '/v1/cast/debug',
+            '/v1/cast/group',
           }.contains(path)) {
         if (!allowsMutations) {
           await _forbidden(request);
@@ -5147,8 +5149,9 @@ class SyncDiagnosticsServer {
       case '/v1/cast/state' when request.method == 'GET':
         await _respond(request, HttpStatus.ok, castStateJson(controller));
       case '/v1/cast/discover' when post:
-        await controller.startDiscovery();
-        await _respond(request, HttpStatus.ok, castStateJson(controller));
+        await _castDiscover(request, controller);
+      case '/v1/cast/group' when post:
+        await _castGroup(request, controller);
       case '/v1/cast/disconnect' when post:
         await controller.disconnect();
         await _respond(request, HttpStatus.ok, castStateJson(controller));
@@ -5160,6 +5163,75 @@ class SyncDiagnosticsServer {
         return false;
     }
     return true;
+  }
+
+  /// Starts a scan; with `{address}` first adds that device by hand (without
+  /// connecting), so a Sonos room off the multicast path can be listed.
+  Future<void> _castDiscover(
+    HttpRequest request,
+    CastController controller,
+  ) async {
+    final address = (await _readJson(request))['address'];
+    if (address is String && address.isNotEmpty) {
+      final result = await controller.addManualDevice(address);
+      if (result != ManualDeviceResult.ok) {
+        await _respond(request, HttpStatus.conflict, <String, Object?>{
+          'error': result.name,
+        });
+        return;
+      }
+    }
+    await controller.startDiscovery();
+    await _respond(request, HttpStatus.ok, castStateJson(controller));
+  }
+
+  /// `{action: join|leave, deviceId}`, `{action: volume, volume}` or
+  /// `{action: memberVolume, deviceId, volume}` on the casting session.
+  Future<void> _castGroup(
+    HttpRequest request,
+    CastController controller,
+  ) async {
+    final body = await _readJson(request);
+    final action = body['action'];
+    final id = body['deviceId'];
+    final volume = body['volume'];
+    final needsId = action != 'volume';
+    final needsVolume = action == 'volume' || action == 'memberVolume';
+    if (!const {'join', 'leave', 'volume', 'memberVolume'}.contains(action) ||
+        needsId && (id is! String || id.isEmpty || id.length > 256) ||
+        needsVolume && (volume is! num || volume < 0 || volume > 1)) {
+      await _respond(request, HttpStatus.badRequest, <String, Object?>{
+        'error': 'invalid cast group request',
+      });
+      return;
+    }
+    if (controller.session.status != CastStatus.casting) {
+      await _respond(request, HttpStatus.conflict, <String, Object?>{
+        'error': 'not casting',
+      });
+      return;
+    }
+    try {
+      switch (action) {
+        case 'join':
+          await controller.joinGroup(id! as String);
+        case 'leave':
+          await controller.leaveGroup(id! as String);
+        case 'volume':
+          await controller.setVolume((volume! as num).toDouble());
+        default:
+          await controller.setMemberVolume(
+            id! as String,
+            (volume! as num).toDouble(),
+          );
+      }
+    } on RendererException catch (e) {
+      await _respond(request, HttpStatus.conflict, <String, Object?>{
+        'error': e.kind.name,
+      });
+      return;
+    }
+    await _respond(request, HttpStatus.ok, castStateJson(controller));
   }
 
   Future<void> _castConnect(

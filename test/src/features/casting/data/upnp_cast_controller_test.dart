@@ -80,6 +80,14 @@ class FakeSession extends Fake implements CastMediaSession {
   @override
   InternetAddress get address => InternetAddress.loopbackIPv4;
   @override
+  CastServerStats get stats => const CastServerStats(
+    requests: 0,
+    notFound: 0,
+    bytes: 0,
+    upstreamRequests: 0,
+    wrongPeerDrops: 0,
+  );
+  @override
   Future<CastMediaSessionEnd> get ended => endedC.future;
   @override
   Future<void> close([

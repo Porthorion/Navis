@@ -5825,6 +5825,13 @@ under `RemoteNavisPlayer`, swapped in through `OutputSwitchingHandler`. Clone
 mode exposes it through `/v1/cast/*` diagnostics routes. Details and limits are
 in [features/casting.md](features/casting.md).
 
+Sonos is a specialisation of that UPnP stack, not a second one:
+`SonosRendererClient implements RendererClient` and translates the speaker's
+queue into the plain current/next URLs the reducer expects, the controller polls
+the household topology while casting, and `CastMediaSession.setPeers` admits every
+visible member of the group instead of one renderer address. `UpnpTransport` and
+the advance reducer are shared untouched.
+
 Schema 123 (`from122To123`, guarded by `_tableExists`/`_columnExists`) adds the
 `cast_devices` table (cast device settings and known devices, see
 [features/casting.md](features/casting.md)) and

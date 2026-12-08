@@ -317,7 +317,18 @@ class UpnpCastController implements CastController {
     this._groupSettle = const Duration(milliseconds: 400),
     this._handOverCap = const Duration(seconds: 4),
     this._relockEvery = const Duration(minutes: 5),
-  });
+  }) {
+    _notices.stream.listen((n) {
+      debugNotices.add(switch (n) {
+        HandedBackAfterFailure() => 'HandedBackAfterFailure',
+        ApiKeyNeeded() => 'ApiKeyNeeded',
+        FirstDirectTokenCast() => 'FirstDirectTokenCast',
+        SonosUpnpDisabled() => 'SonosUpnpDisabled',
+        SonosDirectTokenRefused() => 'SonosDirectTokenRefused',
+      });
+      if (debugNotices.length > 50) debugNotices.removeAt(0);
+    });
+  }
 
   final UpnpDiscovery _discovery;
   final CastDeviceSettingsStore _store;
@@ -419,8 +430,14 @@ class UpnpCastController implements CastController {
       'notifies': t.notifies,
       'wrongPeerDrops': _hostSession?.stats.wrongPeerDrops ?? 0,
       'setNextSupported': t.setNextSupported,
+      'coordinatorChanges': _sonos?.coordinatorChanges ?? 0,
+      'topologyPolls': _link?.topologyPolls ?? 0,
     };
   }
+
+  /// Clone diagnostics only (`GET /v1/cast/state`): the names of the notices
+  /// emitted, oldest first, the last 50.
+  final debugNotices = <String>[];
 
   /// Clone diagnostics only. False when not casting over UPnP.
   bool debugDropNotify({required bool enabled}) {
@@ -1064,6 +1081,7 @@ class UpnpCastController implements CastController {
       final io = _sonosIo!;
       final live = link.client.coordinator;
       final topology = await link.topology(live);
+      link.topologyPolls++;
       if (stale()) return;
       final group = topology.groups
           .where((g) => g.members.any((m) => m.uuid == live))
@@ -1711,6 +1729,9 @@ class _SonosLink {
 
   /// The connect had the `no_volume` flag: the group never gains a volume.
   bool noVolume = false;
+
+  /// Topology reads of the session's poll (clone diagnostics).
+  int topologyPolls = 0;
 
   /// The addresses the rooms were verified at, never discovery's later ones.
   Set<InternetAddress> get verifiedAddresses => {

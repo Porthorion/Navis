@@ -457,6 +457,7 @@ void main() {
     await r.controller.connect(r.kitchen.id);
     expect(r.notices.map((n) => n.runtimeType), [SonosUpnpDisabled]);
     expect((r.notices.single as SonosUpnpDisabled).deviceName, 'Kitchen');
+    expect(r.controller.debugNotices, ['SonosUpnpDisabled']);
     expect(r.controller.session.status, CastStatus.idle);
     expect(r.switches, isEmpty);
     expect(r.opens, isEmpty);
@@ -585,6 +586,7 @@ void main() {
       ms: 20000,
     );
     expect(r.notices.map((n) => n.runtimeType), [HandedBackAfterFailure]);
+    expect(r.controller.debugNotices, ['HandedBackAfterFailure']);
   });
 
   test('k: another app taking over is left alone', () async {
@@ -750,6 +752,10 @@ void main() {
       expect(s.members.last.deviceId, r.bath.id);
       expect(s.device?.group?.memberIds, contains(r.bath.id));
       expect(s.device?.group?.coordinatorId, r.living.id);
+      expect(
+        r.controller.diagnostics!['topologyPolls'],
+        greaterThanOrEqualTo(1),
+      );
     });
 
     test('a: a new coordinator updates the group and the volume', () async {
@@ -1097,6 +1103,7 @@ void main() {
       expect(s.device?.id, r.kitchen.id);
       expect(s.device?.group?.coordinatorId, r.kitchen.id);
       expect(ids(s), [r.kitchen.id]);
+      expect(r.controller.diagnostics!['coordinatorChanges'], 1);
       await r.transport.pause();
       expect(r.kitchen.t.calls('Pause'), hasLength(1));
       expect(r.living.t.calls('Pause'), isEmpty);

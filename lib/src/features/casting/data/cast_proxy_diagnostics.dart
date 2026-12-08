@@ -57,24 +57,67 @@ Map<String, Object?> castProxyStatusJson(CastMediaServerHost host) {
 }
 
 /// The `/v1/cast/*` body: session, devices and, over UPnP, the transport
-/// counters (null with the fake controller or when idle). No URLs, no keys.
+/// counters (null with the fake controller or when idle) and the recent
+/// notices. No URLs, no keys.
 Map<String, Object?> castStateJson(CastController controller) {
   final session = controller.session;
+  final caps = session.capabilities;
+  final group = session.device?.group;
   return {
     'session': {
       'status': session.status.name,
       'deviceId': session.device?.id,
       'streamMode': session.streamMode?.name,
       'volume': session.volume,
+      'group': group == null
+          ? null
+          : {
+              'id': group.id,
+              'coordinatorId': group.coordinatorId,
+              'members': [
+                for (final m in session.members)
+                  {
+                    'id': m.deviceId,
+                    'volume': m.volume,
+                    'fixed': m.fixedVolume,
+                  },
+              ],
+            },
+      'capabilities': {
+        'seek': caps.seek,
+        'gapless': caps.gapless,
+        'volume': caps.volume,
+        'crossfade': caps.crossfade,
+        'replayGain': caps.replayGain,
+        'eq': caps.eq,
+        'speed': caps.speed,
+        'groups': caps.groups,
+        'memberVolume': caps.memberVolume,
+      },
     },
     'scanning': controller.discovery.scanning,
     'block': controller.discovery.block.name,
     'devices': [
       for (final d in controller.discovery.devices)
-        {'id': d.id, 'name': d.name, 'kind': d.kind.name, 'manual': d.manual},
+        {
+          'id': d.id,
+          'name': d.name,
+          'kind': d.kind.name,
+          'manual': d.manual,
+          'group': d.group == null
+              ? null
+              : {
+                  'coordinatorId': d.group!.coordinatorId,
+                  'memberIds': d.group!.memberIds,
+                },
+          'issue': d.issue?.name,
+        },
     ],
     'transport': controller is UpnpCastController
         ? controller.diagnostics
         : null,
+    'notices': controller is UpnpCastController
+        ? controller.debugNotices
+        : const <String>[],
   };
 }

@@ -15,6 +15,10 @@ void main() {
     expect(container.read(castingEnabledProvider), isFalse);
   });
 
+  test('loopback Sonos rooms are refused outside a clone build', () {
+    expect(castAllowsLoopbackSonos, isFalse);
+  });
+
   test('the settings store is the fake when off, drift when on', () {
     final off = ProviderContainer();
     addTearDown(off.dispose);
