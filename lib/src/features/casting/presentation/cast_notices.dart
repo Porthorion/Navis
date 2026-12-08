@@ -88,11 +88,24 @@ void showCastNotice({
         actionLabel: ios ? l10n.navSettings : null,
         onAction: ios ? openDeviceSettings : null,
       );
-    case DirectTokenRefused():
-    // UX: copy pending (C1 contract)
-    case CastKeepAppOpen():
-    // UX: copy pending (C1 contract)
-    case FirstCastKeyDirect():
-    // UX: copy pending (C1 contract)
+    case DirectTokenRefused(:final deviceName):
+      notices.show(
+        message: l10n.castNoticeTokenProxy(deviceName),
+        duration: const Duration(seconds: 6),
+      );
+    case CastKeepAppOpen(:final deviceName):
+      // Arrives right after DirectTokenRefused on iOS and replaces it: playback
+      // stopping when Navis closes matters more than why it is proxied.
+      notices.show(
+        message: l10n.castNoticeKeepAppOpen(deviceName),
+        duration: const Duration(seconds: 8),
+      );
+    case FirstCastKeyDirect(:final deviceName):
+      notices.show(
+        message: l10n.castNoticeFirstCastKey(deviceName),
+        duration: const Duration(seconds: 10),
+        actionLabel: l10n.navSettings,
+        onAction: openDeviceSettings,
+      );
   }
 }

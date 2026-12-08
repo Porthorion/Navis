@@ -889,6 +889,29 @@ void main() {
     });
   });
 
+  group('Cast rows', () {
+    testWidgets('a Cast TV and group show with the cast icon', (tester) async {
+      await pump(tester);
+      fake.addCastFixtures();
+      await openPicker(tester);
+      for (final (id, name) in [
+        (FakeCastController.castTv, 'Living Room TV'),
+        (FakeCastController.castGroup, 'Home group'),
+      ]) {
+        final row = find.byKey(ValueKey('castDevice-$id'));
+        expect(row, findsOneWidget);
+        expect(
+          find.descendant(of: row, matching: find.text(name)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byIcon(Icons.cast)),
+          findsOneWidget,
+        );
+      }
+    });
+  });
+
   group('Sonos rows', () {
     final livingRow = find.byKey(
       ValueKey('castDevice-${FakeCastController.sonosLiving}'),

@@ -7731,6 +7731,40 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castForgetDeviceConfirm => 'Forget';
 
   @override
+  String get castRevokeKeysTitle => 'Revoke Cast Keys';
+
+  @override
+  String castRevokeKeysSubtitle(String server) {
+    return 'Removes the keys Navis created for casting on $server.';
+  }
+
+  @override
+  String get castRevokeKeysConfirmTitle => 'Revoke Cast Keys?';
+
+  @override
+  String castRevokeKeysConfirmMessage(String server) {
+    return 'Navis will remove every cast key it created on $server. A cast that uses one may stop.';
+  }
+
+  @override
+  String get castRevokeKeysConfirm => 'Revoke';
+
+  @override
+  String castRevokedKeys(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Revoked $count cast keys',
+      one: 'Revoked 1 cast key',
+      zero: 'No cast keys to revoke',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get castRevokeKeysFailed => 'Couldn\'t revoke cast keys. Try again.';
+
+  @override
   String get castDeviceKindUpnp => 'UPnP';
 
   @override
@@ -7776,6 +7810,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get castServerFallback => 'Your server';
+
+  @override
+  String get castYourServer => 'your server';
 
   @override
   String get castDeviceKindSonos => 'Sonos';
@@ -7843,6 +7880,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String castNoticeSonosTokenIos(String device) {
     return 'Sonos can\'t use a sign-in token. Choose Direct (API Key) for $device in device settings.';
+  }
+
+  @override
+  String castNoticeTokenProxy(String device) {
+    return '$device can\'t use your sign-in token, so it plays through this device instead.';
+  }
+
+  @override
+  String castNoticeKeepAppOpen(String device) {
+    return 'Keep Navis open while casting to $device. Playback stops if Navis closes.';
+  }
+
+  @override
+  String castNoticeFirstCastKey(String device) {
+    return '$device plays with a cast key. Devices on your network can read the stream link while it plays, and the key is revoked when casting stops.';
   }
 
   @override
