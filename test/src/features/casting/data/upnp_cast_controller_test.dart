@@ -608,6 +608,30 @@ void main() {
     },
   );
 
+  test('seek follows the current track: off on a transcode, on again on a '
+      'ranged track, never on over a station', () async {
+    final r = await make();
+    await r.connect();
+    await r.settle();
+    final deck = r.decks.single;
+    final transcode = AudioSource.uri(
+      Uri.parse('https://srv/rest/stream?id=1&format=mp3'),
+    );
+    final ranged = AudioSource.uri(Uri.file('/m/a.mp3'));
+    await deck.setAudioSources([transcode, ranged], preload: false);
+    await r.settle();
+    expect(r.controller.session.capabilities.seek, isFalse);
+    await deck.seek(Duration.zero, index: 1);
+    await r.settle();
+    expect(r.controller.session.capabilities.seek, isTrue);
+    r.radio.add(true);
+    await r.settle();
+    expect(r.controller.session.capabilities.seek, isFalse);
+    r.radio.add(false);
+    await r.settle();
+    expect(r.controller.session.capabilities.seek, isTrue);
+  });
+
   test('RemoteFailed from a station load: exactly one HandedBackAfterFailure, '
       'ends idle', () async {
     final r = await make();
