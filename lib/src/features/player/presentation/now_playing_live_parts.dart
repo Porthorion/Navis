@@ -137,3 +137,51 @@ class _TransportControls extends ConsumerWidget {
     onStopRadio: () => unawaited(ref.read(audioHandlerProvider)?.stopRadio()),
   );
 }
+
+/// Connects [NowPlayingActionRow] to the player and the layout: the Queue and
+/// Settings buttons open the wide panels when the layout has them
+/// ([wideEmbeddedMode]) and the queue and settings sheets otherwise.
+class _ActionRow extends ConsumerWidget {
+  const new({
+    required this.vm,
+    this.showLyrics = false,
+    this.onLyricsToggle,
+    this.wideEmbeddedMode = false,
+    this.onOpenQueuePanel,
+    this.onOpenSettingsPanel,
+    this.onOpenSettingsSheet,
+  });
+
+  final NowPlayingViewModel vm;
+  final bool showLyrics;
+  final VoidCallback? onLyricsToggle;
+  final bool wideEmbeddedMode;
+  final VoidCallback? onOpenQueuePanel;
+  final VoidCallback? onOpenSettingsPanel;
+  final VoidCallback? onOpenSettingsSheet;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => NowPlayingActionRow(
+    vm: vm,
+    showLyrics: showLyrics,
+    onQueue: (wideEmbeddedMode && onOpenQueuePanel != null)
+        ? onOpenQueuePanel!
+        : () => NavService.showQueue(context, ref),
+    onLike: () {
+      if (vm.isLiked) {
+        NavisHaptics.tick(HapticCategory.likesAndAlerts);
+      } else {
+        NavisHaptics.confirm(HapticCategory.likesAndAlerts);
+      }
+      unawaited(ref.read(audioHandlerProvider)?.toggleLike());
+    },
+    onLyrics: onLyricsToggle,
+    onSettings: () {
+      if (wideEmbeddedMode && onOpenSettingsPanel != null) {
+        onOpenSettingsPanel!.call();
+        return;
+      }
+      onOpenSettingsSheet?.call();
+    },
+  );
+}

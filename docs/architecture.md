@@ -1186,6 +1186,18 @@ target-selection rules.
   choice joins the setup highlights registry for 1.5.0; Density
   is a renamed existing setting (it also tightens playlists and artist lists)
   and has no New tag. Both appear in diagnostics.
+- Now Playing parts (`now_playing_seek_bar.dart`, `now_playing_transport_controls.dart`,
+  `now_playing_actions.dart`, `now_playing_info_chip.dart`): the seek bar,
+  transport, action row and info chip are public, provider-free widgets. They
+  take a `NowPlayingViewModel` (`now_playing_view_model.dart`, no position and
+  no buffer), live progress as a `ValueListenable<NowPlayingProgress>` and
+  actions as callbacks. A library-private connector per part
+  (`now_playing_live_parts.dart`, `_NowPlayingInfoPanel` in the metadata
+  panel) reads the providers, builds the callbacks and keeps the old class
+  name that the layout builders and geometry tests find. A ticking position
+  therefore rebuilds only the seek bar. Leaf consumers (EQ and Speed quick
+  buttons, cast button and volume slider, queue shuffle badge, Mix button)
+  stay embedded and read their own state.
 - Now Playing Background (`now_playing_backdrop.dart`, `now_playing_artwork_background.dart`):
   `NowPlayingBackdrop` owns image resolution, tint prewarming, failure fallback
   and surface decoration for both `NowPlayingScreen` and the desktop lyrics

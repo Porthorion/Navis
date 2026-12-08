@@ -7,13 +7,11 @@ export 'now_playing_artwork_background.dart'
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
-import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_entry.dart';
@@ -21,6 +19,8 @@ import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
@@ -69,7 +69,6 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
-import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -80,7 +79,6 @@ import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 part 'now_playing_metadata_panel.dart';
 part 'now_playing_live_parts.dart';
 part 'now_playing_lyrics.dart';
-part 'now_playing_actions.dart';
 part 'now_playing_phone_body.dart';
 part 'now_playing_wide_panels.dart';
 part 'now_playing_settings_items.dart';
@@ -2083,6 +2081,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         key: ValueKey<String>(
                           'compact-wide-info-$nowPlayingVisualKey',
                         ),
+                        vm: vm,
                         song: song,
                         album: albumDetails,
                         playback: playback,
@@ -2106,9 +2105,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   if (!isRadio) ...<Widget>[
                     SizedBox(height: vSpacing * 0.6),
                     _ActionRow(
-                      song: song,
-                      songId: playback.currentSongId,
-                      isLiked: playback.isCurrentSongLiked,
+                      vm: vm,
                       showLyrics: _showLyrics,
                       onLyricsToggle: playback.currentSongId == null
                           ? null
@@ -2421,6 +2418,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? null
             : _NowPlayingInfoPanel(
                 key: ValueKey<String>('info-panel-$nowPlayingVisualKey'),
+                vm: vm,
                 song: song,
                 album: albumDetails,
                 playback: playback,
@@ -2481,9 +2479,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final actionRow = isRadio
             ? null
             : _ActionRow(
-                song: song,
-                songId: playback.currentSongId,
-                isLiked: playback.isCurrentSongLiked,
+                vm: vm,
                 showLyrics: _showLyrics,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
@@ -2754,9 +2750,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             const SizedBox(height: 8),
             if (!isRadio)
               _ActionRow(
-                song: song,
-                songId: playback.currentSongId,
-                isLiked: playback.isCurrentSongLiked,
+                vm: vm,
                 showLyrics: false,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
