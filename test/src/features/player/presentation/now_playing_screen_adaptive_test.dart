@@ -18,6 +18,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -26,7 +27,10 @@ import 'package:navis/src/api/models/models.dart' show LyricsList;
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
+import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -172,18 +176,17 @@ Widget _withDirection(TextDirection? direction, Widget child) =>
     ? child
     : Directionality(textDirection: direction, child: child);
 
-/// Marks the screen as running in the desktop shell, as the real app does.
+/// Always scopes the adaptive context: an unscoped pump of 1200 px or more is a
+/// desktop runtime on Linux, so each caller says which runtime it means.
 Widget _maybeDesktopScope(WidgetTester tester, bool desktop, Widget child) =>
-    desktop
-    ? AdaptiveContextScope(
-        adaptiveContext: resolveAdaptiveContext(
-          desktopRuntime: true,
-          viewportSize: tester.view.physicalSize,
-          safePadding: EdgeInsets.zero,
-        ),
-        child: child,
-      )
-    : child;
+    AdaptiveContextScope(
+      adaptiveContext: resolveAdaptiveContext(
+        desktopRuntime: desktop,
+        viewportSize: tester.view.physicalSize,
+        safePadding: EdgeInsets.zero,
+      ),
+      child: child,
+    );
 
 final _sheetVolumeSlider = find.descendant(
   of: find.byKey(const ValueKey('nowPlayingSettingsSheet')),
@@ -309,7 +312,45 @@ void main() {
     }, skip: !sqliteAvailable);
 
     testWidgets('split 1280x800', (tester) async {
-      await golden(tester, 'now_playing_split_1280x800', const Size(1280, 800));
+      await golden(
+        tester,
+        'now_playing_split_1280x800',
+        const Size(1280, 800),
+        desktopRuntime: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    // N2a: the touch twin of the desktop split golden above (side layout).
+    testWidgets('classic 1280x800', (tester) async {
+      await golden(
+        tester,
+        'now_playing_classic_1280x800',
+        const Size(1280, 800),
+        wideEmbeddedMode: true,
+        platform: TargetPlatform.android,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('classic 1280x800 radio', (tester) async {
+      await golden(
+        tester,
+        'now_playing_classic_1280x800_radio',
+        const Size(1280, 800),
+        playback: radio,
+        wideEmbeddedMode: true,
+        platform: TargetPlatform.android,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('classic 1280x800 casting', (tester) async {
+      await golden(
+        tester,
+        'now_playing_classic_1280x800_casting',
+        const Size(1280, 800),
+        seekCaps: true,
+        wideEmbeddedMode: true,
+        platform: TargetPlatform.android,
+      );
     }, skip: !sqliteAvailable);
 
     testWidgets('split 1280x800 radio', (tester) async {
@@ -318,6 +359,7 @@ void main() {
         'now_playing_split_1280x800_radio',
         const Size(1280, 800),
         playback: radio,
+        desktopRuntime: true,
       );
     }, skip: !sqliteAvailable);
 
@@ -381,6 +423,7 @@ void main() {
         'now_playing_split_1280x800_casting',
         const Size(1280, 800),
         seekCaps: true,
+        desktopRuntime: true,
       );
     }, skip: !sqliteAvailable);
   });
@@ -441,6 +484,7 @@ void main() {
       bool reduceMotion = false,
       bool wideEmbeddedMode = false,
       bool compactWideLandscapeMode = false,
+      bool desktopRuntime = false,
       TargetPlatform platform = TargetPlatform.android,
       Stream<TransportVisualCue>? cues,
       bool capture = true,
@@ -481,6 +525,7 @@ void main() {
         container,
         wideEmbeddedMode: wideEmbeddedMode,
         compactWideLandscapeMode: compactWideLandscapeMode,
+        desktopRuntime: desktopRuntime,
         platform: platform,
         theme: theme,
         textDirection: textDirection,
@@ -600,6 +645,18 @@ void main() {
         const Size(1280, 800),
         song: song1.copyWith(isExternal: true),
         platform: TargetPlatform.linux,
+        desktopRuntime: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('classic 1280x800 external source', (tester) async {
+      await golden(
+        tester,
+        'now_playing_classic_1280x800_external',
+        const Size(1280, 800),
+        song: song1.copyWith(isExternal: true),
+        wideEmbeddedMode: true,
+        platform: TargetPlatform.android,
       );
     }, skip: !sqliteAvailable);
 
@@ -921,8 +978,10 @@ void main() {
       expect(find.byKey(const Key('nowPlayingCloseButton')), findsOneWidget);
       expect(tester.takeException(), isNull);
 
+      // The scope is a snapshot of the viewport, so the desktop width is a
+      // fresh pump (N2a: unscoped pumps no longer imply a runtime).
       tester.view.physicalSize = const Size(1200, 1000);
-      await tester.pumpAndSettle();
+      await _pumpNowPlaying(tester, container, desktopRuntime: true);
 
       expect(_findNowPlayingHandle(), findsNothing);
       expect(find.byKey(const Key('nowPlayingCloseButton')), findsOneWidget);
@@ -1009,10 +1068,16 @@ void main() {
                 widget.shape == ArtworkShapeRole.nowPlaying,
           );
 
-          expect(
-            tester.getSize(cover).height,
-            closeTo(desktop ? desktopHeight : tabletHeight, 0.5),
-          );
+          if (desktop) {
+            expect(tester.getSize(cover).height, closeTo(desktopHeight, 0.5));
+          } else {
+            // N2a flip: Classic and the 56 px top bar move every tablet row;
+            // the builder pins the new heights in phase 2 (red until then).
+            expect(
+              tester.getSize(cover).height,
+              isNot(closeTo(tabletHeight, 0.5)),
+            );
+          }
           // The "Now Playing" label stays in the embedded pane.
           expect(find.text('Now Playing'), findsOneWidget);
         },
@@ -1054,7 +1119,7 @@ void main() {
     final container = _createContainer();
     container.read(nowPlayingTestPlaybackProvider.notifier).state =
         _songPlayback;
-    await _pumpNowPlaying(tester, container);
+    await _pumpNowPlaying(tester, container, desktopRuntime: true);
 
     expect(find.text('Lyrics'), findsNothing);
     await tester.tap(find.byTooltip('Lyrics').first);
@@ -1151,7 +1216,12 @@ void main() {
     final container = _createContainer();
     container.read(nowPlayingTestPlaybackProvider.notifier).state =
         _songPlayback;
-    await _pumpNowPlaying(tester, container, wideEmbeddedMode: true);
+    await _pumpNowPlaying(
+      tester,
+      container,
+      wideEmbeddedMode: true,
+      desktopRuntime: true,
+    );
 
     await tester.tap(find.byTooltip('Lyrics').first);
     await tester.pumpAndSettle();
@@ -1171,7 +1241,7 @@ void main() {
     final container = _createContainer();
     container.read(nowPlayingTestPlaybackProvider.notifier).state =
         _songPlayback;
-    await _pumpNowPlaying(tester, container);
+    await _pumpNowPlaying(tester, container, desktopRuntime: true);
     await tester.tap(find.byTooltip('Lyrics').first);
     await tester.pumpAndSettle();
     debugDefaultTargetPlatformOverride = null;
@@ -1202,7 +1272,7 @@ void main() {
     );
     container.read(nowPlayingTestPlaybackProvider.notifier).state =
         _songPlayback;
-    await _pumpNowPlaying(tester, container);
+    await _pumpNowPlaying(tester, container, desktopRuntime: true);
     await tester.tap(find.byTooltip('Lyrics').first);
     await tester.pumpAndSettle();
     expect(find.text('Instrumental'), findsOneWidget);
@@ -1226,7 +1296,7 @@ void main() {
     );
     container.read(nowPlayingTestPlaybackProvider.notifier).state =
         _songPlayback;
-    await _pumpNowPlaying(tester, container);
+    await _pumpNowPlaying(tester, container, desktopRuntime: true);
     await tester.tap(find.byTooltip('Lyrics').first);
     await tester.pumpAndSettle();
     expect(find.text('Words of song-1'), findsOneWidget);
@@ -2106,6 +2176,7 @@ void main() {
         container,
         wideEmbeddedMode: true,
         compactWideLandscapeMode: compactWide,
+        desktopRuntime: size.width >= 1200,
       );
       expect(find.byKey(const ValueKey('nowPlayingSpeedButton')), findsNothing);
 
@@ -2662,6 +2733,427 @@ void main() {
         );
         expect(cover.width, closeTo(cover.height, 0.5));
         expect(cover.width, greaterThanOrEqualTo(baseline - 0.5));
+      }, skip: !sqliteAvailable);
+    }
+  });
+
+  // N2a: Classic on touch at body width >= 760 (side / stack, slot grid, cast
+  // top-end, chevron at the start on the rail host, swipe-up opens the queue).
+  group('N2a Classic', () {
+    const item = MediaItem(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artist: 'The Night Owls',
+      album: 'City Lights',
+    );
+    const song = SongsTableData(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artistName: 'The Night Owls',
+      albumName: 'City Lights',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+    );
+    final radio = _songPlayback.copyWith(
+      radioStation: const RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Night Drive FM',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    // An HLS stream cannot be relayed, so casting it is blocked.
+    final blockedRadio = _songPlayback.copyWith(
+      radioStation: const RadioStationMetadata(
+        stationId: 'radio-2',
+        stationName: 'HLS FM',
+        streamUrl: 'https://example.com/live.m3u8',
+      ),
+    );
+    Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+    final castAction = find.byKey(
+      const ValueKey<String>('nowPlayingCastAction'),
+    );
+
+    CastSessionState session(String name, {int members = 1}) =>
+        CastSessionState(
+          status: CastStatus.casting,
+          device: CastDevice(
+            id: 'tv',
+            name: name,
+            kind: CastDeviceKind.upnp,
+            lastSeen: DateTime(2026),
+          ),
+          capabilities: const CastCapabilities(seek: true, volume: true),
+          volume: 0.4,
+          volumeStep: 5,
+          streamMode: CastStreamMode.proxy,
+          queueOnReceiver: false,
+          members: <CastGroupMember>[
+            for (var i = 0; i < members; i++)
+              CastGroupMember(deviceId: 'm$i', name: 'm$i', volume: 0.5),
+          ],
+        );
+
+    /// Pumps the screen. [wide] = the rail host (`wideEmbeddedMode`); `cast`
+    /// turns the casting flag on, `casting` also starts a session.
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot? playback,
+      bool wide = true,
+      bool cast = false,
+      CastSessionState? casting,
+      TextScaler? textScaler,
+      TextDirection? direction,
+      bool reduceMotion = false,
+      List<Override> extra = const <Override>[],
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      if (casting != null) {
+        fake.forceSession(casting);
+      }
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream<SongsTableData?>.value(song),
+          ),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+          playbackBufferStateProvider.overrideWith(
+            (ref) => Stream<PlaybackBufferState>.value(
+              const PlaybackBufferState(
+                songId: 'song-1',
+                bufferedPosition: Duration(minutes: 1),
+              ),
+            ),
+          ),
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+          castingEnabledProvider.overrideWithValue(cast || casting != null),
+          castControllerProvider.overrideWithValue(fake),
+          ...extra,
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          playback ?? _songPlayback;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: wide,
+        platform: TargetPlatform.android,
+        textScaler: textScaler,
+        textDirection: direction,
+        reduceMotion: reduceMotion,
+      );
+      expect(tester.takeException(), isNull);
+      return container;
+    }
+
+    double cx(WidgetTester tester, Finder finder) =>
+        tester.getCenter(finder).dx;
+    final play = find.descendant(
+      of: find.byTooltip('Pause'),
+      matching: find.byType(FilledButton),
+    );
+    final eq = byKey('nowPlayingEqualizerButton');
+    final speed = byKey('nowPlayingSpeedButton');
+
+    testWidgets('(a) 1280x800: the cover is left of the controls, 672 px', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800));
+      final cover = tester.getRect(find.byType(NowPlayingCover));
+      expect(cover.right, lessThan(tester.getRect(play).left));
+      expect(cover.width, closeTo(672, 2));
+      expect(cover.height, closeTo(672, 2));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(a) 880x800: stacked, the controls column is 560 centred', (
+      tester,
+    ) async {
+      await pump(tester, const Size(880, 800));
+      final cover = tester.getRect(find.byType(NowPlayingCover));
+      expect(cover.bottom, lessThan(tester.getRect(play).top));
+      // The transport spans its column: EQ's left edge to Speed's right edge.
+      final left = tester.getRect(eq).left;
+      final right = tester.getRect(speed).right;
+      expect((left + right) / 2, closeTo(440, 1));
+      expect(right - left, closeTo(560, 1));
+    }, skip: !sqliteAvailable);
+
+    for (final rtl in <bool>[false, true]) {
+      for (final size in const <Size>[Size(1280, 800), Size(880, 800)]) {
+        testWidgets('(b) ${size.width.toInt()}x${size.height.toInt()} '
+            '${rtl ? 'RTL ' : ''}secondary icons sit on slots 1/3/5/7', (
+          tester,
+        ) async {
+          await pump(tester, size, direction: rtl ? TextDirection.rtl : null);
+          expect(
+            cx(tester, byKey('nowPlayingQueueAction')),
+            closeTo(cx(tester, eq), 1),
+          );
+          expect(
+            cx(tester, byKey('nowPlayingLikeAction')),
+            closeTo(cx(tester, find.byTooltip('Previous')), 1),
+          );
+          expect(
+            cx(tester, byKey('nowPlayingLyricsAction')),
+            closeTo(cx(tester, find.byTooltip('Next')), 1),
+          );
+          expect(
+            cx(tester, byKey('nowPlayingSettingsAction')),
+            closeTo(cx(tester, speed), 1),
+          );
+          if (size.width == 880) {
+            // Column 160..720 on 7 slots: EQ centre 24 in, Speed 24 in.
+            final eqX = rtl ? 880 - 160 - 24 : 160 + 24;
+            final speedX = rtl ? 160 + 24 : 880 - 160 - 24;
+            expect(cx(tester, eq), closeTo(eqX, 1));
+            expect(cx(tester, speed), closeTo(speedX, 1));
+          }
+          if (rtl) {
+            expect(cx(tester, eq), greaterThan(cx(tester, speed)));
+          }
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    testWidgets('(c) radio 1280x800: EQ, Play and Stop on slots 1/4/7', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800), playback: radio);
+      // Cover 32..704, gap 64, column 768..1248 (geometry for 1280 wide).
+      expect(cx(tester, eq), closeTo(768 + 24, 1));
+      expect(cx(tester, find.byTooltip('Stop Radio')), closeTo(1248 - 24, 1));
+      expect(cx(tester, play), closeTo(1008, 1));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(d) touch 1280x800 has no split keys and one queue button', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800));
+      expect(
+        find.byWidgetPredicate((w) {
+          final key = w.key;
+          return key is ValueKey<String> &&
+              (key.value.startsWith('split-top-info-') ||
+                  key.value.startsWith('split-cover-'));
+        }),
+        findsNothing,
+      );
+      expect(
+        find.byIcon(Icons.queue_music_outlined).hitTestable(),
+        findsOneWidget,
+      );
+    }, skip: !sqliteAvailable);
+
+    for (final size in const <Size>[Size(1280, 800), Size(390, 844)]) {
+      testWidgets('(e) ${size.width.toInt()}x${size.height.toInt()}: casting '
+          'shows the device pill top-end, not in the action row', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          size,
+          wide: size.width > 700,
+          casting: session('Living Room'),
+        );
+        final rect = tester.getRect(castAction);
+        expect(rect.right, greaterThanOrEqualTo(size.width - 9));
+        expect(rect.right, lessThanOrEqualTo(size.width));
+        expect(rect.top, lessThan(60));
+        expect(
+          find.descendant(of: castAction, matching: find.text('Living Room')),
+          findsOneWidget,
+        );
+        final row = find.byType(NowPlayingActionRow);
+        expect(
+          find.descendant(of: row, matching: find.byType(CastButton)),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byIcon(Icons.cast_connected)),
+          findsNothing,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(e) idle cast with the flag on: an icon button top-end', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800), cast: true);
+      expect(tester.widget<IconButton>(castAction).onPressed, isNotNull);
+      expect(tester.getRect(castAction).right, greaterThanOrEqualTo(1280 - 9));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(e) RTL: the cast action is top-start', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        casting: session('Living Room'),
+        direction: TextDirection.rtl,
+      );
+      expect(tester.getRect(castAction).left, lessThanOrEqualTo(9));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(e) a two-member group reads "+ 1", ellipsized inside 160', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(390, 844),
+        wide: false,
+        casting: session('Living Room Speakers And Soundbar', members: 2),
+      );
+      final text = find.descendant(
+        of: castAction,
+        matching: find.textContaining('+ 1'),
+      );
+      expect(text, findsOneWidget);
+      expect(tester.getSize(text).width, lessThanOrEqualTo(160.5));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(e) flag off: no cast action and the phone cover stays put', (
+      tester,
+    ) async {
+      await pump(tester, const Size(390, 844), wide: false);
+      expect(castAction, findsNothing);
+      // The cover rect before N2a (top bar stays the 18 px handle).
+      final cover = tester.getRect(find.byType(NowPlayingCover));
+      expect(cover.left, closeTo(21.8, 0.1));
+      expect(cover.top, closeTo(75.2, 0.1));
+      expect(cover.right, closeTo(368.2, 0.1));
+      expect(cover.bottom, closeTo(421.6, 0.1));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(e) radio the cast cannot relay: shown and disabled', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        cast: true,
+        playback: blockedRadio,
+      );
+      expect(castAction, findsOneWidget);
+      expect(tester.widget<IconButton>(castAction).onPressed, isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(f) the chevron sits at the start on the rail host', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800));
+      expect(
+        tester.getRect(find.byKey(const Key('nowPlayingCloseButton'))).left,
+        lessThanOrEqualTo(9),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(f) RTL: the chevron sits at the right edge', (tester) async {
+      await pump(tester, const Size(1280, 800), direction: TextDirection.rtl);
+      expect(
+        tester.getRect(find.byKey(const Key('nowPlayingCloseButton'))).right,
+        greaterThanOrEqualTo(1280 - 9),
+      );
+    }, skip: !sqliteAvailable);
+
+    for (final scale in <double>[1.0, 1.3]) {
+      for (final size in const <Size>[Size(1280, 800), Size(951, 669)]) {
+        testWidgets('(g) the action buttons stay 48x48 at ${scale}x text, '
+            '${size.width.toInt()}x${size.height.toInt()}', (tester) async {
+          await pump(tester, size, textScaler: TextScaler.linear(scale));
+          for (final key in const <String>[
+            'nowPlayingQueueAction',
+            'nowPlayingLikeAction',
+            'nowPlayingLyricsAction',
+            'nowPlayingSettingsAction',
+          ]) {
+            expect(tester.getSize(byKey(key)), const Size(48, 48), reason: key);
+          }
+        }, skip: !sqliteAvailable);
+      }
+    }
+
+    testWidgets('(h) touch 1000x900: the lyrics action swaps the cover inline, '
+        'no page', (tester) async {
+      await pump(tester, const Size(1000, 900));
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        find.descendant(
+          of: byKey('nowPlayingArtLyricsSwitcher'),
+          matching: find.byType(PlaybackLyricsContent),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(AppBar), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(i) an empty queue: swipe-up opens the queue, no throw', (
+      tester,
+    ) async {
+      final container = await pump(
+        tester,
+        const Size(1280, 800),
+        playback: _songPlayback.copyWith(queueSongIds: const <String>[]),
+      );
+      await tester.fling(
+        find.text('Midnight Drive').first,
+        const Offset(0, -400),
+        1000,
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(j) reduced motion at 1280x800: the art switcher, no timers', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800), reduceMotion: true);
+      expect(byKey('nowPlayingArtLyricsSwitcher'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+  });
+
+  // A3: the desktop gate stays where N0 put it (green on the base): split needs
+  // textScaler.scale(600) + 45 of height; touch never reaches it.
+  group('A3 desktop split gate', () {
+    for (final (scale, size, split) in const <(double, Size, bool)>[
+      (1.0, Size(1280, 645), true),
+      (1.0, Size(1280, 644), false),
+      (1.3, Size(1280, 825), true),
+      (1.3, Size(1280, 824), false),
+    ]) {
+      testWidgets('desktop ${size.width.toInt()}x${size.height.toInt()} at '
+          '${scale}x text is ${split ? 'split' : 'standard'}', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        final container = _createContainer();
+        container.read(nowPlayingTestPlaybackProvider.notifier).state =
+            _songPlayback;
+        await _pumpNowPlaying(
+          tester,
+          container,
+          wideEmbeddedMode: true,
+          desktopRuntime: true,
+          textScaler: TextScaler.linear(scale),
+        );
+        expect(
+          find.byWidgetPredicate((w) {
+            final key = w.key;
+            return key is ValueKey<String> &&
+                key.value.startsWith('split-cover-');
+          }),
+          split ? findsOneWidget : findsNothing,
+        );
       }, skip: !sqliteAvailable);
     }
   });

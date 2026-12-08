@@ -136,6 +136,11 @@ const _duoLandscape = (
 );
 // A 10" Android tablet landscape: window-wide Now Playing is 1280 px wide.
 const _tabletLandscape = (size: Size(1280, 800), padding: EdgeInsets.zero);
+// The Duo's measured home-indicator band (34) instead of the 21 above.
+const _duoLandscapeBand = (
+  size: Size(951, 669),
+  padding: EdgeInsets.only(bottom: 34),
+);
 // A rail window just under the 920 px split breakpoint: Now Playing, now
 // window-wide (N0), keeps the standard layout with its inline lyrics toggle.
 const _railStandard = (
@@ -473,25 +478,56 @@ Future<void> _openNowPlaying(
   await _settle(tester, 20);
 }
 
-/// The transport and the action row are on screen, above the system inset.
-void _expectNowPlayingControlsFit(WidgetTester tester, _Viewport viewport) {
+/// The transport and the four actions are on screen, above the system inset.
+///
+/// [allActions] false (the compact-wide landscape shell, which N2a leaves
+/// alone) checks Pause and the Queue action only.
+void _expectNowPlayingControlsFit(
+  WidgetTester tester,
+  _Viewport viewport, {
+  bool allActions = true,
+}) {
   final bottom = viewport.size.height - viewport.padding.bottom;
-  for (final icon in <IconData>[Icons.pause, Icons.queue_music_outlined]) {
-    final finder = find.byIcon(icon);
-    // The split layout (an 80 px rail leaves 11" landscape 1100 px) also holds
-    // a collapsed queue panel below the screen; the control itself must fit.
-    expect(finder, findsWidgets, reason: '$icon');
-    final fits =
-        <Rect>[
-          for (var i = 0; i < finder.evaluate().length; i++)
-            tester.getRect(finder.at(i)),
-        ].any(
-          (r) =>
-              r.bottom <= bottom &&
-              r.top >= 0 &&
-              r.right <= viewport.size.width - viewport.padding.right,
-        );
-    expect(fits, isTrue, reason: '$icon is on screen');
+  final window = Rect.fromLTRB(
+    0,
+    0,
+    viewport.size.width - viewport.padding.right,
+    bottom,
+  );
+  final pause = find.byIcon(Icons.pause);
+  expect(pause, findsWidgets, reason: 'Pause icon');
+  expect(
+    <Rect>[
+      for (var i = 0; i < pause.evaluate().length; i++)
+        tester.getRect(pause.at(i)),
+    ].any(
+      (r) =>
+          r.bottom <= bottom &&
+          r.top >= 0 &&
+          r.right <= viewport.size.width - viewport.padding.right,
+    ),
+    isTrue,
+    reason: 'Pause is on screen',
+  );
+  // N2a: each action by key, never "any queue icon" (the split layout used to
+  // hide a second queue cell off screen and mask a cut-off row).
+  for (final key in <String>[
+    'nowPlayingQueueAction',
+    if (allActions) ...<String>[
+      'nowPlayingLikeAction',
+      'nowPlayingLyricsAction',
+      'nowPlayingSettingsAction',
+    ],
+  ]) {
+    final finder = find.byKey(ValueKey<String>(key));
+    expect(finder, findsOneWidget, reason: key);
+    final rect = tester.getRect(finder);
+    expect(
+      window.contains(rect.topLeft) && window.contains(rect.bottomRight),
+      isTrue,
+      reason: '$key $rect is inside $window',
+    );
+    expect(finder.hitTestable(), findsOneWidget, reason: '$key hit-testable');
   }
 }
 
@@ -953,16 +989,24 @@ void main() {
       _expectNowPlayingControlsFit(tester, _duoLandscape);
     });
 
-    // The split layout scrolls its transport below the fold on a short window
-    // with enlarged text; it falls back to the standard layout instead.
-    _testApp('text scale 2.0 keeps the controls on screen on a 1280x800 '
-        'rail window', (tester) async {
-      final container = await _pumpApp(tester, _tabletLandscape, textScale: 2);
-      await _openNowPlaying(tester, container);
+    // N2a: Classic never scrolls; at extreme text it shrinks to fit.
+    for (final (name, viewport, scale) in <(String, _Viewport, double)>[
+      ('Duo landscape with a 34 px band', _duoLandscapeBand, 1),
+      ('Duo landscape', _duoLandscape, 2),
+      ('1280x800 rail window', _tabletLandscape, 1),
+      ('1280x800 rail window', _tabletLandscape, 1.3),
+      ('1280x800 rail window', _tabletLandscape, 2),
+    ]) {
+      _testApp('text scale $scale keeps the controls on screen: $name', (
+        tester,
+      ) async {
+        final container = await _pumpApp(tester, viewport, textScale: scale);
+        await _openNowPlaying(tester, container);
 
-      expect(tester.takeException(), isNull);
-      _expectNowPlayingControlsFit(tester, _tabletLandscape);
-    });
+        expect(tester.takeException(), isNull);
+        _expectNowPlayingControlsFit(tester, viewport);
+      });
+    }
 
     for (final (name, viewport) in <(String, _Viewport)>[
       ('phone 393x852', _phone),
@@ -980,8 +1024,8 @@ void main() {
       });
     }
 
-    _testApp('iPad landscape 1180x820 (standard width pane): the transport and '
-        'the info-grid queue cell are on screen', (tester) async {
+    _testApp('iPad landscape 1180x820: the transport and actions are on '
+        'screen', (tester) async {
       final container = await _pumpApp(tester, _ipadLandscapeLarge);
       await _openNowPlaying(tester, container);
 
@@ -991,13 +1035,13 @@ void main() {
       expect(pause, findsOneWidget);
       expect(screen.contains(tester.getCenter(pause)), isTrue);
       expect(pause.hitTestable(), findsOneWidget);
-      // The 1100 px split pane (80 px rail) keeps the action-row queue button
-      // on screen too, so two queue controls are hit-testable: the info-grid
-      // cell (y ~ 20) and the action row.
+      // N2a removed the touch split, so its info-grid queue cell is gone: the
+      // action row holds the only queue control.
       _expectNowPlayingControlsFit(tester, _ipadLandscapeLarge);
-      final queueCell = find.byIcon(Icons.queue_music_outlined).hitTestable();
-      expect(queueCell, findsNWidgets(2));
-      expect(tester.getCenter(queueCell.first).dy, lessThan(100));
+      expect(
+        find.byIcon(Icons.queue_music_outlined).hitTestable(),
+        findsOneWidget,
+      );
     });
 
     _testApp('compact wide landscape phone still shows its transport', (
@@ -1867,7 +1911,11 @@ void main() {
       await _openNowPlaying(tester, container);
 
       expect(tester.takeException(), isNull);
-      _expectNowPlayingControlsFit(tester, _phoneNarrowPortrait);
+      _expectNowPlayingControlsFit(
+        tester,
+        _phoneNarrowPortrait,
+        allActions: false,
+      );
     });
 
     for (final (name, viewport, scale) in <(String, _Viewport, double)>[
@@ -1884,7 +1932,7 @@ void main() {
         await _openNowPlaying(tester, container);
 
         expect(tester.takeException(), isNull);
-        _expectNowPlayingControlsFit(tester, viewport);
+        _expectNowPlayingControlsFit(tester, viewport, allActions: false);
       });
     }
 
