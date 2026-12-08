@@ -197,7 +197,17 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
     }
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-      children: actionButtons,
+      children: <Widget>[
+        for (var i = 0; i < actionButtons.length; i++)
+          if (i == 4 && widget.castCaption && vm.castDeviceName != null)
+            _slotButton(
+              actionButtons[i],
+              caption: vm.castDeviceName,
+              colorScheme: colorScheme,
+            )
+          else
+            actionButtons[i],
+      ],
     );
   }
 }
@@ -279,9 +289,13 @@ class _NowPlayingActionButton extends StatelessWidget {
 /// nothing when casting is off and disables itself for a blocked radio
 /// station.
 class NowPlayingCastAction extends StatelessWidget {
-  const new({super.key, this.deviceName});
+  const new({super.key, this.deviceName, this.onArt = false});
 
   final String? deviceName;
+
+  /// Over the Cover First art: the idle glyph is white (the casting pill keeps
+  /// its own tonal colours).
+  final bool onArt;
 
   @override
   Widget build(BuildContext context) => CastButton(
@@ -292,7 +306,15 @@ class NowPlayingCastAction extends StatelessWidget {
           key: const ValueKey('nowPlayingCastAction'),
           tooltip: tooltip,
           onPressed: onPressed,
-          icon: icon,
+          icon: onArt
+              ? ColorFiltered(
+                  colorFilter: const ColorFilter.mode(
+                    Colors.white,
+                    BlendMode.srcIn,
+                  ),
+                  child: icon,
+                )
+              : icon,
         );
       }
       return FilledButton.tonalIcon(

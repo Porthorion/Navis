@@ -7,7 +7,7 @@ import 'package:flutter/painting.dart';
 /// bottom edge.
 
 /// How far the controls reach up into the band (phone, tablet).
-double nowPlayingCoverFirstOverlap(bool tablet) => tablet ? 80 : 56;
+double nowPlayingCoverFirstOverlap({required bool tablet}) => tablet ? 80 : 56;
 
 typedef NowPlayingCoverFirstGeometry = ({bool side, double column});
 
@@ -30,7 +30,7 @@ double nowPlayingCoverFirstBand({
   required double controls,
   required bool tablet,
 }) {
-  final overlap = nowPlayingCoverFirstOverlap(tablet);
+  final overlap = nowPlayingCoverFirstOverlap(tablet: tablet);
   return (page.height - (tablet ? 24 : 0) - controls + overlap).clamp(
     overlap + 120,
     page.width * (tablet ? 1.15 : 1.0),
