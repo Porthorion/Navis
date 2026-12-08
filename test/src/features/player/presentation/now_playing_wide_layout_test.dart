@@ -53,6 +53,8 @@ void main() {
       ('d2560x1440', Size(2319, 1384), 960, 560, 64),
       // Height-bound row: 344 tall, so the cover is the height, not the width.
       ('short wide 1600x400', Size(1600, 400), 344, 560, 64),
+      // Very short wide body: the column must not balloon (stays 560).
+      ('very short wide 1600x244', Size(1600, 244), 200, 560, 64),
     ];
     for (final (name, body, cover, column, gap) in stageRows) {
       test(name, () {

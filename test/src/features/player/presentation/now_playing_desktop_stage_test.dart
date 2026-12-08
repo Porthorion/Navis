@@ -322,6 +322,7 @@ void main() {
       expect(_inlineLyrics, findsOneWidget);
       expect(interceptor, isNotNull);
       expect(interceptor!(), isTrue);
+      await tester.pump(); // starts the swap
       await tester.pump(const Duration(seconds: 1));
       expect(_inlineLyrics, findsNothing);
       expect(interceptor!(), isFalse);
