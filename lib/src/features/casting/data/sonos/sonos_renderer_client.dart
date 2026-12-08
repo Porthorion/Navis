@@ -141,6 +141,7 @@ class SonosRendererClient implements RendererClient {
     required RendererClient Function(String rincon) speaker,
     this.topology,
     this._now = DateTime.now,
+    this._handOverCap = const Duration(seconds: 4),
   }) : coordinator = _bare(coordinator),
        _resolve = speaker,
        _known = {_bare(coordinator)};
@@ -150,6 +151,10 @@ class SonosRendererClient implements RendererClient {
   String coordinator;
   final RendererClient Function(String rincon) _resolve;
   final DateTime Function() _now;
+
+  /// The whole of a hand-over (`Delegate` and the follow) is bounded by this
+  /// and releases the chain.
+  final Duration _handOverCap;
 
   /// The inner client of [rincon]; whatever the resolver throws surfaces as a
   /// [RendererException] (an unknown speaker is an `io` error, not a crash).
@@ -253,10 +258,6 @@ class SonosRendererClient implements RendererClient {
   /// command waits for it (and goes to wherever the queue ended up).
   Future<void>? _handing;
 
-  /// The whole of a hand-over (`Delegate` and the follow) is bounded by this
-  /// and releases the chain.
-  static const _handOverCap = Duration(seconds: 4);
-
   /// The coordinator is not proven to hold our queue: no group operation.
   bool get unverified => _unverified;
 
@@ -305,7 +306,9 @@ class SonosRendererClient implements RendererClient {
   /// coordinator when it changed, and when ours left its group (or vanished)
   /// to whichever other coordinator of a speaker we have seen is playing one
   /// of our items.
-  Future<bool> _refresh() async {
+  ///
+  /// [live] false (an abandoned hand-over's late follow): nothing moves.
+  Future<bool> _refresh({bool Function()? live}) async {
     final SonosTopology topo;
     try {
       topo = await topology!();
@@ -318,7 +321,8 @@ class SonosRendererClient implements RendererClient {
         .firstOrNull;
     if (group != null) {
       if (group.coordinatorUuid != mine) {
-        await _moveTo(group.coordinatorUuid);
+        if (live?.call() == false) return false;
+        await _moveTo(group.coordinatorUuid, live: live);
         return true;
       }
       _known.addAll(group.members.map((m) => m.uuid));
@@ -329,7 +333,8 @@ class SonosRendererClient implements RendererClient {
       try {
         final at = await _where(_speaker(g.coordinatorUuid));
         if (_isOurs(at.uri)) {
-          await _moveTo(g.coordinatorUuid, at: at);
+          if (live?.call() == false) return false;
+          await _moveTo(g.coordinatorUuid, at: at, live: live);
           return true;
         }
       } on RendererException {
@@ -345,7 +350,7 @@ class SonosRendererClient implements RendererClient {
   /// narrows to what is really in its queue and the rest of the state is
   /// read afresh; otherwise the client is [_unverified] (no command goes there)
   /// until a read finds one of our items playing, or a load.
-  Future<void> _moveTo(String id, {_Where? at}) async {
+  Future<void> _moveTo(String id, {_Where? at, bool Function()? live}) async {
     _gen++;
     await _trim;
     var seen = at;
@@ -365,6 +370,7 @@ class SonosRendererClient implements RendererClient {
         queue = {seen.uri};
       }
     }
+    if (live?.call() == false) return;
     // Committed in one synchronous step.
     _gen++;
     coordinator = id;
@@ -550,7 +556,6 @@ class SonosRendererClient implements RendererClient {
   }
 
   Future<void> _setNextNow(String uri, String didl) async {
-    await _handing;
     await _trim;
     _editing = true;
     _onlyCurrent = false;
@@ -598,13 +603,20 @@ class SonosRendererClient implements RendererClient {
       _refuseHandOver(gen);
       final done = Completer<void>();
       _handing = done.future;
+      var abandoned = false;
       try {
-        await _delegate(_bare(to)).timeout(
+        await _delegate(_bare(to), () => !abandoned).timeout(
           _handOverCap,
-          onTimeout: () => throw const RendererException(
-            RendererErrorKind.timeout,
-            'DelegateGroupCoordinationTo',
-          ),
+          onTimeout: () {
+            // The late follow commits nothing (it would race the commands
+            // the freed chain lets in); the poll's `_view` follows later.
+            abandoned = true;
+            _gen++;
+            throw const RendererException(
+              RendererErrorKind.timeout,
+              'DelegateGroupCoordinationTo',
+            );
+          },
         );
       } finally {
         if (identical(_handing, done.future)) _handing = null;
@@ -629,7 +641,7 @@ class SonosRendererClient implements RendererClient {
     }
   }
 
-  Future<void> _delegate(String to) async {
+  Future<void> _delegate(String to, bool Function() live) async {
     Object? fault;
     StackTrace? trace;
     try {
@@ -641,14 +653,20 @@ class SonosRendererClient implements RendererClient {
       fault = e;
       trace = st;
     }
-    final moved = topology != null && await _refresh();
+    var moved = false;
+    try {
+      moved = topology != null && await _refresh(live: live);
+    } on Object {
+      if (fault == null) rethrow; // the Delegate's fault is the one to report
+    }
     if (fault != null) Error.throwWithStackTrace(fault, trace!);
+    if (!live()) return;
     // The topology may lag the reply: look where the queue is (and only move
     // when it plays there; "stays" leaves it, a later read follows it).
     if (!moved && coordinator != to) {
       try {
         final at = await _where(_speaker(to));
-        if (_isOurs(at.uri)) await _moveTo(to, at: at);
+        if (_isOurs(at.uri) && live()) await _moveTo(to, at: at, live: live);
       } on RendererException {
         // unreachable: the poll that sees the queue elsewhere follows it
       }

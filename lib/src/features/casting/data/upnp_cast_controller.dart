@@ -315,6 +315,7 @@ class UpnpCastController implements CastController {
     this._stopCap = const Duration(seconds: 1),
     this._settleCap = const Duration(seconds: 2),
     this._groupSettle = const Duration(milliseconds: 400),
+    this._handOverCap = const Duration(seconds: 4),
     this._relockEvery = const Duration(minutes: 5),
   });
 
@@ -340,6 +341,9 @@ class UpnpCastController implements CastController {
 
   /// Between the topology reads that wait for a group operation to show.
   final Duration _groupSettle;
+
+  /// Bounds a coordinator leave's hand-over (see [SonosRendererClient]).
+  final Duration _handOverCap;
   final Duration _relockEvery;
 
   /// Description and topology reads of a Sonos connect (null: Sonos rooms
@@ -925,6 +929,7 @@ class UpnpCastController implements CastController {
         topology: group == null
             ? null
             : () => link.topology(link.client.coordinator),
+        handOverCap: _handOverCap,
       );
     return link;
   }
@@ -1433,7 +1438,12 @@ class UpnpCastController implements CastController {
   Future<void> leaveGroup(String deviceId) => _groupOp(deviceId, join: false);
 
   Future<void> _groupOp(String deviceId, {required bool join}) {
-    final run = _groupOps.then((_) => _runGroupOp(_bareId(deviceId), join));
+    // Tied to the session it was asked in: queued behind another op, it does
+    // nothing under a later one.
+    final gen = _gen;
+    final run = _groupOps.then(
+      (_) => _runGroupOp(_bareId(deviceId), join, gen),
+    );
     _groupOps = run.then<void>((_) {}, onError: (Object _) {});
     return run;
   }
@@ -1467,29 +1477,66 @@ class UpnpCastController implements CastController {
   /// coordinator leave, which the client serialises against queue loads.
   /// Faults refresh the topology and are rethrown (the picker restores its
   /// button).
-  Future<void> _runGroupOp(String bare, bool join) async {
+  Future<void> _runGroupOp(String bare, bool join, int gen) async {
     final link = _link;
-    if (link == null ||
+    if (gen != _gen ||
+        link == null ||
         _session.status != CastStatus.casting ||
         !_session.capabilities.groups) {
       return;
     }
     final action = join ? 'Join' : 'Leave';
-    final gen = _gen;
     bool stale() =>
         gen != _gen || _disposed || _session.status != CastStatus.casting;
-    final SonosTopology topology;
-    try {
-      topology = await link.topology(link.client.coordinator);
-    } on Object catch (e) {
-      throw RendererException(RendererErrorKind.io, 'Topology', message: '$e');
+    late SonosTopology topology;
+    SonosGroup? group;
+    Future<void> read() async {
+      try {
+        topology = await link.topology(link.client.coordinator);
+      } on Object catch (e) {
+        if (stale()) return; // an error nobody is waiting for any more
+        throw RendererException(
+          RendererErrorKind.io,
+          'Topology',
+          message: '$e',
+        );
+      }
+      group = topology.groups
+          .where((g) => g.members.any((m) => m.uuid == link.client.coordinator))
+          .firstOrNull;
     }
-    if (stale()) return;
-    final group = topology.groups
-        .where((g) => g.members.any((m) => m.uuid == link.client.coordinator))
-        .firstOrNull;
-    if (group == null) return;
-    final inGroup = group.rooms.any((m) => m.uuid == bare);
+
+    await read();
+    if (stale() || group == null) return;
+    // A coordinator leave delegates from `link.client`: the topology must say
+    // that it, and nobody else, is the one asked to leave (the client or the
+    // read may be a step behind: look once more, then refuse).
+    if (!join && bare == group!.coordinatorUuid ||
+        !join && link.client.coordinator == group!.coordinatorUuid) {
+      if (!(bare == group!.coordinatorUuid &&
+          link.client.coordinator == bare)) {
+        await _pollNow();
+        if (stale()) return;
+        await read();
+        if (stale() || group == null) return;
+      }
+    }
+    // A leave that involves the coordinator delegates from `link.client`: the
+    // topology must say that it, and nobody else, is the one asked to leave
+    // (the client or the read may be a step behind: look once more, refuse).
+    bool unsure() =>
+        !join &&
+        (bare == group!.coordinatorUuid || bare == link.client.coordinator) &&
+        !(group!.coordinatorUuid == bare && link.client.coordinator == bare);
+    if (unsure()) {
+      await _pollNow();
+      if (stale()) return;
+      await read();
+      if (stale() || group == null) return;
+      if (unsure()) throw _refused(action, 'the group is changing');
+    }
+    final g = group!;
+    final inGroup = g.rooms.any((m) => m.uuid == bare);
     final target = topology.rooms.where((m) => m.uuid == bare).firstOrNull;
     Future<void> Function() send;
     if (join) {
@@ -1499,13 +1546,13 @@ class UpnpCastController implements CastController {
       }
       if (inGroup) return;
       if (link.client.unverified) throw _refused(action, 'not our queue');
-      requireSameSonosGeneration(target, group);
-      send = () => joiner.setUri('x-rincon:${group.coordinatorUuid}', '');
+      requireSameSonosGeneration(target, g);
+      send = () => joiner.setUri('x-rincon:${g.coordinatorUuid}', '');
     } else {
-      if (!inGroup || group.rooms.length < 2) return;
+      if (!inGroup || g.rooms.length < 2) return;
       if (link.client.unverified) throw _refused(action, 'not our queue');
-      if (bare == group.coordinatorUuid) {
-        final next = group.rooms
+      if (bare == g.coordinatorUuid) {
+        final next = g.rooms
             .where((m) => m.uuid != bare && link.clients.containsKey(m.uuid))
             .firstOrNull;
         if (next == null) throw _refused(action, 'no room to take the group');
@@ -1517,7 +1564,15 @@ class UpnpCastController implements CastController {
             member.avAction('BecomeCoordinatorOfStandaloneGroup', const {});
       }
     }
-    final before = {for (final m in group.rooms) m.uuid};
+    final before = {for (final m in g.rooms) m.uuid};
+    final coordinatorLeave = !join && bare == g.coordinatorUuid;
+    // What the topology shows once the operation took effect: the joiner in
+    // the group, the leaver out of it (a coordinator that leaves and keeps the
+    // queue only shrinks the group). Any other change is somebody else's.
+    bool expected(Set<String> now) => join
+        ? now.contains(bare)
+        : !now.contains(bare) ||
+              (coordinatorLeave && now.length < before.length);
     if (stale()) return;
     Object? fault;
     StackTrace? trace;
@@ -1532,9 +1587,13 @@ class UpnpCastController implements CastController {
       _groupWrites++;
     }
     if (stale()) return;
-    // The topology may lag the reply: read up to three times until the group
-    // shows a change (a fault is read once).
-    for (var i = 0; i < (fault == null ? 3 : 1); i++) {
+    // The topology may lag the reply: read up to three times until the
+    // expected membership shows (a fault is read once; a timeout is an unknown
+    // outcome, so it is read like a success).
+    final timedOut =
+        fault is RendererException && fault.kind == RendererErrorKind.timeout;
+    var settled = false;
+    for (var i = 0; i < (fault == null || timedOut ? 3 : 1) && !settled; i++) {
       if (i > 0) {
         await Future<void>.delayed(_groupSettle);
         if (stale()) return;
@@ -1542,12 +1601,11 @@ class UpnpCastController implements CastController {
       await _pollNow();
       if (stale()) return;
       final now = link.group?.rooms.map((m) => m.uuid).toSet();
-      if (now != null &&
-          !(now.length == before.length && now.containsAll(before))) {
-        break;
-      }
+      settled = now != null && expected(now);
     }
-    if (fault != null) Error.throwWithStackTrace(fault, trace!);
+    if (fault != null && !(timedOut && settled)) {
+      Error.throwWithStackTrace(fault, trace!);
+    }
   }
 
   /// A topology tick that started after what was just written.
