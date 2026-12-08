@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'On tablets, Now Playing puts the cover beside the controls in '
+        'landscape, and the cast button moves to the top right, showing the '
+        'device you are playing on.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On wide desktop windows and landscape tablets the queue and track info '
         'now dock in a side panel beside the page instead of covering it.',
         type: ChangelogEntryType.improvement,

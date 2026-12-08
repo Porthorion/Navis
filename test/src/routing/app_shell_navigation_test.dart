@@ -92,6 +92,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_background.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
@@ -4520,6 +4521,16 @@ void main() {
     const strip = ValueKey<String>('railBottomMiniPlayer');
     const fade = ValueKey<String>('railBottomMiniPlayerFade');
 
+    // N2a: at 2.0x text the 480 px Classic column overflows the title, whose
+    // marquee never stops, so pumpAndSettle would time out; pump a fixed time.
+    Future<void> settle(WidgetTester tester, {double? textScale}) async {
+      if ((textScale ?? 1) > 1.5) {
+        await tester.pump(const Duration(seconds: 2));
+      } else {
+        await tester.pumpAndSettle();
+      }
+    }
+
     Future<ProviderContainer> openQueue(
       WidgetTester tester,
       Size size, {
@@ -4563,10 +4574,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       container.read(playerOverlayStackProvider.notifier).expand();
-      await tester.pumpAndSettle();
+      await settle(tester, textScale: textScale);
       if (showQueue) {
         container.read(playerOverlayStackProvider.notifier).showQueue();
-        await tester.pumpAndSettle();
+        await settle(tester, textScale: textScale);
         expect(container.read(queueOverlayVisibleProvider), isTrue);
       }
       return container;
@@ -4868,7 +4879,8 @@ void main() {
           'not the embedded right pane', (tester) async {
         await openQueue(tester, const Size(1376, 1032), showQueue: false);
         expect(panel, findsNothing);
-        await tester.tap(find.textContaining('Playing 1 of').first);
+        // N2a: the touch info grid is gone; the NP queue button opens it.
+        await tester.tap(byKey('nowPlayingQueueAction'));
         await tester.pumpAndSettle();
         expect(panel, findsOneWidget);
         expect(byKey('right-pane-panel-queue'), findsNothing);
@@ -4887,11 +4899,41 @@ void main() {
             .appSettingsDao
             .updateDesktopSidePanel(tab: 'info');
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Playing 1 of').first);
+        // N2a: the touch info grid is gone; the NP queue button opens it.
+        await tester.tap(byKey('nowPlayingQueueAction'));
         await tester.pumpAndSettle();
         expect(panel, findsOneWidget);
         expect(find.byType(QueueSheet), findsOneWidget);
         expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      });
+
+      testWidgets('(d3) the info chip Queue line opens the Queue tab even '
+          'when Info was the saved tab', (tester) async {
+        final container = await openQueue(
+          tester,
+          const Size(1376, 1032),
+          showQueue: false,
+        );
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanel(tab: 'info');
+        await tester.pumpAndSettle();
+        final chip = byKey('nowPlayingInfoSwitcher');
+        final queueLine = find.textContaining('Playing 1 of');
+        for (var i = 0; i < 6 && queueLine.evaluate().isEmpty; i++) {
+          await tester.tap(chip);
+          await tester.pumpAndSettle();
+        }
+        await tester.longPress(queueLine);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(find.byType(QueueSheet), findsOneWidget);
+        expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+        expect(
+          container.read(appSettingsProvider).value?.desktopSidePanelTab,
+          'queue',
+        );
       });
 
       testWidgets('(e) rotating floats the panel and back docks it, one Now '
@@ -4992,7 +5034,7 @@ void main() {
         expectSidePanelLabelsUnclipped(tester);
         expect(byKey('sidePanelClose').hitTestable(), findsOneWidget);
         await tester.tap(byKey('sidePanelTab-info'));
-        await tester.pumpAndSettle();
+        await settle(tester, textScale: 2);
         expect(tester.takeException(), isNull);
       });
     });
@@ -13876,25 +13918,25 @@ void main() {
       expect(bottoms.reduce(math.max), lessThanOrEqualTo(814));
     });
 
-    // The split layout needs ~641 px of height under the inset for its
-    // transport (measured), so a short rail window falls back to the standard
-    // page instead of pushing Pause under the inset.
-    for (final (size, inset, split) in const <(Size, double, bool)>[
-      (Size(951, 600), 20.0, false),
+    // N2a: Classic never scrolls or hides Pause under the inset. It is the
+    // side form while the cover can keep 380 px beside a 440 px column, and
+    // stacks otherwise (920 wide leaves a 360 px cover).
+    for (final (size, inset, side) in const <(Size, double, bool)>[
+      (Size(951, 600), 20.0, true),
       (Size(920, 640), 20.0, false),
-      (Size(1032, 560), 20.0, false),
+      (Size(1032, 560), 20.0, true),
       (Size(951, 669), 21.0, true),
     ]) {
       testWidgets('${size.width.toInt()}x${size.height.toInt()} with a '
           '${inset.toInt()} px inset: Pause is above the inset, '
-          '${split ? 'split' : 'standard'} layout', (tester) async {
+          '${side ? 'side' : 'stack'} layout', (tester) async {
         await pump(tester, size, bottomInset: inset);
         final pause = tester.getRect(
           find.descendant(of: nowPlaying, matching: find.byIcon(Icons.pause)),
         );
         expect(pause.bottom, lessThanOrEqualTo(size.height - inset));
-        // The split layout keeps the transport in its right column.
-        expect(pause.center.dx > size.width * 0.6, split);
+        // The side form keeps the transport in its right column.
+        expect(pause.center.dx > size.width * 0.6, side);
       });
     }
 
@@ -14034,6 +14076,115 @@ void main() {
         );
       });
     }
+  });
+
+  group('N2a Classic in the shell', () {
+    final nowPlaying = find.byType(NowPlayingScreen);
+    final pause = find.descendant(
+      of: nowPlaying,
+      matching: find.byTooltip('Pause'),
+    );
+    final cover = find.byType(NowPlayingCover);
+    final floating = find.byKey(
+      const ValueKey<String>('queueOverlayTranslation'),
+    );
+    final sidePanel = find.byKey(const ValueKey<String>('sidePanel'));
+
+    Future<ProviderContainer> open(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot playback = _activePlayback,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainerWithDatabase(
+        overrides: _authenticatedShellOverrides(playback: playback),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    Future<void> flingOnControls(WidgetTester tester, double dy) async {
+      // An empty queue shows no transport: use the right-hand column then.
+      final from = pause.evaluate().isEmpty
+          ? tester.getRect(nowPlaying).centerRight - const Offset(200, 0)
+          : tester.getCenter(pause);
+      await tester.flingFrom(from, Offset(0, dy), 1000);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('1194x834: a fling up on the controls shows the floating '
+        'queue and keeps Now Playing open', (tester) async {
+      final container = await open(tester, const Size(1194, 834));
+      await flingOnControls(tester, -400);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(floating, findsOneWidget);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('1376x1032: a fling up on the controls docks the side '
+        'panel', (tester) async {
+      final container = await open(tester, const Size(1376, 1032));
+      await flingOnControls(tester, -400);
+      expect(sidePanel, findsOneWidget);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('1194x834 radio (empty queue): a fling up does not throw', (
+      tester,
+    ) async {
+      final container = await open(
+        tester,
+        const Size(1194, 834),
+        playback: _activePlayback.copyWith(
+          queueSongIds: const <String>[],
+          currentSongId: null,
+          currentIndex: null,
+          radioStation: const RadioStationMetadata(
+            stationId: 'radio-1',
+            stationName: 'Test Radio',
+            streamUrl: 'https://example.com/radio',
+          ),
+        ),
+      );
+      await flingOnControls(tester, -400);
+      expect(tester.takeException(), isNull);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+    });
+
+    for (final size in const <Size>[Size(1194, 834), Size(951, 669)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: a fling '
+          'down on the controls collapses Now Playing', (tester) async {
+        final container = await open(tester, size);
+        await flingOnControls(tester, 400);
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('1280x800: the side panel restacks Now Playing and closing '
+        'it restores the side form, one screen throughout', (tester) async {
+      final container = await open(tester, const Size(1280, 800));
+      final state = tester.state(nowPlaying);
+      expect(tester.getRect(cover).right, lessThan(tester.getRect(pause).left));
+      container.read(playerOverlayStackProvider.notifier).showQueue();
+      await tester.pumpAndSettle();
+      expect(sidePanel, findsOneWidget);
+      expect(tester.getRect(nowPlaying).width, 880);
+      expect(tester.getRect(cover).bottom, lessThan(tester.getRect(pause).top));
+      container.read(playerOverlayStackProvider.notifier).hideQueue();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(nowPlaying).width, 1280);
+      expect(tester.getRect(cover).right, lessThan(tester.getRect(pause).left));
+      expect(tester.state(nowPlaying), same(state));
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('side panel (S4) desktop', () {

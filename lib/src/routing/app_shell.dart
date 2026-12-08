@@ -2701,7 +2701,6 @@ class _AppShellState extends ConsumerState<AppShell> {
                                         wideEmbeddedMode: true,
                                         compactWideLandscapeMode:
                                             useCompactWideLandscape,
-                                        queueOpensSidePanel: touchSidePanel,
                                         sheetProgress: _playerSheetProgress,
                                         artworkFailedKey:
                                             _nowPlayingArtworkFailedKey,

@@ -13,7 +13,7 @@ import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:drift/drift.dart' show Value;
-import 'package:flutter/services.dart' show MethodChannel;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, MethodChannel;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -37,6 +37,7 @@ import 'package:navis/src/features/player/presentation/replay_gain_untagged_prov
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
 import 'package:navis/src/common_widgets/navis_haptics.dart';
@@ -121,6 +122,7 @@ void main() {
     bool wideEmbeddedMode = false,
     bool compactWide = false,
     bool artwork = false,
+    bool desktopRuntime = false,
     Size size = const Size(390, 844),
     VoidCallback? onCollapse,
   }) async {
@@ -193,15 +195,26 @@ void main() {
       ],
     );
     addTearDown(router.dispose);
+    final app = MaterialApp.router(
+      theme: ThemeData(platform: TargetPlatform.android),
+      localizationsDelegates: navisLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      routerConfig: router,
+    );
     await tester.pumpWidget(
       UncontrolledProviderScope(
         container: container,
-        child: MaterialApp.router(
-          theme: ThemeData(platform: TargetPlatform.android),
-          localizationsDelegates: navisLocalizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          routerConfig: router,
-        ),
+        // N2a: touch tablets show Classic; the desktop info grid needs the scope.
+        child: desktopRuntime
+            ? AdaptiveContextScope(
+                adaptiveContext: resolveAdaptiveContext(
+                  desktopRuntime: true,
+                  viewportSize: tester.view.physicalSize,
+                  safePadding: EdgeInsets.zero,
+                ),
+                child: app,
+              )
+            : app,
       ),
     );
     await tester.pumpAndSettle();
@@ -260,8 +273,8 @@ void main() {
       .evaluate()
       .isNotEmpty;
   bool settingsOpen() => find.text(_settingsStub).evaluate().isNotEmpty;
-  bool mediaInfoOpen() =>
-      find.byKey(const ValueKey('mediaInfoSheet')).evaluate().isNotEmpty;
+  // The phone sheet and the desktop dialog share MediaInfoView.
+  bool mediaInfoOpen() => find.byType(MediaInfoView).evaluate().isNotEmpty;
 
   group('holding anywhere on the chip', () {
     for (final scale in <double>[1.0, 1.3]) {
@@ -413,14 +426,28 @@ void main() {
     testWidgets('the desktop cells open them (hold the queue, tap speed)', (
       tester,
     ) async {
-      await pumpSheet(tester, withSheet: false, size: const Size(1000, 900));
-      await tester.longPress(find.text('Playing 1 of 1'));
-      await tester.pumpAndSettle();
-      expect(queueOpen(), isTrue);
+      await pumpSheet(
+        tester,
+        withSheet: false,
+        desktopRuntime: true,
+        size: const Size(1000, 900),
+      );
       expect(speedPanelOpen(), isFalse);
       await tester.tap(find.text('Speed & Pitch'));
       await tester.pumpAndSettle();
       expect(speedPanelOpen(), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(speedPanelOpen(), isFalse);
+      await tester.longPress(find.text('Playing 1 of 1'));
+      await tester.pumpAndSettle();
+      // The desktop shell hosts Now Playing embedded: the hold opens its
+      // queue panel, not the overlay stack's queue.
+      expect(
+        find.byKey(const ValueKey('right-pane-panel-queue')),
+        findsOneWidget,
+      );
+      expect(queueOpen(), isFalse);
     }, skip: !sqliteAvailable);
   });
 
@@ -634,7 +661,12 @@ void main() {
     testWidgets('the Quality cell opens track info on click and hold', (
       tester,
     ) async {
-      await pumpSheet(tester, withSheet: false, size: desktop);
+      await pumpSheet(
+        tester,
+        withSheet: false,
+        desktopRuntime: true,
+        size: desktop,
+      );
       expect(_switcher, findsNothing);
       await tester.tap(find.text(_quality));
       await tester.pumpAndSettle();
@@ -642,7 +674,12 @@ void main() {
     }, skip: !sqliteAvailable);
 
     testWidgets('holding the Quality cell opens track info', (tester) async {
-      await pumpSheet(tester, withSheet: false, size: desktop);
+      await pumpSheet(
+        tester,
+        withSheet: false,
+        desktopRuntime: true,
+        size: desktop,
+      );
       await tester.longPress(find.text(_quality));
       await tester.pumpAndSettle();
       expect(mediaInfoOpen(), isTrue);
@@ -651,7 +688,12 @@ void main() {
     testWidgets('the ReplayGain cell opens settings on click and hold', (
       tester,
     ) async {
-      await pumpSheet(tester, withSheet: false, size: desktop);
+      await pumpSheet(
+        tester,
+        withSheet: false,
+        desktopRuntime: true,
+        size: desktop,
+      );
       final value = find.textContaining(' dB ');
       expect(value, findsOneWidget);
       await tester.tap(value);
@@ -665,7 +707,12 @@ void main() {
     }, skip: !sqliteAvailable);
 
     testWidgets('other cells stay inert', (tester) async {
-      await pumpSheet(tester, withSheet: false, size: desktop);
+      await pumpSheet(
+        tester,
+        withSheet: false,
+        desktopRuntime: true,
+        size: desktop,
+      );
       await tester.tap(find.text('Some Album').first);
       await tester.pumpAndSettle();
       expect(mediaInfoOpen(), isFalse);

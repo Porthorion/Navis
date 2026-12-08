@@ -2532,6 +2532,27 @@ On a touch window of at least 1200 px that is wider than tall, the queue button
 opens the 400 px side panel beside this layer instead of the floating queue
 panel (see Queue and Info side panel).
 
+Touch Now Playing from 760 px of body width up is the Classic layout
+(`nowPlayingWideGeometry`, `now_playing_wide_layout.dart`, a pure function of
+the body size): **side** (cover left of a 440-520 px controls column, both
+centred, from an aspect of 1.25 when the cover stays at least 380 px) or
+**stack** (cover above a column capped at 560 px). The side panel's 400 px
+shrinks the body and so flips side to stack with no motion. The controls column
+is centred text on a 7-slot grid (`nowPlayingSlotWidths`: 48 48 48 72 48 48
+48); the secondary row sits on slots 1/3/5/7 and radio puts EQ, Play and Stop
+on 1/4/7. It never scrolls (a scroll view would take the swipe-down drag); at
+extreme text it only scales down. Swipe up opens the queue. Desktop runtime
+keeps the split and standard forms.
+
+On phone and tablet (not the desktop runtime or compact-wide) a top bar sits
+above the body: the drag handle at the centre, the cast button at the end, and
+on the rail host the collapse chevron at the start (mirrored in right-to-left).
+While casting the cast button is a pill with the device name
+(`NowPlayingCastAction`, reusing `CastButton`). The bar is 56 dp tall when it
+holds the cast button or chevron and 18 dp otherwise. Cast leaves the action
+row wherever the top bar shows it; compact-wide and the desktop layouts keep it
+in the row.
+
 The portrait phone mini player strip (`_MiniPlayerStrip`) has no
 Previous/Next buttons, so the title gets the room. The phone-landscape and wide
 (>= 960 px) strips (`showSkipButtons`) keep them, hidden for radio as before. No
@@ -2668,8 +2689,9 @@ with `NowPlayingPhoneLayout.compute` (`now_playing_phone_layout.dart`), a pure
 function of the body width and height (inside the handle, status bar and
 bottom inset), the text scaler, and whether the source is radio or external.
 `_PhoneNowPlayingColumn` (`now_playing_phone_body.dart`) renders its result.
-Standard, split, tablet, desktop and compact-wide layouts keep their own
-geometry.
+Classic (touch, 760 px and up), split, standard, desktop and compact-wide
+layouts keep their own geometry. With cast available the phone top bar is
+56 dp and the cast button is in it, not in the action row.
 
 - **Class by body height.** Short < 620 dp, normal 620-829, tall >= 830. Short
   uses 20/15 sp title/artist with the album folded into one "Artist · Album"
