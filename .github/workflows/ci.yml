@@ -1,21 +1,13 @@
 name: CI
 
-# Docs-only changes skip CI, so the maintainer merges them as admin.
+# Every PR and push runs this workflow, so the required `ci` check always
+# reports. The `changes` job skips the heavy jobs for docs-only changes and the
+# `ci` aggregate then expects them skipped, not successful.
 on:
   pull_request:
     branches: [dev, main, 'release/**']
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/DISCUSSION_TEMPLATE/**'
   push:
     branches: [dev, 'release/**']
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-      - '.github/ISSUE_TEMPLATE/**'
-      - '.github/DISCUSSION_TEMPLATE/**'
 
 permissions:
   contents: read
@@ -25,7 +17,38 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # code=false only when every changed file is documentation; any doubt (new
+  # branch, force-push, diff error, empty diff) fails open to code=true.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
+        run: |
+          range="$BASE..$HEAD"
+          [ "$EVENT" = pull_request ] && range="$BASE...$HEAD"
+          code=true
+          # --no-renames: a tool/ file renamed into docs/ must still list its old path.
+          if [[ ! "$BASE" =~ ^0*$ ]] && files="$(git diff --no-renames --name-only "$range")" && [ -n "$files" ]; then
+            docs='^(docs/|\.github/ISSUE_TEMPLATE/|\.github/DISCUSSION_TEMPLATE/)|\.md$'
+            if ! grep -E -q '^(\.github/workflows/|tool/)' <<<"$files" && ! grep -E -v -q "$docs" <<<"$files"; then
+              code=false
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   tooling:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -39,9 +62,13 @@ jobs:
       - run: python3 tool/playback_harness_test.py
       - run: python3 tool/validation_gate_test.py
       - run: for script in tool/*.sh tool/lib/*.sh; do bash -n "$script"; done
+      - run: ./tool/test_shards_test.sh
+      - run: ./tool/test_shards.sh --check 4
 
   # Format, committed generated code, analyze and dead-code gate.
   static:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -99,8 +126,12 @@ jobs:
       - name: libmpv Linux bundle self-test
         run: cd "$RUNNER_TEMP" && cmake -P "$GITHUB_WORKSPACE/tool/libmpv_bundle_test.cmake"
 
-  # Generated code is committed, so shards skip build_runner.
+  # Generated code is committed, so shards skip build_runner. Shards deal whole
+  # files (tool/test_shards.sh): package:test's --shard-index splits test cases,
+  # so every shard would compile nearly every file.
   test:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
@@ -129,17 +160,24 @@ jobs:
       # No secrets: the Last.fm key comes from optional --dart-define values,
       # and builds without one fall back to a user-supplied key.
       # flutter test can exit 0 after a runner shutdown crash (#32); the
-      # shared guard fails the shard on a failure count or crash text.
+      # shared guard fails the shard on a failure count, crash text or a
+      # blocking app warning.
       - shell: bash
         env:
           # A missing native SQLite fails the database suites instead of skipping them.
           NAVIS_REQUIRE_SQLITE: '1'
+          SHARD: ${{ matrix.shard }}
         run: |
           source tool/lib/check_test_log.sh
-          flutter test --total-shards 4 --shard-index ${{ matrix.shard }} 2>&1 | tee "$RUNNER_TEMP/test.log"
-          assert_no_test_failures "$RUNNER_TEMP/test.log"
+          tool/test_shards.sh 4 "$SHARD" > "$RUNNER_TEMP/shard-files.txt"
+          test -s "$RUNNER_TEMP/shard-files.txt"
+          mapfile -t files < "$RUNNER_TEMP/shard-files.txt"
+          flutter test "${files[@]}" 2>&1 | tee "$RUNNER_TEMP/test.log"
+          assert_no_blocking_warnings "$RUNNER_TEMP/test.log"
 
   native:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -179,6 +217,8 @@ jobs:
   # script test. The repository is public, so macOS minutes are free. The iOS
   # project uses SwiftPM only; the macOS runner needs CocoaPods (preinstalled).
   ios:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
@@ -213,10 +253,24 @@ jobs:
           -derivedDataPath build/macos-test
           CODE_SIGN_IDENTITY=- CODE_SIGNING_ALLOWED=YES
 
-  # One stable name to require in branch protection.
+  # One stable name to require in branch protection. Code changes need every
+  # heavy job to succeed; docs-only changes need them all skipped.
   ci:
-    needs: [static, test, tooling, native, ios]
+    needs: [changes, static, test, tooling, native, ios]
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - run: test "${{ needs.static.result }}" = success && test "${{ needs.test.result }}" = success && test "${{ needs.tooling.result }}" = success && test "${{ needs.native.result }}" = success && test "${{ needs.ios.result }}" = success
+      - env:
+          CODE: ${{ needs.changes.outputs.code }}
+          CHANGES: ${{ needs.changes.result }}
+          STATIC: ${{ needs.static.result }}
+          TEST: ${{ needs.test.result }}
+          TOOLING: ${{ needs.tooling.result }}
+          NATIVE: ${{ needs.native.result }}
+          IOS: ${{ needs.ios.result }}
+        run: |
+          test "$CHANGES" = success
+          case "$CODE" in true) want=success ;; false) want=skipped ;; *) exit 1 ;; esac
+          for result in "$STATIC" "$TEST" "$TOOLING" "$NATIVE" "$IOS"; do
+            test "$result" = "$want"
+          done

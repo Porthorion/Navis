@@ -1,0 +1,26 @@
+name: Cache cleanup
+
+# Pull-request caches (refs/pull/N/merge) are only readable from that PR, so
+# once it closes they just count against the repository's 10 GB cache limit.
+on:
+  pull_request:
+    branches: [dev, main, 'release/**']
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      # Fork pull requests get a read-only token; failing to clean is harmless.
+      - continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          gh cache list --ref "$PR_REF" --limit 100 --json id --jq '.[].id' |
+            while read -r id; do gh cache delete "$id"; done

@@ -107,8 +107,9 @@ Keep the separate `github` remote: `tool/release.sh --github` pushes to it.
   Never rewrite history to fix an existing squash commit.
 - Delete the branch on merge.
 - Agents open a pull request only when the maintainer asks, and never merge.
-- Docs-only pull requests skip CI (`paths-ignore`), so the maintainer merges
-  them as admin.
+- Docs-only pull requests still report the required `ci` check: the `changes`
+  job skips the heavy jobs and `ci` passes with them skipped, so they merge
+  like any other pull request.
 
 ## Versions and releases
 
@@ -169,8 +170,8 @@ Configured by the maintainer, not by the repository:
 
 - A branch protection rule or ruleset for `main`, `dev` and `release/**`:
   require a pull request and the `ci` status check (the final job of
-  `.github/workflows/ci.yml`, which fails unless `static` and every test shard
-  passed), block force-pushes and deletion. The release-day push by
+  `.github/workflows/ci.yml`, which fails unless every heavy job passed, or,
+  for docs-only changes, was skipped), block force-pushes and deletion. The release-day push by
   `tool/release.sh` and back-merges are done by the maintainer as admin.
 - "Automatically delete head branches" on.
 - Allowed merge methods: squash (default for topic pull requests); merge

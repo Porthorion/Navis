@@ -1,17 +1,20 @@
 # Quality Gates & Releases
 
-Releases are built and published locally with `tool/release.sh`; `tool/check.sh` is the full local gate. GitHub Actions (`.github/workflows/ci.yml`) runs a subset of `check.sh` on pull requests and on pushes to `dev` and `release/**`; docs-only changes are skipped. Jobs:
+Releases are built and published locally with `tool/release.sh`; `tool/check.sh` is the full local gate. GitHub Actions (`.github/workflows/ci.yml`) runs a subset of `check.sh` on every pull request and on pushes to `dev` and `release/**`. Jobs:
 
+- `changes`: classifies the diff (pull request: merge base to head; push: `before..after`). `code=false` only when every changed file is under `docs/`, `.github/ISSUE_TEMPLATE/` or `.github/DISCUSSION_TEMPLATE/`, or is a `*.md`, and nothing is under `.github/workflows/` or `tool/`. A new branch, force-push, empty diff or diff error fails open to `code=true`. The five heavy jobs below need it and are skipped when `code=false`, so a docs-only change still reports the required `ci` check without running them.
 - `static`: bootstrap, format check, `build_runner build` followed by a diff check (committed generated code must be current), analyze and the dead-code check.
-- `test`: four parallel shards of `flutter test`; they skip `build_runner` because generated code is committed.
+- `test`: four parallel shards that skip `build_runner` because generated code is committed. Shards are file-based: `tool/test_shards.sh 4 <index>` ranks every `*_test.dart` by line count and deals whole files round-robin, and the job runs `flutter test <those files>`. `flutter test --shard-index` splits test cases, so every shard still loaded and compiled nearly all 640 files, which dominated the run time. Each shard fails the job on an empty file list, on test failures or a runner shutdown crash, and on the blocking app warnings in `assert_no_blocking_warnings` (`tool/lib/check_test_log.sh`).
 - `native`: prepares JDK 21, Android SDK 37 and Flutter's Android artifacts, then
   runs the pure native fixtures and the repeat bridge runner/contract. It uses
   [setup-java](https://github.com/actions/setup-java) and the runner image's
   preinstalled Android SDK (`sdkmanager` adds platform 37); the job has a
   15-minute deadline and requires no emulator or secrets.
-- `tooling`: the playback harness and validation gate Python suites plus Bash syntax checks (see [Playback tooling](#playback-tooling-and-final-fixture-evidence)).
+- `tooling`: the playback harness and validation gate Python suites, Bash syntax checks, and the shard script self-test plus `tool/test_shards.sh --check 4` (every test file lands in exactly one non-empty bucket; see [Playback tooling](#playback-tooling-and-final-fixture-evidence)).
 - `ios`: on `macos-latest` (free for this public repository), bootstrap then `flutter build ios --simulator --debug` with a 45-minute deadline. It proves the iOS project, its SwiftPM plugins and the vendored Darwin audio code compile. The simulator build is used because it needs no signing or provisioning and is the same build the simulator runtime loop runs; a device or release build (`--release --no-codesign`) adds only the device slice and ahead-of-time compile, which only a local release build exercises today. The job also runs what needs a Mac, which no Ubuntu job can: the pitch-stage C test (`NAVIS_NATIVE_C_ONLY=1 ./tool/equalizer_native_test.sh`), `flutter test test/src/features/settings/data/macos_update_test.dart` (its "running new app without a marker" test is skipped off macOS; targeted file only, because the full suite has macOS-local failures and golden diffs), `./tool/libmpv_fetch_macos_test.sh`, and `xcodebuild test` for the `Runner` scheme (the `macos/RunnerTests` XCTests: dock menu, controls menu, last-window close/quit). The Runner is the XCTest host, so the step first runs `flutter build macos --debug --config-only` (Flutter ephemeral files and `pod install`; CocoaPods ships on the runner image) and builds ad-hoc signed (`CODE_SIGN_IDENTITY=-`, no team or secrets). To run it locally: `flutter build macos --debug --config-only`, then the same `xcodebuild test` command as the workflow (see `.github/workflows/ci.yml`). It uses no secrets.
-- `ci`: waits for all five and fails unless all succeeded. This is the one status to require in branch protection ([git-workflow.md](git-workflow.md#github-settings)).
+- `ci`: waits for `changes` and the five heavy jobs. With `code=true` every heavy job must have succeeded; with `code=false` every one must have been skipped; anything cancelled, failed or unexpected fails it. This is the one status to require in branch protection ([git-workflow.md](git-workflow.md#github-settings)).
+
+`.github/workflows/cache-cleanup.yml` deletes the Actions caches of a pull request's `refs/pull/<number>/merge` ref when it closes (they are unreadable elsewhere and count against the 10 GB limit). Fork pull requests get a read-only token, so the step is allowed to fail.
 
 `tool/check.sh` and the CI `test` job set `NAVIS_REQUIRE_SQLITE=1`: a missing native SQLite then fails the database suites (`sqliteAvailable` in `test/helpers/test_database.dart` throws) instead of skipping them.
 
@@ -111,7 +114,8 @@ Run before every commit (automatically enforced if the pre-commit hook is enable
 
 Checks performed (in order, fail-fast):
 1. `/tmp` disk-space preflight
-2. Flutter test-log guard fixtures (`tool/check_test_log_test.sh`) and Linux
+2. Flutter test-log guard fixtures (`tool/check_test_log_test.sh`), test shard
+   assignment (`tool/test_shards_test.sh`) and Linux
    desktop-entry installer (`tool/linux_desktop_entry_test.sh`)
 3. Native equalizer response/PCM (Android JVM and the Darwin C DSP, which needs
    a C compiler and is skipped with a message without one) and progressive HTTP
@@ -134,10 +138,10 @@ Checks performed (in order, fail-fast):
    `@visibleForTesting` or baselined with a reason; release/dev tool callers
    count as real use). See
    [baseline maintenance](development-workflow.md#quality-gate).
-8. Drift migration tests
-9. Critical routing/provider/playback/library sync test suite
-10. Full `flutter test`
-11. Coverage when `CI=true`
+8. Full `flutter test` in one run (it includes the Drift migration and critical
+   routing/provider/playback/library sync suites), with `--coverage` when
+   `CI=true`; the log is scanned for failures and the blocking warnings in
+   `assert_no_blocking_warnings`
 
 The dead-code CLI self-tests invoke its shared library entry point against
 temporary fixtures in-process, avoiding a Dart subprocess compilation per check.
