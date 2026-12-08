@@ -221,7 +221,7 @@ class Rig {
         }
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
-        return (url: url, didl: 'didl${entry.token}');
+        return (url: url, didl: 'didl${entry.token}', art: null);
       },
       unregister: unregistered.add,
       gena: withGena ? gena : null,

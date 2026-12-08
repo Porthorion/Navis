@@ -72,6 +72,7 @@ class Rig {
           return (
             url: url,
             didl: buildBroadcastDidl(title: 'Station', mime: entry.media.mime),
+            art: null,
           );
         }
         final url = Uri.parse(
@@ -80,7 +81,7 @@ class Rig {
               : 'http://lan/t${entry.token}/${++_seq}',
         );
         (presented[entry.token] ??= []).add(url.toString());
-        return (url: url, didl: 'didl${entry.token}');
+        return (url: url, didl: 'didl${entry.token}', art: null);
       },
       unregister: (_) {},
       flags: const {'poll_only', 'plain_protocol_info'},

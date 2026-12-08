@@ -101,6 +101,9 @@ class CastTransport implements RemoteTransport {
   late final StreamSubscription<Map<String, dynamic>> _inbound;
   late final StreamSubscription<CastSessionEvent> _sessionSub;
   final _held = <RemoteEntry>[];
+
+  /// Cover URL per held entry (identity: a re-held token is a new entry).
+  final _art = Map<RemoteEntry, Uri>.identity();
   final _statusIds = <int>{};
   final _rejoinWaiters = <Completer<bool>>[];
   Future<void> _lane = Future.value();
@@ -470,16 +473,20 @@ class CastTransport implements RemoteTransport {
       ),
     );
     _held.add(held);
+    if (presented.art case final art?) _art[held] = art;
     return held;
+  }
+
+  void _drop(RemoteEntry h) {
+    _held.remove(h);
+    _art.remove(h);
+    _unregister(h.media.url);
   }
 
   /// Keeps the current, the next and [replacedNextCap] older entries served.
   void _prune() {
     final others = _held.where((h) => h != _cur && h != _nxt).toList();
-    for (final h in others.take(max(0, others.length - replacedNextCap))) {
-      _held.remove(h);
-      _unregister(h.media.url);
-    }
+    others.take(max(0, others.length - replacedNextCap)).forEach(_drop);
   }
 
   CastQueueEntry _queueEntry(RemoteEntry e) =>
@@ -496,6 +503,7 @@ class CastTransport implements RemoteTransport {
       title: item?.title,
       artist: item?.artist,
       albumName: item?.album,
+      imageUrl: _art[e]?.toString(),
       duration: media.live || media.duration == null
           ? null
           : media.duration!.inMilliseconds / 1000,
@@ -551,11 +559,10 @@ class CastTransport implements RemoteTransport {
     _nxt = nxt;
     _prune();
     // A live relay never ends on its own: a replaced one is cut now.
-    for (final h
-        in _held.where((h) => h.media.live && h != cur && h != nxt).toList()) {
-      _held.remove(h);
-      _unregister(h.media.url);
-    }
+    _held
+        .where((h) => h.media.live && h != cur && h != nxt)
+        .toList()
+        .forEach(_drop);
     loads++;
     _wantPlay = play;
     _livePaused = false;
@@ -884,10 +891,7 @@ class CastTransport implements RemoteTransport {
     _poll?.cancel();
     _poll = null;
     _releaseWaiters(rejoined: false);
-    for (final h in _held) {
-      _unregister(h.media.url);
-    }
-    _held.clear();
+    _held.toList().forEach(_drop);
     await Future.wait([
       _inbound.cancel(),
       _sessionSub.cancel(),

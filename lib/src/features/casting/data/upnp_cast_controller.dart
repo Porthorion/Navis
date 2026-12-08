@@ -101,6 +101,7 @@ class UpnpSourceBridge {
     required this.mp3Url,
     this.directUrl,
     this.directArt,
+    this.cast = false,
     this.onIcyTitle,
     this.sonos,
     this.artFile,
@@ -118,6 +119,9 @@ class UpnpSourceBridge {
 
   /// Direct mode: the signed cover URL for the DIDL, null without art.
   final Uri? Function(MediaItem item)? directArt;
+
+  /// A Google Cast receiver: songs it cannot decode are converted to MP3.
+  final bool cast;
 
   /// Station titles from the relay (latest live registration only).
   final void Function(String title)? onIcyTitle;
@@ -160,6 +164,13 @@ class UpnpSourceBridge {
               format: extras?['resolvedFormat'] as String?,
               sampleRate: (extras?['resolvedSampleRate'] as num?)?.toInt(),
               s1: sonos!.s1,
+            )) ||
+        (cast &&
+            castNeedsMp3(
+              mime: base.mime,
+              format: extras?['resolvedFormat'] as String?,
+              sampleRate: (extras?['resolvedSampleRate'] as num?)?.toInt(),
+              bitRate: (extras?['resolvedBitRate'] as num?)?.toInt(),
             ));
     if (!transcode) return base;
     _transcoded.add(source);
@@ -236,6 +247,32 @@ bool sonosNeedsMp3({
   return s1 || rate == null;
 }
 
+/// Whether a Google Cast receiver needs a song as MP3: Opus, Vorbis, ALAC and
+/// anything above 96 kHz. Other unknown formats are caught by `matchFormat`
+/// against the Cast sink list.
+// ponytail: bit depth never reaches the mapper, so > 24-bit cannot be seen
+// (as in sonosNeedsMp3); Subsonic reports ALAC as m4a, so an m4a above
+// 400 kbps (AAC tops out near 320) counts as ALAC, G6 confirms.
+bool castNeedsMp3({
+  required String mime,
+  String? format,
+  int? sampleRate,
+  int? bitRate,
+}) {
+  final f = (format ?? mime.split('/').last).trim().toLowerCase().replaceFirst(
+    'x-',
+    '',
+  );
+  final m = mime.toLowerCase();
+  if (f == 'opus' || f == 'ogg' || f == 'vorbis' || m.contains('opus')) {
+    return true;
+  }
+  if (m.contains('ogg') || m.contains('vorbis')) return true;
+  if (f == 'alac') return true;
+  if ((f == 'm4a' || f == 'mp4') && (bitRate ?? 0) > 400) return true;
+  return (sampleRate ?? 0) > 96000;
+}
+
 /// The direct presentation: the server URL of the song with an occurrence
 /// parameter, so a song queued twice is two URLs (the renderer only reports
 /// URIs).
@@ -266,7 +303,7 @@ extension on UpnpSourceBridge {
       mime: entry.media.mime,
     );
     _latestLive = entry.token;
-    return (url: (await _present!(entry)).url, didl: didl);
+    return (url: (await _present!(entry)).url, didl: didl, art: null);
   }
 
   UpnpPresentation _presentDirect(
@@ -279,6 +316,7 @@ extension on UpnpSourceBridge {
     final transcoded = _transcoded.contains(source);
     final plain = item == null ? null : direct(item, mp3: transcoded);
     final base = transcoded ? _forSonos(plain) : plain;
+    final art = item == null ? null : directArt?.call(item);
     if (item == null || base == null) {
       throw UnsupportedError('No direct URL for this source');
     }
@@ -290,6 +328,7 @@ extension on UpnpSourceBridge {
     );
     return (
       url: url,
+      art: art,
       didl: buildTrackDidl(
         id: item.id,
         uri: url.toString(),
@@ -297,7 +336,7 @@ extension on UpnpSourceBridge {
         artist: item.artist,
         album: item.album ?? '',
         duration: entry.media.duration ?? item.duration ?? Duration.zero,
-        artUri: directArt?.call(item)?.toString(),
+        artUri: art?.toString(),
         format: matchFormat(sink, entry.media.mime),
         ranged: entry.media.ranged,
         plainProtocolInfo: plainProtocolInfo,

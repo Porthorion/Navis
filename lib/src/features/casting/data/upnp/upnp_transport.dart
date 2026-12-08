@@ -32,8 +32,10 @@ const _maxRecoveries = 2;
 const _unreachableCalls = 3;
 
 /// What one queue entry looks like to the renderer: the URL it fetches and the
-/// DIDL metadata for `SetAVTransportURI` / `SetNextAVTransportURI`.
-typedef UpnpPresentation = ({Uri url, String didl});
+/// DIDL metadata for `SetAVTransportURI` / `SetNextAVTransportURI`. `art` is the
+/// cover URL the receiver fetches (Google Cast sends it as metadata); UPnP keeps
+/// using the DIDL `albumArtURI`.
+typedef UpnpPresentation = ({Uri url, String didl, Uri? art});
 
 /// Registers [entry] where the renderer can fetch it (the cast media proxy, or
 /// a direct URL) and returns its [UpnpPresentation]. May throw when the
@@ -1125,6 +1127,7 @@ UpnpPresenter proxyPresenter(
       );
       return (
         url: url,
+        art: null,
         didl: buildTrackDidl(
           id: item?.id ?? '${entry.token}',
           uri: url.toString(),
@@ -1168,6 +1171,7 @@ UpnpPresenter proxyPresenter(
     }
     return (
       url: url,
+      art: artUri,
       didl: buildTrackDidl(
         id: item?.id ?? '${entry.token}',
         uri: url.toString(),
