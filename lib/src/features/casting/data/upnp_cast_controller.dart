@@ -458,6 +458,9 @@ class UpnpCastController implements CastController {
   Stream<CastSessionState> get sessionChanges => _sessions.stream;
   @override
   CastDiscoveryState get discovery => _discovery.state;
+
+  /// Test seam: whether discovery accepts loopback Sonos topology members.
+  bool get debugAllowsLoopbackSonos => _discovery.allowLoopbackSonos;
   @override
   Stream<CastDiscoveryState> get discoveryChanges => _discovery.changes;
   @override

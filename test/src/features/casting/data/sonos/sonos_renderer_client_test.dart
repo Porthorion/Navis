@@ -843,6 +843,17 @@ void main() {
       );
     });
 
+    test('two follows to the same new coordinator count one change', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      expect(client.coordinatorChanges, 0);
+      await Future.wait([client.positionInfo(), client.positionInfo()]);
+      expect(client.coordinator, _d);
+      expect(client.coordinatorChanges, 1);
+    });
+
     test('a pointer in AVTransportURI only is followed too', () async {
       final client = rig.client;
       await client.setUri('http://lan/a', 'didl');

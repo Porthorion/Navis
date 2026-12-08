@@ -7,6 +7,7 @@ import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/cast_proxy_diagnostics.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
@@ -449,6 +450,22 @@ void main() {
     await r.controller.connect(r.kitchen.id);
     final known = await r.store.watchKnownDevices().first;
     expect(known.single.kind, CastDeviceKind.sonos);
+  });
+
+  test('f: the diagnostics state lists the UPnP-off notice', () async {
+    final r = await make();
+    r.io.forbidden.add(r.kitchen.rincon);
+    await r.controller.connect(r.kitchen.id);
+    expect(castStateJson(r.controller)['notices'], ['SonosUpnpDisabled']);
+  });
+
+  test('f: the diagnostics notice list keeps the last 50', () async {
+    final r = await make();
+    r.io.forbidden.add(r.kitchen.rincon);
+    for (var i = 0; i < 55; i++) {
+      await r.controller.connect(r.kitchen.id);
+    }
+    expect(r.controller.debugNotices, hasLength(50));
   });
 
   test('f: UPnP switched off is one notice and no session', () async {
