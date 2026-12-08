@@ -253,6 +253,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'On tablets with the side rail, Now Playing now fills the whole '
+        'window.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'The desktop player bar is now 72 points tall at every window size, '
         'with the song on the left, transport and progress in the centre and '
         'actions and volume on the right, and Play stays on the window\'s '

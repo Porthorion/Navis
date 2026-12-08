@@ -5450,6 +5450,20 @@ void main() {
       );
     }
 
+    testWidgets('tablet Now Playing golden 1194x834 (N0): window-wide, no rail '
+        'and no card', (tester) async {
+      final (container, _) = await pumpDock(
+        tester,
+        size: const Size(1194, 834),
+      );
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      await expectLater(
+        find.byKey(const ValueKey<String>('appShellScaffold')),
+        matchesGoldenFile('goldens/tablet_now_playing_1194x834.png'),
+      );
+    });
+
     group('mini progress (S2b)', () {
       Finder painters<T extends CustomPainter>() =>
           find.byWidgetPredicate((w) => w is CustomPaint && w.painter is T);
