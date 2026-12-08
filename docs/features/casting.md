@@ -231,9 +231,9 @@ stopped). A failed open sends no CLOSE and an app that starts after the launch t
 
 ## Google Cast queue reducer
 
-`cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport will drive (C4b wires it),
-**one reducer per receiver `sessionId`/`transportId`** (same nonce): ids only shrink on a fresh receiver app, so a
-re-dial gets a new reducer. Inputs: `onStatus` (every MEDIA_STATUS broadcast), `onStatusReply` (the reply to every media
+`cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport drives,
+**one reducer per transport** (same nonce, kept across a silent rejoin: the app session is the same and the ids keep
+growing). Inputs: `onStatus` (every MEDIA_STATUS broadcast), `onStatusReply` (the reply to every media
 GET_STATUS the transport sent, its own asks and the 5 s poll alike), `onItems` (the QUEUE_GET_ITEMS answer, an empty list
 when it was refused or timed out) and `onError`. Outputs are `RemoteTransportEvent`s plus requests (`CastRequestItems`,
 `CastRequestStatus`, `CastNextIgnored`), with no I/O or timers; it never throws. The transport reports its own commands
@@ -253,9 +253,40 @@ the items and never hands back, and an item the receiver still cannot name is as
   the finish, a still-IDLE (or empty) reply means the next was ignored (`CastNextIgnored`), with nothing queued the queue
   ended (`RemoteEnded`).
 
-C4b contract: pass `CastMediaChannel.ids.last` as `loaded(requestId:)`, feed the join GET_STATUS reply before the first
-`loaded`, route GET_STATUS replies to `onStatusReply`, call `onItems(const [])` when QUEUE_GET_ITEMS fails, and build a
-new reducer per receiver session.
+C4b contract: `session.request` mints its own request id, so read `session.ids.last` right after it returns (no `await`
+in between) and pass that id to `loaded(requestId:)` and to the GET_STATUS skip set; a request that failed before minting
+(not joined) must not call `loaded`. Every re-send mints a new id and calls `loaded` again. Feed the pre-load GET_STATUS
+reply before the first `loaded`, route GET_STATUS replies to `onStatusReply`, call `onItems(const [])` when
+QUEUE_GET_ITEMS is refused or times out (not when the link is lost), and keep the reducer across a rejoin.
+
+## Google Cast transport
+
+`cast_transport.dart` (phase 4 C4b) is the `RemoteTransport` over an **already opened** `CastReceiverSession`; the
+controller owns the session (the transport never disposes it or stops the app) and passes a random session nonce, the
+shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = per-track `LOAD` from the start).
+
+- **One feed path:** every MEDIA_STATUS and error from `mediaInbound` goes to the reducer; replies to our own media
+  GET_STATUS skip it (their request ids are remembered) and reach it as `onStatusReply`; ITEMS replies only through the
+  QUEUE_GET_ITEMS request. An empty answer is fed only on a request timeout or a refusal, never on a lost link (with a
+  FINISHED pending that would reload or hand back after a Wi-Fi blip): the rejoin's GET_STATUS asks again.
+- **Load:** `QUEUE_LOAD [current, next]` (`startIndex 0`, no top-level autoplay, per-item `autoplay`, `customData {navis,
+  s}`, metadata type 3, contentType pinned by the served extension). `load` returns on the first BUFFERING of the new
+  items (usually before the reply); LOAD_FAILED fails it, and with no acknowledgement after 10 s one GET_STATUS decides
+  between success and `RemoteFailed`. The first load asks GET_STATUS first so the old media's ids are stale.
+- **Latest wins:** `load` bumps a generation at call time; a lane op of an older generation sends nothing. A command
+  failing with `CastConnectionLost` waits for the session's own rejoin (budget + 1 s, never a forced re-dial) and is sent
+  once more if still current, never when the receiver already acknowledged the load.
+- **Refusals:** INVALID_REQUEST means GET_STATUS, then the rebuilt command once. QUEUE_LOAD refused twice falls back to
+  per-track `LOAD` (the reducer still maps the next, so FINISHED reloads it by hand) and persists
+  `supportsSetNext = false`; refused INSERT or REMOVE twice switches the session to per-track `LOAD` the same way,
+  without persisting (a refused INSERT first tries one REMOVE of the old next; a receiver that refuses both keeps
+  playing it, a known limit).
+- **setNext:** INSERT before the old next, then one REMOVE of every item except the current and the new next (from the
+  INSERT reply). An advance clears the next, like the reducer and the player (which re-issues `setNext` after it).
+  An old next whose item id is unknown (its reply was lost) is left queued. After the first terminal event
+  (`RemoteFailed` or a takeover) the transport is silent. Live pause is a media STOP (only its own IDLE CANCELLED is
+  ignored, a foreign load still hands back) and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
+  transitioning.
 
 ## Sonos
 

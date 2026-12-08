@@ -1,178 +1,13 @@
 // ignore_for_file: type_annotate_public_apis, discarded_futures, the scripted fakes and fakeAsync bodies are test-local.
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:navis/src/features/casting/data/googlecast/cast_message.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
-import 'package:navis/src/features/casting/data/googlecast/castv2_channel.dart';
+
+import 'cast_test_support.dart';
 
 const _s = Duration(seconds: 1);
-const _dmr = 'CC1AD845';
-const _beat = 'urn:x-cast:com.google.cast.tp.heartbeat';
-const _recv = 'urn:x-cast:com.google.cast.receiver';
-const _mediaNs = 'urn:x-cast:com.google.cast.media';
-
-/// Records what the session sends; the test (through [Rig]) pushes frames.
-class ScriptedCastChannel implements CastChannel {
-  new(this.onSend);
-  final void Function(ScriptedCastChannel, CastMessage) onSend;
-  final sent = <CastMessage>[];
-  final _in = StreamController<CastMessage>.broadcast();
-  var sendOk = true;
-  var closeCalls = 0;
-
-  /// Frames this returns true for are refused (send() false).
-  bool Function(CastMessage) refuse = (_) => false;
-
-  @override
-  Stream<CastMessage> get inbound => _in.stream;
-
-  /// Thrown by send() while set (like frameMessage's oversize ArgumentError).
-  Error? throwOnSend;
-
-  @override
-  bool send(CastMessage message) {
-    if (throwOnSend case final e?) throw e;
-    if (!sendOk || refuse(message)) return false;
-    sent.add(message);
-    onSend(this, message);
-    return true;
-  }
-
-  @override
-  Future<void> close() async {
-    closeCalls++;
-    unawaited(_in.close());
-  }
-
-  void push(
-    String ns,
-    Map<String, dynamic> json, {
-    String from = 'receiver-0',
-  }) {
-    if (_in.isClosed) return;
-    _in.add(
-      CastMessage.json(
-        sourceId: from,
-        destinationId: 'sender-0',
-        namespace: ns,
-        payload: jsonEncode(json),
-      ),
-    );
-  }
-
-  void fail() => _in.addError(const FormatException('broken'));
-
-  Iterable<String> get types => sent.map((m) => m.json!['type'] as String);
-}
-
-Map<String, Object> _app(String id, [String app = _dmr]) => {
-  'appId': app,
-  'sessionId': id,
-  'transportId': id,
-};
-
-/// The receiver's idle-screen app (what a real Chromecast shows after ours).
-Map<String, Object> _backdrop() => {
-  ..._app('bd', 'E8C28D3C'),
-  'isIdleScreen': true,
-};
-
-/// The test's receiver: the apps it runs and how it answers.
-class Rig {
-  new(this.async);
-  final FakeAsync async;
-  final channels = <ScriptedCastChannel>[];
-  final dialTimes = <Duration>[];
-  var apps = <Map<String, Object>>[];
-  Map<String, dynamic> volume = {'level': 0.5, 'muted': false};
-
-  /// Every frame is dropped (the receiver is gone): no PONG, no replies.
-  var blackhole = false;
-  var dialFails = false;
-
-  /// While set, a dial stays pending until it completes.
-  Completer<void>? dialGate;
-
-  /// New channels refuse the CONNECT to an app transport (receiver-0 is fine).
-  var refuseTransportConnect = false;
-
-  /// GET_STATUS replies carry no `status`; SET_VOLUME is INVALID_REQUEST.
-  var statusless = false;
-  var volumeInvalid = false;
-
-  /// LAUNCH is ignored (`silent`), refused (`error`) or answered with a status
-  /// that does not list the app yet (`late`).
-  var launch = 'ok';
-
-  Map<String, dynamic> status(int rid) => {
-    'type': 'RECEIVER_STATUS',
-    'requestId': rid,
-    'status': {'applications': apps, 'volume': volume},
-  };
-
-  Future<CastChannel> dial() async {
-    dialTimes.add(async.elapsed);
-    if (dialFails) throw const FormatException('refused');
-    await dialGate?.future;
-    final ch = ScriptedCastChannel(_respond);
-    if (refuseTransportConnect) {
-      ch.refuse = (m) =>
-          m.json!['type'] == 'CONNECT' && m.destinationId != 'receiver-0';
-    }
-    channels.add(ch);
-    return ch;
-  }
-
-  void _respond(ScriptedCastChannel ch, CastMessage m) {
-    if (blackhole) return;
-    final j = m.json!;
-    final rid = j['requestId'] as int? ?? 0;
-    switch (j['type']) {
-      case 'PING':
-        ch.push(_beat, {'type': 'PONG'});
-      case 'GET_STATUS' when m.namespace == _recv:
-        ch.push(
-          _recv,
-          statusless
-              ? {'type': 'RECEIVER_STATUS', 'requestId': rid}
-              : status(rid),
-        );
-      case 'GET_STATUS' when m.namespace == _mediaNs:
-        ch.push(_mediaNs, {
-          'type': 'MEDIA_STATUS',
-          'requestId': rid,
-        }, from: m.destinationId);
-      case 'LAUNCH':
-        if (launch == 'error') {
-          ch.push(_recv, {
-            'type': 'LAUNCH_ERROR',
-            'requestId': rid,
-            'reason': 'NOT_FOUND',
-          });
-        } else if (launch == 'ok') {
-          apps = [_app('s1')];
-          ch.push(_recv, status(rid));
-        } else if (launch == 'late') {
-          ch.push(_recv, status(rid));
-        }
-      case 'STOP':
-        apps = [];
-        ch.push(_recv, status(rid));
-      case 'SET_VOLUME' when volumeInvalid:
-        ch.push(_recv, {'type': 'INVALID_REQUEST', 'requestId': rid});
-      case 'SET_VOLUME':
-        volume = {...volume, ...(j['volume'] as Map<String, dynamic>)};
-        ch.push(_recv, status(rid));
-    }
-  }
-
-  /// Every channel frame of one type (namespace-agnostic) across all dials.
-  int count(String type) =>
-      channels.fold(0, (n, c) => n + c.types.where((t) => t == type).length);
-}
 
 class Harness {
   new(this.async, {String? remembered}) : rig = Rig(async) {
@@ -216,7 +51,7 @@ void _t(String name, void Function(Harness h) body, {String? remembered}) =>
 void main() {
   group('open', () {
     _t('1 joins the remembered session without LAUNCH', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       expect(h.opened, isTrue);
       expect(h.session.sessionId, 's1');
@@ -241,7 +76,7 @@ void main() {
     });
 
     _t('a remembered id that is gone launches anew', (h) {
-      h.rig.apps = [_app('other', 'YouTube')];
+      h.rig.apps = [castApp('other', 'YouTube')];
       h.open();
       expect(h.rig.count('LAUNCH'), 1);
     }, remembered: 's1');
@@ -277,7 +112,7 @@ void main() {
     });
 
     _t('open() fails when the transport CONNECT send fails', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.rig.refuseTransportConnect = true;
       h.open();
       expect(h.opened, isFalse);
@@ -293,8 +128,8 @@ void main() {
         expect(h.openError, isNull);
         expect(h.opened, isFalse);
         h.elapse(_s);
-        h.rig.apps = [_app('s1')];
-        h.rig.channels.single.push(_recv, h.rig.status(0));
+        h.rig.apps = [castApp('s1')];
+        h.rig.channels.single.push(castRecvNs, h.rig.status(0));
         h.async.flushMicrotasks();
         expect(h.opened, isTrue);
         expect(h.session.sessionId, 's1');
@@ -339,7 +174,7 @@ void main() {
         inInclusiveRange(0, types.indexOf('LAUNCH') - 1),
       );
       h.rig.channels.single.sent.clear();
-      h.rig.channels.single.push(_beat, {'type': 'PING'});
+      h.rig.channels.single.push(castBeatNs, {'type': 'PING'});
       h.async.flushMicrotasks();
       expect(h.rig.channels.single.types, ['PONG']);
       h.rig.channels.single.sent.clear();
@@ -354,7 +189,7 @@ void main() {
       final ch = h.rig.channels.single;
       for (final from in ['receiver-0', 'peer-7']) {
         ch.sent.clear();
-        ch.push(_beat, {'type': 'PING'}, from: from);
+        ch.push(castBeatNs, {'type': 'PING'}, from: from);
         h.async.flushMicrotasks();
         expect(ch.sent.map((m) => (m.json!['type'], m.destinationId)), [
           ('PONG', from),
@@ -363,11 +198,11 @@ void main() {
     });
 
     _t('m06 a frame at 14 s defers the silence re-dial to 29 s', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.blackhole = true;
       h.elapse(const Duration(seconds: 14));
-      h.rig.channels.single.push(_beat, {'type': 'PONG'});
+      h.rig.channels.single.push(castBeatNs, {'type': 'PONG'});
       h.async.flushMicrotasks();
       h.elapse(const Duration(milliseconds: 14900)); // t = 28.9 s
       expect(h.rig.dialTimes, hasLength(1));
@@ -380,7 +215,7 @@ void main() {
 
   group('reconnect', () {
     Harness joined(Harness h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       expect(h.opened, isTrue);
       return h;
@@ -415,7 +250,7 @@ void main() {
 
     for (final (name, apps, event) in [
       ('no app', <Map<String, String>>[], isA<CastAppClosed>()),
-      ('another app', [_app('o', 'YouTube')], isA<CastTakenOver>()),
+      ('another app', [castApp('o', 'YouTube')], isA<CastTakenOver>()),
     ]) {
       _t('6 re-dial finding $name ends the session, never LAUNCHes', (h) {
         joined(h);
@@ -571,7 +406,7 @@ void main() {
     _t('m48 reconnect() after the session ended dials nothing', (h) {
       joined(h);
       h.rig.channels[0].push(
-        _recv,
+        castRecvNs,
         h.rig.status(0)..['status'] = {'applications': <Object>[]},
       );
       h.async.flushMicrotasks();
@@ -602,9 +437,9 @@ void main() {
       h.elapse(_s);
       final ch = h.rig.channels[1];
       h.rig.apps = [
-        {..._app('s1'), 'transportId': 't9'},
+        {...castApp('s1'), 'transportId': 't9'},
       ];
-      ch.push(_recv, h.rig.status(ch.sent.last.json!['requestId'] as int));
+      ch.push(castRecvNs, h.rig.status(ch.sent.last.json!['requestId'] as int));
       scheduleMicrotask(() => h.session.dispose()); // between reply and resume
       h.async.flushMicrotasks();
       expect(h.session.transportId, 's1'); // the late reply was not adopted
@@ -623,7 +458,7 @@ void main() {
 
     _t('18 idle-screen app after ours exits is appClosed on re-dial too', (h) {
       joined(h);
-      h.rig.apps = [_backdrop()];
+      h.rig.apps = [castBackdrop()];
       h.rig.channels[0].fail();
       h.elapse(const Duration(seconds: 2));
       expect(h.events, [isA<CastAppClosed>()]);
@@ -632,13 +467,13 @@ void main() {
 
   group('events and commands', () {
     _t('5 app exit to the idle screen is appClosed', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.channels.single.push(
-        _recv,
+        castRecvNs,
         h.rig.status(0)
           ..['status'] = {
-            'applications': [_backdrop()],
+            'applications': [castBackdrop()],
           },
       );
       h.async.flushMicrotasks();
@@ -646,13 +481,13 @@ void main() {
     }, remembered: 's1');
 
     _t('another app next to the idle screen is still a takeover', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.channels.single.push(
-        _recv,
+        castRecvNs,
         h.rig.status(0)
           ..['status'] = {
-            'applications': [_backdrop(), _app('o', 'YouTube')],
+            'applications': [castBackdrop(), castApp('o', 'YouTube')],
           },
       );
       h.async.flushMicrotasks();
@@ -660,16 +495,16 @@ void main() {
     }, remembered: 's1');
 
     _t('a transportId change of our session is re-CONNECTed', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       final ch = h.rig.channels.single;
       ch.sent.clear();
       ch.push(
-        _recv,
+        castRecvNs,
         h.rig.status(0)
           ..['status'] = {
             'applications': [
-              {..._app('s1'), 'transportId': 't2'},
+              {...castApp('s1'), 'transportId': 't2'},
             ],
           },
       );
@@ -684,13 +519,13 @@ void main() {
     }, remembered: 's1');
 
     _t('a request whose send throws leaves no pending timer behind', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       final ch = h.rig.channels.single;
       ch.throwOnSend = ArgumentError('too big');
       Object? error;
       h.session
-          .request(_mediaNs, {'type': 'QUEUE_LOAD'})
+          .request(castMediaNs, {'type': 'QUEUE_LOAD'})
           .then<void>((_) {}, onError: (Object e) => error = e);
       h.async.flushMicrotasks();
       expect(error, isA<ArgumentError>());
@@ -701,35 +536,35 @@ void main() {
     }, remembered: 's1');
 
     _t('a receiver-namespace request defaults to receiver-0', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
-      unawaited(h.session.request(_recv, {'type': 'GET_STATUS'}));
+      unawaited(h.session.request(castRecvNs, {'type': 'GET_STATUS'}));
       h.async.flushMicrotasks();
       expect(h.rig.channels.single.sent.last.destinationId, 'receiver-0');
     }, remembered: 's1');
 
     _t('a request after the session ended fails with CastSessionClosed', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.apps = [];
-      h.rig.channels.single.push(_recv, h.rig.status(0));
+      h.rig.channels.single.push(castRecvNs, h.rig.status(0));
       h.async.flushMicrotasks();
       expect(h.events.last, isA<CastAppClosed>());
       Object? error;
       h.session
-          .request(_mediaNs, {'type': 'GET_STATUS'})
+          .request(castMediaNs, {'type': 'GET_STATUS'})
           .then<void>((_) {}, onError: (Object e) => error = e);
       h.async.flushMicrotasks();
       expect(error, isA<CastSessionClosed>());
     }, remembered: 's1');
 
     _t('media request resolves by requestId; fails on link loss', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       Map<String, dynamic>? reply;
       Object? error;
       h.session
-          .request(_mediaNs, {'type': 'GET_STATUS'})
+          .request(castMediaNs, {'type': 'GET_STATUS'})
           .then<void>(
             (r) {
               reply = r;
@@ -740,12 +575,12 @@ void main() {
           );
       h.async.flushMicrotasks();
       final sent = h.rig.channels.single.sent.last;
-      expect((sent.namespace, sent.destinationId), (_mediaNs, 's1'));
+      expect((sent.namespace, sent.destinationId), (castMediaNs, 's1'));
       expect(reply?['type'], 'MEDIA_STATUS');
       expect(reply?['requestId'], sent.json!['requestId']);
       h.rig.blackhole = true;
       h.session
-          .request(_mediaNs, {'type': 'GET_STATUS'})
+          .request(castMediaNs, {'type': 'GET_STATUS'})
           .then<void>(
             (r) {
               reply = r;
@@ -762,12 +597,12 @@ void main() {
     }, remembered: 's1');
 
     _t('m44 a request with no reply fails at exactly 5 s', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.blackhole = true;
       Object? error;
       h.session
-          .request(_recv, {'type': 'GET_STATUS'})
+          .request(castRecvNs, {'type': 'GET_STATUS'})
           .then(
             (_) {},
             onError: (Object e) {
@@ -783,7 +618,7 @@ void main() {
     _t('setVolume: true when applied, false on INVALID_REQUEST or timeout', (
       h,
     ) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       final Future<Object?> ok = h.session.setVolume(level: 0.2);
       Object? okResult;
@@ -806,14 +641,14 @@ void main() {
     }, remembered: 's1');
 
     _t('9 volume broadcasts become events, fixed is carried', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       expect(h.session.volume!.level, 0.5);
-      h.rig.channels.single.push(_recv, {
+      h.rig.channels.single.push(castRecvNs, {
         'type': 'RECEIVER_STATUS',
         'requestId': 0,
         'status': {
-          'applications': [_app('s1')],
+          'applications': [castApp('s1')],
           'volume': {'level': 0.3, 'muted': true, 'controlType': 'fixed'},
         },
       });
@@ -824,12 +659,12 @@ void main() {
     }, remembered: 's1');
 
     _t('the first volume after none is an event', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.rig.volume = {};
       h.open();
       expect(h.session.volume, isNull);
       h.rig.volume = {'level': 0.4, 'muted': false};
-      h.rig.channels.single.push(_recv, h.rig.status(0));
+      h.rig.channels.single.push(castRecvNs, h.rig.status(0));
       h.async.flushMicrotasks();
       expect(h.events.whereType<CastVolumeChanged>(), hasLength(1));
     }, remembered: 's1');
@@ -837,18 +672,18 @@ void main() {
     _t('live status without our app / with another app ends the session once', (
       h,
     ) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.channels.single.push(
-        _recv,
+        castRecvNs,
         h.rig.status(0)
           ..['status'] = {
-            'applications': [_app('o', 'YouTube')],
+            'applications': [castApp('o', 'YouTube')],
           },
       );
       h.async.flushMicrotasks();
       h.rig.channels.single.push(
-        _recv,
+        castRecvNs,
         h.rig.status(0)..['status'] = {'applications': <Object>[]},
       );
       h.async.flushMicrotasks();
@@ -858,13 +693,13 @@ void main() {
     _t(
       'media namespace from our transport reaches mediaInbound; sendMedia targets it',
       (h) {
-        h.rig.apps = [_app('s1')];
+        h.rig.apps = [castApp('s1')];
         h.open();
         final got = <Map<String, dynamic>>[];
         h.session.mediaInbound.listen(got.add);
         final ch = h.rig.channels.single;
-        ch.push(_mediaNs, {'type': 'MEDIA_STATUS'}, from: 's1');
-        ch.push(_mediaNs, {
+        ch.push(castMediaNs, {'type': 'MEDIA_STATUS'}, from: 's1');
+        ch.push(castMediaNs, {
           'type': 'MEDIA_STATUS',
           'x': 1,
         }, from: 'someone-else');
@@ -874,13 +709,13 @@ void main() {
         ]);
         expect(h.session.sendMedia('{"type":"PLAY"}'), isTrue);
         expect(ch.sent.last.destinationId, 's1');
-        expect(ch.sent.last.namespace, _mediaNs);
+        expect(ch.sent.last.namespace, castMediaNs);
       },
       remembered: 's1',
     );
 
     _t('12 stopApp STOPs when ours, nothing after a takeover', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.session.stopApp();
       h.async.flushMicrotasks();
@@ -889,7 +724,7 @@ void main() {
     }, remembered: 's1');
 
     _t('stopApp returns true when it sent STOP, and stops the heartbeat', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       final Future<Object?> f = h.session.stopApp();
       Object? result;
@@ -905,7 +740,7 @@ void main() {
     }, remembered: 's1');
 
     _t('stopApp during a reconnect stops after the rejoin', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.blackhole = true;
       h.elapse(const Duration(seconds: 15)); // silence: the reconnect begins
@@ -920,7 +755,7 @@ void main() {
     }, remembered: 's1');
 
     _t('stopApp with a status-less reply sends no STOP', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.rig.statusless = true;
       final Future<Object?> f = h.session.stopApp();
@@ -932,9 +767,9 @@ void main() {
     }, remembered: 's1');
 
     _t('12b stopApp sends nothing when another app runs', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
-      h.rig.apps = [_app('o', 'YouTube')];
+      h.rig.apps = [castApp('o', 'YouTube')];
       h.session.stopApp();
       h.async.flushMicrotasks();
       expect(h.rig.count('STOP'), 0);
@@ -945,7 +780,7 @@ void main() {
     }, remembered: 's1');
 
     _t('dispose sends CLOSE, closes once and leaves no timer', (h) {
-      h.rig.apps = [_app('s1')];
+      h.rig.apps = [castApp('s1')];
       h.open();
       h.session.dispose();
       h.session.dispose();

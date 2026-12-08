@@ -1,0 +1,897 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math';
+
+import 'package:audio_service/audio_service.dart' show MediaItem;
+import 'package:just_audio/just_audio.dart' show IndexedAudioSource;
+import 'package:navis/src/features/casting/data/googlecast/cast_media_channel.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_queue_reducer.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart'
+    show castInt;
+import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
+    show UpnpPresenter;
+import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:navis/src/utils/app_logger.dart';
+
+/// No acknowledgement this long after the load was sent: one GET_STATUS, then
+/// [RemoteFailed] (C4a open question "superseding stall").
+const _ackTimeout = Duration(seconds: 10);
+const _pollEvery = Duration(seconds: 5);
+const _rejoinWait = Duration(seconds: 11); // reconnectBudget + 1 s
+const _statusIdCap = 32;
+
+/// The contentType the receiver is told (decision 10): the served path's
+/// extension first (a proxy URL may carry a generic mime), else [mime].
+String castContentType(Uri url, String mime) {
+  final name = url.pathSegments.isEmpty ? '' : url.pathSegments.last;
+  final dot = name.lastIndexOf('.');
+  return switch (dot < 0 ? '' : name.substring(dot + 1).toLowerCase()) {
+    'flac' => 'audio/flac',
+    'mp3' => 'audio/mpeg',
+    'm4a' || 'mp4' => 'audio/mp4',
+    'aac' => 'audio/aac',
+    'wav' => 'audio/wav',
+    _ => mime,
+  };
+}
+
+class _Ack {
+  new() {
+    done.future.ignore(); // an error here is also thrown to the awaiting load
+  }
+  final done = Completer<void>();
+
+  /// The load command was sent (a reducer state of an older load must not
+  /// count as this one's acknowledgement).
+  bool minted = false;
+
+  /// How many times the load was sent: a timeout round of an older send must
+  /// not judge a newer one.
+  int sends = 0;
+}
+
+/// [RemoteTransport] over a joined [CastReceiverSession] (decisions 3, 5, 7,
+/// 9, 11, 12, 14 of the phase-4 plan).
+///
+/// The controller owns the session: [dispose] never disposes it or stops the
+/// app. Every command goes through `session.request` on the media namespace;
+/// a [CastQueueReducer] decides advances, end, failure and takeover from every
+/// MEDIA_STATUS and error (one feed path; replies to our GET_STATUS skip the
+/// broadcast feed and reach the reducer through [CastQueueReducer.onStatusReply]).
+///
+/// Latest wins: [load] bumps a generation at call time, and a lane op of an
+/// older generation sends nothing. A command that fails with
+/// [CastConnectionLost] waits for the session's own rejoin (never forces a
+/// re-dial) and retries once. After a session-terminal event the transport is
+/// silent.
+class CastTransport implements RemoteTransport {
+  new({
+    required this._session,
+    required this.nonce,
+    required this._present,
+    required this._unregister,
+    this.supportsSetNext,
+    this.persistSupportsSetNext,
+  }) {
+    _perTrack = supportsSetNext == false;
+    _transportId = _session.transportId;
+    _inbound = _session.mediaInbound.listen(_onInbound);
+    _sessionSub = _session.events.listen(_onSession);
+  }
+
+  final CastReceiverSession _session;
+
+  /// The controller session's random nonce (`customData.s`).
+  final String nonce;
+  final UpnpPresenter _present;
+  final void Function(Uri) _unregister;
+
+  /// Stored result of the QUEUE_LOAD probe: false means per-track `LOAD` from
+  /// the start.
+  final bool? supportsSetNext;
+
+  /// Stores `supportsSetNext = false`, only after two refused QUEUE_LOADs.
+  final FutureOr<void> Function({required bool supported})?
+  persistSupportsSetNext;
+
+  late final _media = CastMediaChannel(ids: _session.ids);
+  late final _reducer = CastQueueReducer(nonce: nonce);
+  final _events = StreamController<RemoteTransportEvent>.broadcast();
+  late final StreamSubscription<Map<String, dynamic>> _inbound;
+  late final StreamSubscription<CastSessionEvent> _sessionSub;
+  final _held = <RemoteEntry>[];
+  final _statusIds = <int>{};
+  final _rejoinWaiters = <Completer<bool>>[];
+  Future<void> _lane = Future.value();
+  Timer? _poll;
+  Timer? _ackTimer;
+  _Ack? _ack;
+  RemoteEntry? _cur;
+  RemoteEntry? _nxt;
+  String? _transportId;
+  RemotePlayState _state = RemotePlayState.stopped;
+  int _gen = 0;
+  bool _perTrack = false;
+  bool _persisted = false;
+  bool _started = false;
+  bool _wantPlay = true;
+  bool _livePaused = false;
+  bool _silent = false;
+  bool _disposed = false;
+
+  /// Diagnostics for the controller (C6b): advances reported, loads sent and
+  /// whether QUEUE_LOAD fell back to per-track `LOAD`.
+  int advances = 0;
+  int loads = 0;
+  bool queueFallback = false;
+
+  @override
+  Stream<RemoteTransportEvent> get events => _events.stream;
+
+  void _emit(RemoteTransportEvent event) {
+    if (_silent || _disposed) return;
+    switch (event) {
+      case RemoteAdvanced(:final token):
+        advances++;
+        final held = _held.where((h) => h.token == token).firstOrNull;
+        if (held != null) {
+          _cur = held;
+          _nxt = null; // the reducer and the player forget it too
+          _livePaused = false;
+          _prune();
+        }
+      case RemoteStateChanged(:final state):
+        _state = state;
+        if (state == RemotePlayState.playing) _wantPlay = true;
+        if (state == RemotePlayState.paused) _wantPlay = false;
+      case RemoteFailed():
+        _state = RemotePlayState.stopped;
+        _failAck();
+      case RemoteEnded() || RemoteExternalTakeover():
+        _state = RemotePlayState.stopped;
+      case RemotePositionChanged():
+        break;
+    }
+    _syncPoll();
+    _events.add(event);
+    // One terminal event, then silence (the controller hands back).
+    if (event is RemoteFailed || event is RemoteExternalTakeover) {
+      _silent = true;
+      _reducer.stopped();
+      _cancelAck();
+      _releaseWaiters(rejoined: false);
+    }
+  }
+
+  // ---- lane, requests -----------------------------------------------------
+
+  // ponytail: _serial, _bg, _prune and the manual advance mirror
+  // UpnpTransport; extract a shared helper when that reviewed file is next
+  // opened.
+  Future<void> _serial(Future<void> Function() op) {
+    final result = _lane.then((_) async {
+      if (!_disposed) await op();
+    });
+    _lane = result.then((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  void _bg(Future<void> Function() op) => unawaited(
+    _serial(op).catchError((Object e) {
+      AppLogger.warning('Cast transport: $e');
+    }),
+  );
+
+  /// Sends one media command now. `id` is the request id it minted, null when
+  /// the request failed before minting (then `ids.last` is someone else's).
+  /// Null when [build] needs a media session id we do not know (logged).
+  /// [session] overrides the id for this one build.
+  ({Future<Map<String, dynamic>> reply, int? id})? _request(
+    String Function() build, {
+    int? session,
+  }) {
+    final keep = _media.mediaSessionId;
+    if (session != null) _media.mediaSessionId = session;
+    final String payload;
+    try {
+      payload = build();
+      // ignore: avoid_catching_errors, the C2 builders signal it only so.
+    } on StateError {
+      // The C2 builders throw StateError while no session id is known.
+      AppLogger.warning('Cast transport: no media session yet');
+      return null;
+    } finally {
+      _media.mediaSessionId = keep;
+    }
+    final before = _session.ids.last;
+    final reply = _session.request(
+      CastMediaChannel.mediaNamespace,
+      jsonDecode(payload) as Map<String, dynamic>,
+    );
+    final after = _session.ids.last;
+    return (reply: reply, id: after == before ? null : after);
+  }
+
+  /// A media command with the rejoin rule: [CastConnectionLost] waits for the
+  /// session's own rejoin and re-sends once (re-built, so it carries the
+  /// newest session id) if [gen] is still current and [settled] is not true.
+  /// [onSent] runs synchronously
+  /// after every send that minted an id. Null: nothing came back (timeout,
+  /// stale, silent, closed).
+  Future<Map<String, dynamic>?> _send(
+    String Function() build,
+    int gen, {
+    void Function(int id)? onSent,
+    bool Function()? settled,
+  }) async {
+    for (var attempt = 0; attempt < 2; attempt++) {
+      if (_silent || _disposed || gen != _gen) return null;
+      final sent = _request(build);
+      if (sent == null) return null;
+      if (sent.id case final id?) onSent?.call(id);
+      try {
+        return await sent.reply;
+      } on CastConnectionLost {
+        if (!await _rejoined() || (settled?.call() ?? false)) return null;
+      } on CastSessionError catch (e) {
+        if (e is! CastSessionClosed) AppLogger.warning('Cast transport: $e');
+        return null;
+      }
+    }
+    return null;
+  }
+
+  bool _refused(Map<String, dynamic>? reply) =>
+      reply != null && reply['type'] == 'INVALID_REQUEST';
+
+  /// [_send], and on INVALID_REQUEST (a session id that flipped): GET_STATUS,
+  /// then the rebuilt command once more. The caller judges a second refusal.
+  Future<Map<String, dynamic>?> _retrying(
+    String Function() build,
+    int gen, {
+    void Function(int id)? onSent,
+    bool Function()? settled,
+  }) async {
+    final first = await _send(build, gen, onSent: onSent, settled: settled);
+    if (!_refused(first)) return first;
+    await _status();
+    return await _send(build, gen, onSent: onSent, settled: settled);
+  }
+
+  /// A best-effort command: a refusal is logged and swallowed.
+  Future<void> _quiet(String Function() build, int gen) async {
+    final reply = await _retrying(build, gen);
+    if (_refused(reply)) AppLogger.warning('Cast transport: command refused');
+  }
+
+  /// Completes on the next [CastRejoined] (true), a terminal event, dispose
+  /// or the rejoin budget (false).
+  Future<bool> _rejoined() {
+    if (_silent || _disposed) return Future.value(false);
+    final waiter = Completer<bool>();
+    _rejoinWaiters.add(waiter);
+    final timer = Timer(_rejoinWait, () => _settle(waiter, false));
+    return waiter.future.whenComplete(timer.cancel);
+  }
+
+  void _settle(Completer<bool> waiter, bool rejoined) {
+    _rejoinWaiters.remove(waiter);
+    if (!waiter.isCompleted) waiter.complete(rejoined);
+  }
+
+  void _releaseWaiters({required bool rejoined}) {
+    for (final w in _rejoinWaiters.toList()) {
+      _settle(w, rejoined);
+    }
+  }
+
+  // ---- the feed: statuses, errors, replies --------------------------------
+
+  void _onInbound(Map<String, dynamic> json) {
+    if (_silent || _disposed) return;
+    // The reply to our GET_STATUS reaches the reducer once, as a reply.
+    final id = castInt(json['requestId']);
+    if (id != null && _statusIds.contains(id)) return;
+    if (json['type'] == 'MEDIA_STATUS') {
+      for (final status in CastMediaChannel.parseMediaStatuses(json)) {
+        _act(_reducer.onStatus(status), seen: status.mediaSessionId);
+      }
+    } else if (CastMediaChannel.parseError(json) case final error?) {
+      _act(_reducer.onError(error));
+    }
+  }
+
+  void _act(List<CastQueueOutput> outputs, {int? seen}) {
+    if (_reducer.mediaSessionId case final id?) _media.mediaSessionId = id;
+    for (final output in outputs) {
+      switch (output) {
+        case CastQueueEvent(:final event):
+          _emit(event);
+        case CastRequestItems(:final itemIds):
+          unawaited(_items(itemIds, seen));
+        case CastRequestStatus():
+          unawaited(_status());
+        case CastNextIgnored():
+          _manualAdvance();
+      }
+    }
+    if (_reducer.loadAcknowledged) _completeAck();
+  }
+
+  /// Media GET_STATUS, fed to [CastQueueReducer.onStatusReply]. An empty
+  /// answer only on a timeout or a refusal; a lost link waits for the rejoin
+  /// (which asks again). Returns the error, null when answered.
+  Future<CastSessionError?> _status() async {
+    final sent = _request(_media.buildGetStatus);
+    if (sent == null) return null;
+    if (sent.id case final id?) {
+      _statusIds.add(id);
+      if (_statusIds.length > _statusIdCap) _statusIds.remove(_statusIds.first);
+    }
+    try {
+      final reply = await sent.reply;
+      if (_silent || _disposed) return null;
+      final statuses = CastMediaChannel.parseMediaStatuses(reply);
+      _act(
+        _reducer.onStatusReply(statuses),
+        seen: statuses.isEmpty
+            ? null
+            : statuses.map((s) => s.mediaSessionId).reduce(max),
+      );
+      return null;
+    } on CastRequestTimeout catch (e) {
+      if (!_silent && !_disposed) _act(_reducer.onStatusReply(const []));
+      return e;
+    } on CastSessionError catch (e) {
+      return e;
+    }
+  }
+
+  Future<void> _items(List<int> itemIds, int? session) async {
+    final sent = _request(
+      () => _media.buildQueueGetItems(itemIds),
+      session: session,
+    );
+    if (sent == null) return;
+    try {
+      final reply = await sent.reply;
+      if (_silent || _disposed) return;
+      _act(_reducer.onItems(CastMediaChannel.parseItems(reply) ?? const []));
+    } on CastRequestTimeout {
+      if (!_silent && !_disposed) _act(_reducer.onItems(const []));
+    } on CastSessionError {
+      // Lost: the rejoin's GET_STATUS re-asks. Closed: silent.
+    }
+  }
+
+  // ---- session events -----------------------------------------------------
+
+  void _onSession(CastSessionEvent event) {
+    switch (event) {
+      case CastTakenOver() || CastAppClosed():
+        _emit(const RemoteExternalTakeover());
+      case CastLost():
+        _emit(const RemoteFailed());
+      case CastRejoined():
+        if (_session.transportId != _transportId) {
+          _emit(const RemoteFailed());
+          return;
+        }
+        _releaseWaiters(rejoined: true);
+        unawaited(_status());
+      case CastVolumeChanged():
+        break; // C6b listens to the session itself
+    }
+  }
+
+  // ---- timers -------------------------------------------------------------
+
+  void _syncPoll() {
+    final on =
+        !_silent &&
+        !_disposed &&
+        (_state == RemotePlayState.playing ||
+            _state == RemotePlayState.transitioning);
+    if (on) {
+      _poll ??= Timer.periodic(_pollEvery, (_) => unawaited(_status()));
+    } else {
+      _poll?.cancel();
+      _poll = null;
+    }
+  }
+
+  void _armAck(_Ack ack) {
+    _ackTimer?.cancel();
+    _ackTimer = Timer(_ackTimeout, () => unawaited(_ackTimedOut(ack)));
+  }
+
+  Future<void> _ackTimedOut(_Ack ack) async {
+    final sends = ack.sends;
+    bool stale() =>
+        !identical(_ack, ack) || ack.sends != sends || _silent || _disposed;
+    if (stale()) return;
+    final first = await _status();
+    if (first is CastConnectionLost && await _rejoined()) await _status();
+    if (stale()) return;
+    if (_reducer.loadAcknowledged) {
+      _completeAck();
+      return;
+    }
+    _emit(const RemoteFailed());
+  }
+
+  /// The load is acknowledged (or no longer wanted): the waiting load returns.
+  void _completeAck() {
+    final ack = _ack;
+    if (ack == null || !ack.minted) return;
+    _ack = null;
+    _ackTimer?.cancel();
+    _ackTimer = null;
+    if (!ack.done.isCompleted) ack.done.complete();
+  }
+
+  void _cancelAck() {
+    final ack = _ack;
+    _ack = null;
+    _ackTimer?.cancel();
+    _ackTimer = null;
+    if (ack != null && !ack.done.isCompleted) ack.done.complete();
+  }
+
+  void _failAck() {
+    final ack = _ack;
+    _ack = null;
+    _ackTimer?.cancel();
+    _ackTimer = null;
+    if (ack != null && !ack.done.isCompleted) {
+      ack.done.completeError(StateError('Cast load failed'));
+    }
+  }
+
+  // ---- registration -------------------------------------------------------
+
+  /// Null when disposed while registering (the registration is undone).
+  Future<RemoteEntry?> _hold(RemoteEntry entry) async {
+    final presented = await _present(entry);
+    if (_disposed) {
+      _unregister(presented.url);
+      return null;
+    }
+    final held = RemoteEntry(
+      token: entry.token,
+      source: entry.source,
+      media: RemoteMedia(
+        url: presented.url,
+        mime: entry.media.mime,
+        duration: entry.media.duration,
+        ranged: entry.media.ranged,
+        live: entry.media.live,
+      ),
+    );
+    _held.add(held);
+    return held;
+  }
+
+  /// Keeps the current, the next and [replacedNextCap] older entries served.
+  void _prune() {
+    final others = _held.where((h) => h != _cur && h != _nxt).toList();
+    for (final h in others.take(max(0, others.length - replacedNextCap))) {
+      _held.remove(h);
+      _unregister(h.media.url);
+    }
+  }
+
+  CastQueueEntry _queueEntry(RemoteEntry e) =>
+      CastQueueEntry(token: e.token, contentId: e.media.url.toString());
+
+  Map<String, dynamic> _mediaInfo(RemoteEntry e) {
+    final source = e.source;
+    final tag = source is IndexedAudioSource ? source.tag : null;
+    final item = tag is MediaItem ? tag : null;
+    final media = e.media;
+    return CastMediaChannel.buildMediaInformation(
+      contentId: media.url.toString(),
+      contentType: castContentType(media.url, media.mime),
+      title: item?.title,
+      artist: item?.artist,
+      albumName: item?.album,
+      duration: media.live || media.duration == null
+          ? null
+          : media.duration!.inMilliseconds / 1000,
+      streamType: media.live ? 'LIVE' : 'BUFFERED',
+    );
+  }
+
+  Map<String, dynamic> _queueItem(
+    RemoteEntry e, {
+    required bool autoplay,
+    double? startTime,
+  }) => CastMediaChannel.buildQueueItem(
+    media: _mediaInfo(e),
+    autoplay: autoplay,
+    startTime: startTime,
+    customData: {'navis': e.token, 's': nonce},
+  );
+
+  // ---- RemoteTransport ----------------------------------------------------
+
+  @override
+  Future<void> load(
+    RemoteEntry current,
+    RemoteEntry? next, {
+    Duration position = Duration.zero,
+    bool play = true,
+  }) {
+    final gen = ++_gen;
+    _cancelAck(); // an older load still waiting returns
+    return _serial(() => _load(gen, current, next, position, play));
+  }
+
+  Future<void> _load(
+    int gen,
+    RemoteEntry current,
+    RemoteEntry? next,
+    Duration position,
+    bool play,
+  ) async {
+    if (gen != _gen) return;
+    final RemoteEntry? cur;
+    final RemoteEntry? nxt;
+    try {
+      cur = await _hold(current);
+      nxt = next == null || cur == null ? null : await _hold(next);
+    } on Object {
+      // The presenter refused the source.
+      _emit(const RemoteFailed());
+      rethrow;
+    }
+    if (cur == null || (next != null && nxt == null) || gen != _gen) return;
+    _cur = cur;
+    _nxt = nxt;
+    _prune();
+    // A live relay never ends on its own: a replaced one is cut now.
+    for (final h
+        in _held.where((h) => h.media.live && h != cur && h != nxt).toList()) {
+      _held.remove(h);
+      _unregister(h.media.url);
+    }
+    loads++;
+    _wantPlay = play;
+    _livePaused = false;
+    _state = play ? RemotePlayState.transitioning : RemotePlayState.paused;
+    _syncPoll();
+    if (!_started) {
+      // The old media's ids become stale (C4a contract).
+      _started = true;
+      await _status();
+      if (gen != _gen) return;
+    }
+    await _sendLoad(
+      gen,
+      cur,
+      nxt,
+      current.media.ranged ? position : Duration.zero,
+      play,
+    );
+  }
+
+  /// QUEUE_LOAD `[cur, next]` (per-track `LOAD` of [cur] in fallback mode),
+  /// then waits for the load to be acknowledged.
+  Future<void> _sendLoad(
+    int gen,
+    RemoteEntry cur,
+    RemoteEntry? nxt,
+    Duration start,
+    bool play,
+  ) async {
+    final ack = _ack = _Ack();
+    final seconds = start > Duration.zero && !cur.media.live
+        ? start.inMilliseconds / 1000
+        : null;
+    void minted(int id) {
+      // Every send is its own load: its LOAD_FAILED must carry this id.
+      ack.minted = true;
+      ack.sends++;
+      _media.mediaSessionId = null; // the old media's id is stale
+      _reducer.loaded(
+        _queueEntry(cur),
+        nxt == null ? null : _queueEntry(nxt),
+        requestId: id,
+      );
+      _armAck(ack);
+    }
+
+    String single() => _media.buildLoad(
+      media: _mediaInfo(cur),
+      autoplay: play,
+      startPosition: seconds,
+      customData: {'navis': cur.token, 's': nonce},
+    );
+    String queue() => _media.buildQueueLoad(
+      items: [
+        _queueItem(cur, autoplay: play, startTime: seconds),
+        if (nxt != null) _queueItem(nxt, autoplay: true),
+      ],
+      currentTime: seconds,
+    );
+
+    // A load the receiver acknowledged is never re-sent after a link drop.
+    bool acked() => ack.done.isCompleted;
+
+    // True when the receiver refused the load for good.
+    Future<bool> wire() async {
+      Map<String, dynamic>? reply;
+      if (_perTrack) {
+        reply = await _retrying(single, gen, onSent: minted, settled: acked);
+      } else {
+        reply = await _retrying(queue, gen, onSent: minted, settled: acked);
+        if (_refused(reply)) {
+          // Refused twice (a GET_STATUS between): no queue support.
+          _perTrack = true;
+          queueFallback = true;
+          _persistUnsupported();
+          reply = await _send(single, gen, onSent: minted, settled: acked);
+        }
+      }
+      if (!_refused(reply) || gen != _gen) return false;
+      _emit(const RemoteFailed());
+      return true;
+    }
+
+    // The first BUFFERING acknowledges the load, usually before the reply.
+    final sent = wire()..ignore();
+    await Future.any<void>([ack.done.future, sent]);
+    if (ack.done.isCompleted) {
+      await ack.done.future; // rethrows a failure
+      return;
+    }
+    if (await sent) throw StateError('Cast load refused');
+    if (ack.minted) await ack.done.future;
+  }
+
+  void _persistUnsupported() {
+    if (_persisted) return;
+    _persisted = true;
+    final store = persistSupportsSetNext;
+    if (store == null) return;
+    unawaited(
+      Future.sync(() => store(supported: false))
+          .catchError((Object e) => AppLogger.warning('Cast SetNext flag: $e')),
+    );
+  }
+
+  /// The receiver ended the track without playing the queued next: tell the
+  /// player first, then load it in the background (a failure is
+  /// [RemoteFailed]).
+  void _manualAdvance() {
+    final next = _nxt;
+    if (next == null) return;
+    final gen = ++_gen;
+    _cancelAck();
+    _wantPlay = true;
+    _livePaused = false;
+    loads++;
+    _emit(RemoteAdvanced(next.token));
+    _state = RemotePlayState.transitioning;
+    _syncPoll();
+    _bg(() async {
+      if (gen != _gen) return;
+      await _sendLoad(gen, next, null, Duration.zero, true);
+    });
+  }
+
+  @override
+  Future<void> setNext(RemoteEntry? next) {
+    final gen = _gen;
+    return _serial(() => _setNext(next, gen));
+  }
+
+  Future<void> _setNext(RemoteEntry? next, int gen) async {
+    if (gen != _gen) return;
+    if (next == null && _nxt == null) return;
+    final held = next == null ? null : await _hold(next);
+    if (_disposed || gen != _gen || (next != null && held == null)) return;
+    final old = _nxt; // after the await: a flip during it cleared it
+    // The old next's itemId (null when the QUEUE_LOAD reply was lost).
+    // ponytail: then the INSERT appends and no REMOVE follows; the receiver
+    // may still play the old next, which the reducer counts as a replaced-next
+    // flip. QUEUE_LOAD/INSERT replies carry items on the CAF receiver and the
+    // emulator, so this is rare.
+    final oldId = old == null ? null : _reducer.itemIdOf(old.token);
+    _nxt = held;
+    _prune();
+    if (held == null) {
+      _reducer.nextRemoved();
+    } else {
+      _reducer.nextInserted(_queueEntry(held));
+    }
+    if (_perTrack) return; // intents only, no wire
+    if (held != null) {
+      final reply = await _retrying(
+        () => _media.buildQueueInsert(
+          items: [_queueItem(held, autoplay: true)],
+          insertBefore: oldId,
+        ),
+        gen,
+      );
+      if (_refused(reply)) {
+        _perTrack = true;
+        // The old next would still flip on the receiver: take it off once.
+        // ponytail: a receiver that also refuses REMOVE keeps playing it (the
+        // reducer still counts that flip); known limit, no further attempt.
+        // Never the playing item: a flip during the refusals made it current.
+        if (old != null && oldId != null && old.token != _cur?.token) {
+          final removed = await _retrying(
+            () => _media.buildQueueRemove([oldId]),
+            gen,
+          );
+          if (removed != null && !_refused(removed)) {
+            _reducer.replacedGone(old.token);
+          }
+        }
+        return;
+      }
+      // No reply: no REMOVE. An old next of unknown itemId stays queued.
+      if (reply == null || (old != null && oldId == null)) return;
+      await _removeSurplus(reply, held, gen);
+    } else if (oldId != null) {
+      final reply = await _retrying(
+        () => _media.buildQueueRemove([oldId]),
+        gen,
+      );
+      if (_refused(reply)) _perTrack = true;
+    }
+  }
+
+  /// The newest status of a MEDIA_STATUS reply, or null.
+  MediaStatusInfo? _newest(Map<String, dynamic> reply) {
+    final statuses = CastMediaChannel.parseMediaStatuses(reply);
+    return statuses.isEmpty
+        ? null
+        : statuses.reduce(
+            (a, b) => b.mediaSessionId > a.mediaSessionId ? b : a,
+          );
+  }
+
+  /// The newest copy of [entry] in [items] (ours by `customData`, else by its
+  /// contentId).
+  CastQueueItemInfo? _copyOf(List<CastQueueItemInfo> items, RemoteEntry entry) {
+    final url = entry.media.url.toString();
+    return items.where((i) {
+      final data = i.customData;
+      return data != null && data['s'] != null
+          ? data['s'] == nonce && data['navis'] == entry.token
+          : i.contentId == url;
+    }).lastOrNull;
+  }
+
+  /// From the INSERT reply: REMOVE every item except the current one (removing
+  /// the playing item skips it) and the new next, so the queue converges to 2.
+  Future<void> _removeSurplus(
+    Map<String, dynamic> reply,
+    RemoteEntry inserted,
+    int gen,
+  ) async {
+    final status = _newest(reply);
+    final items = status?.items;
+    final current = status?.currentItemId;
+    final mine = items == null ? null : _copyOf(items, inserted);
+    if (items == null || current == null || mine == null) return;
+    final surplus = [
+      for (final i in items)
+        if (i.itemId != current && i.itemId != mine.itemId) i.itemId,
+    ];
+    if (surplus.isEmpty) return;
+    final removed = await _retrying(
+      () => _media.buildQueueRemove(surplus),
+      gen,
+    );
+    if (_refused(removed)) _perTrack = true;
+  }
+
+  @override
+  Future<void> play() {
+    final gen = _gen;
+    return _serial(() async {
+      if (gen != _gen) return;
+      _wantPlay = true;
+      final cur = _cur;
+      if (cur != null && cur.media.live && _livePaused) {
+        // A stopped live stream is reloaded at the live edge.
+        _livePaused = false;
+        loads++;
+        _state = RemotePlayState.transitioning;
+        _syncPoll();
+        await _sendLoad(gen, cur, null, Duration.zero, true);
+        return;
+      }
+      await _quiet(_media.buildPlay, gen);
+    });
+  }
+
+  @override
+  Future<void> pause() {
+    final gen = _gen;
+    return _serial(() async {
+      if (gen != _gen) return;
+      _wantPlay = false;
+      final cur = _cur;
+      if (cur != null && cur.media.live) {
+        _livePaused = true;
+        _reducer.stopSent();
+        _emit(const RemoteStateChanged(RemotePlayState.paused));
+        await _quiet(_media.buildStop, gen);
+        return;
+      }
+      await _quiet(_media.buildPause, gen);
+    });
+  }
+
+  @override
+  Future<void> seek(Duration position) {
+    final gen = _gen;
+    return _serial(() async {
+      final cur = _cur;
+      if (gen != _gen || cur == null || !cur.media.ranged || cur.media.live) {
+        return;
+      }
+      await _quiet(
+        () => _media.buildSeek(
+          position.inMilliseconds / 1000,
+          resumeState: _wantPlay ? 'PLAYBACK_START' : 'PLAYBACK_PAUSE',
+        ),
+        gen,
+      );
+    });
+  }
+
+  @override
+  Future<void> stop() {
+    final gen = ++_gen; // supersedes any load still running
+    _cancelAck();
+    final ours = _reducer.stillOurs;
+    _reducer.stopped();
+    _state = RemotePlayState.stopped;
+    _syncPoll();
+    return _serial(() async {
+      // After a takeover the session belongs to someone else: no STOP.
+      if (!ours || _silent || _media.mediaSessionId == null) return;
+      await _quiet(_media.buildStop, gen);
+    });
+  }
+
+  @override
+  Future<void> resume() async {
+    if (_cur == null) return;
+    final first = await _status();
+    if (first is CastConnectionLost && await _rejoined()) {
+      await _status();
+    }
+  }
+
+  @override
+  Future<void> setVolume(double volume) => _serial(() async {
+    await _session.setVolume(level: volume);
+  });
+
+  @override
+  Future<void> dispose() async {
+    if (_disposed) return;
+    _disposed = true;
+    _gen++;
+    _cancelAck();
+    _poll?.cancel();
+    _poll = null;
+    _releaseWaiters(rejoined: false);
+    for (final h in _held) {
+      _unregister(h.media.url);
+    }
+    _held.clear();
+    await Future.wait([
+      _inbound.cancel(),
+      _sessionSub.cancel(),
+      _events.close(),
+    ]);
+  }
+}

@@ -1251,6 +1251,130 @@ void main() {
     });
   });
 
+  group('C4b carry-overs', () {
+    test('SF1: our load failing on a non-current item after adoption is the '
+        "next's", () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      expect(
+        r.onError(
+          const CastError(type: 'LOAD_FAILED', requestId: 1, itemId: 12),
+        ),
+        isEmpty,
+      );
+      expect(
+        _shown(
+          r.onError(
+            const CastError(type: 'LOAD_FAILED', requestId: 1, itemId: 10),
+          ),
+        ),
+        ['failed'],
+      );
+    });
+
+    test(
+      'SF1: before adoption an unmapped itemId or none is the start item',
+      () {
+        final r = CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1), _entry(2), requestId: 4);
+        expect(
+          _shown(
+            r.onError(
+              const CastError(type: 'LOAD_FAILED', requestId: 4, itemId: 77),
+            ),
+          ),
+          ['failed'],
+        );
+        final s = CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1), _entry(2), requestId: 4);
+        expect(
+          _shown(s.onError(const CastError(type: 'LOAD_FAILED', requestId: 4))),
+          ['failed'],
+        );
+      },
+    );
+
+    test(
+      'N2: a stale LOAD_FAILED without an itemId asks, an IDLE ERROR fails',
+      () {
+        final r = _loaded();
+        r.onStatus(_status('PLAYING', current: 10));
+        expect(_shown(r.onError(const CastError(type: 'LOAD_FAILED'))), [
+          'status',
+        ]);
+        expect(
+          _shown(_reply(r, [_status('IDLE', current: 10, idle: 'ERROR')])),
+          ['failed'],
+        );
+      },
+    );
+
+    test(
+      'N2: a LOAD_FAILED without an itemId while superseding says nothing',
+      () {
+        final r = CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1), _entry(2), requestId: 7);
+        expect(
+          r.onError(const CastError(type: 'LOAD_FAILED', requestId: 3)),
+          isEmpty,
+        );
+      },
+    );
+
+    test('a different idle reason does not erase a pending FINISHED', () {
+      final r = _loaded()..onStatus(_status('PLAYING', current: 10));
+      expect(
+        _shown(r.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'))),
+        ['status'],
+      );
+      expect(
+        _shown(r.onStatus(_status('IDLE', current: 10, idle: 'INTERRUPTED'))),
+        ['status'],
+      );
+      expect(_shown(_reply(r, [_status('IDLE', current: 10)])), ['ignored']);
+      expect(_reply(r, [_status('IDLE', current: 10)]), isEmpty);
+    });
+
+    test('N3: an empty or IDLE reply with nothing pending decides nothing', () {
+      final r = _loaded()..onStatus(_status('PLAYING', current: 10));
+      expect(r.onStatusReply(const []), isEmpty);
+      expect(_reply(r, [_status('IDLE', current: 10)]), isEmpty);
+      expect(
+        _shown(r.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'))),
+        ['status'],
+      );
+    });
+
+    test('N3: a flip to a replaced next forgets it (the queue then ends)', () {
+      final r = _loaded()..nextInserted(_entry(3));
+      r.onStatus(
+        _status(
+          'PLAYING',
+          current: 10,
+          items: [_item(10, 1), _item(12, 3), _item(11, 2)],
+        ),
+      );
+      r.onStatus(_status('PLAYING', current: 11)); // the replaced t2
+      r.onStatus(_status('PLAYING', current: 12)); // then t3, the next
+      expect(
+        _shown(r.onStatus(_status('IDLE', current: 12, idle: 'FINISHED'))),
+        ['ended'],
+      );
+    });
+
+    test('N3: itemIdOf returns the newest id of a token', () {
+      final r = _loaded();
+      r.onStatus(
+        _status(
+          'PLAYING',
+          current: 10,
+          items: [_item(10, 1), _item(15, 1), _item(11, 2)],
+        ),
+      );
+      expect(r.itemIdOf(1), 15);
+    });
+  });
+
   test('getters for C4b', () {
     final r = CastQueueReducer(nonce: _nonce)
       ..loaded(_entry(1), _entry(2), requestId: 0);
@@ -1279,5 +1403,63 @@ void main() {
     final e = _loaded(next: false)..onStatus(_status('PLAYING', current: 10));
     e.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'));
     expect(e.stillOurs, isTrue);
+  });
+
+  group('item-less single LOAD (fix round 1)', () {
+    MediaStatusInfo bare(String state, {int session = 1, String? id}) =>
+        MediaStatusInfo(
+          mediaSessionId: session,
+          playerState: state,
+          contentId: id ?? 'http://lan/t1',
+          currentTime: 4,
+        );
+
+    CastQueueReducer fresh() =>
+        CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1), _entry(2), requestId: 1);
+
+    test('adopts the exact current contentId, then reports positions', () {
+      final r = fresh();
+      r.onStatus(bare('BUFFERING'));
+      expect(r.loadAcknowledged, isTrue);
+      expect(_shown(r.onStatus(bare('PLAYING'))), [
+        'state:playing',
+        'pos:4000',
+      ]);
+    });
+
+    test('never adopts the next, an IDLE status or an old session', () {
+      final r = fresh();
+      r.onStatus(bare('BUFFERING', id: 'http://lan/t2'));
+      r.onStatus(bare('IDLE'));
+      expect(r.loadAcknowledged, isFalse);
+      final old = CastQueueReducer(nonce: _nonce)
+        ..onStatus(bare('PLAYING', session: 3))
+        ..loaded(_entry(1), null, requestId: 1)
+        ..onStatus(bare('BUFFERING', session: 3));
+      expect(old.loadAcknowledged, isFalse);
+    });
+
+    test('FINISHED with a queued next asks, then reports it ignored', () {
+      final r = fresh()..onStatus(bare('PLAYING'));
+      final done = MediaStatusInfo(
+        mediaSessionId: 1,
+        playerState: 'IDLE',
+        idleReason: 'FINISHED',
+        contentId: 'http://lan/t1',
+      );
+      expect(_shown(r.onStatus(done)), ['status']);
+      expect(_shown(_reply(r, [done])), ['ignored']);
+    });
+  });
+
+  group('pending finish cleared by a non-idle status (M24)', () {
+    test('PLAYING between FINISHED and the IDLE reply cancels the finish', () {
+      final r = _loaded();
+      final done = _status('IDLE', current: 10, idle: 'FINISHED');
+      expect(_shown(r.onStatus(done)), ['status']);
+      r.onStatus(_status('PLAYING', current: 10, time: 1));
+      expect(_reply(r, const []), isEmpty);
+    });
   });
 }

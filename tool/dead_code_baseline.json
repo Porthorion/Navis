@@ -105,67 +105,7 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildLoad",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildMediaInformation",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildPause",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildPlay",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildQueueGetItems",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildQueueInsert",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildQueueItem",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
       "name": "CastMediaChannel.buildQueueJump",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildQueueLoad",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildQueueRemove",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.buildSeek",
       "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
     },
     {
@@ -183,18 +123,6 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
-      "name": "CastReceiverSession",
-      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
-      "name": "CastReceiverSession.mediaInbound",
-      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
       "name": "CastReceiverSession.sendMedia",
       "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
     },
@@ -206,51 +134,9 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.parseItems",
-      "reason": "deliberate: Google Cast QUEUE_GET_ITEMS answer parser (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.loadAcknowledged",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.nextInserted",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.nextRemoved",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.onItems",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.onStatusReply",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.stillOurs",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+      "path": "lib/src/features/casting/data/googlecast/cast_transport.dart",
+      "name": "CastTransport",
+      "reason": "deliberate: Google Cast transport (#2, phase 4 C4b), wired by phase 4 C6b"
     }
   ],
   "dependencyUses": [
