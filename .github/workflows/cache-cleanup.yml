@@ -22,5 +22,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
           PR_REF: refs/pull/${{ github.event.pull_request.number }}/merge
         run: |
-          gh cache list --ref "$PR_REF" --limit 100 --json id --jq '.[].id' |
+          gh cache list --ref "$PR_REF" --limit 1000 --json id --jq '.[].id' |
             while read -r id; do gh cache delete "$id"; done

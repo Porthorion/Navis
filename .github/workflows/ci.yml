@@ -31,6 +31,7 @@ jobs:
       - id: diff
         env:
           EVENT: ${{ github.event_name }}
+          FORCED: ${{ github.event.forced }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || github.event.after }}
         run: |
@@ -38,7 +39,7 @@ jobs:
           [ "$EVENT" = pull_request ] && range="$BASE...$HEAD"
           code=true
           # --no-renames: a tool/ file renamed into docs/ must still list its old path.
-          if [[ ! "$BASE" =~ ^0*$ ]] && files="$(git diff --no-renames --name-only "$range")" && [ -n "$files" ]; then
+          if [ "$FORCED" != true ] && [[ ! "$BASE" =~ ^0*$ ]] && files="$(git diff --no-renames --name-only "$range")" && [ -n "$files" ]; then
             docs='^(docs/|\.github/ISSUE_TEMPLATE/|\.github/DISCUSSION_TEMPLATE/)|\.md$'
             if ! grep -E -q '^(\.github/workflows/|tool/)' <<<"$files" && ! grep -E -v -q "$docs" <<<"$files"; then
               code=false
