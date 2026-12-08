@@ -154,6 +154,7 @@ class _ActionRow extends ConsumerWidget {
     this.onOpenSettingsPanel,
     this.onOpenSettingsSheet,
     this.onSlotGrid = false,
+    this.includeCast = true,
   });
 
   final NowPlayingViewModel vm;
@@ -164,12 +165,14 @@ class _ActionRow extends ConsumerWidget {
   final VoidCallback? onOpenSettingsPanel;
   final VoidCallback? onOpenSettingsSheet;
   final bool onSlotGrid;
+  final bool includeCast;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => NowPlayingActionRow(
     vm: vm,
     showLyrics: showLyrics,
     onSlotGrid: onSlotGrid,
+    includeCast: includeCast,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () {
       if (vm.isLiked) {

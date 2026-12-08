@@ -470,6 +470,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       playback: playback,
       mediaItem: currentMediaItem,
     );
+    final showCast = ref.watch(castingEnabledProvider);
+    final castDeviceName = ref.watch(castActiveDeviceNameProvider);
     final mediaQuery = MediaQuery.of(context);
     final flutterView = View.maybeOf(context);
     final rawViewPaddingBottom = flutterView == null
@@ -531,30 +533,36 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 widget.onCompactWideQueueRequestChanged,
           );
 
+          final platform = Theme.of(context).platform;
+          // Touch platforms normally close via the sheet's drag handle, but an
+          // embedded pane (rail shell) has no sheet, so it needs the button.
+          final embeddedWithoutSheet =
+              widget.wideEmbeddedMode && !widget.compactWideLandscapeMode;
+          // N2a: on the rail host the chevron moves to the start (music-app
+          // convention), the cast entry sits at the end of the top bar.
+          final chevronAtStart =
+              embeddedWithoutSheet && !adaptiveContext.desktopRuntime;
+
           final surface = widget.compactWideLandscapeMode
               ? nowPlayingBody
               : SafeArea(
                   bottom: false,
                   child: Padding(
                     padding: EdgeInsets.only(bottom: resolvedBottomSafeInset),
-                    child: effectiveWideMode
-                        ? Column(
-                            children: <Widget>[Expanded(child: nowPlayingBody)],
-                          )
-                        : Column(
-                            children: <Widget>[
-                              const _NowPlayingHandle(),
-                              Expanded(child: nowPlayingBody),
-                            ],
+                    child: Column(
+                      children: <Widget>[
+                        if (!adaptiveContext.desktopRuntime)
+                          _NowPlayingTopBar(
+                            showCast: showCast,
+                            chevronAtStart: chevronAtStart,
+                            castDeviceName: castDeviceName,
                           ),
+                        Expanded(child: nowPlayingBody),
+                      ],
+                    ),
                   ),
                 );
 
-          final platform = Theme.of(context).platform;
-          // Touch platforms normally close via the sheet's drag handle, but an
-          // embedded pane (rail shell) has no sheet, so it needs the button.
-          final embeddedWithoutSheet =
-              widget.wideEmbeddedMode && !widget.compactWideLandscapeMode;
           final showCollapseButton =
               widget.onCollapse != null &&
               (embeddedWithoutSheet ||
@@ -568,9 +576,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           return Stack(
             children: <Widget>[
               Positioned.fill(child: surface),
-              Positioned(
+              PositionedDirectional(
                 top: 6,
-                right: 8,
+                start: chevronAtStart ? 8 : null,
+                end: chevronAtStart ? null : 8,
                 child: SafeArea(
                   bottom: false,
                   child: _NowPlayingCollapseButton(
@@ -608,6 +617,37 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
       ),
     );
   }
+}
+
+/// The strip above the Now Playing body: the drag handle, the cast entry at
+/// the end and (on the rail host) room for the chevron at the start. It is
+/// only as tall as the handle unless one of them needs the room.
+class _NowPlayingTopBar extends StatelessWidget {
+  const new({
+    required this.showCast,
+    required this.chevronAtStart,
+    required this.castDeviceName,
+  });
+
+  final bool showCast;
+  final bool chevronAtStart;
+  final String? castDeviceName;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: showCast || chevronAtStart ? 56 : 18,
+    child: Stack(
+      children: <Widget>[
+        const Align(alignment: Alignment.topCenter, child: _NowPlayingHandle()),
+        if (showCast)
+          PositionedDirectional(
+            top: 4,
+            end: 8,
+            child: NowPlayingCastAction(deviceName: castDeviceName),
+          ),
+      ],
+    ),
+  );
 }
 
 class _NowPlayingHandle extends StatelessWidget {
@@ -2464,6 +2504,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 vm: vm,
                 showLyrics: _showLyrics,
                 onSlotGrid: classicWide,
+                // N2a: the touch top bar owns cast; desktop keeps it here.
+                includeCast: resolveAdaptiveContextFor(context).desktopRuntime,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
                 ),

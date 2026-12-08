@@ -293,10 +293,10 @@ void main() {
       );
     }
 
-    testWidgets('standard 800x1280', (tester) async {
+    testWidgets('classic 800x1280', (tester) async {
       await golden(
         tester,
-        'now_playing_standard_800x1280',
+        'now_playing_classic_800x1280',
         const Size(800, 1280),
       );
     }, skip: !sqliteAvailable);
@@ -686,7 +686,7 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
-    testWidgets('standard 800x1280 lyrics', (tester) async {
+    testWidgets('classic 800x1280 lyrics', (tester) async {
       setAdaptiveTestViewport(tester, const Size(800, 1280));
       final container = _createContainer(
         overrides: <Override>[
@@ -729,7 +729,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await expectLater(
         find.byType(NowPlayingScreen),
-        matchesGoldenFile('goldens/now_playing_standard_800x1280_lyrics.png'),
+        matchesGoldenFile('goldens/now_playing_classic_800x1280_lyrics.png'),
       );
     }, skip: !sqliteAvailable);
 
@@ -2712,9 +2712,10 @@ void main() {
             TargetPlatform.linux,
           ),
           (
+            // N2a: the rail host's top bar (56) takes room from the compact cover.
             'embedded 633x669',
             Size(633, 669),
-            315,
+            259,
             true,
             false,
             false,

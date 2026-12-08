@@ -6,13 +6,14 @@ import 'package:navis/src/features/player/presentation/now_playing_transport_con
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 
 /// The Now Playing action row: Queue, Like, Lyrics, Settings and (when
 /// [NowPlayingViewModel.showCastButton]) the cast button. Takes data from the
 /// view model and actions as callbacks; the Queue shuffle badge and the cast
 /// button read their own state. With [onSlotGrid] the four actions sit on
-/// slots 1, 3, 5 and 7 of the transport row and the cast button is left to
-/// the top bar.
+/// slots 1, 3, 5 and 7 of the transport row. [includeCast] false leaves the
+/// cast button to the top bar ([NowPlayingCastAction]).
 class NowPlayingActionRow extends StatefulWidget {
   const new({
     super.key,
@@ -23,6 +24,7 @@ class NowPlayingActionRow extends StatefulWidget {
     this.showLyrics = false,
     this.onLyrics,
     this.onSlotGrid = false,
+    this.includeCast = true,
   });
 
   final NowPlayingViewModel vm;
@@ -34,6 +36,7 @@ class NowPlayingActionRow extends StatefulWidget {
   final VoidCallback? onLyrics;
   final VoidCallback onSettings;
   final bool onSlotGrid;
+  final bool includeCast;
 
   @override
   State<NowPlayingActionRow> createState() => _NowPlayingActionRowState();
@@ -147,7 +150,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
         label: l10n.settingsTitle,
         onTap: widget.onSettings,
       ),
-      if (vm.showCastButton && !widget.onSlotGrid)
+      if (vm.showCastButton && widget.includeCast)
         CastButton(
           builder:
               (
@@ -213,4 +216,39 @@ class _NowPlayingActionButton extends StatelessWidget {
       child: isDisabled ? RemoteLikeSemantics(child: button) : button,
     );
   }
+}
+
+/// The cast entry in the Now Playing top bar (top-end): the idle icon, or a
+/// pill with [deviceName] while casting. Reuses [CastButton], which renders
+/// nothing when casting is off and disables itself for a blocked radio
+/// station.
+class NowPlayingCastAction extends StatelessWidget {
+  const new({super.key, this.deviceName});
+
+  final String? deviceName;
+
+  @override
+  Widget build(BuildContext context) => CastButton(
+    builder: (context, {required tooltip, required icon, required onPressed}) {
+      final name = deviceName;
+      if (name == null) {
+        return IconButton(
+          key: const ValueKey('nowPlayingCastAction'),
+          tooltip: tooltip,
+          onPressed: onPressed,
+          icon: icon,
+        );
+      }
+      return FilledButton.tonalIcon(
+        key: const ValueKey('nowPlayingCastAction'),
+        style: NavisColorStyleData.tonalStyleOf(context),
+        onPressed: onPressed,
+        icon: icon,
+        label: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 160),
+          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    },
+  );
 }
