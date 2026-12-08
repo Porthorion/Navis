@@ -118,6 +118,13 @@ class FakeSession extends Fake implements CastMediaSession {
     return registerUrl;
   }
 
+  final arts = <File>[];
+  @override
+  Uri registerArt(File file, {String mime = 'image/jpeg'}) {
+    arts.add(file);
+    return Uri.parse('http://192.168.1.2:9/s/tok/art.jpg');
+  }
+
   @override
   Future<CastSourceRegistration> registerQueueSource(
     IndexedAudioSource source, {
@@ -231,6 +238,7 @@ class Rig {
         yield* radio.stream;
       },
       radioNow: () => stationNow,
+      artFile: (_) async => cover,
       isIOS: isIOS,
       onActive: () => actives++,
       direct: CastDirectAccess(
@@ -286,7 +294,9 @@ class Rig {
     if (remote == null) await backGate?.future;
     if (remote != null) {
       if (directSwitchError != null) throw directSwitchError!;
-      decks.add(remote());
+      final deck = remote();
+      decks.add(deck);
+      if (preload != null) await deck.setAudioSources(preload!, preload: false);
     }
   }
 
@@ -319,6 +329,8 @@ class Rig {
   final statuses = <CastStatus>[];
   final castingSeeks = <bool>[];
   Completer<void>? backGate;
+  File? cover;
+  List<AudioSource>? preload;
   UpnpPresenter? lastPresent;
   var opens = 0;
   final advertised = <InternetAddress?>[];
@@ -605,6 +617,46 @@ void main() {
       r.radio.add(false);
       await r.settle();
       expect(r.controller.session.capabilities.seek, isTrue);
+    },
+  );
+
+  test('the controller resolves cover art into the proxy DIDL', () async {
+    final r = await make();
+    final dir = Directory.systemTemp.createTempSync('s7cd');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    r.cover = File('${dir.path}/c.jpg')..writeAsBytesSync([9]);
+    await r.connect();
+    final out = await r.lastPresent!(
+      RemoteEntry(
+        token: 1,
+        source: AudioSource.uri(
+          Uri.parse('https://srv/rest/stream?id=s1'),
+          tag: const MediaItem(id: 's1', title: 'T'),
+        ),
+        media: RemoteMedia(
+          url: Uri.parse('navis-source://queue/1'),
+          mime: 'audio/mpeg',
+          ranged: true,
+        ),
+      ),
+    );
+    expect(
+      out.didl,
+      contains('albumArtURI>http://192.168.1.2:9/s/tok/art.jpg'),
+    );
+    expect(r.session.arts.single.path, r.cover!.path);
+  });
+
+  test(
+    'connect with a transcode already current caps seek off at once',
+    () async {
+      final r = await make();
+      r.preload = [
+        AudioSource.uri(Uri.parse('https://srv/rest/stream?id=1&format=mp3')),
+      ];
+      await r.connect();
+      await r.settle();
+      expect(r.castingSeeks.first, isFalse);
     },
   );
 
