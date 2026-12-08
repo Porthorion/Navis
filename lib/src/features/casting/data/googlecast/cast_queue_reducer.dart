@@ -57,25 +57,41 @@ const _sentCap = 32;
 /// A currentTime above this (about 115 days) is garbage, not a position.
 const _maxPositionSeconds = 1e7;
 
-/// The queue-advance state machine for one Google Cast session: decides from
-/// MEDIA_STATUS messages and errors when the receiver moved on to the queued
-/// next entry, finished, failed or was taken over. Pure and synchronous (no
-/// I/O, no timers). Never throws on hostile or unexpected statuses.
+/// The queue-advance state machine for one Google Cast receiver session (the
+/// transport builds a new reducer per receiver `sessionId`/`transportId`, with
+/// the same nonce): decides from MEDIA_STATUS messages and errors when the
+/// receiver moved on to the queued next entry, finished, failed or was taken
+/// over. Pure and synchronous (no I/O, no timers). Never throws on hostile or
+/// unexpected statuses.
 ///
-/// The transport tells it what it asked of the receiver ([loaded],
-/// [nextInserted], [nextRemoved], [stopped]) before it sends the command, so a
-/// status can never outrun the intent it answers. It feeds every parsed
-/// status to [onStatus], every [CastError] to [onError] and the answer of a
-/// [CastRequestItems] to [onItems].
+/// Inputs: [onStatus] for every MEDIA_STATUS broadcast, [onStatusReply] for the
+/// reply to every media GET_STATUS the transport sent (the reducer's own asks
+/// and the poll alike), [onItems] for the answer to a [CastRequestItems] (an
+/// empty list when QUEUE_GET_ITEMS was refused or timed out) and [onError] for
+/// every [CastError]. The transport tells it what it asked of the receiver
+/// ([loaded], [nextInserted], [nextRemoved], [stopped]) before it sends the
+/// command, so a status can never outrun the intent it answers.
 ///
 /// Ownership of a status is three-valued, judged from the current item (its
 /// `customData` `{navis: token, s: nonce}`, or its `contentId` against the ones
 /// we sent): **ours**, **foreign**, or **unknown** when nothing can be judged.
-/// Only foreign ends the session as a takeover; unknown asks the receiver.
-/// `mediaSessionId` is assumed to grow: a smaller one is a stale status.
+/// Only foreign ends the session as a takeover; unknown asks the receiver, and
+/// an item the receiver cannot name is finally assumed ours. `mediaSessionId`
+/// is assumed to grow: a smaller one is a stale status.
 ///
-/// After [RemoteEnded], [RemoteFailed], [RemoteExternalTakeover] or
-/// [stopped] the reducer stays silent until the next [loaded].
+/// A [loaded] supersedes the old media: every status of a session id at or
+/// below the highest one seen before the load is dropped, and nothing counts
+/// until a status of this load's items is adopted ([loadAcknowledged]).
+///
+/// FINISHED asks before it decides: a churning receiver reports FINISHED before
+/// it flips to the next, so with anything queued the reducer emits
+/// [CastRequestStatus] and the reply ([onStatusReply]) decides once: a flip in
+/// it cancels the finish, an IDLE one (or an empty reply) means the queued next
+/// was ignored ([CastNextIgnored]), and with nothing queued the queue ended.
+///
+/// After [RemoteEnded], [RemoteFailed], [RemoteExternalTakeover],
+/// [CastNextIgnored] or [stopped] the reducer stays silent until the next
+/// [loaded].
 class CastQueueReducer {
   new({required this.nonce});
 
@@ -98,6 +114,10 @@ class CastQueueReducer {
   final _itemToken = <int, int>{};
   final _foreignItems = <int>{};
   final _requested = <int>{};
+
+  /// Items an ITEMS answer could not name: their status is judged ours (a
+  /// receiver that lists nothing for them would otherwise stall the session).
+  final _assumedOurs = <int>{};
   int? _sessionId;
 
   /// The highest `mediaSessionId` ever fed to [onStatus] or [onStatusReply],
@@ -111,7 +131,10 @@ class CastQueueReducer {
   RemotePlayState? _lastState;
   MediaStatusInfo? _held;
   bool _superseding = false;
-  bool _idleHandled = false;
+
+  /// The idle reason handled since the last non-idle status or advance; a
+  /// repeat of it is a duplicate, `FINISHED` here is a finish not yet decided.
+  String? _idleSeen;
   bool _done = false;
   bool _takenOver = false;
 
@@ -140,11 +163,12 @@ class CastQueueReducer {
     _itemToken.clear();
     _foreignItems.clear();
     _requested.clear();
+    _assumedOurs.clear();
     _statusRequestedFor = null;
     _currentItemId = null;
     _lastState = null;
     _held = null;
-    _idleHandled = false;
+    _idleSeen = null;
     _superseding = true;
     _done = false;
     _remember(current);
@@ -199,36 +223,67 @@ class CastQueueReducer {
 
   // ---- inputs ----
 
-  /// The answer to a [CastRequestItems]: the items the receiver listed.
-  /// Re-judges the status that was waiting for them.
+  /// The answer to a [CastRequestItems] (an empty list when the request was
+  /// refused or timed out): the items the receiver listed. Re-judges the
+  /// status that was waiting for them; an item still unnamed is assumed ours
+  /// (outside a superseding load) so the session cannot stall.
   List<CastQueueOutput> onItems(List<CastQueueItemInfo> items) {
     if (_done) return const [];
     _learn(items);
     final held = _held;
     _held = null;
-    return held == null ? const [] : onStatus(held);
+    if (held == null) return const [];
+    final id = held.currentItemId;
+    if (!_superseding &&
+        id != null &&
+        !_itemToken.containsKey(id) &&
+        !_foreignItems.contains(id)) {
+      _assumedOurs.add(id);
+    }
+    return onStatus(held);
   }
 
-  /// The statuses of a GET_STATUS reply, judged one by one.
+  /// The statuses of the reply to a media GET_STATUS we sent (the reducer's own
+  /// ask and the poll alike). Every entry is judged first, then a pending
+  /// FINISHED is decided once: still IDLE (or an empty reply) means the
+  /// receiver did not move on, so the queued next was ignored, else the queue
+  /// ended. A flip inside the reply cancels the pending finish.
   List<CastQueueOutput> onStatusReply(List<MediaStatusInfo> statuses) {
     for (final status in statuses) {
       _see(status.mediaSessionId);
     }
-    return [for (final status in statuses) ..._judge(status)];
+    final out = [for (final status in statuses) ..._judge(status, reply: true)];
+    if (_done || _idleSeen != 'FINISHED') return out;
+    final newest = statuses.isEmpty
+        ? null
+        : statuses.reduce(
+            (a, b) => b.mediaSessionId > a.mediaSessionId ? b : a,
+          );
+    if (newest != null && newest.playerState != 'IDLE') return out;
+    // ponytail: a receiver that reports IDLE between FINISHED and its own flip
+    // gets one explicit reload of the next (right track, short gap); add a
+    // grace timer in the transport only if device runs show it.
+    if (_next == null) return [...out, ..._finish(const RemoteEnded())];
+    _done = true;
+    return [...out, const CastNextIgnored()];
   }
 
   List<CastQueueOutput> onError(CastError error) {
     if (_done || _current == null) return const [];
     switch (error.type) {
       case 'LOAD_FAILED':
-        // The load in flight fails by its request id. Afterwards only the item
-        // that plays fails the session; the queued next (or any other item)
-        // reports IDLE ERROR once it is current and the status path fails it.
+        // The load in flight fails by its request id, unless it names the queued
+        // next. Afterwards only the item that plays fails the session; the
+        // queued next (or any other item) reports IDLE ERROR once it is
+        // current and the status path fails it.
+        final id = error.itemId;
         if (error.requestId == _loadRequestId) {
-          return _finish(const RemoteFailed());
+          final next = _next;
+          return id != null && next != null && id == itemIdOf(next.token)
+              ? const []
+              : _finish(const RemoteFailed());
         }
         if (_superseding) return const [];
-        final id = error.itemId;
         return id == null || id == _currentItemId
             ? _finish(const RemoteFailed())
             : const [];
@@ -249,7 +304,7 @@ class CastQueueReducer {
     if (seen == null || id > seen) _seenMax = id;
   }
 
-  List<CastQueueOutput> _judge(MediaStatusInfo status) {
+  List<CastQueueOutput> _judge(MediaStatusInfo status, {bool reply = false}) {
     final current = _current;
     if (_done || current == null) return const [];
     if (_superseding) {
@@ -267,9 +322,11 @@ class CastQueueReducer {
 
     final idle = status.playerState == 'IDLE';
     if (owner == _Owner.unknown &&
+        !reply &&
         !(idle && status.mediaSessionId == _sessionId)) {
       // A session that has been ours and ends with nothing to judge is ours
-      // (a foreign load would have shown a foreign item); anything else asks.
+      // (a foreign load would have shown a foreign item); a GET_STATUS reply
+      // is the answer to our ask, so it settles as ours; anything else asks.
       _held = status;
       final id = status.currentItemId;
       if (id == null) return _requestStatus(status.mediaSessionId);
@@ -281,10 +338,11 @@ class CastQueueReducer {
     }
 
     _sessionId = status.mediaSessionId;
-    if (!idle) _idleHandled = false;
+    if (!idle) _idleSeen = null;
     final out = <CastQueueOutput>[];
     final id = status.currentItemId;
     final token = _tokenOf(status);
+    var advanced = false;
     if (id != null && id != _currentItemId) {
       final first = _currentItemId == null;
       _currentItemId = id;
@@ -295,10 +353,12 @@ class CastQueueReducer {
         _current = entry;
         _next = null;
         _replaced.remove(entry);
+        _idleSeen = null;
+        advanced = true;
         out.add(CastQueueEvent(RemoteAdvanced(entry.token)));
       }
     }
-    if (idle) return [...out, ..._idle(status)];
+    if (idle) return [...out, ..._idle(status, advanced, reply)];
 
     final state = switch (status.playerState) {
       'PLAYING' => RemotePlayState.playing,
@@ -356,20 +416,30 @@ class CastQueueReducer {
 
   // ---- internals ----
 
-  List<CastQueueOutput> _idle(MediaStatusInfo status) {
-    if (_idleHandled) return const [];
-    switch (status.idleReason) {
+  /// An idle status of ours. FINISHED with anything queued (or a flip in the
+  /// same status) asks the receiver first: a churning receiver reports
+  /// FINISHED before its flip. The reply decides ([onStatusReply]); inside a
+  /// reply nothing is asked again.
+  List<CastQueueOutput> _idle(
+    MediaStatusInfo status,
+    bool advanced,
+    bool reply,
+  ) {
+    final reason = status.idleReason;
+    if (reason != null && _idleSeen == reason) return const [];
+    switch (reason) {
       case 'FINISHED':
-        _idleHandled = true;
-        return _next == null
-            ? _finish(const RemoteEnded())
-            : const [CastNextIgnored()];
+        _idleSeen = reason;
+        if (advanced || _next != null || _replaced.isNotEmpty) {
+          return reply ? const [] : const [CastRequestStatus()];
+        }
+        return _finish(const RemoteEnded());
       case 'CANCELLED':
         return _finish(const RemoteExternalTakeover());
       case 'ERROR':
         return _finish(const RemoteFailed());
       case 'INTERRUPTED':
-        _idleHandled = true;
+        _idleSeen = reason;
         return _requestStatus(status.mediaSessionId);
       default:
         return const [];
@@ -485,6 +555,7 @@ class CastQueueReducer {
     if (id != null) {
       if (_itemToken.containsKey(id)) return _Owner.ours;
       if (_foreignItems.contains(id)) return _Owner.foreign;
+      if (_assumedOurs.contains(id)) return _Owner.ours;
     }
     return _Owner.unknown;
   }

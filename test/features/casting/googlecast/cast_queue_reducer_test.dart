@@ -229,8 +229,9 @@ void main() {
       final r = _loaded();
       r.onStatus(_status('PLAYING', current: 10));
       final done = _status('IDLE', current: 10, idle: 'FINISHED');
-      expect(_shown(r.onStatus(done)), ['ignored']);
+      expect(_shown(r.onStatus(done)), ['status']);
       expect(r.onStatus(done), isEmpty);
+      expect(_shown(_reply(r, [done])), ['ignored']);
     });
   });
 
@@ -471,11 +472,13 @@ void main() {
       expect(_shown(r.onItems([_foreign(20)])), ['takeover']);
     });
 
-    test('an answer that still cannot judge neither loops nor takes over', () {
+    test('an answer that still cannot judge settles as ours', () {
       final r = _loaded();
       r.onStatus(_status('PLAYING', current: 10));
       r.onStatus(_status('PLAYING', session: 2, current: 20));
       expect(r.onItems(const []), isEmpty);
+      expect(r.mediaSessionId, 2);
+      expect(r.onStatus(_status('PLAYING', session: 2, current: 20)), isEmpty);
     });
   });
 
@@ -770,12 +773,12 @@ void main() {
       expect(_shown(r.onStatus(_ack(2, 30, 2))), ['state:transitioning']);
     });
 
-    test('_idleHandled', () {
+    test('_idleSeen', () {
       final r = _loaded();
       r.onStatus(_status('PLAYING', current: 10));
       expect(
         _shown(r.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'))),
-        ['ignored'],
+        ['status'],
       );
       r.loaded(_entry(7), null, requestId: 9);
       expect(
@@ -1020,6 +1023,230 @@ void main() {
           r.onStatus(_status('LOADING', current: 10, items: [_item(10, 1)])),
         ),
         ['state:transitioning'],
+      );
+    });
+  });
+
+  group('FINISHED asks before it decides (B-1)', () {
+    CastQueueReducer playing({bool next = true}) =>
+        _loaded(next: next)..onStatus(_status('PLAYING', current: 10));
+    MediaStatusInfo finished(int item, {int session = 1}) =>
+        _status('IDLE', session: session, current: item, idle: 'FINISHED');
+
+    test('churn FINISHED before the flip asks; the flip cancels', () {
+      final r = playing();
+      expect(_shown(r.onStatus(_status('IDLE', idle: 'FINISHED'))), ['status']);
+      final flip = _status(
+        'PLAYING',
+        session: 2,
+        current: 11,
+        contentId: 'http://lan/t2',
+        items: [_item(11, 2, strip: true)],
+      );
+      expect(_shown(r.onStatus(flip)), ['advanced:2', 'pos:0']);
+      expect(_shown(_reply(r, [flip])), isNot(contains('ignored')));
+    });
+
+    test('reply still IDLE: the next was ignored', () {
+      final r = playing();
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+      expect(r.onStatus(finished(10)), isEmpty);
+      expect(_shown(_reply(r, [finished(10)])), ['ignored']);
+      expect(r.onStatus(_status('PLAYING', current: 10)), isEmpty);
+    });
+
+    test('two-entry reply: the advance inside it cancels', () {
+      final r = playing();
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+      final out = _shown(
+        _reply(r, [
+          finished(10),
+          _status(
+            'PLAYING',
+            session: 2,
+            current: 11,
+            contentId: 'http://lan/t2',
+            items: [_item(11, 2, strip: true)],
+          ),
+        ]),
+      );
+      expect(out, contains('advanced:2'));
+      expect(out, isNot(contains('ignored')));
+    });
+
+    test('empty reply decides', () {
+      final a = playing();
+      expect(_shown(a.onStatus(finished(10))), ['status']);
+      expect(_shown(_reply(a, const [])), ['ignored']);
+      final b = playing()..nextRemoved();
+      expect(_shown(b.onStatus(finished(10))), ['status']);
+      expect(_shown(_reply(b, const [])), ['ended']);
+    });
+
+    test('a flip inside a repeated FINISHED status still asks', () {
+      final r = playing();
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+      expect(_shown(r.onStatus(finished(11))), ['advanced:2', 'status']);
+    });
+
+    test('a non-idle status cancels the pending finish', () {
+      final r = playing();
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+      final out = _reply(r, [_status('PLAYING', current: 10)]);
+      expect(_shown(out), ['pos:0']);
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+    });
+
+    test('a poll reply with FINISHED decides at once, asking nothing', () {
+      final r = playing();
+      expect(_shown(_reply(r, [finished(10)])), ['ignored']);
+      final e = playing(next: false);
+      expect(_shown(_reply(e, [finished(10)])), ['ended']);
+    });
+
+    test(
+      'a reply whose newest entry is not idle leaves the finish pending',
+      () {
+        final r = playing();
+        r.onStatus(
+          _status(
+            'PLAYING',
+            session: 2,
+            current: 10,
+            items: [_item(10, 1), _item(11, 2)],
+          ),
+        );
+        expect(_shown(r.onStatus(finished(10, session: 2))), ['status']);
+        // Only an older session answers: it says nothing about the finish.
+        expect(_reply(r, [_status('PLAYING', current: 10)]), isEmpty);
+        expect(_shown(_reply(r, [finished(10, session: 2)])), ['ignored']);
+      },
+    );
+
+    test('second FINISHED after the advance ends the queue', () {
+      final r = playing();
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 11))),
+        contains('advanced:2'),
+      );
+      expect(_shown(r.onStatus(finished(11))), ['ended']);
+    });
+
+    test('flip and FINISHED in one status asks first', () {
+      final r = playing();
+      expect(_shown(r.onStatus(finished(11))), ['advanced:2', 'status']);
+      expect(_shown(_reply(r, [finished(11)])), ['ended']);
+    });
+
+    test('nextRemoved: a flip before the REMOVE lands still counts', () {
+      final r = playing()..nextRemoved();
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 11))),
+        contains('advanced:2'),
+      );
+    });
+
+    test('nextRemoved: FINISHED asks, the reply ends', () {
+      final r = playing()..nextRemoved();
+      expect(_shown(r.onStatus(finished(10))), ['status']);
+      final out = _shown(_reply(r, [finished(10)]));
+      expect(out, ['ended']);
+    });
+  });
+
+  group('held and unknown escape (B-2)', () {
+    test('an ITEMS answer without the item settles as ours', () {
+      final r = _loaded()..onStatus(_status('PLAYING', current: 10));
+      final paused = _status('PAUSED', session: 2, current: 40);
+      expect(_shown(r.onStatus(paused)), ['items:[40]']);
+      expect(_shown(r.onItems(const [])), ['state:paused']);
+      expect(r.mediaSessionId, 2);
+      expect(r.onStatus(paused), isEmpty);
+    });
+
+    test('an item-less status on a new session settles on the reply', () {
+      final r = _loaded(next: false)..onStatus(_status('PLAYING', current: 10));
+      final done = _status('IDLE', session: 2, idle: 'FINISHED');
+      expect(_shown(r.onStatus(done)), ['status']);
+      expect(_shown(_reply(r, [done])), ['ended']);
+    });
+  });
+
+  group('assumed-ours items (B-2)', () {
+    test('only outside a superseding load', () {
+      final r = CastQueueReducer(nonce: _nonce)
+        ..loaded(_entry(1), null, requestId: 1);
+      expect(
+        _shown(r.onStatus(_status('BUFFERING', session: 3, current: 30))),
+        ['items:[30]'],
+      );
+      expect(r.onItems(const []), isEmpty);
+      expect(_shown(r.onStatus(_ack(4, 10, 1))), ['state:transitioning']);
+      expect(r.onStatus(_status('PLAYING', session: 4, current: 30)), isEmpty);
+    });
+
+    test('a later foreign listing outranks the assumption', () {
+      final r = _loaded()..onStatus(_status('PLAYING', current: 10));
+      r.onStatus(_status('PAUSED', session: 2, current: 40));
+      r.onItems(const []);
+      r.onStatus(
+        _status(
+          'PLAYING',
+          session: 2,
+          current: 10,
+          items: [_item(10, 1), _foreign(40)],
+        ),
+      );
+      expect(_shown(r.onStatus(_status('PAUSED', session: 2, current: 40))), [
+        'takeover',
+      ]);
+    });
+
+    test('loaded() forgets them', () {
+      final r = _loaded()..onStatus(_status('PLAYING', current: 10));
+      r.onStatus(_status('PAUSED', session: 2, current: 40));
+      r.onItems(const []);
+      r.loaded(_entry(7), null, requestId: 9);
+      r.onStatus(_ack(3, 30, 7));
+      expect(_shown(r.onStatus(_status('PAUSED', session: 3, current: 40))), [
+        'items:[40]',
+      ]);
+    });
+  });
+
+  test('distinct idle reasons are each handled (B-3)', () {
+    final r = _loaded()..onStatus(_status('PLAYING', current: 10));
+    expect(
+      _shown(r.onStatus(_status('IDLE', current: 10, idle: 'INTERRUPTED'))),
+      ['status'],
+    );
+    expect(
+      _shown(r.onStatus(_status('IDLE', current: 10, idle: 'CANCELLED'))),
+      ['takeover'],
+    );
+  });
+
+  group('LOAD_FAILED naming the next (B-extra)', () {
+    test('of our load naming the next item does not fail the session', () {
+      final r = _loaded();
+      expect(
+        r.onError(
+          const CastError(type: 'LOAD_FAILED', requestId: 1, itemId: 11),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('of our load naming the current item still fails', () {
+      final r = _loaded();
+      expect(
+        _shown(
+          r.onError(
+            const CastError(type: 'LOAD_FAILED', requestId: 1, itemId: 10),
+          ),
+        ),
+        ['failed'],
       );
     });
   });

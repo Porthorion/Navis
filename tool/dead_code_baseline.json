@@ -206,14 +206,14 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer",
-      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
+      "name": "CastMediaChannel.parseItems",
+      "reason": "deliberate: Google Cast QUEUE_GET_ITEMS answer parser (#2, phase 4 C4a), wired by phase 4 C4b"
     },
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
-      "name": "CastQueueReducer.itemIdOf",
+      "name": "CastQueueReducer",
       "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
     },
     {

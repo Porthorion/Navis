@@ -274,6 +274,26 @@ class CastMediaChannel {
     return null;
   }
 
+  /// The `items` of a QUEUE_GET_ITEMS reply (type `ITEMS`), null for any other
+  /// message. Items without an integer `itemId` are dropped.
+  static List<CastQueueItemInfo>? parseItems(Map<String, dynamic> json) =>
+      json['type'] == 'ITEMS' ? _items(json['items']) : null;
+
+  static List<CastQueueItemInfo> _items(Object? raw) => [
+    if (raw is List)
+      for (final item in raw)
+        if (item is Map && castInt(item['itemId']) != null)
+          CastQueueItemInfo(
+            itemId: castInt(item['itemId'])!,
+            customData: item['customData'] is Map
+                ? Map<String, dynamic>.from(item['customData'] as Map)
+                : null,
+            contentId: item['media'] is Map
+                ? castString((item['media'] as Map)['contentId'])
+                : null,
+          ),
+  ];
+
   static MediaStatusInfo _parseEntry(Map<dynamic, dynamic> entry) {
     final media = entry['media'];
     final items = entry['items'];
@@ -287,21 +307,7 @@ class CastMediaChannel {
       preloadedItemId: castInt(entry['preloadedItemId']),
       loadingItemId: castInt(entry['loadingItemId']),
       contentId: media is Map ? castString(media['contentId']) : null,
-      items: items is! List
-          ? null
-          : [
-              for (final item in items)
-                if (item is Map && castInt(item['itemId']) != null)
-                  CastQueueItemInfo(
-                    itemId: castInt(item['itemId'])!,
-                    customData: item['customData'] is Map
-                        ? Map<String, dynamic>.from(item['customData'] as Map)
-                        : null,
-                    contentId: item['media'] is Map
-                        ? castString((item['media'] as Map)['contentId'])
-                        : null,
-                  ),
-            ],
+      items: items is List ? _items(items) : null,
       playbackRate: castDouble(entry['playbackRate']) ?? 1,
       supportedMediaCommands: castInt(entry['supportedMediaCommands']) ?? 0,
     );

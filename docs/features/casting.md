@@ -231,15 +231,31 @@ stopped). A failed open sends no CLOSE and an app that starts after the launch t
 
 ## Google Cast queue reducer
 
-`cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport will drive (C4b wires it):
-MEDIA_STATUS, `CastError` and `QUEUE_GET_ITEMS` answers in, `RemoteTransportEvent`s plus requests (`CastRequestItems`,
-`CastRequestStatus`, `CastNextIgnored`) out, with no I/O or timers. The transport reports its own commands first
-(`loaded`, `nextInserted`, `nextRemoved`, `stopped`). Entries are keyed by receiver `itemId`; ownership is three-valued
-(`customData.s` equals the session nonce or the item's `contentId` is one we sent, foreign, or unknown). Only a foreign
-item, an IDLE `CANCELLED` or a stop of the session is a takeover; a status that cannot be judged requests the items and
-never hands back. A flip to the queued next, or to a next a newer `setNext` replaced (up to `replacedNextCap`), advances
-once; INTERRUPTED and LOAD_CANCELLED caused by our own load are ignored, and a status of an older `mediaSessionId` is
-dropped.
+`cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport will drive (C4b wires it),
+**one reducer per receiver `sessionId`/`transportId`** (same nonce): ids only shrink on a fresh receiver app, so a
+re-dial gets a new reducer. Inputs: `onStatus` (every MEDIA_STATUS broadcast), `onStatusReply` (the reply to every media
+GET_STATUS the transport sent, its own asks and the 5 s poll alike), `onItems` (the QUEUE_GET_ITEMS answer, an empty list
+when it was refused or timed out) and `onError`. Outputs are `RemoteTransportEvent`s plus requests (`CastRequestItems`,
+`CastRequestStatus`, `CastNextIgnored`), with no I/O or timers; it never throws. The transport reports its own commands
+first (`loaded` with the command's `requestId`, `nextInserted`, `nextRemoved`, `stopped`). Ownership is three-valued
+(`customData.s` equals the session nonce, or the item's `contentId` is one we sent: ours; otherwise foreign; or unknown).
+Only a foreign item, an IDLE `CANCELLED` or a stop of the session is a takeover; a status that cannot be judged requests
+the items and never hands back, and an item the receiver still cannot name is assumed ours.
+
+- **Superseding:** after `loaded`, every status at or below the highest `mediaSessionId` seen before it belongs to the old
+  media and is dropped; nothing (takeover, end, failure, state, position) counts until a status carrying this load's items
+  is adopted (`loadAcknowledged`). A `LOAD_FAILED` fails the load by `requestId`, unless it names the queued next, which
+  reports IDLE ERROR once it is current.
+- **Advance:** a flip to the queued next, or to a next a newer `setNext` replaced (up to `replacedNextCap`), advances once;
+  INTERRUPTED and LOAD_CANCELLED caused by our own load are ignored.
+- **FINISHED asks first:** a churning receiver reports IDLE FINISHED before it flips, so with a next (or a replaced next)
+  queued, or a flip in the same status, the reducer asks for a GET_STATUS and the reply decides once: a flip in it cancels
+  the finish, a still-IDLE (or empty) reply means the next was ignored (`CastNextIgnored`), with nothing queued the queue
+  ended (`RemoteEnded`).
+
+C4b contract: pass `CastMediaChannel.ids.last` as `loaded(requestId:)`, feed the join GET_STATUS reply before the first
+`loaded`, route GET_STATUS replies to `onStatusReply`, call `onItems(const [])` when QUEUE_GET_ITEMS fails, and build a
+new reducer per receiver session.
 
 ## Sonos
 
