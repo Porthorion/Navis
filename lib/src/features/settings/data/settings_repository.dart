@@ -501,6 +501,10 @@ class SettingsRepository {
         row.desktopSidePanelTab,
         AppSettingsModel.desktopSidePanelTabs,
       ),
+      desktopSidePanelStyle: _choice(
+        row.desktopSidePanelStyle,
+        AppSettingsModel.desktopSidePanelStyles,
+      ),
       queueEndStartAgain: row.queueEndStartAgain,
       albumQueueEnabled: row.albumQueueEnabled,
       matchFlowEnabled: row.matchFlowEnabled,

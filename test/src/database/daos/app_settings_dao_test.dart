@@ -81,6 +81,20 @@ void main() {
         ]);
       }, skip: !sqliteAvailable);
 
+      test('updateDesktopSidePanelStyle writes only the style', () async {
+        final dao = database.appSettingsDao;
+        expect((await dao.getSettings())!.desktopSidePanelStyle, 'docked');
+        await dao.updateDesktopSidePanel(open: true, tab: 'info');
+        await dao.updateDesktopSidePanelStyle('floating');
+        final row = (await dao.getSettings())!;
+        expect(row.desktopSidePanelStyle, 'floating');
+        expect(row.desktopSidePanelOpen, isTrue);
+        expect(row.desktopSidePanelTab, 'info');
+        expect(row.miniPlayerStyle, 'floating');
+        await dao.updateDesktopSidePanel(open: false);
+        expect((await dao.getSettings())!.desktopSidePanelStyle, 'floating');
+      }, skip: !sqliteAvailable);
+
       test('the side panel open flag and tab are independent', () async {
         final dao = database.appSettingsDao;
         await dao.updateDesktopSidePanel(open: true, tab: 'info');

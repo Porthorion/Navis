@@ -876,6 +876,7 @@ class SyncDiagnosticsServer {
           final miniPlayerProgress = body['miniPlayerProgress'];
           final sidePanelOpen = body['desktopSidePanelOpen'];
           final sidePanelTab = body['desktopSidePanelTab'];
+          final sidePanelStyle = body['desktopSidePanelStyle'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
             'colorStyle': NavisColorStyle.values.map(
@@ -891,6 +892,7 @@ class SyncDiagnosticsServer {
             'miniPlayerStyle': AppSettingsModel.miniPlayerStyles,
             'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
+            'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
           };
           for (final entry in choices.entries) {
             if (body.containsKey(entry.key) &&
@@ -1020,6 +1022,7 @@ class SyncDiagnosticsServer {
                   'miniPlayerProgress',
                   'desktopSidePanelOpen',
                   'desktopSidePanelTab',
+                  'desktopSidePanelStyle',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
                   'homeRecommendationsIntervalSeconds',
@@ -1141,6 +1144,9 @@ class SyncDiagnosticsServer {
               tab: sidePanelTab as String?,
             );
           }
+          if (sidePanelStyle is String) {
+            await dao.updateDesktopSidePanelStyle(sidePanelStyle);
+          }
           if (coverShape is String) await dao.updateCoverArtShape(coverShape);
           if (nowPlayingShape is String) {
             await dao.updateNowPlayingArtShape(nowPlayingShape);
@@ -1232,6 +1238,7 @@ class SyncDiagnosticsServer {
           'miniPlayerProgress': model.miniPlayerProgress,
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,
+          'desktopSidePanelStyle': model.desktopSidePanelStyle,
         });
         return;
       }
