@@ -11,6 +11,8 @@ class _DesktopPlayerBar extends ConsumerStatefulWidget {
     required this.coverArtUrl,
     required this.isExternalSource,
     required this.onToggleQueue,
+    required this.onToggleInfo,
+    required this.sidePanelTab,
     required this.queueToggleFocusNode,
     required this.lyricsActive,
     required this.onToggleLyrics,
@@ -25,6 +27,10 @@ class _DesktopPlayerBar extends ConsumerStatefulWidget {
   final String? coverArtUrl;
   final bool isExternalSource;
   final VoidCallback onToggleQueue;
+  final VoidCallback onToggleInfo;
+
+  /// The side panel tab on screen, or null; its button reads as active.
+  final String? sidePanelTab;
   final FocusNode queueToggleFocusNode;
   final bool lyricsActive;
   final VoidCallback onToggleLyrics;
@@ -879,6 +885,9 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         : l10n.desktopPlaybackUnavailableTooltip,
                     onPressed: canOpenQueue ? widget.onToggleQueue : null,
                     icon: Icons.queue_music_outlined,
+                    iconColor: widget.sidePanelTab == 'queue'
+                        ? colors.primary
+                        : null,
                     decorateIcon: (icon) => QueueShuffleBadge(child: icon),
                     semanticLabel:
                         canOpenQueue && ref.watch(queueShuffleEnabledProvider)
@@ -892,8 +901,11 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                         : l10n.desktopPlaybackUnavailableTooltip,
                     semanticLabel: l10n.mediaInfoTrackInfoRow,
                     icon: Icons.info_outline,
+                    iconColor: widget.sidePanelTab == 'info'
+                        ? colors.primary
+                        : null,
                     onPressed: hasPlayback && !playback.isRadioMode
-                        ? () => unawaited(showMediaInfo(context))
+                        ? widget.onToggleInfo
                         : null,
                   ),
                   persistentActionButton(

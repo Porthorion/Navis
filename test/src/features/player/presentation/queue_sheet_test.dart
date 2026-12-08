@@ -18,6 +18,7 @@ import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_screen.dart';
+import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -90,6 +91,7 @@ Future<_QueueSpyController> _pumpQueueSheet(
   Set<String> missingSongIds = const <String>{},
   Set<String> failedSongIds = const <String>{},
   TextScaler? textScaler,
+  bool showCloseButton = true,
 }) async {
   final queueSpy = _QueueSpyController(snapshot.queueSongIds);
   await tester.pumpWidget(
@@ -125,7 +127,12 @@ Future<_QueueSpyController> _pumpQueueSheet(
                 data: MediaQuery.of(context).copyWith(textScaler: textScaler),
                 child: child!,
               ),
-        home: Scaffold(body: QueueSheet(scrollController: ScrollController())),
+        home: Scaffold(
+          body: QueueSheet(
+            scrollController: ScrollController(),
+            showCloseButton: showCloseButton,
+          ),
+        ),
       ),
     ),
   );
@@ -161,6 +168,62 @@ void main() {
       },
     );
   }
+
+  group('header actions (S4)', () {
+    const idle = PlaybackSnapshot.idle();
+    IconButton button(WidgetTester tester, IconData icon) =>
+        tester.widget<IconButton>(find.widgetWithIcon(IconButton, icon));
+
+    testWidgets('an empty queue greys Save and Clear and hides Shuffle', (
+      tester,
+    ) async {
+      await _pumpQueueSheet(tester, snapshot: idle);
+      expect(button(tester, Icons.playlist_add).onPressed, isNull);
+      expect(button(tester, Icons.clear_all).onPressed, isNull);
+      expect(find.byType(QueueShuffleToggle), findsNothing);
+    });
+
+    testWidgets('a non-empty queue keeps Save and Clear enabled', (
+      tester,
+    ) async {
+      await _pumpQueueSheet(
+        tester,
+        snapshot: _pendingSnapshot.copyWith(
+          isLoading: false,
+          hasPendingLogicalQueue: false,
+          processingState: AudioProcessingState.ready,
+        ),
+      );
+      expect(button(tester, Icons.playlist_add).onPressed, isNotNull);
+      expect(button(tester, Icons.clear_all).onPressed, isNotNull);
+    });
+
+    testWidgets('radio shows the unavailable line and greys the actions', (
+      tester,
+    ) async {
+      await _pumpQueueSheet(
+        tester,
+        snapshot: idle.copyWith(
+          radioStation: const RadioStationMetadata(
+            stationId: 'radio-1',
+            stationName: 'Test Radio',
+            streamUrl: 'https://example.com/radio',
+          ),
+        ),
+      );
+      expect(find.text('Queue is unavailable for radio'), findsOneWidget);
+      expect(button(tester, Icons.playlist_add).onPressed, isNull);
+      expect(button(tester, Icons.clear_all).onPressed, isNull);
+    });
+
+    testWidgets('showCloseButton: false drops the close button', (
+      tester,
+    ) async {
+      await _pumpQueueSheet(tester, snapshot: idle, showCloseButton: false);
+      expect(find.byIcon(Icons.close), findsNothing);
+      expect(find.byTooltip('Close'), findsNothing);
+    });
+  });
 
   testWidgets('Queue close action has an explicit platform label', (
     tester,

@@ -2528,6 +2528,9 @@ is a window-level layer instead: the shell body `Stack` holds it (and the
 queue overlay above it) after the phone sheet, so it covers the rail and the
 dock edge to edge. The rail is then ignored, excluded from focus and from
 semantics while it is expanded (`railCovered`).
+On a touch window of at least 1200 px that is wider than tall, the queue button
+opens the 400 px side panel beside this layer instead of the floating queue
+panel (see Queue and Info side panel).
 
 The portrait phone mini player strip (`_MiniPlayerStrip`) has no
 Previous/Next buttons, so the title gets the room. The phone-landscape and wide
@@ -3808,6 +3811,34 @@ Clone-only authenticated diagnostics expose `GET /v1/presentation/window`
 for mode, bounds, work area, availability, always-on-top, and pending-transition
 state. `POST /v1/presentation/window` drives deterministic logical resizing,
 mode selection, and transition resolution for the Linux runtime gate.
+
+### Queue and Info side panel
+
+One widget, `_SidePanel` (`app_shell_side_panel.dart`), serves the desktop and
+the touch wide layouts: a header with Queue and Info tabs and a close button,
+over the tab body (`QueueSheet` in embedded mode, or `NowPlayingInfoSidePanel`,
+the Now Playing info grid). The tab (`desktop_side_panel_tab`) is persisted and
+shared; whether it is open (`desktop_side_panel_open`) is persisted for the
+desktop only. Both are written through `AppSettingsDao.updateDesktopSidePanel`.
+
+- **Desktop, window >= 1200 px (`kSidePanelDockWidth`).** The panel is docked:
+  360 px (`kDesktopSidePanelWidth`) at the end edge of the workspace, between
+  the top and the player bar, beside the page (the D0 columns reflow to the
+  narrower page, nothing overlays it). It is not a route: toggling only writes
+  the setting, so there is no overlay, back or Esc handling and a page tap
+  leaves it open. Both bar buttons and Ctrl/Cmd+J toggle it: the tab on screen
+  closes, the other tab switches. The Info button opens the Info tab (the
+  Track Info dialog is one click deeper, the grid's Quality cell). Resizing
+  across 1200 hides or restores it without a flash; a queue route open while
+  the window grows past 1200 hands over to the docked panel.
+- **Desktop, window < 1200 px.** The queue is the queue route: a scrim (tap
+  closes) and the same `_SidePanel` at the end edge, Back and Esc close it.
+  Reduced motion fades it in 120 ms with no travel.
+- **Touch (`touchSidePanelFits`: width >= 1200, height < 0.95 x width).** The
+  Now Playing layer shrinks to the remaining width (`Positioned.directional`,
+  never remounted) and a 400 px (`kTouchSidePanelWidth`) panel takes the end
+  edge, full height; the tab is shared, the open state is not persisted.
+  Other tablet sizes keep the floating queue panel or the phone sheet.
 
 ### Desktop Command System
 

@@ -16,7 +16,8 @@ import 'package:flutter/foundation.dart'
         debugPrint,
         defaultTargetPlatform,
         describeIdentity;
-import 'package:flutter/rendering.dart' show RenderBox, debugPrintLayouts;
+import 'package:flutter/rendering.dart'
+    show RenderBox, RenderParagraph, debugPrintLayouts;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -490,6 +491,26 @@ const SongsTableData _remoteMetadataSong = SongsTableData(
   isProvisional: false,
   isExternal: true,
 );
+
+/// R7: the side panel's tab labels lay out whole (no ellipsis, no clipping by
+/// the segmented button) whatever the text scale.
+void expectSidePanelLabelsUnclipped(WidgetTester tester) {
+  final button = tester.getRect(find.byType(SegmentedButton<String>));
+  for (final key in const <String>['sidePanelTab-queue', 'sidePanelTab-info']) {
+    final text = find.descendant(
+      of: find.byKey(ValueKey<String>(key)),
+      matching: find.byType(Text),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(text);
+    expect(paragraph.didExceedMaxLines, isFalse, reason: '$key ellipsized');
+    final rect = tester.getRect(text);
+    expect(
+      button.top <= rect.top + 0.5 && rect.bottom <= button.bottom + 0.5,
+      isTrue,
+      reason: '$key is clipped by the button: $rect vs $button',
+    );
+  }
+}
 
 void main() {
   testWidgets('download folder requests use the existing app notice', (
@@ -999,13 +1020,16 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
       await tester.pumpAndSettle();
 
-      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      // S4 flip: from 1200 px the queue button docks the panel beside the
+      // page instead of raising the queue route; a page tap leaves it open.
+      expect(find.byKey(const ValueKey('sidePanel')), findsOneWidget);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
       expect(container.read(playerSheetExpandedProvider), isFalse);
 
       await tester.tapAt(const Offset(360, 40));
       await tester.pumpAndSettle();
 
-      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(find.byKey(const ValueKey('sidePanel')), findsOneWidget);
 
       // Clicking the desktop player bar no longer opens the expanded player;
       // the whole-bar InkWell was removed. Verify the bar itself is still present.
@@ -2526,76 +2550,64 @@ void main() {
     },
   );
 
-  testWidgets(
-    'Queue opens centred on the playing song and the header still drags it away',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 800);
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      final ids = <String>[for (var i = 0; i < 200; i++) 'song-$i'];
-      final container = _createContainerWithDatabase(
-        overrides: <Override>[
-          ..._authenticatedShellOverrides(
-            desktopRuntime: true,
-            playback: _activePlayback.copyWith(
-              queueSongIds: ids,
-              currentSongId: 'song-120',
-              currentIndex: 120,
-            ),
+  testWidgets('Queue opens centred on the playing song', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 800);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final ids = <String>[for (var i = 0; i < 200; i++) 'song-$i'];
+    final container = _createContainerWithDatabase(
+      overrides: <Override>[
+        ..._authenticatedShellOverrides(
+          desktopRuntime: true,
+          playback: _activePlayback.copyWith(
+            queueSongIds: ids,
+            currentSongId: 'song-120',
+            currentIndex: 120,
           ),
-          songByIdProvider.overrideWith(
-            (ref, songId) => Stream.value(
-              SongsTableData(
-                isProvisional: false,
-                isExternal: false,
-                id: songId,
-                title: 'Track $songId',
-                albumId: 'album',
-                artistName: 'Artist',
-                albumName: 'Album',
-                duration: 180,
-              ),
-            ),
-          ),
-        ],
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: testNavisApp),
-      );
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
-      await tester.pumpAndSettle();
-      expect(container.read(queueOverlayVisibleProvider), isTrue);
-      final scrollable = tester.state<ScrollableState>(
-        find
-            .descendant(
-              of: find.byType(QueueSheet),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      expect(scrollable.position.pixels, greaterThan(0));
-
-      // The list is scrolled, but a downward drag on the header must still
-      // move the sheet and dismiss it.
-      await tester.fling(
-        find.descendant(
-          of: find.byType(QueueSheet),
-          matching: find.text('Queue'),
         ),
-        const Offset(0, 400),
-        3000,
-      );
-      await tester.pumpAndSettle();
+        songByIdProvider.overrideWith(
+          (ref, songId) => Stream.value(
+            SongsTableData(
+              isProvisional: false,
+              isExternal: false,
+              id: songId,
+              title: 'Track $songId',
+              albumId: 'album',
+              artistName: 'Artist',
+              albumName: 'Album',
+              duration: 180,
+            ),
+          ),
+        ),
+      ],
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
 
-      expect(container.read(queueOverlayVisibleProvider), isFalse);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
+    await tester.pumpAndSettle();
+    // S4 flip: docked at 1280, so no queue route.
+    expect(find.byKey(const ValueKey('sidePanel')), findsOneWidget);
+    final scrollable = tester.state<ScrollableState>(
+      find
+          .descendant(
+            of: find.byType(QueueSheet),
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    expect(scrollable.position.pixels, greaterThan(0));
+
+    // S4 flip: header fling-to-dismiss is gone; a docked panel has no
+    // sheet to drag, and the overlay below 1200 closes by scrim, Esc or the
+    // close button.
+    expect(tester.takeException(), isNull);
+  });
 
   for (final (size, height) in const <(Size, double)>[
     (Size(1008, 640), 72),
@@ -3477,6 +3489,12 @@ void main() {
     expect(find.bySemanticsLabel('Track Info'), findsWidgets);
     await tester.tap(button);
     await tester.pumpAndSettle();
+    // S4 flip: the button opens the side panel's Info tab (1008 px: the
+    // overlay); the Track Info dialog is one click deeper, on the Audio
+    // Quality cell.
+    expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+    await tester.tap(find.text('Audio Quality'));
+    await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey<String>('desktopMediaInfoDialog')),
       findsOneWidget,
@@ -3675,7 +3693,7 @@ void main() {
   testWidgets('the queue plays a dragEnd as it opens and as it starts to '
       'close (S2b)', (tester) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.physicalSize = const Size(1100, 1000);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -3695,11 +3713,12 @@ void main() {
     await tester.pumpAndSettle();
     expect(container.read(queueOverlayVisibleProvider), isTrue);
 
-    // The scrim tap: the haptic plays before the exit animation finishes.
+    // S4: below 1200 the panel has no exit animation; the scrim tap closes it
+    // at once and plays its one dragEnd there (1280 would dock, no route).
     await tester.tapAt(const Offset(360, 40));
     await tester.pump();
-    expect(container.read(queueOverlayVisibleProvider), isTrue);
-    expect(await spy.take(tester), ['dragEnd'], reason: 'scrim, at start');
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+    expect(await spy.take(tester), ['dragEnd'], reason: 'scrim');
     await tester.pumpAndSettle();
     expect(container.read(queueOverlayVisibleProvider), isFalse);
     expect(await spy.take(tester), isEmpty, reason: 'one per close');
@@ -3713,10 +3732,12 @@ void main() {
     expect(await spy.take(tester), ['dragEnd'], reason: 'Back');
   });
 
-  testWidgets('Back during an animated queue close adds no second dragEnd '
-      '(S2b)', (tester) async {
+  testWidgets('Back and Esc each close the queue panel with one dragEnd '
+      '(S2b, S4)', (tester) async {
+    // The exit animation this test once interrupted is gone below 1200
+    // (S4); what stays is exactly one haptic per close, whichever path.
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 1000);
+    tester.view.physicalSize = const Size(1100, 1000);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -3728,34 +3749,24 @@ void main() {
       UncontrolledProviderScope(container: container, child: testNavisApp),
     );
     await tester.pumpAndSettle();
-    // Installed before the first tap: a haptic fired with no mock handler
-    // fails asynchronously with MissingPluginException, which can land after
-    // a later install and flip NavisHaptics._channelMissing, sending dragEnd
-    // to the framework fallback instead of the spy.
+    // Installed before the first tap, see the test above.
     final spy = HapticsSpy.install(tester);
     await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
     await tester.pumpAndSettle();
     await spy.take(tester);
 
-    await tester.tapAt(const Offset(360, 40));
-    await tester.pump(const Duration(milliseconds: 30));
-    expect(container.read(queueOverlayVisibleProvider), isTrue);
     await tester.binding.handlePopRoute();
-    await tester.pump(const Duration(milliseconds: 30));
     await tester.pumpAndSettle();
     expect(container.read(queueOverlayVisibleProvider), isFalse);
-    expect(await spy.take(tester), ['dragEnd']);
+    expect(await spy.take(tester), ['dragEnd'], reason: 'Back');
 
-    // Back reaching the controller while the overlay is mid-close.
-    final controller = container.read(playerOverlayStackProvider.notifier);
-    controller.showQueueOnly();
+    await tester.tap(find.byKey(const ValueKey('desktopQueueButton')));
     await tester.pumpAndSettle();
     await spy.take(tester);
-    await tester.tapAt(const Offset(360, 40));
-    await tester.pump(const Duration(milliseconds: 30));
-    controller.dismissTop();
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(await spy.take(tester), ['dragEnd']);
+    expect(container.read(queueOverlayVisibleProvider), isFalse);
+    expect(await spy.take(tester), ['dragEnd'], reason: 'Esc');
   });
 
   testWidgets('the mini player swipe is a Player Gesture', (tester) async {
@@ -4513,27 +4524,51 @@ void main() {
       WidgetTester tester,
       Size size, {
       double bottomInset = 0,
+      double topInset = 0,
+      bool showQueue = true,
+      TextDirection? direction,
+      double? textScale,
       List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
-      if (bottomInset > 0) {
-        tester.view.padding = FakeViewPadding(bottom: bottomInset);
-        tester.view.viewPadding = FakeViewPadding(bottom: bottomInset);
+      if (bottomInset > 0 || topInset > 0) {
+        tester.view.padding = FakeViewPadding(
+          top: topInset,
+          bottom: bottomInset,
+        );
+        tester.view.viewPadding = FakeViewPadding(
+          top: topInset,
+          bottom: bottomInset,
+        );
         addTearDown(tester.view.resetPadding);
         addTearDown(tester.view.resetViewPadding);
+      }
+      if (textScale != null) {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
       final container = _createContainerWithDatabase(
         overrides: <Override>[..._authenticatedShellOverrides(), ...extra],
       );
       await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: testNavisApp),
+        UncontrolledProviderScope(
+          container: container,
+          child: direction == null
+              ? testNavisApp
+              : NavisApp(
+                  splashFactory: NoSplash.splashFactory,
+                  debugTextDirection: direction,
+                ),
+        ),
       );
       await tester.pumpAndSettle();
       container.read(playerOverlayStackProvider.notifier).expand();
       await tester.pumpAndSettle();
-      container.read(playerOverlayStackProvider.notifier).showQueue();
-      await tester.pumpAndSettle();
-      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      if (showQueue) {
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+      }
       return container;
     }
 
@@ -4565,7 +4600,9 @@ void main() {
       );
     }
 
-    for (final size in const <Size>[Size(1032, 1376), Size(1376, 1032)]) {
+    // S4 flip: 1376x1032 is a side-panel size now (see 'side panel (S4)
+    // touch' below); only the portrait 1032x1376 keeps the floating panel.
+    for (final size in const <Size>[Size(1032, 1376)]) {
       testWidgets(
         '${size.width.toInt()}x${size.height.toInt()} iOS: a floating panel '
         'right-aligned in the pane, above the safe area',
@@ -4729,6 +4766,235 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(container.read(queueOverlayVisibleProvider), isFalse);
+    });
+
+    // S4 phase 3: at W >= 1200 and landscape-ish (touchSidePanelFits) the
+    // queue docks as a 400 px Queue . Info panel beside a full-window Now
+    // Playing; everything else keeps the floating panel.
+    group('side panel (S4) touch', () {
+      final panel = find.byKey(const ValueKey<String>('sidePanel'));
+      final nowPlaying = find.byType(NowPlayingScreen);
+      Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+
+      for (final size in const <Size>[Size(1280, 800), Size(1376, 1032)]) {
+        testWidgets(
+          '(a) ${size.width.toInt()}x${size.height.toInt()}: a 400 px panel '
+          'beside Now Playing, full height, rail still covered',
+          (tester) async {
+            await openQueue(tester, size);
+            final rect = tester.getRect(panel);
+            expect(rect.width, 400);
+            expect(rect.right, size.width);
+            expect(rect.top, 0);
+            expect(rect.bottom, size.height);
+            expect(tester.getRect(nowPlaying).right, size.width - 400);
+            expect(find.byKey(panelKey), findsNothing);
+            expect(
+              find.byKey(const ValueKey('railNavTile-0')).hitTestable(),
+              findsNothing,
+            );
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
+      // Flip of the old 'iOS: a floating panel' loop: 1376x1032 now docks.
+      testWidgets('(a) 1376x1032 iOS: the panel stays clear of the insets', (
+        tester,
+      ) async {
+        await openQueue(tester, const Size(1376, 1032), bottomInset: 34);
+        expect(tester.getRect(panel).width, 400);
+        expect(
+          tester.getRect(find.byType(QueueSheet)).bottom,
+          lessThanOrEqualTo(1032 - 34),
+        );
+        expect(tester.takeException(), isNull);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+      testWidgets('(b) opening and closing never remounts Now Playing', (
+        tester,
+      ) async {
+        final container = await openQueue(
+          tester,
+          const Size(1376, 1032),
+          showQueue: false,
+        );
+        final before = tester.state(nowPlaying);
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(tester.state(nowPlaying), same(before));
+        container.read(playerOverlayStackProvider.notifier).hideQueue();
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(tester.state(nowPlaying), same(before));
+        expect(tester.getRect(nowPlaying).right, 1376);
+      });
+
+      testWidgets('(c) back and Escape close the panel, Now Playing stays '
+          'open at full width', (tester) async {
+        final container = await openQueue(tester, const Size(1280, 800));
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(panel, findsNothing);
+        expect(container.read(playerSheetExpandedProvider), isTrue);
+        expect(tester.getRect(nowPlaying).right, 1280);
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(container.read(playerSheetExpandedProvider), isTrue);
+        expect(tester.getRect(nowPlaying).right, 1280);
+      });
+
+      testWidgets('(c) the close button closes it; collapsing Now Playing '
+          'takes it along', (tester) async {
+        final container = await openQueue(tester, const Size(1280, 800));
+        await tester.tap(byKey('sidePanelClose'));
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(panel, findsNothing);
+        container.read(playerOverlayStackProvider.notifier).showQueue();
+        await tester.pumpAndSettle();
+        container.read(playerOverlayStackProvider.notifier).collapse();
+        await tester.pumpAndSettle();
+        expect(container.read(queueOverlayVisibleProvider), isFalse);
+        expect(panel, findsNothing);
+      });
+
+      testWidgets('(d) the split Now Playing queue button opens the panel, '
+          'not the embedded right pane', (tester) async {
+        await openQueue(tester, const Size(1376, 1032), showQueue: false);
+        expect(panel, findsNothing);
+        await tester.tap(find.textContaining('Playing 1 of').first);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(byKey('right-pane-panel-queue'), findsNothing);
+        expect(tester.getRect(panel).width, 400);
+      });
+
+      testWidgets('(d2) the NP queue button opens the Queue tab even when '
+          'Info was the saved tab', (tester) async {
+        final container = await openQueue(
+          tester,
+          const Size(1376, 1032),
+          showQueue: false,
+        );
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanel(tab: 'info');
+        await tester.pumpAndSettle();
+        await tester.tap(find.textContaining('Playing 1 of').first);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(find.byType(QueueSheet), findsOneWidget);
+        expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      });
+
+      testWidgets('(e) rotating floats the panel and back docks it, one Now '
+          'Playing throughout', (tester) async {
+        await openQueue(tester, const Size(1376, 1032));
+        final state = tester.state(nowPlaying);
+        expect(panel, findsOneWidget);
+        setAdaptiveTestViewport(tester, const Size(1032, 1376));
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expectFloatingPanel(tester, const Size(1032, 1376));
+        expect(tester.state(nowPlaying), same(state));
+        setAdaptiveTestViewport(tester, const Size(1376, 1032));
+        await tester.pumpAndSettle();
+        expect(tester.getRect(panel).width, 400);
+        expect(find.byKey(panelKey), findsNothing);
+        expect(tester.state(nowPlaying), same(state));
+      });
+
+      testWidgets('(f) the Info tab shows the grid; its Queue cell switches '
+          'back to Queue', (tester) async {
+        await openQueue(tester, const Size(1280, 800));
+        expect(find.byType(QueueSheet), findsOneWidget);
+        await tester.tap(byKey('sidePanelTab-info'));
+        await tester.pumpAndSettle();
+        expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+        expect(find.byType(QueueSheet), findsNothing);
+        await tester.tap(
+          find.descendant(
+            of: find.byType(NowPlayingInfoSidePanel),
+            matching: find.textContaining('Playing 1 of'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(QueueSheet), findsOneWidget);
+        expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      });
+
+      testWidgets('golden: tablet Queue panel 1280x800', (tester) async {
+        await openQueue(tester, const Size(1280, 800));
+        expect(panel, findsOneWidget);
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/tablet_side_panel_queue_1280x800.png'),
+        );
+        await tester.pump(const Duration(milliseconds: 201));
+      });
+
+      testWidgets('(g) RTL docks the panel on the left', (tester) async {
+        await openQueue(
+          tester,
+          const Size(1280, 800),
+          direction: TextDirection.rtl,
+        );
+        final rect = tester.getRect(panel);
+        expect(rect.left, 0);
+        expect(rect.width, 400);
+        expect(tester.getRect(nowPlaying).left, 400);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('(h) the panel controls stay inside the safe area', (
+        tester,
+      ) async {
+        await openQueue(
+          tester,
+          const Size(1280, 800),
+          topInset: 24,
+          bottomInset: 20,
+        );
+        expect(
+          tester.getRect(byKey('sidePanelClose')).top,
+          greaterThanOrEqualTo(24),
+        );
+        expect(
+          tester.getRect(find.byType(QueueSheet)).bottom,
+          lessThanOrEqualTo(800 - 20),
+        );
+        expect(tester.takeException(), isNull);
+      });
+
+      for (final size in const <Size>[Size(1194, 834), Size(1199, 800)]) {
+        testWidgets(
+          '(i) ${size.width.toInt()}x${size.height.toInt()} keeps the '
+          'floating panel (no side panel below 1200)',
+          (tester) async {
+            await openQueue(tester, size);
+            expect(panel, findsNothing);
+            expectFloatingPanel(tester, size);
+          },
+        );
+      }
+
+      testWidgets('(j) text 2.0 at 400 px: no exception, tabs and close '
+          'stay reachable, labels are not clipped', (tester) async {
+        await openQueue(tester, const Size(1280, 800), textScale: 2);
+        expect(tester.getRect(panel).width, 400);
+        expectSidePanelLabelsUnclipped(tester);
+        expect(byKey('sidePanelClose').hitTestable(), findsOneWidget);
+        await tester.tap(byKey('sidePanelTab-info'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      });
     });
   });
 
@@ -8931,7 +9197,8 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 1000);
+    // S4: 1200+ docks the queue; the overlay behaviour under test is below.
+    tester.view.physicalSize = const Size(1100, 1000);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -9035,7 +9302,8 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 1000);
+    // S4: 1200+ docks the queue; the overlay behaviour under test is below.
+    tester.view.physicalSize = const Size(1100, 1000);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -9077,7 +9345,8 @@ void main() {
     'escape closes the queue even with text in the search tab field',
     (tester) async {
       tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 1000);
+      // S4: 1200+ docks the queue; the overlay behaviour under test is below.
+      tester.view.physicalSize = const Size(1100, 1000);
       addTearDown(() {
         tester.view.resetPhysicalSize();
         tester.view.resetDevicePixelRatio();
@@ -9524,7 +9793,8 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 1000);
+    // S4: 1200+ docks the queue; the overlay behaviour under test is below.
+    tester.view.physicalSize = const Size(1100, 1000);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -9594,7 +9864,8 @@ void main() {
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1280, 1000);
+    // S4: 1200+ docks the queue; the overlay behaviour under test is below.
+    tester.view.physicalSize = const Size(1100, 1000);
     addTearDown(() {
       tester.view.resetPhysicalSize();
       tester.view.resetDevicePixelRatio();
@@ -13763,5 +14034,553 @@ void main() {
         );
       });
     }
+  });
+
+  group('side panel (S4) desktop', () {
+    const radio = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+      radioStation: RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Test Radio',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    final panel = find.byKey(const ValueKey<String>('sidePanel'));
+    Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+    Rect pageRect(WidgetTester tester) =>
+        tester.getRect(find.byType(DesktopNavigationPresentationScope));
+    double barTop(WidgetTester tester) =>
+        tester.getTopLeft(byKey('desktopPlayerBar')).dy;
+    AppSettingsModel settings(ProviderContainer c) =>
+        c.read(appSettingsProvider).requireValue;
+
+    Future<ProviderContainer> pumpPanel(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot playback = _activePlayback,
+      bool? open,
+      String? tab,
+      bool casting = false,
+      bool reduce = false,
+      double? textScale,
+      TextDirection? direction,
+      bool settle = true,
+    }) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(disableAnimations: reduce);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      if (textScale != null) {
+        tester.platformDispatcher.textScaleFactorTestValue = textScale;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      }
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            desktopRuntime: true,
+            playback: playback,
+          ),
+          songByIdProvider.overrideWith(
+            (ref, songId) => Stream.value(_longMetadataSong),
+          ),
+          if (casting) ...<Override>[
+            castingEnabledProvider.overrideWithValue(true),
+            connectivityProvider.overrideWith((_) => const Stream.empty()),
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(FakeEqController.new),
+          ],
+        ],
+      );
+      if (open != null || tab != null) {
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanel(open: open, tab: tab);
+      }
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: direction == null
+              ? testNavisApp
+              : NavisApp(
+                  splashFactory: NoSplash.splashFactory,
+                  debugTextDirection: direction,
+                ),
+        ),
+      );
+      if (settle) {
+        await tester.pumpAndSettle();
+      }
+      return container;
+    }
+
+    Future<void> resize(WidgetTester tester, Size size) async {
+      tester.view.physicalSize = size;
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('1280x800: the buttons dock the panel beside the page', (
+      tester,
+    ) async {
+      final container = await pumpPanel(tester, const Size(1280, 800));
+      expect(panel, findsNothing);
+
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      final rect = tester.getRect(panel);
+      expect(rect.width, 360);
+      expect(rect.right, 1280);
+      expect(rect.bottom, closeTo(barTop(tester), 0.5));
+      expect(pageRect(tester).right, closeTo(920, 1));
+      // Docked, so never the queue route: no overlay, no back/Esc handling.
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+      expect(settings(container).desktopSidePanelTab, 'queue');
+
+      await tester.tapAt(const Offset(500, 300));
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget, reason: 'a page tap leaves it docked');
+
+      // The Info button switches tab while open, then closes on a repeat.
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+      expect(settings(container).desktopSidePanelTab, 'info');
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+      await tester.tap(byKey('sidePanelTab-queue'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(settings(container).desktopSidePanelTab, 'queue');
+
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+      expect(pageRect(tester).right, closeTo(1280, 1));
+
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing, reason: 'the same tab closes it');
+
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('sidePanelClose'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('persisted Info docks on the first settled frame', (
+      tester,
+    ) async {
+      await pumpPanel(tester, const Size(1920, 1080), open: true, tab: 'info');
+      expect(panel, findsOneWidget);
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+      expect(tester.getRect(panel).right, 1920);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no playback shows no panel, the persisted choice stays', (
+      tester,
+    ) async {
+      final none = _activePlayback.copyWith(
+        queueSongIds: const <String>[],
+        currentSongId: null,
+      );
+      final container = await pumpPanel(
+        tester,
+        const Size(1920, 1080),
+        playback: none,
+        open: true,
+        tab: 'info',
+      );
+      expect(panel, findsNothing);
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+    });
+
+    testWidgets('1024x768: the queue is an overlay; scrim and Esc close it, '
+        'the persisted flag stays', (tester) async {
+      final container = await pumpPanel(tester, const Size(1024, 768));
+      final before = pageRect(tester);
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      expect(tester.getRect(panel).right, 1024);
+      expect(tester.getRect(panel).width, 360);
+      expect(pageRect(tester), before, reason: 'the page does not move');
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+
+      await tester.tapAt(const Offset(300, 300));
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(panel, findsNothing);
+
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+      expect(settings(container).desktopSidePanelTab, 'info');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('docks from 1200; resizing across it hides, restores and '
+        'converts an open overlay', (tester) async {
+      final container = await pumpPanel(tester, const Size(1199, 800));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+
+      // Widening with the overlay open: the guard docks it, route gone.
+      await resize(tester, const Size(1200, 800));
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(tester.getRect(panel).right, 1200);
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+
+      // Shrinking hides it but keeps the persisted choice; no overlay.
+      await resize(tester, const Size(1100, 800));
+      expect(panel, findsNothing);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+
+      // R3: out and back across 1200 never leaves a stray overlay.
+      await resize(tester, const Size(1280, 800));
+      expect(tester.getRect(panel).right, 1280);
+      await resize(tester, const Size(1024, 768));
+      expect(panel, findsNothing);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      await resize(tester, const Size(1280, 800));
+      expect(panel, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the diagnostics player-overlay queue call at 1280 docks the '
+        'panel instead (R3)', (tester) async {
+      final container = await pumpPanel(tester, const Size(1280, 800));
+      final controller = container.read(playerOverlayStackProvider.notifier);
+      // The endpoint's exact sequence (sync_diagnostics_server.dart,
+      // /v1/presentation/player-overlay): hide, one frame, show silently.
+      controller.hideQueue();
+      await tester.pump();
+      controller.showQueueOnly(haptic: false);
+      await tester.pumpAndSettle();
+      // Pinned: the response reads the stack after the frame, so it reports
+      // the queue route as already gone and the panel docked.
+      expect(container.read(playerOverlayStackProvider), isEmpty);
+      expect(tester.getRect(panel).right, 1280);
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a queue route raised at 1280 docks the Queue tab even when '
+        'Info was saved (R3)', (tester) async {
+      final container = await pumpPanel(
+        tester,
+        const Size(1280, 800),
+        tab: 'info',
+      );
+      container
+          .read(playerOverlayStackProvider.notifier)
+          .showQueueOnly(haptic: false);
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      expect(settings(container).desktopSidePanelTab, 'queue');
+    });
+
+    testWidgets('widening past 1200 with the overlay open shows the docked '
+        'panel in the same frame', (tester) async {
+      await pumpPanel(tester, const Size(1199, 800));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pump();
+      expect(panel, findsOneWidget, reason: 'no frame without a panel');
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+    });
+
+    testWidgets('a queue route after an Info overlay was widened and closed '
+        'docks the Queue tab', (tester) async {
+      final container = await pumpPanel(tester, const Size(1199, 800));
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+
+      container
+          .read(playerOverlayStackProvider.notifier)
+          .showQueueOnly(haptic: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      expect(settings(container).desktopSidePanelTab, 'queue');
+    });
+
+    testWidgets('two quick toggles at 1280 both count: the second sees the '
+        'first', (tester) async {
+      final container = await pumpPanel(tester, const Size(1280, 800));
+      // No pump between the taps: the settings stream has not re-emitted.
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+      expect(panel, findsNothing);
+
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(settings(container).desktopSidePanelOpen, isTrue);
+      expect(settings(container).desktopSidePanelTab, 'info');
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    Future<void> ctrlJ(WidgetTester tester) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('Ctrl+J toggles the docked panel at 1280', (tester) async {
+      final container = await pumpPanel(tester, const Size(1280, 800));
+      await ctrlJ(tester);
+      expect(panel, findsOneWidget);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+      await ctrlJ(tester);
+      expect(panel, findsNothing);
+      expect(settings(container).desktopSidePanelOpen, isFalse);
+    });
+
+    testWidgets('Ctrl+J toggles the overlay at 1024', (tester) async {
+      final container = await pumpPanel(tester, const Size(1024, 768));
+      await ctrlJ(tester);
+      expect(container.read(queueOverlayVisibleProvider), isTrue);
+      await ctrlJ(tester);
+      expect(container.read(queueOverlayVisibleProvider), isFalse);
+    });
+
+    testWidgets('the button of the tab on screen is primary; the count of '
+        'actions is unchanged', (tester) async {
+      await pumpPanel(tester, const Size(1280, 800), open: true);
+      final primary = Theme.of(tester.element(byKey('desktopPlayerBar')))
+          .colorScheme
+          .primary;
+      Color? colorOf(String key) => tester
+          .widget<Icon>(
+            find.descendant(of: byKey(key), matching: find.byType(Icon)).first,
+          )
+          .color;
+      expect(colorOf('desktopQueueButton'), primary);
+      expect(colorOf('desktopPlayerMediaInfoButton'), isNot(primary));
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(colorOf('desktopPlayerMediaInfoButton'), primary);
+      expect(colorOf('desktopQueueButton'), isNot(primary));
+      expect(byKey('desktopPlayerCastButton'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('casting on at 1280 docks beside a one-row bar', (
+      tester,
+    ) async {
+      await pumpPanel(tester, const Size(1280, 800), casting: true, open: true);
+      expect(panel, findsOneWidget);
+      expect(byKey('desktopPlayerCastButton'), findsOneWidget);
+      expect(tester.getSize(byKey('desktopPlayerBar')), const Size(1280, 72));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('radio shows the radio line and disables Queue and Info', (
+      tester,
+    ) async {
+      await pumpPanel(
+        tester,
+        const Size(1280, 800),
+        playback: radio,
+        open: true,
+      );
+      expect(panel, findsOneWidget);
+      expect(find.text('Queue is unavailable for radio'), findsWidgets);
+      expect(
+        desktopActionButton(tester, 'desktopQueueButton').onPressed,
+        isNull,
+      );
+      expect(
+        desktopActionButton(tester, 'desktopPlayerMediaInfoButton').onPressed,
+        isNull,
+      );
+      await tester.tap(byKey('sidePanelTab-info'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('RTL docks the panel at the left edge', (tester) async {
+      await pumpPanel(
+        tester,
+        const Size(1280, 800),
+        open: true,
+        direction: TextDirection.rtl,
+      );
+      final rect = tester.getRect(panel);
+      expect(rect.left, 0);
+      expect(rect.width, 360);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final tab in const <String>['queue', 'info']) {
+      testWidgets('text 2.0 at 1280 ($tab): the header grows, no overflow', (
+        tester,
+      ) async {
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          open: true,
+          tab: tab,
+          textScale: 2,
+        );
+        expect(panel, findsOneWidget);
+        expect(tester.getSize(panel).width, 360);
+        expectSidePanelLabelsUnclipped(tester);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Reduced Motion: the docked panel and the overlay are in '
+        'place after one pump', (tester) async {
+      await pumpPanel(
+        tester,
+        const Size(1280, 800),
+        open: true,
+        reduce: true,
+        settle: false,
+      );
+      // The settings stream lands on a later frame than the first build.
+      for (var i = 0; i < 100 && panel.evaluate().isEmpty; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(panel, findsOneWidget);
+      // Measured against the page: the whole shell may still be settling.
+      expect(
+        tester.getRect(panel).left,
+        closeTo(pageRect(tester).right, 0.01),
+        reason: 'the panel itself travels nothing',
+      );
+      await tester.pumpAndSettle();
+
+      await resize(tester, const Size(1024, 768));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pump();
+      expect(tester.getRect(panel).right, 1024, reason: 'nothing travels');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('tab order runs page, panel, then the player bar', (
+      tester,
+    ) async {
+      await pumpPanel(tester, const Size(1280, 800), open: true);
+      NumericFocusOrder orderOf(Finder child) =>
+          tester
+                  .widget<FocusTraversalOrder>(
+                    find
+                        .ancestor(
+                          of: child,
+                          matching: find.byType(FocusTraversalOrder),
+                        )
+                        .first,
+                  )
+                  .order
+              as NumericFocusOrder;
+      expect(orderOf(panel).order, 25);
+      expect(
+        orderOf(find.byType(DesktopNavigationPresentationScope)).order,
+        20,
+      );
+      expect(orderOf(byKey('desktopPlayerBar')).order, 30);
+    });
+
+    testWidgets('1200x800 with the panel docked: every tab lays out in '
+        'the 599 px page', (tester) async {
+      final container = await pumpPanel(
+        tester,
+        const Size(1200, 800),
+        open: true,
+      );
+      expect(pageRect(tester).width, closeTo(599, 1));
+      final router = container.read(appRouterProvider);
+      for (final route in <String>[
+        AppRoutes.library,
+        AppRoutes.search,
+        AppRoutes.settings,
+        AppRoutes.home,
+      ]) {
+        router.go(route);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget, reason: route);
+        expect(tester.takeException(), isNull, reason: route);
+      }
+    });
+
+    Future<void> goldenAfterRest(WidgetTester tester, String name) async {
+      await expectLater(
+        find.byKey(const ValueKey<String>('appShellScaffold')),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+      await tester.pump(const Duration(milliseconds: 201));
+    }
+
+    testWidgets('golden: docked Queue tab 1280x800', (tester) async {
+      await pumpPanel(tester, const Size(1280, 800), open: true, tab: 'queue');
+      expect(panel, findsOneWidget);
+      await goldenAfterRest(tester, 'desktop_side_panel_queue_1280x800');
+    });
+
+    testWidgets('golden: docked Info tab 1920x1080', (tester) async {
+      await pumpPanel(tester, const Size(1920, 1080), open: true, tab: 'info');
+      expect(panel, findsOneWidget);
+      await goldenAfterRest(tester, 'desktop_side_panel_info_1920x1080');
+    });
+
+    // The overlay scrim is a static black 0.32 (the retired overlay faded to
+    // 0.45); the golden pins the panel above it with the bar left uncovered.
+    testWidgets('golden: overlay Queue 1024x768', (tester) async {
+      await pumpPanel(tester, const Size(1024, 768));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      await goldenAfterRest(tester, 'desktop_side_panel_overlay_1024x768');
+    });
   });
 }

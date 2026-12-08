@@ -30,7 +30,12 @@ class _DesktopWorkspace extends StatefulWidget {
     required this.onToggleQueue,
     required this.onDismissQueue,
     required this.queueToggleFocusNode,
-    required this.queueOverlayKey,
+    required this.sidePanelTab,
+    required this.dockedSidePanelTab,
+    required this.shownSidePanelTab,
+    required this.onSidePanelTab,
+    required this.onToggleInfo,
+    required this.onCloseDockedSidePanel,
     required this.showLyricsOverlay,
     required this.onToggleLyrics,
     this.onToggleAutohide,
@@ -65,7 +70,18 @@ class _DesktopWorkspace extends StatefulWidget {
   final VoidCallback onToggleQueue;
   final VoidCallback onDismissQueue;
   final FocusNode queueToggleFocusNode;
-  final GlobalKey<_QueueOverlayState> queueOverlayKey;
+
+  /// The persisted tab, which the below-1200 overlay shows.
+  final String sidePanelTab;
+
+  /// The tab of the panel docked beside the page, or null when none is.
+  final String? dockedSidePanelTab;
+
+  /// The tab on screen (docked or overlay), or null: lights the bar button.
+  final String? shownSidePanelTab;
+  final ValueChanged<String> onSidePanelTab;
+  final VoidCallback onToggleInfo;
+  final VoidCallback onCloseDockedSidePanel;
   final bool showLyricsOverlay;
   final VoidCallback onToggleLyrics;
   final VoidCallback? onToggleAutohide;
@@ -331,11 +347,43 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                                     Positioned.fill(
                                       child: FocusTraversalOrder(
                                         order: const NumericFocusOrder(5),
-                                        child: _QueueOverlay(
-                                          key: widget.queueOverlayKey,
-                                          fullscreen: false,
-                                          floatingWindow: true,
-                                          onDismiss: widget.onDismissQueue,
+                                        // Below 1200 the panel is the one
+                                        // queue surface: a scrim that closes
+                                        // it and the same panel as docked.
+                                        child: FocusScope(
+                                          autofocus: true,
+                                          child: Stack(
+                                            children: <Widget>[
+                                              Positioned.fill(
+                                                child: GestureDetector(
+                                                  behavior:
+                                                      HitTestBehavior.opaque,
+                                                  onTap: widget.onDismissQueue,
+                                                  child: ColoredBox(
+                                                    color: Colors.black
+                                                        .withValues(
+                                                          alpha: 0.32,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ),
+                                              Align(
+                                                alignment: AlignmentDirectional
+                                                    .centerEnd,
+                                                child: SizedBox(
+                                                  width: kDesktopSidePanelWidth,
+                                                  child: _SidePanel(
+                                                    tab: widget.sidePanelTab,
+                                                    onTab:
+                                                        widget.onSidePanelTab,
+                                                    onClose:
+                                                        widget.onDismissQueue,
+                                                    elevation: 14,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -346,6 +394,18 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                         ),
                       ),
                     ),
+                    if (widget.dockedSidePanelTab != null)
+                      FocusTraversalOrder(
+                        order: const NumericFocusOrder(25),
+                        child: SizedBox(
+                          width: kDesktopSidePanelWidth,
+                          child: _SidePanel(
+                            tab: widget.dockedSidePanelTab!,
+                            onTab: widget.onSidePanelTab,
+                            onClose: widget.onCloseDockedSidePanel,
+                          ),
+                        ),
+                      ),
                   ],
                 ),
               ),
@@ -416,6 +476,8 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                 : widget.coverArtUrl,
             isExternalSource: widget.isExternalSource,
             onToggleQueue: widget.onToggleQueue,
+            onToggleInfo: widget.onToggleInfo,
+            sidePanelTab: widget.shownSidePanelTab,
             queueToggleFocusNode: widget.queueToggleFocusNode,
             lyricsActive: widget.showLyricsOverlay,
             onToggleLyrics: widget.onToggleLyrics,

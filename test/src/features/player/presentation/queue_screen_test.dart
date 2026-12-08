@@ -224,4 +224,35 @@ void main() {
       matchesGoldenFile('goldens/queue_screen_phone_390x844.png'),
     );
   });
+
+  testWidgets('an empty full Queue greys Save and Clear instead of hiding', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          playerStateProvider.overrideWithValue(const PlaybackSnapshot.idle()),
+          appSettingsProvider.overrideWithValue(
+            const AsyncData(AppSettingsModel.defaults()),
+          ),
+          queueProvider.overrideWith(() => _QueueSpyController(<String>[])),
+        ],
+        child: MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const QueueScreen(),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    for (final icon in <IconData>[Icons.playlist_add, Icons.clear_all]) {
+      expect(
+        tester
+            .widget<IconButton>(find.widgetWithIcon(IconButton, icon))
+            .onPressed,
+        isNull,
+      );
+    }
+  });
 }

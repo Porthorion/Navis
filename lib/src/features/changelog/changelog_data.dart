@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'On wide desktop windows and landscape tablets the queue and track info '
+        'now dock in a side panel beside the page instead of covering it.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On phones the mini player is now a card that floats above the '
         'navigation bar and fits around the cover. Choose Floating, Docked or '
         'Compact in Settings › Appearance › Layout.',

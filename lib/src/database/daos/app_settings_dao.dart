@@ -1115,6 +1115,18 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Opens the side panel on [tab], or closes it when that tab is the one
+  /// open. Reads and writes in one transaction, so a second toggle sent before
+  /// the settings stream re-emits still sees the first.
+  Future<void> toggleDesktopSidePanel(String tab) => transaction(() async {
+    final row = await (select(
+      appSettingsTable,
+    )..where((t) => t.id.equals(primarySettingsId))).getSingleOrNull();
+    final shown =
+        (row?.desktopSidePanelOpen ?? false) && row?.desktopSidePanelTab == tab;
+    await updateDesktopSidePanel(open: !shown, tab: tab);
+  });
+
   /// Targeted update for home section order (JSON string list, or null for default).
   Future<void> updateHomeSectionOrder(String? json) {
     return _writeSettings(

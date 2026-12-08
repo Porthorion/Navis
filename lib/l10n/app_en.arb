@@ -1350,6 +1350,7 @@
   "aboutRecentLogsSaved": "Recent logs saved",
   "commonLoading": "Loading…",
   "queueTitle": "Queue",
+  "sidePanelInfoTab": "Info",
   "queueUnknownTrack": "Unknown track",
   "queueSwipeRemoveLabel": "Remove from Queue",
   "@queueSwipeRemoveLabel": {

@@ -379,6 +379,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.onShowQueue,
     this.wideEmbeddedMode = false,
     this.compactWideLandscapeMode = false,
+    this.queueOpensSidePanel = false,
     this.sheetProgress,
     this.artworkFailedKey,
     this.showEmbeddedVolumeBelowActions = false,
@@ -391,6 +392,10 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   final VoidCallback? onShowQueue;
   final bool wideEmbeddedMode;
   final bool compactWideLandscapeMode;
+
+  /// The queue opens through [onShowQueue] (the shell's Queue . Info side
+  /// panel) instead of the embedded right pane or compact-wide sheet.
+  final bool queueOpensSidePanel;
 
   /// The sheet's open progress (the shell's notifier). In compact wide the
   /// pane paints its own backdrop until this reaches 1, then hands over to the
@@ -522,6 +527,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             showEmbeddedVolumeBelowActions:
                 widget.showEmbeddedVolumeBelowActions,
             onCollapse: widget.onCollapse,
+            onOpenQueueSidePanel: widget.queueOpensSidePanel
+                ? widget.onShowQueue
+                : null,
             onBackInterceptorChanged: widget.onBackInterceptorChanged,
             onCompactWideOverlayActiveChanged:
                 widget.onCompactWideOverlayActiveChanged,
@@ -912,6 +920,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.compactWideLandscapeMode = false,
     this.showEmbeddedVolumeBelowActions = false,
     this.onCollapse,
+    this.onOpenQueueSidePanel,
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
@@ -924,6 +933,10 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   final bool compactWideLandscapeMode;
   final bool showEmbeddedVolumeBelowActions;
   final VoidCallback? onCollapse;
+
+  /// Non-null when the queue opens the shell's side panel: every queue
+  /// writer calls it instead of opening the embedded pane or sheet.
+  final VoidCallback? onOpenQueueSidePanel;
   final BackInterceptorSetter? onBackInterceptorChanged;
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
   final ValueChanged<VoidCallback?>? onCompactWideQueueRequestChanged;
@@ -1567,6 +1580,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   }
 
   void _showQueuePanel() {
+    final openSidePanel = widget.onOpenQueueSidePanel;
+    if (openSidePanel != null) {
+      openSidePanel();
+      return;
+    }
     _updateWideOverlayState(() {
       _isCompactWidePanelDismissing = false;
       _widePanel = _WideNowPlayingPanel.queue;
@@ -1879,10 +1897,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 : title,
           );
 
-    VoidCallback openWidePanelAction(_WideNowPlayingPanel panel) =>
-        () => _updateWideOverlayState(() {
-          _widePanel = panel;
-        });
+    VoidCallback openWidePanelAction(_WideNowPlayingPanel panel) => () {
+      final openSidePanel = widget.onOpenQueueSidePanel;
+      if (openSidePanel != null && panel == _WideNowPlayingPanel.queue) {
+        openSidePanel();
+        return;
+      }
+      _updateWideOverlayState(() {
+        _widePanel = panel;
+      });
+    };
     final nowPlayingVisualKey = isRadio
         ? 'radio:${radioMeta?.nowPlayingTitle ?? ''}:${radioMeta?.nowPlayingArtist ?? ''}:${radioMeta?.nowPlayingArtUrl ?? ''}'
         : 'song:${playback.currentSongId ?? currentMediaItem?.id ?? 'none'}';
