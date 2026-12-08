@@ -95,7 +95,6 @@ class _CoverFirstStackDelegate extends MultiChildLayoutDelegate {
 
   @override
   void performLayout(Size size) {
-    final overlap = nowPlayingCoverFirstOverlap(tablet: tablet);
     final pad = tablet ? 24.0 : 0.0;
     final controlsSize = layoutChild(
       controls,
