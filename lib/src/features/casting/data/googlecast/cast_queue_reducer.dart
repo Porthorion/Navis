@@ -58,8 +58,7 @@ const _sentCap = 32;
 const _maxPositionSeconds = 1e7;
 
 /// The queue-advance state machine for one Google Cast receiver session (the
-/// transport builds a new reducer per receiver `sessionId`/`transportId`, with
-/// the same nonce): decides from MEDIA_STATUS messages and errors when the
+/// transport keeps one reducer, with one nonce, across silent rejoins): decides from MEDIA_STATUS messages and errors when the
 /// receiver moved on to the queued next entry, finished, failed or was taken
 /// over. Pure and synchronous (no I/O, no timers). Never throws on hostile or
 /// unexpected statuses.
@@ -133,8 +132,12 @@ class CastQueueReducer {
   bool _superseding = false;
 
   /// The idle reason handled since the last non-idle status or advance; a
-  /// repeat of it is a duplicate, `FINISHED` here is a finish not yet decided.
+  /// repeat of it is a duplicate.
   String? _idleSeen;
+
+  /// A FINISHED not yet decided: only a non-idle status, an advance or the
+  /// decision in [onStatusReply] clears it (another idle reason does not).
+  bool _finishPending = false;
   bool _done = false;
   bool _takenOver = false;
 
@@ -144,8 +147,9 @@ class CastQueueReducer {
   /// replaces everything, and the old item's INTERRUPTED or LOAD_CANCELLED is
   /// expected until the first status of ours arrives.
   ///
-  /// [requestId] is the id of that command (`CastMediaChannel.ids.last` once it
-  /// is built): only its LOAD_FAILED fails the load. Every status of a session
+  /// [requestId] is the id of that command (the one `session.request` minted,
+  /// read from `ids.last` right after it returned): only its LOAD_FAILED fails
+  /// the load. Every status of a session
   /// at or below the highest one seen so far is the old media's and is
   /// dropped; nothing counts until a status of this load's items adopts it.
   void loaded(
@@ -169,6 +173,7 @@ class CastQueueReducer {
     _lastState = null;
     _held = null;
     _idleSeen = null;
+    _finishPending = false;
     _superseding = true;
     _done = false;
     _remember(current);
@@ -253,13 +258,14 @@ class CastQueueReducer {
       _see(status.mediaSessionId);
     }
     final out = [for (final status in statuses) ..._judge(status, reply: true)];
-    if (_done || _idleSeen != 'FINISHED') return out;
+    if (_done || !_finishPending) return out;
     final newest = statuses.isEmpty
         ? null
         : statuses.reduce(
             (a, b) => b.mediaSessionId > a.mediaSessionId ? b : a,
           );
     if (newest != null && newest.playerState != 'IDLE') return out;
+    _finishPending = false;
     // ponytail: a receiver that reports IDLE between FINISHED and its own flip
     // gets one explicit reload of the next (right track, short gap); add a
     // grace timer in the transport only if device runs show it.
@@ -279,14 +285,20 @@ class CastQueueReducer {
         final id = error.itemId;
         if (error.requestId == _loadRequestId) {
           final next = _next;
-          return id != null && next != null && id == itemIdOf(next.token)
+          if (id != null && next != null && id == itemIdOf(next.token)) {
+            return const [];
+          }
+          // The command's own LOAD_FAILED is the start item's: no itemId or
+          // an unmapped one before adoption fails; afterwards another item is
+          // the queued next's.
+          return !_superseding && id != null && id != _currentItemId
               ? const []
               : _finish(const RemoteFailed());
         }
         if (_superseding) return const [];
-        return id == null || id == _currentItemId
-            ? _finish(const RemoteFailed())
-            : const [];
+        // A stale load's late reply names no item we can judge: ask.
+        if (id == null) return _requestStatus(_sessionId);
+        return id == _currentItemId ? _finish(const RemoteFailed()) : const [];
       case 'LOAD_CANCELLED':
         return _superseding ? const [] : _requestStatus(_sessionId);
       default: // INVALID_REQUEST, LAUNCH_ERROR: the wire/session layers own them
@@ -338,7 +350,10 @@ class CastQueueReducer {
     }
 
     _sessionId = status.mediaSessionId;
-    if (!idle) _idleSeen = null;
+    if (!idle) {
+      _idleSeen = null;
+      _finishPending = false;
+    }
     final out = <CastQueueOutput>[];
     final id = status.currentItemId;
     final token = _tokenOf(status);
@@ -354,6 +369,7 @@ class CastQueueReducer {
         _next = null;
         _replaced.remove(entry);
         _idleSeen = null;
+        _finishPending = false;
         advanced = true;
         out.add(CastQueueEvent(RemoteAdvanced(entry.token)));
       }
@@ -430,6 +446,7 @@ class CastQueueReducer {
     switch (reason) {
       case 'FINISHED':
         _idleSeen = reason;
+        _finishPending = true;
         if (advanced || _next != null || _replaced.isNotEmpty) {
           return reply ? const [] : const [CastRequestStatus()];
         }

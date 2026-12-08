@@ -1,0 +1,988 @@
+// ignore_for_file: type_annotate_public_apis, discarded_futures, the scripted fakes and fakeAsync bodies are test-local.
+import 'dart:async';
+
+import 'package:audio_service/audio_service.dart' show MediaItem;
+import 'package:fake_async/fake_async.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart' show AudioSource;
+import 'package:navis/src/features/casting/data/googlecast/cast_message.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_transport.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
+
+import 'cast_test_support.dart';
+
+const _s = Duration(seconds: 1);
+
+RemoteEntry entry(
+  int token, {
+  bool live = false,
+  bool ranged = true,
+  int seconds = 180,
+}) => RemoteEntry(
+  token: token,
+  source: AudioSource.uri(
+    Uri.parse('http://origin/$token'),
+    tag: MediaItem(
+      id: '$token',
+      title: 't$token',
+      artist: 'a$token',
+      album: 'al$token',
+    ),
+  ),
+  media: RemoteMedia(
+    url: Uri.parse('placeholder:$token'),
+    mime: 'audio/x-test',
+    duration: live ? null : Duration(seconds: seconds),
+    ranged: ranged && !live,
+    live: live,
+  ),
+);
+
+/// A receiver with a queue: just enough of CAF for the transport, with knobs.
+class FakeReceiver {
+  new(this.rig);
+  final Rig rig;
+  var session = 0;
+  var _item = 0;
+  final queue = <Map<String, dynamic>>[];
+  int? current;
+  var state = 'IDLE';
+  String? idle;
+  double time = 0;
+  final got = <Map<String, dynamic>>[];
+  Duration replyDelay = Duration.zero;
+
+  /// LOAD / QUEUE_LOAD get no answer and no broadcast.
+  var silent = false;
+
+  /// GET_STATUS gets no answer.
+  var hold = false;
+  void Function()? beforeInsert;
+
+  /// type -> how many of its next frames are answered INVALID_REQUEST.
+  final refuse = <String, int>{};
+
+  ScriptedCastChannel get ch => rig.channels.last;
+  List<Map<String, dynamic>> of(String type) =>
+      got.where((j) => j['type'] == type).toList();
+  int count(String type) => of(type).length;
+  List<String> get types => [for (final j in got) j['type'] as String];
+
+  Map<String, dynamic> _entry({bool items = false}) {
+    final cur = queue.where((q) => q['itemId'] == current).firstOrNull;
+    return {
+      'mediaSessionId': session,
+      'playerState': state,
+      'currentTime': time,
+      'currentItemId': ?current,
+      'idleReason': ?idle,
+      if (cur != null)
+        'media': {
+          'contentId': (cur['media'] as Map)['contentId'],
+          'duration': 180.0,
+        },
+      if (items)
+        'items': [
+          for (final q in queue)
+            {
+              'itemId': q['itemId'],
+              'media': {'contentId': (q['media'] as Map)['contentId']},
+              'customData': q['customData'],
+            },
+        ],
+    };
+  }
+
+  Map<String, dynamic> status(int rid, {bool items = false}) => {
+    'type': 'MEDIA_STATUS',
+    'requestId': rid,
+    'status': [_entry(items: items)],
+  };
+
+  void push(Map<String, dynamic> json) =>
+      ch.push(castMediaNs, json, from: 's1');
+  void broadcast() => push(status(0));
+
+  void finishCurrent({bool broadcastIt = true}) {
+    final i = queue.indexWhere((q) => q['itemId'] == current);
+    if (i >= 0 && i + 1 < queue.length) {
+      current = queue[i + 1]['itemId'] as int;
+      state = 'PLAYING';
+      idle = null;
+      time = 0;
+    } else {
+      state = 'IDLE';
+      idle = 'FINISHED';
+    }
+    if (broadcastIt) broadcast();
+  }
+
+  /// The receiver ends the track and ignores the queued next.
+  void ignoreNext({bool quiet = false}) {
+    state = 'IDLE';
+    idle = 'FINISHED';
+    if (!quiet) broadcast();
+  }
+
+  void externalPause() {
+    state = 'PAUSED';
+    broadcast();
+  }
+
+  bool on(ScriptedCastChannel c, CastMessage m) {
+    final j = m.json!;
+    got.add(j);
+    final type = j['type'] as String;
+    final rid = j['requestId'] as int;
+    void reply(Map<String, dynamic> body) =>
+        c.push(castMediaNs, body, from: 's1');
+    if (type != 'GET_STATUS' && (refuse[type] ?? 0) > 0) {
+      refuse[type] = refuse[type]! - 1;
+      reply({'type': 'INVALID_REQUEST', 'requestId': rid});
+      return true;
+    }
+    const needSession = {
+      'PLAY',
+      'PAUSE',
+      'SEEK',
+      'STOP',
+      'QUEUE_INSERT',
+      'QUEUE_REMOVE',
+      'QUEUE_GET_ITEMS',
+    };
+    if (needSession.contains(type) && j['mediaSessionId'] != session) {
+      reply({'type': 'INVALID_REQUEST', 'requestId': rid});
+      return true;
+    }
+    switch (type) {
+      case 'GET_STATUS':
+        if (!hold) reply(status(rid));
+      case 'QUEUE_LOAD':
+        _load(c, rid, (j['items'] as List).cast<Map<String, dynamic>>(), true);
+      case 'LOAD':
+        _load(c, rid, [
+          {
+            'media': j['media'],
+            'autoplay': j['autoplay'],
+            'customData': j['customData'],
+          },
+        ], false);
+      case 'QUEUE_INSERT':
+        beforeInsert?.call();
+        final before = j['insertBefore'];
+        var at = before == null
+            ? queue.length
+            : queue.indexWhere((q) => q['itemId'] == before);
+        if (at < 0) at = queue.length;
+        for (final it in (j['items'] as List).cast<Map<String, dynamic>>()) {
+          queue.insert(at++, {...it, 'itemId': ++_item});
+        }
+        reply(status(rid, items: true));
+      case 'QUEUE_REMOVE':
+        final ids = (j['itemIds'] as List).cast<int>();
+        queue.removeWhere((q) => ids.contains(q['itemId']));
+        if (ids.contains(current)) {
+          current = queue.firstOrNull?['itemId'] as int?;
+        }
+        reply(status(rid, items: true));
+      case 'QUEUE_GET_ITEMS':
+        final ids = (j['itemIds'] as List).cast<int>();
+        reply({
+          'type': 'ITEMS',
+          'requestId': rid,
+          'items': [
+            for (final q in queue)
+              if (ids.contains(q['itemId'])) q,
+          ],
+        });
+      case 'PLAY':
+        state = 'PLAYING';
+        reply(status(rid));
+      case 'PAUSE':
+        state = 'PAUSED';
+        reply(status(rid));
+      case 'SEEK':
+        time = (j['currentTime'] as num).toDouble();
+        if (j['resumeState'] == 'PLAYBACK_START') state = 'PLAYING';
+        if (j['resumeState'] == 'PLAYBACK_PAUSE') state = 'PAUSED';
+        reply(status(rid));
+      case 'STOP':
+        state = 'IDLE';
+        idle = 'CANCELLED';
+        reply(status(rid));
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _load(
+    ScriptedCastChannel c,
+    int rid,
+    List<Map<String, dynamic>> items,
+    bool queueOp,
+  ) {
+    if (silent) return;
+    if (current != null) {
+      // The old media's IDLE INTERRUPTED, as the emulator sends it.
+      state = 'IDLE';
+      idle = 'INTERRUPTED';
+      broadcast();
+    }
+    session++;
+    queue.clear();
+    for (final it in items) {
+      queue.add({
+        'itemId': ++_item,
+        'media': it['media'],
+        'customData': it['customData'],
+      });
+    }
+    current = queue.first['itemId'] as int;
+    state = 'BUFFERING';
+    idle = null;
+    time = 0;
+    broadcast();
+    final autoplay = items.first['autoplay'] != false;
+    void answer() {
+      state = autoplay ? 'PLAYING' : 'PAUSED';
+      c.push(castMediaNs, status(rid, items: queueOp), from: 's1');
+    }
+
+    if (replyDelay == Duration.zero) {
+      answer();
+    } else {
+      Timer(replyDelay, answer);
+    }
+  }
+}
+
+class Op {
+  var done = false;
+  Object? error;
+}
+
+class T {
+  new(this.async, {bool? stored}) : rig = Rig(async) {
+    fake = FakeReceiver(rig);
+    rig.media = fake.on;
+    session = CastReceiverSession(dial: rig.dial);
+    session.events.listen(sessionEvents.add);
+    session.open();
+    async.flushMicrotasks();
+    base = async.pendingTimers.length;
+    transport = CastTransport(
+      session: session,
+      nonce: 'n1',
+      present: (e) async => (
+        url: Uri.parse(
+          'http://lan/t${e.token}.${e.media.live ? 'mp3' : 'flac'}',
+        ),
+        didl: '',
+      ),
+      unregister: unregistered.add,
+      supportsSetNext: stored,
+      persistSupportsSetNext: ({required supported}) =>
+          persisted.add(supported),
+    );
+    transport.events.listen(events.add);
+  }
+  final FakeAsync async;
+  final Rig rig;
+  late final FakeReceiver fake;
+  late final CastReceiverSession session;
+  late final CastTransport transport;
+  late final int base;
+  final events = <RemoteTransportEvent>[];
+  final sessionEvents = <CastSessionEvent>[];
+  final unregistered = <Uri>[];
+  final persisted = <bool>[];
+
+  int get extraTimers => async.pendingTimers.length - base;
+
+  List<String> get shown => [
+    for (final e in events)
+      switch (e) {
+        RemoteAdvanced(:final token) => 'adv:$token',
+        RemoteStateChanged(:final state) => 'state:${state.name}',
+        RemotePositionChanged() => 'pos',
+        RemoteEnded() => 'ended',
+        RemoteFailed() => 'failed',
+        RemoteExternalTakeover() => 'takeover',
+      },
+  ];
+  List<String> get marks => shown
+      .where((e) => !e.startsWith('pos') && !e.startsWith('state'))
+      .toList();
+
+  void elapse(Duration d) {
+    async.elapse(d);
+    async.flushMicrotasks();
+  }
+
+  Op run(Future<void> f) {
+    final op = Op();
+    f.then<void>(
+      (_) {
+        op.done = true;
+      },
+      onError: (Object e) {
+        op.error = e;
+        op.done = true;
+      },
+    );
+    async.flushMicrotasks();
+    return op;
+  }
+
+  Op load(
+    RemoteEntry cur,
+    RemoteEntry? next, {
+    Duration position = Duration.zero,
+    bool play = true,
+  }) => run(transport.load(cur, next, position: position, play: play));
+
+  /// Drops the link; the redial waits for the gate (`rejoin` releases it).
+  void dropLink() {
+    rig.dialGate = Completer<void>();
+    rig.channels.last.fail();
+    async.flushMicrotasks();
+  }
+
+  void rejoin() {
+    rig.dialGate!.complete();
+    elapse(const Duration(seconds: 3));
+  }
+}
+
+void _t(String name, void Function(T t) body, {bool? stored}) =>
+    test(name, () => fakeAsync((async) => body(T(async, stored: stored))));
+
+Map<String, dynamic> _item(Map<String, dynamic> frame, int i) =>
+    (frame['items'] as List)[i] as Map<String, dynamic>;
+
+void main() {
+  test('castContentType pins the mime by the served extension', () {
+    String c(String path, [String mime = 'x/y']) =>
+        castContentType(Uri.parse('http://h/$path'), mime);
+    expect(c('a.flac'), 'audio/flac');
+    expect(c('a.MP3'), 'audio/mpeg');
+    expect(c('a.m4a'), 'audio/mp4');
+    expect(c('a.mp4'), 'audio/mp4');
+    expect(c('a.aac'), 'audio/aac');
+    expect(c('a.wav'), 'audio/wav');
+    expect(c('a.ogg', 'audio/ogg'), 'audio/ogg');
+    expect(c('noext', 'audio/x'), 'audio/x');
+    expect(castContentType(Uri.parse('http://h'), 'audio/x'), 'audio/x');
+  });
+
+  group('load', () {
+    _t('1 completes on the first BUFFERING, QUEUE_LOAD shape', (t) {
+      t.fake.replyDelay = const Duration(seconds: 2);
+      final op = t.load(entry(1), entry(2));
+      expect(op.done, isTrue, reason: 'BUFFERING acks before the 2 s reply');
+      expect(t.async.elapsed, lessThan(const Duration(seconds: 3)));
+      expect(t.fake.types.take(2), ['GET_STATUS', 'QUEUE_LOAD']);
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      expect(frame.containsKey('autoplay'), isFalse);
+      expect(frame['startIndex'], 0);
+      expect(frame['repeatMode'], 'REPEAT_OFF');
+      expect(frame.containsKey('currentTime'), isFalse);
+      final first = _item(frame, 0);
+      expect((frame['items'] as List).length, 2);
+      expect(first['autoplay'], isTrue);
+      expect(first.containsKey('startTime'), isFalse);
+      expect(_item(frame, 1)['autoplay'], isTrue);
+      expect(first['customData'], {'navis': 1, 's': 'n1'});
+      final media = first['media'] as Map<String, dynamic>;
+      expect(media['contentId'], 'http://lan/t1.flac');
+      expect(media['contentType'], 'audio/flac');
+      expect(media['streamType'], 'BUFFERED');
+      expect(media['duration'], 180);
+      expect(media['metadata'], {
+        'metadataType': 3,
+        'title': 't1',
+        'artist': 'a1',
+        'albumName': 'al1',
+      });
+      t.elapse(const Duration(seconds: 3));
+      expect(t.events, isNotEmpty);
+    });
+
+    _t('1b a ranged position sets currentTime and the start item startTime', (
+      t,
+    ) {
+      t.load(entry(1), entry(2), position: const Duration(seconds: 42));
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      expect(frame['currentTime'], 42);
+      expect(_item(frame, 0)['startTime'], 42);
+      expect(_item(frame, 1).containsKey('startTime'), isFalse);
+    });
+
+    _t('1c a non-ranged entry never starts mid-track', (t) {
+      t.load(
+        entry(1, ranged: false),
+        null,
+        position: const Duration(seconds: 9),
+      );
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      expect(frame.containsKey('currentTime'), isFalse);
+      expect((frame['items'] as List).length, 1);
+    });
+
+    _t('2 play:false loads paused, PLAY follows, a flip still advances', (t) {
+      t.load(entry(1), entry(2), play: false);
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      expect(_item(frame, 0)['autoplay'], isFalse);
+      expect(_item(frame, 1)['autoplay'], isTrue);
+      t.run(t.transport.play());
+      expect(t.fake.count('PLAY'), 1);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:2']);
+    });
+  });
+
+  group('setNext', () {
+    _t('3 INSERT before REMOVE, REMOVE never names the current item', (t) {
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setNext(entry(3)));
+      final types = t.fake.types;
+      expect(
+        types.indexOf('QUEUE_INSERT'),
+        lessThan(types.indexOf('QUEUE_REMOVE')),
+      );
+      final insert = t.fake.of('QUEUE_INSERT').single;
+      expect(insert['insertBefore'], 2); // the old next's itemId
+      expect(t.fake.of('QUEUE_REMOVE').single['itemIds'], [2]);
+      expect(t.fake.queue.map((q) => q['itemId']), [1, 3]);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:3']);
+    });
+
+    _t('3b a flip racing the INSERT: one advance, the playing item stays', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.beforeInsert = () {
+        t.fake
+          ..beforeInsert = null
+          ..finishCurrent(); // the receiver is on item 2 when it lands
+      };
+      t.run(t.transport.setNext(entry(3)));
+      expect(t.marks, ['adv:2']);
+      final removed = t.fake.of('QUEUE_REMOVE').single['itemIds'] as List;
+      expect(removed, [1]);
+      expect(removed, isNot(contains(2)));
+      expect(t.fake.current, 2);
+      // The player follows an advance with setNext(following): it appends.
+      t.run(t.transport.setNext(entry(4)));
+      expect(
+        t.fake.of('QUEUE_INSERT').last.containsKey('insertBefore'),
+        isFalse,
+      );
+      expect(t.fake.queue.map((q) => q['itemId']), [2, 4]);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:2', 'adv:4']);
+    });
+
+    _t('3c setNext(null) removes the old next only', (t) {
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setNext(null));
+      expect(t.fake.count('QUEUE_INSERT'), 0);
+      expect(t.fake.of('QUEUE_REMOVE').single['itemIds'], [2]);
+      t.fake.ignoreNext();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['ended']);
+    });
+
+    _t('3d an INSERT with no reply sends no REMOVE', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['QUEUE_INSERT'] = 0;
+      t.fake.beforeInsert = () => t.rig.blackhole = true;
+      t.run(t.transport.setNext(entry(3)));
+      t.elapse(const Duration(seconds: 6));
+      expect(t.fake.count('QUEUE_INSERT'), 1);
+      expect(t.fake.count('QUEUE_REMOVE'), 0);
+    });
+
+    _t('4 loop-one: two tokens of one source advance twice', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      t.run(t.transport.setNext(entry(3)));
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:2', 'adv:3']);
+      expect(t.transport.advances, 2);
+    });
+
+    _t('held URLs: current, next and two older stay, the rest go', (t) {
+      t.load(entry(1), entry(2));
+      for (var n = 3; n <= 7; n++) {
+        t.run(t.transport.setNext(entry(n)));
+      }
+      // 1 (current) + 7 (next) + the two newest replaced (5, 6).
+      expect(t.unregistered, [
+        Uri.parse('http://lan/t2.flac'),
+        Uri.parse('http://lan/t3.flac'),
+        Uri.parse('http://lan/t4.flac'),
+      ]);
+    });
+  });
+
+  group('remote control', () {
+    _t('5 remote PAUSE and QUEUE_NEXT are followed', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.externalPause();
+      t.async.flushMicrotasks();
+      expect(t.shown, contains('state:paused'));
+      t.fake
+        ..state = 'PLAYING'
+        ..finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:2']);
+    });
+
+    _t('9 seek carries resumeState, never on a non-ranged entry', (t) {
+      t.load(entry(1), null);
+      t.run(t.transport.seek(const Duration(seconds: 30)));
+      expect(t.fake.of('SEEK').single['resumeState'], 'PLAYBACK_START');
+      t.run(t.transport.pause());
+      t.run(t.transport.seek(const Duration(seconds: 31)));
+      expect(t.fake.of('SEEK').last['resumeState'], 'PLAYBACK_PAUSE');
+      expect(t.fake.of('SEEK').last['currentTime'], 31);
+      t.load(entry(2, ranged: false), null);
+      final before = t.fake.count('SEEK');
+      t.run(t.transport.seek(const Duration(seconds: 5)));
+      expect(t.fake.count('SEEK'), before);
+    });
+
+    _t('7 INVALID_REQUEST after a session id flip: GET_STATUS, one retry', (t) {
+      t.load(entry(1), entry(2));
+      final old = t.fake.session;
+      t.fake.session = old + 1; // the receiver minted a new id
+      t.run(t.transport.pause());
+      final types = t.fake.types;
+      final first = types.lastIndexOf('PAUSE');
+      expect(t.fake.count('PAUSE'), 2);
+      expect(t.fake.of('PAUSE').first['mediaSessionId'], old);
+      expect(t.fake.of('PAUSE').last['mediaSessionId'], old + 1);
+      expect(types[first - 1], 'GET_STATUS');
+    });
+
+    _t('7b a second refusal of PAUSE is swallowed', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['PAUSE'] = 5;
+      final op = t.run(t.transport.pause());
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+      expect(t.fake.count('PAUSE'), 2);
+    });
+
+    _t('17b PAUSE and STOP with no media session sends nothing, never throws', (
+      t,
+    ) {
+      final pause = t.run(t.transport.pause());
+      final stop = t.run(t.transport.stop());
+      expect(pause.error, isNull);
+      expect(stop.error, isNull);
+      expect(t.fake.got, isEmpty);
+    });
+
+    _t('setVolume goes to the receiver volume', (t) {
+      t.run(t.transport.setVolume(0.3));
+      expect(t.rig.volume['level'], 0.3);
+    });
+  });
+
+  group('fallback', () {
+    _t('6 two QUEUE_LOAD refusals: LOAD, queueFallback, persisted once', (t) {
+      t.fake.refuse['QUEUE_LOAD'] = 2;
+      final op = t.load(entry(1), entry(2));
+      expect(t.fake.types, [
+        'GET_STATUS',
+        'QUEUE_LOAD',
+        'GET_STATUS',
+        'QUEUE_LOAD',
+        'LOAD',
+      ]);
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+      expect(t.transport.queueFallback, isTrue);
+      expect(t.persisted, [false]);
+      expect(t.fake.of('LOAD').single['autoplay'], isTrue);
+      // per-track: the next is loaded by hand when the track ends
+      t.fake.ignoreNext();
+      t.elapse(_s);
+      expect(t.marks, ['adv:2']);
+      expect(t.fake.count('LOAD'), 2);
+      expect(
+        (t.fake.of('LOAD').last['media'] as Map)['contentId'],
+        'http://lan/t2.flac',
+      );
+      expect(t.persisted, [false]);
+    });
+
+    _t('6b one refusal then success is not persisted', (t) {
+      t.fake.refuse['QUEUE_LOAD'] = 1;
+      t.load(entry(1), entry(2));
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+      expect(t.fake.count('LOAD'), 0);
+      expect(t.transport.queueFallback, isFalse);
+      expect(t.persisted, isEmpty);
+    });
+
+    _t('6c a stored false loads per track from the start', (t) {
+      t.load(entry(1), entry(2));
+      expect(t.fake.types, ['GET_STATUS', 'LOAD']);
+      expect(t.persisted, isEmpty);
+      t.run(t.transport.setNext(entry(3)));
+      expect(t.fake.count('QUEUE_INSERT'), 0, reason: 'intents only');
+    }, stored: false);
+
+    _t('6d INSERT refused twice: per-track for the session, not persisted', (
+      t,
+    ) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['QUEUE_INSERT'] = 2;
+      t.run(t.transport.setNext(entry(3)));
+      expect(t.fake.count('QUEUE_INSERT'), 2);
+      expect(t.fake.count('QUEUE_REMOVE'), 0);
+      t.run(t.transport.setNext(entry(4)));
+      expect(t.fake.count('QUEUE_INSERT'), 2);
+      // a later load is per-track too
+      t.load(entry(5), entry(6));
+      expect(t.fake.count('QUEUE_LOAD'), 1);
+      expect(t.fake.count('LOAD'), 1);
+      expect(t.persisted, isEmpty);
+      expect(t.transport.queueFallback, isFalse);
+    });
+  });
+
+  group('reconnect', () {
+    _t('8 mid-reconnect load: latest wins, one QUEUE_LOAD after the rejoin', (
+      t,
+    ) {
+      t.load(entry(1), entry(2));
+      t.dropLink();
+      final a = t.load(entry(3), null);
+      final b = t.load(entry(4), null);
+      expect(t.fake.count('QUEUE_LOAD'), 1);
+      t.rejoin();
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+      final frame = t.fake.of('QUEUE_LOAD').last;
+      expect(
+        (_item(frame, 0)['media'] as Map)['contentId'],
+        'http://lan/t4.flac',
+      );
+      expect(a.done, isTrue);
+      expect(b.done, isTrue);
+      expect(b.error, isNull);
+    });
+
+    _t('11 a rejoin after the receiver flipped: GET_STATUS, one advance', (t) {
+      t.load(entry(1), entry(2));
+      t.dropLink();
+      t.fake.finishCurrent(); // lost with the old link
+      t.rejoin();
+      expect(t.marks, ['adv:2']);
+    });
+
+    _t('11b a rejoin reporting another transportId fails the session', (t) {
+      t.load(entry(1), entry(2));
+      t.dropLink();
+      t.rig.apps = [
+        {'appId': castDmr, 'sessionId': 's1', 'transportId': 'tp-2'},
+      ];
+      t.rejoin();
+      expect(t.marks, ['failed']);
+    });
+
+    _t('11f after a terminal event the transport stays silent', (t) {
+      t.load(entry(1), entry(2));
+      t.dropLink();
+      t.rig.apps = [
+        {'appId': castDmr, 'sessionId': 's1', 'transportId': 'tp-2'},
+      ];
+      t.rejoin();
+      expect(t.marks, ['failed']);
+      // The session itself is later lost: the transport says nothing more.
+      t.rig.dialFails = true;
+      t.rig.channels.last.fail();
+      t.elapse(const Duration(seconds: 15));
+      expect(t.sessionEvents.last, isA<CastLost>());
+      expect(t.marks, ['failed']);
+    });
+
+    _t('16 FINISHED pending, link drops before the reply: the rejoin decides', (
+      t,
+    ) {
+      t.load(entry(1), entry(2));
+      t.fake.hold = true;
+      t.fake.ignoreNext(); // FINISHED broadcast -> GET_STATUS, unanswered
+      t.dropLink();
+      t.elapse(const Duration(seconds: 2));
+      expect(t.marks, isEmpty, reason: 'a lost link is not an empty answer');
+      expect(t.fake.count('QUEUE_LOAD'), 1);
+      t.fake.hold = false;
+      t.rejoin();
+      expect(t.marks, ['adv:2']);
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+    });
+
+    _t('16b a late CastSessionClosed after dispose feeds nothing', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.hold = true;
+      t.fake.ignoreNext();
+      t.run(t.transport.dispose());
+      t.run(t.session.dispose());
+      t.elapse(const Duration(seconds: 6));
+      expect(t.marks, isEmpty);
+    });
+
+    _t('17c a retried QUEUE_LOAD (rejoin): only the retry id fails the load', (
+      t,
+    ) {
+      t.fake.silent = true;
+      final op = t.load(entry(1), entry(2));
+      final first = t.fake.of('QUEUE_LOAD').single['requestId'] as int;
+      t.dropLink();
+      t.rejoin();
+      final loads = t.fake.of('QUEUE_LOAD');
+      expect(loads.length, 2);
+      final retry = loads.last['requestId'] as int;
+      expect(retry, isNot(first));
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first, 'itemId': 1});
+      t.async.flushMicrotasks();
+      expect(t.marks, isEmpty);
+      expect(op.done, isFalse);
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': retry, 'itemId': 1});
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(op.error, isNotNull);
+    });
+  });
+
+  group('failures and ends', () {
+    _t('11c CastTakenOver and CastAppClosed: one takeover, then silence', (t) {
+      t.load(entry(1), entry(2));
+      t.rig.apps = [castApp('other', 'YouTube')];
+      t.rig.channels.last.push(castRecvNs, t.rig.status(0));
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+      final before = t.fake.got.length;
+      t.run(t.transport.stop());
+      expect(t.fake.got.length, before, reason: 'no STOP after a takeover');
+    });
+
+    _t('11d the app closed under us: one takeover', (t) {
+      t.load(entry(1), entry(2));
+      t.rig.apps = [];
+      t.rig.channels.last.push(castRecvNs, t.rig.status(0));
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+    });
+
+    _t('11e CastLost: one RemoteFailed', (t) {
+      t.load(entry(1), entry(2));
+      t.rig.dialFails = true;
+      t.rig.channels.last.fail();
+      t.elapse(const Duration(seconds: 15));
+      expect(t.marks, ['failed']);
+      expect(t.extraTimers, lessThanOrEqualTo(0));
+    });
+
+    _t('12 a load nobody acknowledges: GET_STATUS at 10 s, then RemoteFailed', (
+      t,
+    ) {
+      t.fake.silent = true;
+      final op = t.load(entry(1), entry(2), play: false);
+      t.elapse(const Duration(seconds: 9));
+      expect(t.marks, isEmpty, reason: 'the 5 s request timeout is no failure');
+      final asks = t.fake.count('GET_STATUS');
+      t.elapse(_s + const Duration(milliseconds: 100));
+      expect(t.fake.count('GET_STATUS'), asks + 1);
+      expect(t.marks, ['failed']);
+      expect(op.error, isNotNull);
+      t.elapse(const Duration(seconds: 30));
+      expect(t.extraTimers, 0);
+    });
+
+    _t('12b a late acknowledgement at the GET_STATUS saves the load', (t) {
+      t.fake.silent = true;
+      final op = t.load(entry(1), entry(2));
+      t.elapse(const Duration(seconds: 9));
+      // The receiver did load it; only its answer was lost.
+      t.fake
+        ..silent = false
+        ..session = 1
+        ..current = 1
+        ..state = 'PLAYING'
+        ..queue.addAll([
+          {
+            'itemId': 1,
+            'media': {'contentId': 'http://lan/t1.flac'},
+            'customData': {'navis': 1, 's': 'n1'},
+          },
+        ]);
+      t.elapse(const Duration(seconds: 2));
+      expect(t.marks, isEmpty);
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+    });
+
+    _t('12c no timer is left after the ack, a stop or a dispose', (t) {
+      t.load(entry(1), entry(2), play: false);
+      t.elapse(const Duration(seconds: 30));
+      expect(t.extraTimers, 0, reason: 'paused: no ack timer, no poll');
+      t.run(t.transport.play());
+      t.elapse(const Duration(seconds: 1));
+      t.fake.state = 'PLAYING';
+      t.fake.broadcast();
+      t.async.flushMicrotasks();
+      expect(t.extraTimers, 1, reason: 'the poll only');
+      t.run(t.transport.stop());
+      t.elapse(const Duration(seconds: 10));
+      expect(t.extraTimers, 0);
+      t.load(entry(3), null);
+      t.run(t.transport.dispose());
+      t.elapse(const Duration(seconds: 30));
+      expect(t.extraTimers, 0);
+    });
+
+    _t('12d a stop ends a load still waiting: no failure, no timer', (t) {
+      t.fake.silent = true;
+      final op = t.load(entry(1), entry(2), play: false);
+      t.elapse(const Duration(seconds: 3));
+      expect(op.done, isFalse);
+      t.run(t.transport.stop());
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+      t.elapse(const Duration(seconds: 30));
+      expect(t.marks, isEmpty);
+      expect(t.extraTimers, 0);
+    });
+
+    _t('14 stop sends STOP once; dispose leaves the session alone', (t) {
+      t.load(entry(1), entry(2));
+      t.run(t.transport.stop());
+      expect(t.fake.count('STOP'), 1);
+      final urls = {
+        Uri.parse('http://lan/t1.flac'),
+        Uri.parse('http://lan/t2.flac'),
+      };
+      t.run(t.transport.dispose());
+      expect(t.unregistered.toSet(), urls);
+      var done = false;
+      t.transport.events.listen((_) {}, onDone: () => done = true);
+      t.async.flushMicrotasks();
+      expect(done, isTrue);
+      final seen = t.events.length;
+      t.fake.broadcast();
+      t.async.flushMicrotasks();
+      expect(t.events.length, seen);
+      expect(t.session.sessionId, 's1');
+      expect(t.rig.channels.last.closeCalls, 0);
+      expect(t.fake.count('STOP'), 1, reason: 'never stopApp');
+      expect(t.rig.count('STOP'), 1, reason: 'only the media STOP');
+    });
+
+    _t('14b stop after a foreign IDLE CANCELLED sends no media STOP', (t) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'CANCELLED'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+      t.run(t.transport.stop());
+      expect(t.fake.count('STOP'), 0);
+    });
+  });
+
+  group('live, poll, resume', () {
+    _t('10 live: LIVE, no duration, no stall, pause is STOP, play reloads', (
+      t,
+    ) {
+      t.load(entry(1, live: true), null);
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      final media = _item(frame, 0)['media'] as Map<String, dynamic>;
+      expect(media['streamType'], 'LIVE');
+      expect(media.containsKey('duration'), isFalse);
+      expect(media['contentType'], 'audio/mpeg');
+      expect(frame.containsKey('currentTime'), isFalse);
+      expect(_item(frame, 0).containsKey('startTime'), isFalse);
+      t.elapse(const Duration(seconds: 30));
+      expect(t.marks, isEmpty);
+      t.run(t.transport.pause());
+      expect(t.fake.count('STOP'), 1);
+      expect(t.fake.count('PAUSE'), 0);
+      expect(t.shown, contains('state:paused'));
+      t.run(t.transport.play());
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+      expect(t.fake.count('PLAY'), 0);
+      t.elapse(const Duration(seconds: 30));
+      expect(t.marks, isEmpty);
+    });
+
+    _t('13 a GET_STATUS reply is fed once', (t) {
+      t.load(entry(1), entry(2));
+      final asks = t.fake.count('GET_STATUS');
+      t.fake.ignoreNext(quiet: true); // only the poll reply shows it
+      t.elapse(const Duration(seconds: 5));
+      expect(t.fake.count('GET_STATUS'), asks + 1, reason: 'no extra ask');
+      expect(t.marks, ['adv:2']);
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+    });
+
+    _t(
+      '15 polls every 5 s while playing, none while paused; resume asks once',
+      (t) {
+        t.load(entry(1), entry(2));
+        final asks = t.fake.count('GET_STATUS');
+        t.elapse(const Duration(seconds: 20));
+        expect(t.fake.count('GET_STATUS'), asks + 4);
+        t.fake.externalPause();
+        t.elapse(const Duration(seconds: 30));
+        expect(t.fake.count('GET_STATUS'), asks + 4);
+        final before = t.fake.count('GET_STATUS');
+        t.run(t.transport.resume());
+        expect(t.fake.count('GET_STATUS'), before + 1);
+        expect(t.marks, isEmpty, reason: 'never a blind advance');
+      },
+    );
+
+    _t('15b resume on a dead link waits for the rejoin and asks once more', (
+      t,
+    ) {
+      t.load(entry(1), entry(2));
+      t.dropLink();
+      t.run(t.transport.resume());
+      final during = t.fake.count('GET_STATUS');
+      t.rejoin();
+      expect(t.fake.count('GET_STATUS'), greaterThan(during));
+      expect(t.marks, isEmpty);
+    });
+
+    _t('reducer ask: an unmapped item asks QUEUE_GET_ITEMS once', (t) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..queue.add({
+          'itemId': 99,
+          'media': {'contentId': 'http://lan/t2.flac'},
+          'customData': null,
+        })
+        ..current = 99
+        ..state = 'PLAYING'
+        ..session = 2
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.fake.count('QUEUE_GET_ITEMS'), lessThanOrEqualTo(1));
+    });
+  });
+}
