@@ -87,6 +87,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
       setState(() {
         _pending.remove(id)?.cancel();
         _groupError = failed;
+        _groupErrorTimer?.cancel();
         _groupErrorTimer = Timer(const Duration(seconds: 6), () {
           if (mounted) setState(() => _groupError = null);
         });
@@ -173,7 +174,7 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
               _act(id, l10n.castLeaveGroupFailed(name), controller.leaveGroup),
             ),
           ),
-        if (_groupError != null)
+        if (casting && _groupError != null)
           Semantics(
             key: const ValueKey<String>('castGroupError'),
             liveRegion: true,
