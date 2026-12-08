@@ -2787,6 +2787,7 @@ void main() {
       Size(1440, 900),
       Size(1920, 1080),
       Size(2560, 1440),
+      Size(3440, 1440),
     ]) {
       for (final casting in <bool>[false, true]) {
         testWidgets('${size.width.toInt()}x${size.height.toInt()} '

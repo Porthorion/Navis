@@ -69,9 +69,10 @@ bool touchSidePanelFits(Size window) =>
 /// [actions] buttons in the right cluster. The group spans the window less a
 /// 16 px inset each side (no centred island): the left cluster starts at the
 /// left inset, the right one ends at the right inset and the transport stays
-/// centred, so wide windows grow the side columns only. [slot] is one transport slot (the
-/// transport row is `7 * slot` wide); [oneRow] puts the volume slider beside
-/// the actions, otherwise it sits on a second row under them.
+/// centred, so wide windows grow the side columns only. [slot] is one
+/// transport slot (the transport row is `7 * slot` wide); [oneRow] puts the
+/// volume slider beside the actions, otherwise it sits on a second row under
+/// them.
 ({
   double group,
   double centre,

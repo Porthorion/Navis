@@ -70,6 +70,8 @@ void main() {
 
     test('group spans the window less a 16 px inset each side', () {
       expect(desktopPlayerBarClusters(3440, actions: 6).group, 3408);
+      expect(desktopPlayerBarClusters(3440, actions: 6).centre, 640);
+      expect(desktopPlayerBarClusters(3440, actions: 6).side, 1384);
       expect(desktopPlayerBarClusters(2560, actions: 6).group, 2528);
       expect(desktopPlayerBarClusters(1472, actions: 6).group, 1440);
       expect(desktopPlayerBarClusters(1440, actions: 6).group, 1408);
