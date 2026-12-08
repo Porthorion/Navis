@@ -2106,6 +2106,27 @@ void main() {
       );
     });
 
+    test('a hand-over abandoned while its follow reads the new coordinator '
+        'commits nothing', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = clientOn(_c, cap: const Duration(milliseconds: 200));
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.delays['GetPositionInfo'] = const Duration(milliseconds: 600);
+      // D coordinates the group C stays in: the follow is `_moveTo(D)`.
+      rig.c.after[delegate] = () {
+        rig.d.takeOver(rig.c);
+        rig.c.pointTo(_d);
+        rig.household = [
+          _grp(_d, [_d, _c]),
+        ];
+      };
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.timeout));
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(client.coordinator, _c);
+    });
+
     test('a queue edit asked while the delegate is held lands after the '
         'hand-over, at the new coordinator only', () async {
       rig.household = [

@@ -1552,6 +1552,35 @@ void main() {
       },
     );
 
+    test('S3: a join on a topology behind the client is refused', () async {
+      final r = await connected((r) => r.living);
+      await r.load();
+      takesOver(r, r.living, r.kitchen, [
+        [r.kitchen],
+        [r.living],
+        [r.bath],
+      ]);
+      await r.controller.leaveGroup(r.living.id);
+      expect(r.controller.session.device?.id, r.kitchen.id);
+      r.house(); // a stale answer: Living still coordinates Living + Kitchen
+      await expectLater(
+        r.controller.joinGroup(r.bath.id),
+        throwsA(
+          isA<RendererException>().having(
+            (e) => e.kind,
+            'kind',
+            RendererErrorKind.rejected,
+          ),
+        ),
+      );
+      for (final s in r.speakers) {
+        expect(
+          s.t.calls('SetAVTransportURI').where((c) => c.contains('x-rincon:')),
+          isEmpty,
+        );
+      }
+    });
+
     test('N5: a topology error after a disconnect is silent', () async {
       final r = await connected((r) => r.living);
       final gate = r.io.zgsGate = Completer<void>();
@@ -1606,9 +1635,6 @@ void main() {
 
     for (final join in [true, false]) {
       for (final startsMid in [false, true]) {
-        // ponytail: leave + tick-ends-mid-SOAP stalls before its SOAP (open
-        // question in the notes); the bump pair is shared with join.
-        if (!join && !startsMid) continue;
         test('M19/M20: a stale tick ${startsMid ? 'that starts' : 'that ends'} '
             'mid-${join ? 'join' : 'leave'} is dropped', () async {
           final r = await make(poll: const Duration(milliseconds: 200));

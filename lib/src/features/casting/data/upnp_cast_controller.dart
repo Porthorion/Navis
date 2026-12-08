@@ -1508,26 +1508,15 @@ class UpnpCastController implements CastController {
 
     await read();
     if (stale() || group == null) return;
-    // A coordinator leave delegates from `link.client`: the topology must say
-    // that it, and nobody else, is the one asked to leave (the client or the
-    // read may be a step behind: look once more, then refuse).
-    if (!join && bare == group!.coordinatorUuid ||
-        !join && link.client.coordinator == group!.coordinatorUuid) {
-      if (!(bare == group!.coordinatorUuid &&
-          link.client.coordinator == bare)) {
-        await _pollNow();
-        if (stale()) return;
-        await read();
-        if (stale() || group == null) return;
-      }
-    }
-    // A leave that involves the coordinator delegates from `link.client`: the
-    // topology must say that it, and nobody else, is the one asked to leave
-    // (the client or the read may be a step behind: look once more, refuse).
-    bool unsure() =>
-        !join &&
-        (bare == group!.coordinatorUuid || bare == link.client.coordinator) &&
-        !(group!.coordinatorUuid == bare && link.client.coordinator == bare);
+    // A join targets the topology's coordinator and a leave that involves the
+    // coordinator delegates from `link.client`: the topology must agree with
+    // the client (the client or the read may be a step behind: look once more,
+    // then refuse).
+    bool unsure() => join
+        ? group!.coordinatorUuid != link.client.coordinator
+        : (bare == group!.coordinatorUuid || bare == link.client.coordinator) &&
+              !(group!.coordinatorUuid == bare &&
+                  link.client.coordinator == bare);
     if (unsure()) {
       await _pollNow();
       if (stale()) return;
