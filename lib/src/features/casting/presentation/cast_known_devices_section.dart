@@ -58,13 +58,11 @@ class _RevokeKeysTileState extends ConsumerState<_RevokeKeysTile> {
   bool _busy = false;
 
   String _server(AppLocalizations l10n, AsyncValue<ServerConfigModel?> c) =>
-      castServerLabel(c.asData?.value) ?? l10n.castServerFallback;
+      castServerLabel(c.asData?.value) ?? l10n.castYourServer;
 
   Future<void> _revoke() async {
     final l10n = AppLocalizations.of(context)!;
     final notices = AppNoticeScope.maybeOf(context);
-    final keys = ref.read(castApiKeyControllerProvider);
-    final serverId = ref.read(integrationAccountScopeProvider);
     final confirmed = await showConfirmDialog(
       context,
       title: l10n.castRevokeKeysConfirmTitle,
@@ -75,11 +73,19 @@ class _RevokeKeysTileState extends ConsumerState<_RevokeKeysTile> {
       destructive: true,
     );
     if (!confirmed || !mounted) return;
+    // Read after the dialog: the account may have changed while it was open.
+    final keys = ref.read(castApiKeyControllerProvider);
+    final serverId = ref.read(integrationAccountScopeProvider);
+    // A lingering error from an earlier try would swallow this result.
+    notices?.dismiss();
     setState(() => _busy = true);
     try {
       // Signed out: no server, so no keys.
       final count = serverId == null ? 0 : await keys.revokeCastKeys(serverId);
-      notices?.show(message: l10n.castRevokedKeys(count));
+      notices?.show(
+        message: l10n.castRevokedKeys(count),
+        level: AppNoticeLevel.success,
+      );
     } on Object {
       notices?.show(
         message: l10n.castRevokeKeysFailed,

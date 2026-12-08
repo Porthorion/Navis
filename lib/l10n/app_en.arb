@@ -3574,6 +3574,7 @@
   "castNoticeFix": "Fix",
   "castNoticeDirectToken": "Casting with a password token, which is less secure. You can change this in device settings.",
   "castServerFallback": "Your server",
+  "castYourServer": "your server",
   "castDeviceKindSonos": "Sonos",
   "castBeta": "Beta",
   "castSonosGroupedWith": "{count, plural, =0{With {name}} other{With {name} + {count}}}",

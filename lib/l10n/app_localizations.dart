@@ -12505,6 +12505,12 @@ abstract class AppLocalizations {
   /// **'Your server'**
   String get castServerFallback;
 
+  /// No description provided for @castYourServer.
+  ///
+  /// In en, this message translates to:
+  /// **'your server'**
+  String get castYourServer;
+
   /// No description provided for @castDeviceKindSonos.
   ///
   /// In en, this message translates to:

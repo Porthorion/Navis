@@ -7792,6 +7792,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castServerFallback => 'Your server';
 
   @override
+  String get castYourServer => 'your server';
+
+  @override
   String get castDeviceKindSonos => 'Sonos';
 
   @override
