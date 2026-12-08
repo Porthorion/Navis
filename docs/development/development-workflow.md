@@ -1210,7 +1210,9 @@ booleans. The layout settings are `nowPlayingLayout`
 (floating/docked/compact; drives the phone dock card, including through this
 endpoint, so runtime checks can flip it), `miniPlayerProgress`
 (ring/edgeLine/fill/coverRing/off), `desktopSidePanelOpen` (boolean) and
-`desktopSidePanelTab` (queue/info). Colour tuning uses
+`desktopSidePanelTab` (queue/info) and `desktopSidePanelStyle`
+(docked/floating; floating makes the desktop queue and info panel an overlay at
+every width). Colour tuning uses
 `colorVividness`, `surfaceDepthLight` and `surfaceDepthDark` (integers
 −5…+5, default 0), `surfaceTintLight` / `surfaceTintDark` (integers
 0…5, default 0), and `controlColor` (`accent` or `white`, default `accent`).

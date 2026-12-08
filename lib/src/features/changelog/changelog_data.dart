@@ -229,6 +229,12 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'On desktop you can keep the queue and track info floating over the '
+        'page at any window size. Choose Docked or Floating in Settings › '
+        'Desktop.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On phones the mini player is now a card that floats above the '
         'navigation bar and fits around the cover. Choose Floating, Docked or '
         'Compact in Settings › Appearance › Layout.',

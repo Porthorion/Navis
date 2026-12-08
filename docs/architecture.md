@@ -1423,9 +1423,9 @@ target-selection rules.
     `keepTitleVersionVisible` as booleans; POST validates their types and mask bounds before any targeted
     writes. Either shade flag can be set independently. The same endpoint reads
     and writes the redesign layout settings `nowPlayingLayout`,
-    `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen` and
-    `desktopSidePanelTab` (targeted DAO writes; GET returns the model's
-    normalised values).
+    `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen`,
+    `desktopSidePanelTab` and `desktopSidePanelStyle` (docked/floating;
+    targeted DAO writes; GET returns the model's normalised values).
   - Colour and Brightness tuning (`ColorAdjustment`) layer on every style,
     including Neutral, in Light, Dark and OLED. Vividness and depth are integer
     steps −5…+5, default zero. `buildStyledColorScheme` runs the HCT
@@ -3842,8 +3842,12 @@ over the tab body (`QueueSheet` in embedded mode, or `NowPlayingInfoSidePanel`,
 the Now Playing info grid). The tab (`desktop_side_panel_tab`) is persisted and
 shared; whether it is open (`desktop_side_panel_open`) is persisted for the
 desktop only. Both are written through `AppSettingsDao.updateDesktopSidePanel`.
+The desktop style (`desktop_side_panel_style`, `docked` default or `floating`,
+Settings › Desktop › Queue and Info Panel, `updateDesktopSidePanelStyle`) only
+decides whether the panel may dock; `desktopSidePanelDocks` in
+`desktop_layout.dart` is the one gate.
 
-- **Desktop, window >= 1200 px (`kSidePanelDockWidth`).** The panel is docked:
+- **Desktop, Docked style, window >= 1200 px (`kSidePanelDockWidth`).** The panel is docked:
   360 px (`kDesktopSidePanelWidth`) at the end edge of the workspace, between
   the top and the player bar, beside the page (the D0 columns reflow to the
   narrower page, nothing overlays it). It is not a route: toggling only writes
@@ -3853,9 +3857,15 @@ desktop only. Both are written through `AppSettingsDao.updateDesktopSidePanel`.
   Track Info dialog is one click deeper, the grid's Quality cell). Resizing
   across 1200 hides or restores it without a flash; a queue route open while
   the window grows past 1200 hands over to the docked panel.
-- **Desktop, window < 1200 px.** The queue is the queue route: a scrim (tap
-  closes) and the same `_SidePanel` at the end edge, Back and Esc close it.
-  Reduced motion fades it in 120 ms with no travel.
+- **Desktop, window < 1200 px, or the Floating style at any width.** The queue
+  is the queue route: a scrim (tap closes) and the same `_SidePanel` at the
+  end edge, Back and Esc close it. Reduced motion fades it in 120 ms with no
+  travel. Floating never docks: the persisted tab is shared, but `open` is
+  neither read nor written, so a relaunch shows no panel. Switching Docked to
+  Floating while docked hides the panel and keeps `open`; switching back
+  restores it. The post-frame guard re-reads the style, so a flip between
+  build and callback never docks the route. Mini Player mode and the touch
+  400 px panel ignore the style.
 - **Touch (`touchSidePanelFits`: width >= 1200, height < 0.95 x width).** The
   Now Playing layer shrinks to the remaining width (`Positioned.directional`,
   never remounted) and a 400 px (`kTouchSidePanelWidth`) panel takes the end
@@ -5908,6 +5918,16 @@ An older build opening a schema 124 file runs `onUpgrade` with `from > to`: no
 step runs and it only lowers `user_version` to its own number, keeping the
 columns, whose SQL defaults let its writes succeed. The next open by this build
 re-runs `from123To124`, whose `_columnExists` guards keep the stored values.
+
+Schema 125 (`from124To125`, guarded by `_columnExists`) adds
+`app_settings.desktop_side_panel_style` (`docked`). There is no backfill: the
+column default is the upgrade value, so upgraders keep the docked panel. It is
+written by `updateDesktopSidePanelStyle`, not `saveSettings` or Looks, and the
+repository reads an unknown stored value (from a newer build) as `docked`. An
+older build opening a schema 125 file only lowers `user_version`, keeping the
+column (its SQL default lets that build's writes succeed); the next open by
+this build re-runs `from124To125`, whose `_columnExists` guard keeps the
+stored value.
 
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)
