@@ -688,10 +688,12 @@ void main() {
       h.open();
       final ch = h.rig.channels.single;
       ch.throwOnSend = ArgumentError('too big');
-      expect(
-        () => h.session.request(_mediaNs, {'type': 'QUEUE_LOAD'}),
-        throwsArgumentError,
-      );
+      Object? error;
+      h.session
+          .request(_mediaNs, {'type': 'QUEUE_LOAD'})
+          .then<void>((_) {}, onError: (Object e) => error = e);
+      h.async.flushMicrotasks();
+      expect(error, isA<ArgumentError>());
       ch.throwOnSend = null;
       // Before the fix the orphaned entry fired an uncaught timeout at 5 s.
       h.elapse(const Duration(seconds: 6));

@@ -583,10 +583,10 @@ class CastReceiverSession {
     final bool sent;
     try {
       sent = _send(payload, namespace, destination);
-    } catch (_) {
+    } catch (e, stack) {
       // e.g. frameMessage's ArgumentError for a body over 64 KiB.
       _complete(id);
-      rethrow;
+      return Future.error(e, stack);
     }
     if (!sent) _complete(id)?.completeError(const CastConnectionLost());
     return reply.future;
