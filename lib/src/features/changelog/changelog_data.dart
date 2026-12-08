@@ -223,6 +223,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'New Cover with What\'s Next layout: see the next songs under the '
+        'controls and tap one to play it.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'On tablets, Now Playing puts the cover beside the controls in '
         'landscape, and the cast button moves to the top right, showing the '
         'device you are playing on.',

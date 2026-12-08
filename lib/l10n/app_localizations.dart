@@ -8451,6 +8451,24 @@ abstract class AppLocalizations {
   /// **'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.'**
   String get appearanceNowPlayingLayoutCoverFirstSub;
 
+  /// No description provided for @appearanceNowPlayingLayoutUpNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover with What\'s Next'**
+  String get appearanceNowPlayingLayoutUpNext;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNextShort.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s Next'**
+  String get appearanceNowPlayingLayoutUpNextShort;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNextSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic, with the next songs under the controls.'**
+  String get appearanceNowPlayingLayoutUpNextSub;
+
   /// No description provided for @appearanceMiniPlayerStyleLabel.
   ///
   /// In en, this message translates to:

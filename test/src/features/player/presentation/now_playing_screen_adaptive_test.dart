@@ -4205,6 +4205,57 @@ void main() {
         findsNothing,
       );
     }, skip: !sqliteAvailable);
+
+    Future<void> upNextGolden(
+      WidgetTester tester,
+      String name,
+      Size size, {
+      PlaybackSnapshot? playback,
+      bool wide = false,
+    }) async {
+      await pump(tester, size, playback: playback, wide: wide);
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('golden phone 390x844', (tester) async {
+      await upNextGolden(
+        tester,
+        'now_playing_up_next_phone_390x844',
+        const Size(390, 844),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden phone 390x844 end of queue', (tester) async {
+      await upNextGolden(
+        tester,
+        'now_playing_up_next_phone_390x844_end_of_queue',
+        const Size(390, 844),
+        playback: playbackAt(4),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden tablet 1280x800', (tester) async {
+      await upNextGolden(
+        tester,
+        'now_playing_up_next_1280x800',
+        const Size(1280, 800),
+        wide: true,
+        playback: playbackAt(1, length: 12),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden tablet 800x1280', (tester) async {
+      await upNextGolden(
+        tester,
+        'now_playing_up_next_800x1280',
+        const Size(800, 1280),
+        wide: true,
+        playback: playbackAt(1, length: 12),
+      );
+    }, skip: !sqliteAvailable);
   });
 
   group('A3 desktop split gate', () {
