@@ -125,6 +125,12 @@ final castControllerProvider = Provider<CastController>((ref) {
             ?.getCoverArtUrl(id: id, size: 512, apiKey: apiKey);
       },
     ),
+    artFile: (item) async {
+      final handler = currentHandler;
+      return handler is OutputSwitchingHandler
+          ? (handler as OutputSwitchingHandler).castArt(item)
+          : null;
+    },
     radioNow: () =>
         ref.read(audioHandlerProvider)?.snapshot.isRadioMode ?? false,
     radioMode: () async* {

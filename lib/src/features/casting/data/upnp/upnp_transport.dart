@@ -1099,6 +1099,7 @@ UpnpPresenter proxyPresenter(
   required List<ProtocolInfo> sink,
   bool plainProtocolInfo = false,
   void Function(RemoteEntry entry, String title)? onIcyTitle,
+  Future<File?> Function(MediaItem item)? artFile,
 }) {
   final art = <String, Uri>{};
   return (entry) async {
@@ -1150,15 +1151,20 @@ UpnpPresenter proxyPresenter(
       session.unregister(url);
       throw UnsupportedError('The renderer does not accept this format');
     }
-    final artPath = item?.extras?['artCacheFile'];
+    // A queue's tag never carries `artCacheFile`: the resolver finds the cover.
+    final extra = item?.extras?['artCacheFile'];
+    final file = extra is String && extra.isNotEmpty
+        ? File(extra)
+        : item == null
+        ? null
+        : await artFile?.call(item);
     Uri? artUri;
-    if (artPath is String && artPath.isNotEmpty) {
-      final file = File(artPath);
+    if (file != null) {
       // ignore: avoid_slow_async_io, once per cover, off the UI path.
-      if (art[artPath] == null && await file.exists()) {
-        art[artPath] = session.registerArt(file);
+      if (art[file.path] == null && await file.exists()) {
+        art[file.path] = session.registerArt(file);
       }
-      artUri = art[artPath];
+      artUri = art[file.path];
     }
     return (
       url: url,

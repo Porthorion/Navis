@@ -101,6 +101,7 @@ class UpnpSourceBridge {
     this.directArt,
     this.onIcyTitle,
     this.sonos,
+    this.artFile,
   }) : _lan = session;
 
   final List<ProtocolInfo> sink;
@@ -121,6 +122,9 @@ class UpnpSourceBridge {
 
   /// A Sonos room: [s1] is the coordinator's generation (SWGen 1).
   final ({bool s1})? sonos;
+
+  /// The local cover file of an item (proxy mode), null without one.
+  final Future<File?> Function(MediaItem item)? artFile;
   final CastMediaSession? _lan;
   late final UpnpPresenter? _present = _lan == null
       ? null
@@ -128,6 +132,7 @@ class UpnpSourceBridge {
           _lan,
           sink: sink,
           plainProtocolInfo: plainProtocolInfo,
+          artFile: artFile,
           onIcyTitle: (entry, title) {
             // Only the latest live registration speaks: a replaced station's
             // late title must not reach the next one.
@@ -319,6 +324,7 @@ class UpnpCastController implements CastController {
     this._radioMode,
     this._radioNow,
     this._direct,
+    this._artFile,
     this._onActive,
     this._sonosIo,
     this._sonosPoll = const Duration(seconds: 5),
@@ -356,6 +362,7 @@ class UpnpCastController implements CastController {
   /// does not replay).
   final bool Function()? _radioNow;
   final CastDirectAccess? _direct;
+  final Future<File?> Function(MediaItem item)? _artFile;
   final void Function()? _onActive;
   final bool _isIOS;
   final UpnpTransportFactory _transportFactory;
@@ -412,6 +419,8 @@ class UpnpCastController implements CastController {
   final _sonosTokenNoticed = <String>{};
   StreamSubscription<RemoteTransportEvent>? _eventSub;
   StreamSubscription<bool>? _radioSub;
+  StreamSubscription<PlaybackEvent>? _trackSub;
+  RemoteNavisPlayer? _deck;
   // Station titles of this session's relay; closed with it so a late title
   // never reaches the next one.
   StreamController<String>? _icy;
@@ -704,6 +713,7 @@ class UpnpCastController implements CastController {
           if (!icy.isClosed) icy.add(title);
         },
         sonos: link == null ? null : (s1: link.coordinatorIsS1),
+        artFile: _artFile,
       );
       final transport = _transportFactory(
         client: client,
@@ -747,8 +757,9 @@ class UpnpCastController implements CastController {
         volume: hasVolume,
       );
       _switchAttempted = true;
+      RemoteNavisPlayer? deck;
       await _switchOutput(
-        () => RemoteNavisPlayer(
+        () => deck = RemoteNavisPlayer(
           transport,
           bridge.map,
           capabilities: capabilities,
@@ -788,16 +799,12 @@ class UpnpCastController implements CastController {
       _station = _radioNow?.call() ?? false;
       _radioSub = _radioMode?.call().listen((isRadio) {
         _station = isRadio;
-        final s = _session;
-        if (s.status != CastStatus.casting) return;
-        // A station has no position: seek is off while it plays.
-        _emit(
-          _copy(
-            s,
-            capabilities: _with(s.capabilities, seek: _deviceSeek && !isRadio),
-          ),
-        );
+        _syncSeek();
       });
+      // A transcode is not ranged: the deck refuses seeks in it, so the UI
+      // must not offer them (its seek is `_deviceSeek && ranged`).
+      _trackSub = deck?.playbackEventStream.listen((_) => _syncSeek());
+      _deck = deck;
       // Direct mode has no host session and never touches the Wi-Fi lock.
       if (hostSession != null) {
         _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
@@ -807,7 +814,7 @@ class UpnpCastController implements CastController {
           status: CastStatus.casting,
           device: link?.deviceOf(device) ?? device,
           capabilities: CastCapabilities(
-            seek: seek && !_station,
+            seek: seek && !_station && _deckRanged,
             gapless: capabilities.gapless,
             volume: hasVolume,
             groups: link?.group != null,
@@ -1419,7 +1426,23 @@ class UpnpCastController implements CastController {
     (Object e) => AppLogger.warning('Cast host close: $e'),
   );
 
+  bool get _deckRanged {
+    final d = _deck;
+    return d == null || d.currentIndex == null || d.capabilities.seek;
+  }
+
+  /// Session seek: the device can, no station plays, the current track is
+  /// ranged.
+  void _syncSeek() {
+    final s = _session;
+    if (s.status != CastStatus.casting) return;
+    final seek = _deviceSeek && !_station && _deckRanged;
+    if (seek == s.capabilities.seek) return;
+    _emit(_copy(s, capabilities: _with(s.capabilities, seek: seek)));
+  }
+
   void _release() {
+    unawaited(_trackSub?.cancel());
     unawaited(_eventSub?.cancel());
     unawaited(_radioSub?.cancel());
     _relockTimer?.cancel();
@@ -1431,7 +1454,8 @@ class UpnpCastController implements CastController {
     _icy = null;
     _station = false;
     _deviceSeek = true;
-    _eventSub = _radioSub = null;
+    _eventSub = _radioSub = _trackSub = null;
+    _deck = null;
     _relockTimer = null;
     _transport = null;
     _sonos = null;

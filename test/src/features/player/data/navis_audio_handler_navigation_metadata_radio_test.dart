@@ -1961,6 +1961,56 @@ void main() {
     skip: noSystemArtCacheOnMacOS,
   );
 
+  group('castArt', () {
+    Future<NavisAudioHandler> handlerWith(JpegArtworkService art) async {
+      final directory = await Directory.systemTemp.createTemp('navis-castart-');
+      const channel = MethodChannel('plugins.flutter.io/path_provider');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(channel, (_) async => directory.path);
+      PlaybackArtCache.resetKeyForTesting();
+      addTearDown(() async {
+        messenger.setMockMethodCallHandler(channel, null);
+        PlaybackArtCache.resetKeyForTesting();
+      });
+      await PlaybackArtCache.initializeKey(supportDirectory: directory);
+      final (handler, _, database) = await createHandler(
+        directory,
+        1,
+        sidecarStreams: true,
+        artworkFileService: art,
+      );
+      addTearDown(() async {
+        await handler.disposeHandler();
+        await database.close();
+      });
+      return handler;
+    }
+
+    final item = MediaItem(
+      id: 's1',
+      title: 'T',
+      artUri: Uri.parse('https://srv/rest/getCoverArt.view?id=c1&size=512'),
+    );
+
+    test('a cached cover comes back as a file', () async {
+      final file = await (await handlerWith(JpegArtworkService()))
+          .castArt(item);
+      expect(file?.existsSync(), isTrue);
+    }, skip: noSystemArtCacheOnMacOS);
+
+    test(
+      'a stalled or failing cover fetch gives null within the cap',
+      () async {
+        final slow = await handlerWith(_StalledArtworkService());
+        final watch = Stopwatch()..start();
+        expect(await slow.castArt(item), isNull);
+        expect(watch.elapsed, lessThan(const Duration(seconds: 4)));
+      },
+      skip: noSystemArtCacheOnMacOS,
+    );
+  });
+
   test(
     'the media-session art cache fetches a cover minted on the other address '
     'from the active one',
@@ -5469,6 +5519,12 @@ void main() {
       expect(handler.mediaItem.value!.artUri, isNull);
     });
   });
+}
+
+class _StalledArtworkService extends JpegArtworkService {
+  @override
+  Future<FileServiceResponse> get(String url, {Map<String, String>? headers}) =>
+      Completer<FileServiceResponse>().future;
 }
 
 class _RecordingArtworkService extends JpegArtworkService {

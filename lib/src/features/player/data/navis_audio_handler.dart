@@ -1064,6 +1064,23 @@ class NavisAudioHandler extends BaseAudioHandler
       _artCache?.getOrFetch(coverArtId, _onActiveAddress(artUri)) ??
       Future<String?>.value();
 
+  @override
+  Future<File?> castArt(MediaItem item) async {
+    final artUri = item.artUri;
+    final id = artUri?.queryParameters['id'];
+    if (artUri == null || artUri.scheme == 'file' || id == null || id.isEmpty) {
+      return null;
+    }
+    try {
+      final path = await _artCache
+          ?.getOrFetch(id, _onActiveAddress(artUri))
+          .timeout(const Duration(seconds: 2));
+      return path == null ? null : File(path);
+    } on Object {
+      return null;
+    }
+  }
+
   /// A cover URI minted on the server's other address, re-signed onto the
   /// active one; any other URI is returned as is.
   Uri _onActiveAddress(Uri artUri) =>

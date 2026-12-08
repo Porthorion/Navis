@@ -1458,6 +1458,39 @@ void main() {
       expect(got.didl, contains(got.url.toString()));
     });
 
+    test('the art resolver supplies albumArtURI for a tag without '
+        'artCacheFile, once per file, and null leaves no art', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
+      final art = File('${tmp.path}/c.jpg')..writeAsBytesSync([9]);
+      var calls = 0;
+      var cover = true;
+      final present = proxyPresenter(
+        session,
+        sink: [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')],
+        artFile: (item) async {
+          calls++;
+          return cover ? art : null;
+        },
+      );
+      const tag = MediaItem(id: 'song-1', title: 'T');
+      final a = await present(fileEntry(file, tag: tag));
+      final b = await present(fileEntry(file, tag: tag));
+      final art1 = RegExp('albumArtURI>([^<]+)<').firstMatch(a.didl)?.group(1);
+      expect(art1, isNotNull);
+      expect(RegExp('albumArtURI>([^<]+)<').firstMatch(b.didl)?.group(1), art1);
+      expect(calls, 2);
+      cover = false;
+      final none = proxyPresenter(
+        session,
+        sink: [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')],
+        artFile: (item) async => null,
+      );
+      expect(
+        (await none(fileEntry(file, tag: tag))).didl,
+        isNot(contains('albumArtURI')),
+      );
+    });
+
     test('a format the renderer cannot play is refused', () async {
       final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1]);
       final present = proxyPresenter(

@@ -317,6 +317,9 @@ abstract class _DelegatingNavisPlaybackHandler
   }) => _delegate.switchOutput(remote, position: position, play: play);
 
   @override
+  Future<File?> castArt(MediaItem item) => _delegate.castArt(item);
+
+  @override
   int beginPlaybackSelection(
     String songId, {
     required bool isExternal,
