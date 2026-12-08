@@ -53,6 +53,9 @@ class FakeReceiver {
   final got = <Map<String, dynamic>>[];
   Duration replyDelay = Duration.zero;
 
+  /// Statuses carry no `currentItemId` (a receiver without queue support).
+  var noItemId = false;
+
   /// LOAD / QUEUE_LOAD get no answer and no broadcast.
   var silent = false;
 
@@ -75,7 +78,7 @@ class FakeReceiver {
       'mediaSessionId': session,
       'playerState': state,
       'currentTime': time,
-      'currentItemId': ?current,
+      if (!noItemId) 'currentItemId': ?current,
       'idleReason': ?idle,
       if (cur != null)
         'media': {
@@ -275,12 +278,15 @@ class T {
     transport = CastTransport(
       session: session,
       nonce: 'n1',
-      present: (e) async => (
-        url: Uri.parse(
-          'http://lan/t${e.token}.${e.media.live ? 'mp3' : 'flac'}',
-        ),
-        didl: '',
-      ),
+      present: (e) async {
+        await presentGate?.future;
+        return (
+          url: Uri.parse(
+            'http://lan/t${e.token}.${e.media.live ? 'mp3' : 'flac'}',
+          ),
+          didl: '',
+        );
+      },
       unregister: unregistered.add,
       supportsSetNext: stored,
       persistSupportsSetNext: ({required supported}) =>
@@ -298,6 +304,9 @@ class T {
   final sessionEvents = <CastSessionEvent>[];
   final unregistered = <Uri>[];
   final persisted = <bool>[];
+
+  /// While set, the presenter waits for it.
+  Completer<void>? presentGate;
 
   int get extraTimers => async.pendingTimers.length - base;
 
@@ -649,7 +658,7 @@ void main() {
       t.fake.refuse['QUEUE_INSERT'] = 2;
       t.run(t.transport.setNext(entry(3)));
       expect(t.fake.count('QUEUE_INSERT'), 2);
-      expect(t.fake.count('QUEUE_REMOVE'), 0);
+      expect(t.fake.count('QUEUE_REMOVE'), 1, reason: 'the old next, once');
       t.run(t.transport.setNext(entry(4)));
       expect(t.fake.count('QUEUE_INSERT'), 2);
       // a later load is per-track too
@@ -983,6 +992,214 @@ void main() {
         ..broadcast();
       t.async.flushMicrotasks();
       expect(t.fake.count('QUEUE_GET_ITEMS'), lessThanOrEqualTo(1));
+    });
+  });
+
+  group('fix round 1', () {
+    List<Object?> ids(T t) => [for (final q in t.fake.queue) q['itemId']];
+
+    _t('B1 an acknowledged load is not re-sent after a link drop', (t) {
+      t.fake.replyDelay = const Duration(seconds: 2);
+      final op = t.load(entry(1), entry(2));
+      expect(op.done, isTrue, reason: 'acked by BUFFERING');
+      t.fake.push(
+        t.fake.status(0, items: true),
+      ); // the item ids, before the reply
+      t.async.flushMicrotasks();
+      t.run(t.transport.setNext(entry(3)));
+      t.elapse(const Duration(milliseconds: 500));
+      t.dropLink();
+      t.rejoin();
+      expect(t.fake.count('QUEUE_LOAD'), 1);
+      expect(ids(t), [1, 3]);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:3']);
+    });
+
+    _t('Q1 per-track against a receiver that names no item ids', (t) {
+      t.fake.noItemId = true;
+      final op = t.load(entry(1), entry(2));
+      t.elapse(_s);
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+      t.fake
+        ..state = 'PLAYING'
+        ..time = 7
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, isEmpty);
+      expect(t.shown, contains('pos'));
+      t.fake.ignoreNext();
+      t.elapse(_s);
+      expect(t.marks, ['adv:2']);
+    }, stored: false);
+
+    _t('S1 a stale ack-timeout round does not fail the re-sent load', (t) {
+      t.fake.silent = true;
+      t.load(entry(1), entry(2));
+      t.elapse(const Duration(seconds: 4));
+      t.dropLink();
+      t.elapse(const Duration(seconds: 6, milliseconds: 100)); // ack timer
+      t.rejoin();
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+      expect(t.marks, isEmpty, reason: 'the re-send has its own 10 s');
+      t.elapse(const Duration(seconds: 11));
+      expect(t.marks, ['failed']);
+    });
+
+    _t('S2 a flip during the presenter await: INSERT appends', (t) {
+      t.load(entry(1), entry(2));
+      t.presentGate = Completer<void>();
+      final op = t.run(t.transport.setNext(entry(3)));
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      t.presentGate!.complete();
+      t.async.flushMicrotasks();
+      expect(op.done, isTrue);
+      expect(
+        t.fake.of('QUEUE_INSERT').single.containsKey('insertBefore'),
+        isFalse,
+      );
+      expect(ids(t), [2, 3]);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:2', 'adv:3']);
+    });
+
+    _t('S3 an unknown old-next itemId sends no REMOVE', (t) {
+      t.fake.replyDelay = const Duration(seconds: 20); // no items reply
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setNext(entry(3)));
+      expect(t.fake.count('QUEUE_INSERT'), 1);
+      expect(t.fake.count('QUEUE_REMOVE'), 0);
+    });
+
+    _t('S4 live pause keeps takeover detection; play stands down', (t) {
+      t.load(entry(1, live: true), null);
+      t.run(t.transport.pause());
+      expect(t.fake.count('STOP'), 1);
+      t.fake.broadcast(); // our STOP's IDLE CANCELLED
+      t.async.flushMicrotasks();
+      expect(t.marks, isEmpty);
+      t.fake
+        ..queue.add({
+          'itemId': 99,
+          'media': {'contentId': 'http://other/x'},
+          'customData': null,
+        })
+        ..current = 99
+        ..state = 'PLAYING'
+        ..idle = null
+        ..session = 5
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+      t.run(t.transport.play());
+      expect(t.fake.count('QUEUE_LOAD'), 1);
+    });
+
+    _t('S5 a refused INSERT removes the old next', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['QUEUE_INSERT'] = 2;
+      t.run(t.transport.setNext(entry(3)));
+      expect(t.fake.of('QUEUE_REMOVE').single['itemIds'], [2]);
+      expect(ids(t), [1]);
+      t.fake.finishCurrent();
+      t.elapse(_s);
+      expect(t.marks, ['adv:3'], reason: 'never the dropped track 2');
+    });
+
+    _t('S5b INSERT and REMOVE both refused: the old next stays acceptable', (
+      t,
+    ) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['QUEUE_INSERT'] = 2;
+      t.fake.refuse['QUEUE_REMOVE'] = 2;
+      t.run(t.transport.setNext(entry(3)));
+      expect(t.fake.count('QUEUE_REMOVE'), 2);
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['adv:2']);
+    });
+
+    _t('S6 a takeover from a status, then CastTakenOver: one event', (t) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..queue.add({
+          'itemId': 99,
+          'media': {'contentId': 'http://other/x'},
+          'customData': null,
+        })
+        ..current = 99
+        ..session = 5
+        ..state = 'PLAYING'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+      t.rig.apps = [castApp('other', 'YouTube')];
+      t.rig.channels.last.push(castRecvNs, t.rig.status(0));
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+    });
+
+    _t('S6b a failed status, then CastLost: one RemoteFailed', (t) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      t.rig.dialFails = true;
+      t.rig.channels.last.fail();
+      t.elapse(const Duration(seconds: 15));
+      expect(t.marks, ['failed']);
+    });
+
+    _t('S7 an ack-timeout GET_STATUS can ask QUEUE_GET_ITEMS', (t) {
+      t.fake.silent = true;
+      final op = t.load(entry(1), entry(2));
+      t.elapse(const Duration(seconds: 9));
+      t.fake
+        ..session = 5
+        ..current = 99
+        ..state = 'PLAYING'
+        ..queue.add({
+          'itemId': 99,
+          'media': <String, dynamic>{},
+          'customData': {'navis': 1, 's': 'n1'},
+        });
+      t.elapse(const Duration(seconds: 2));
+      expect(t.fake.count('QUEUE_GET_ITEMS'), 1);
+      expect(t.marks, isEmpty);
+      expect(op.error, isNull);
+    });
+
+    _t('M5 the rejoin wait expires: no re-send', (t) {
+      t.fake.silent = true;
+      t.load(entry(1), entry(2));
+      t.elapse(const Duration(seconds: 1));
+      t.dropLink();
+      t.elapse(const Duration(seconds: 30));
+      expect(t.fake.count('QUEUE_LOAD'), 1);
+    });
+
+    _t('M6 a GET_STATUS timeout is an empty answer: FINISHED loads next', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.hold = true;
+      t.fake.ignoreNext(); // FINISHED -> GET_STATUS, never answered
+      t.elapse(const Duration(seconds: 6));
+      expect(t.marks, ['adv:2']);
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+    });
+
+    _t('resume after a plain timeout does not wait for a rejoin', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.hold = true;
+      final op = t.run(t.transport.resume());
+      t.elapse(const Duration(seconds: 6));
+      expect(op.done, isTrue);
     });
   });
 }

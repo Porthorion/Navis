@@ -58,9 +58,9 @@ const _sentCap = 32;
 const _maxPositionSeconds = 1e7;
 
 /// The queue-advance state machine for one Google Cast receiver session (the
-/// transport keeps one reducer, with one nonce, across silent rejoins): decides from MEDIA_STATUS messages and errors when the
-/// receiver moved on to the queued next entry, finished, failed or was taken
-/// over. Pure and synchronous (no I/O, no timers). Never throws on hostile or
+/// transport keeps one reducer, with one nonce, across silent rejoins):
+/// decides from MEDIA_STATUS messages and errors when the receiver moved on to
+/// the queued next entry, finished, failed or was taken over. Pure and synchronous (no I/O, no timers). Never throws on hostile or
 /// unexpected statuses.
 ///
 /// Inputs: [onStatus] for every MEDIA_STATUS broadcast, [onStatusReply] for the
@@ -141,6 +141,9 @@ class CastQueueReducer {
   bool _done = false;
   bool _takenOver = false;
 
+  /// Our STOP is on the wire: its IDLE CANCELLED (once) is not a takeover.
+  bool _expectCancel = false;
+
   // ---- intents ----
 
   /// We sent `QUEUE_LOAD`/`LOAD` for [current] (and [next]): the new queue
@@ -174,6 +177,7 @@ class CastQueueReducer {
     _held = null;
     _idleSeen = null;
     _finishPending = false;
+    _expectCancel = false;
     _superseding = true;
     _done = false;
     _remember(current);
@@ -200,6 +204,15 @@ class CastQueueReducer {
     if (_replaced.length > replacedNextCap) _replaced.removeAt(0);
     _next = null;
   }
+
+  /// A QUEUE_REMOVE took [token]'s entry off the receiver: it can no longer
+  /// flip there.
+  void replacedGone(int token) =>
+      _replaced.removeWhere((e) => e.token == token);
+
+  /// We sent a media STOP and keep watching (a live pause): only its own IDLE
+  /// CANCELLED is ours, any other status still judges takeover.
+  void stopSent() => _expectCancel = true;
 
   /// We sent STOP or are handing back: its IDLE CANCELLED is ours, say
   /// nothing more.
@@ -416,11 +429,18 @@ class CastQueueReducer {
     final owner = _owner(status);
     // Map the item only once it is judged ours.
     final token = owner == _Owner.ours ? _tokenOf(status) : null;
-    if (token != null && (token == current.token || _queued(token) != null)) {
+    final id = status.currentItemId;
+    // A receiver that names no item ids (a plain LOAD): only the exact current
+    // contentId, not idle, of a session above the pre-load one can be ours.
+    final adopted = id == null
+        ? owner == _Owner.ours &&
+              status.contentId == current.contentId &&
+              status.playerState != 'IDLE'
+        : token != null && (token == current.token || _queued(token) != null);
+    if (adopted) {
       _superseding = false;
       return null;
     }
-    final id = status.currentItemId;
     if (id == null || owner != _Owner.unknown) return const [];
     _held = status;
     return _requested.add(id)
@@ -452,6 +472,11 @@ class CastQueueReducer {
         }
         return _finish(const RemoteEnded());
       case 'CANCELLED':
+        if (_expectCancel) {
+          _expectCancel = false;
+          _idleSeen = reason;
+          return const [];
+        }
         return _finish(const RemoteExternalTakeover());
       case 'ERROR':
         return _finish(const RemoteFailed());
@@ -580,7 +605,7 @@ class CastQueueReducer {
   /// The token of the status's current item, or null when it cannot be mapped.
   int? _tokenOf(MediaStatusInfo status) {
     final id = status.currentItemId;
-    if (id == null) return null;
+    if (id == null) return _tokenByContent(status.contentId);
     final item = status.items?.where((i) => i.itemId == id).firstOrNull;
     final token =
         (item == null ? null : _itemTokenOf(item)) ??

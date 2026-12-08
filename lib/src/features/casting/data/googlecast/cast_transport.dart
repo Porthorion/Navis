@@ -37,15 +37,18 @@ String castContentType(Uri url, String mime) {
 }
 
 class _Ack {
-  new(this.gen) {
+  new() {
     done.future.ignore(); // an error here is also thrown to the awaiting load
   }
-  final int gen;
   final done = Completer<void>();
 
   /// The load command was sent (a reducer state of an older load must not
   /// count as this one's acknowledgement).
   bool minted = false;
+
+  /// How many times the load was sent: a timeout round of an older send must
+  /// not judge a newer one.
+  int sends = 0;
 }
 
 /// [RemoteTransport] over a joined [CastReceiverSession] (decisions 3, 5, 7,
@@ -152,6 +155,13 @@ class CastTransport implements RemoteTransport {
     }
     _syncPoll();
     _events.add(event);
+    // One terminal event, then silence (the controller hands back).
+    if (event is RemoteFailed || event is RemoteExternalTakeover) {
+      _silent = true;
+      _reducer.stopped();
+      _cancelAck();
+      _releaseWaiters(rejoined: false);
+    }
   }
 
   // ---- lane, requests -----------------------------------------------------
@@ -205,13 +215,15 @@ class CastTransport implements RemoteTransport {
 
   /// A media command with the rejoin rule: [CastConnectionLost] waits for the
   /// session's own rejoin and re-sends once (re-built, so it carries the
-  /// newest session id) if [gen] is still current. [onSent] runs synchronously
+  /// newest session id) if [gen] is still current and [settled] is not true.
+  /// [onSent] runs synchronously
   /// after every send that minted an id. Null: nothing came back (timeout,
   /// stale, silent, closed).
   Future<Map<String, dynamic>?> _send(
     String Function() build,
     int gen, {
     void Function(int id)? onSent,
+    bool Function()? settled,
   }) async {
     for (var attempt = 0; attempt < 2; attempt++) {
       if (_silent || _disposed || gen != _gen) return null;
@@ -221,7 +233,7 @@ class CastTransport implements RemoteTransport {
       try {
         return await sent.reply;
       } on CastConnectionLost {
-        if (!await _rejoined()) return null;
+        if (!await _rejoined() || (settled?.call() ?? false)) return null;
       } on CastSessionError catch (e) {
         if (e is! CastSessionClosed) AppLogger.warning('Cast transport: $e');
         return null;
@@ -239,11 +251,12 @@ class CastTransport implements RemoteTransport {
     String Function() build,
     int gen, {
     void Function(int id)? onSent,
+    bool Function()? settled,
   }) async {
-    final first = await _send(build, gen, onSent: onSent);
+    final first = await _send(build, gen, onSent: onSent, settled: settled);
     if (!_refused(first)) return first;
     await _status();
-    return await _send(build, gen, onSent: onSent);
+    return await _send(build, gen, onSent: onSent, settled: settled);
   }
 
   /// A best-effort command: a refusal is logged and swallowed.
@@ -255,6 +268,7 @@ class CastTransport implements RemoteTransport {
   /// Completes on the next [CastRejoined] (true), a terminal event, dispose
   /// or the rejoin budget (false).
   Future<bool> _rejoined() {
+    if (_silent || _disposed) return Future.value(false);
     final waiter = Completer<bool>();
     _rejoinWaiters.add(waiter);
     final timer = Timer(_rejoinWait, () => _settle(waiter, false));
@@ -290,7 +304,6 @@ class CastTransport implements RemoteTransport {
 
   void _act(List<CastQueueOutput> outputs, {int? seen}) {
     if (_reducer.mediaSessionId case final id?) _media.mediaSessionId = id;
-    if (_reducer.loadAcknowledged) _completeAck();
     for (final output in outputs) {
       switch (output) {
         case CastQueueEvent(:final event):
@@ -303,6 +316,7 @@ class CastTransport implements RemoteTransport {
           _manualAdvance();
       }
     }
+    if (_reducer.loadAcknowledged) _completeAck();
   }
 
   /// Media GET_STATUS, fed to [CastQueueReducer.onStatusReply]. An empty
@@ -318,7 +332,13 @@ class CastTransport implements RemoteTransport {
     try {
       final reply = await sent.reply;
       if (_silent || _disposed) return null;
-      _act(_reducer.onStatusReply(CastMediaChannel.parseMediaStatuses(reply)));
+      final statuses = CastMediaChannel.parseMediaStatuses(reply);
+      _act(
+        _reducer.onStatusReply(statuses),
+        seen: statuses.isEmpty
+            ? null
+            : statuses.map((s) => s.mediaSessionId).reduce(max),
+      );
       return null;
     } on CastRequestTimeout catch (e) {
       if (!_silent && !_disposed) _act(_reducer.onStatusReply(const []));
@@ -350,12 +370,12 @@ class CastTransport implements RemoteTransport {
   void _onSession(CastSessionEvent event) {
     switch (event) {
       case CastTakenOver() || CastAppClosed():
-        _terminal(const RemoteExternalTakeover());
+        _emit(const RemoteExternalTakeover());
       case CastLost():
-        _terminal(const RemoteFailed());
+        _emit(const RemoteFailed());
       case CastRejoined():
         if (_session.transportId != _transportId) {
-          _terminal(const RemoteFailed());
+          _emit(const RemoteFailed());
           return;
         }
         _releaseWaiters(rejoined: true);
@@ -363,17 +383,6 @@ class CastTransport implements RemoteTransport {
       case CastVolumeChanged():
         break; // C6b listens to the session itself
     }
-  }
-
-  void _terminal(RemoteTransportEvent event) {
-    if (_silent) return;
-    _emit(event);
-    _silent = true;
-    _reducer.stopped();
-    _cancelAck();
-    _poll?.cancel();
-    _poll = null;
-    _releaseWaiters(rejoined: false);
   }
 
   // ---- timers -------------------------------------------------------------
@@ -398,10 +407,13 @@ class CastTransport implements RemoteTransport {
   }
 
   Future<void> _ackTimedOut(_Ack ack) async {
-    if (!identical(_ack, ack)) return;
+    final sends = ack.sends;
+    bool stale() =>
+        !identical(_ack, ack) || ack.sends != sends || _silent || _disposed;
+    if (stale()) return;
     final first = await _status();
     if (first is CastConnectionLost && await _rejoined()) await _status();
-    if (!identical(_ack, ack) || _silent || _disposed) return;
+    if (stale()) return;
     if (_reducer.loadAcknowledged) {
       _completeAck();
       return;
@@ -573,13 +585,14 @@ class CastTransport implements RemoteTransport {
     Duration start,
     bool play,
   ) async {
-    final ack = _ack = _Ack(gen);
+    final ack = _ack = _Ack();
     final seconds = start > Duration.zero && !cur.media.live
         ? start.inMilliseconds / 1000
         : null;
     void minted(int id) {
       // Every send is its own load: its LOAD_FAILED must carry this id.
       ack.minted = true;
+      ack.sends++;
       _media.mediaSessionId = null; // the old media's id is stale
       _reducer.loaded(
         _queueEntry(cur),
@@ -603,19 +616,22 @@ class CastTransport implements RemoteTransport {
       currentTime: seconds,
     );
 
+    // A load the receiver acknowledged is never re-sent after a link drop.
+    bool acked() => ack.done.isCompleted;
+
     // True when the receiver refused the load for good.
     Future<bool> wire() async {
       Map<String, dynamic>? reply;
       if (_perTrack) {
-        reply = await _retrying(single, gen, onSent: minted);
+        reply = await _retrying(single, gen, onSent: minted, settled: acked);
       } else {
-        reply = await _retrying(queue, gen, onSent: minted);
+        reply = await _retrying(queue, gen, onSent: minted, settled: acked);
         if (_refused(reply)) {
           // Refused twice (a GET_STATUS between): no queue support.
           _perTrack = true;
           queueFallback = true;
           _persistUnsupported();
-          reply = await _send(single, gen, onSent: minted);
+          reply = await _send(single, gen, onSent: minted, settled: acked);
         }
       }
       if (!_refused(reply) || gen != _gen) return false;
@@ -673,10 +689,10 @@ class CastTransport implements RemoteTransport {
 
   Future<void> _setNext(RemoteEntry? next, int gen) async {
     if (gen != _gen) return;
-    final old = _nxt;
-    if (next == null && old == null) return;
+    if (next == null && _nxt == null) return;
     final held = next == null ? null : await _hold(next);
     if (_disposed || gen != _gen || (next != null && held == null)) return;
+    final old = _nxt; // after the await: a flip during it cleared it
     // The old next's itemId (null when the QUEUE_LOAD reply was lost).
     // ponytail: then the INSERT appends and no REMOVE follows; the receiver
     // may still play the old next, which the reducer counts as a replaced-next
@@ -701,9 +717,22 @@ class CastTransport implements RemoteTransport {
       );
       if (_refused(reply)) {
         _perTrack = true;
+        // The old next would still flip on the receiver: take it off once.
+        // ponytail: a receiver that also refuses REMOVE keeps playing it (the
+        // reducer still counts that flip); known limit, no further attempt.
+        if (old != null && oldId != null) {
+          final removed = await _retrying(
+            () => _media.buildQueueRemove([oldId]),
+            gen,
+          );
+          if (removed != null && !_refused(removed)) {
+            _reducer.replacedGone(old.token);
+          }
+        }
         return;
       }
-      if (reply == null) return; // no reply: no REMOVE
+      // No reply: no REMOVE. An old next of unknown itemId stays queued.
+      if (reply == null || (old != null && oldId == null)) return;
       await _removeSurplus(reply, held, gen);
     } else if (oldId != null) {
       final reply = await _retrying(
@@ -789,7 +818,7 @@ class CastTransport implements RemoteTransport {
       final cur = _cur;
       if (cur != null && cur.media.live) {
         _livePaused = true;
-        _reducer.stopped();
+        _reducer.stopSent();
         _emit(const RemoteStateChanged(RemotePlayState.paused));
         await _quiet(_media.buildStop, gen);
         return;
@@ -835,8 +864,7 @@ class CastTransport implements RemoteTransport {
   Future<void> resume() async {
     if (_cur == null) return;
     final first = await _status();
-    if ((first is CastConnectionLost || first is CastRequestTimeout) &&
-        await _rejoined()) {
+    if (first is CastConnectionLost && await _rejoined()) {
       await _status();
     }
   }

@@ -1404,4 +1404,62 @@ void main() {
     e.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'));
     expect(e.stillOurs, isTrue);
   });
+
+  group('item-less single LOAD (fix round 1)', () {
+    MediaStatusInfo bare(String state, {int session = 1, String? id}) =>
+        MediaStatusInfo(
+          mediaSessionId: session,
+          playerState: state,
+          contentId: id ?? 'http://lan/t1',
+          currentTime: 4,
+        );
+
+    CastQueueReducer fresh() =>
+        CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1), _entry(2), requestId: 1);
+
+    test('adopts the exact current contentId, then reports positions', () {
+      final r = fresh();
+      r.onStatus(bare('BUFFERING'));
+      expect(r.loadAcknowledged, isTrue);
+      expect(_shown(r.onStatus(bare('PLAYING'))), [
+        'state:playing',
+        'pos:4000',
+      ]);
+    });
+
+    test('never adopts the next, an IDLE status or an old session', () {
+      final r = fresh();
+      r.onStatus(bare('BUFFERING', id: 'http://lan/t2'));
+      r.onStatus(bare('IDLE'));
+      expect(r.loadAcknowledged, isFalse);
+      final old = CastQueueReducer(nonce: _nonce)
+        ..onStatus(bare('PLAYING', session: 3))
+        ..loaded(_entry(1), null, requestId: 1)
+        ..onStatus(bare('BUFFERING', session: 3));
+      expect(old.loadAcknowledged, isFalse);
+    });
+
+    test('FINISHED with a queued next asks, then reports it ignored', () {
+      final r = fresh()..onStatus(bare('PLAYING'));
+      final done = MediaStatusInfo(
+        mediaSessionId: 1,
+        playerState: 'IDLE',
+        idleReason: 'FINISHED',
+        contentId: 'http://lan/t1',
+      );
+      expect(_shown(r.onStatus(done)), ['status']);
+      expect(_shown(_reply(r, [done])), ['ignored']);
+    });
+  });
+
+  group('pending finish cleared by a non-idle status (M24)', () {
+    test('PLAYING between FINISHED and the IDLE reply cancels the finish', () {
+      final r = _loaded();
+      final done = _status('IDLE', current: 10, idle: 'FINISHED');
+      expect(_shown(r.onStatus(done)), ['status']);
+      r.onStatus(_status('PLAYING', current: 10, time: 1));
+      expect(_reply(r, const []), isEmpty);
+    });
+  });
 }

@@ -275,13 +275,17 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   between success and `RemoteFailed`. The first load asks GET_STATUS first so the old media's ids are stale.
 - **Latest wins:** `load` bumps a generation at call time; a lane op of an older generation sends nothing. A command
   failing with `CastConnectionLost` waits for the session's own rejoin (budget + 1 s, never a forced re-dial) and is sent
-  once more if still current.
+  once more if still current, never when the receiver already acknowledged the load.
 - **Refusals:** INVALID_REQUEST means GET_STATUS, then the rebuilt command once. QUEUE_LOAD refused twice falls back to
   per-track `LOAD` (the reducer still maps the next, so FINISHED reloads it by hand) and persists
-  `supportsSetNext = false`; refused INSERT or REMOVE twice switches the session to per-track `LOAD` the same way, without persisting.
+  `supportsSetNext = false`; refused INSERT or REMOVE twice switches the session to per-track `LOAD` the same way,
+  without persisting (a refused INSERT first tries one REMOVE of the old next; a receiver that refuses both keeps
+  playing it, a known limit).
 - **setNext:** INSERT before the old next, then one REMOVE of every item except the current and the new next (from the
   INSERT reply). An advance clears the next, like the reducer and the player (which re-issues `setNext` after it).
-  Live pause is a media STOP and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
+  An old next whose item id is unknown (its reply was lost) is left queued. After the first terminal event
+  (`RemoteFailed` or a takeover) the transport is silent. Live pause is a media STOP (only its own IDLE CANCELLED is
+  ignored, a foreign load still hands back) and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
   transitioning.
 
 ## Sonos
