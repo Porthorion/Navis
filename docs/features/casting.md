@@ -243,7 +243,12 @@ member of the group may fetch a track right after a hand-over).
   speaker (the watchdog hands back); the bit depth of a song never reaches the
   gate, so S1 converts all lossless files and S2 trusts the sample rate; a
   Navidrome transcode reaches Sonos without a `Content-Length` because casting
-  never asks for the estimate (H6).
+  never asks for the estimate (H6), so the emulator refuses it; the seek bar
+  stays enabled on a transcoded track although seeks there are ignored; proxy
+  casting sends no cover art (`albumArtURI`) to any UPnP renderer yet; and a
+  regroup made in the Sonos app right after a load can leave the session
+  casting while nothing plays (transport state is read from the old
+  coordinator).
 
 ### Testing on real speakers
 
