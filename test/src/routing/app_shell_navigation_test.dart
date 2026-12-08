@@ -2810,12 +2810,11 @@ void main() {
             tester.getCenter(byKey('desktopPlayerPlayPauseButton')).dx,
             closeTo(size.width / 2, 0.5),
           );
-          expect(
-            coverRect(tester).left,
-            closeTo((size.width - g.group) / 2, 1),
-          );
+          // Edge-anchored: 16 px inset each side at every width (no island).
+          expect(g.group, size.width - 32);
+          expect(coverRect(tester).left, closeTo(16, 1));
           final volume = tester.getRect(byKey('desktopPlayerVolumeSlider'));
-          expect(volume.right, closeTo((size.width + g.group) / 2, 1));
+          expect(volume.right, closeTo(size.width - 16, 1));
           final queue = tester.getRect(byKey('desktopQueueButton'));
           if (g.oneRow) {
             expect(volume.center.dy, closeTo(queue.center.dy, 0.5));
@@ -2833,6 +2832,18 @@ void main() {
         });
       }
     }
+
+    testWidgets('radio LIVE label is centred under the transport at 2560', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(2560, 1440), playback: radio);
+      final live = find.text('LIVE');
+      expect(live, findsOneWidget);
+      expect(
+        tester.getCenter(live).dx,
+        closeTo(tester.getCenter(byKey('desktopPlayerPlayPauseButton')).dx, 1),
+      );
+    });
 
     testWidgets('radio at 1280 keeps EQ, Play and Stop on slots 1, 4 and 7', (
       tester,

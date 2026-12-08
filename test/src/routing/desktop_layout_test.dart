@@ -54,8 +54,8 @@ void main() {
       (1100, 5, 400, 334, 44, false),
       (1280, 6, 448, 400, 44, true),
       (1440, 6, 608, 400, 44, true),
-      (1920, 6, 640, 400, 44, true),
-      (2560, 5, 640, 400, 44, true),
+      (1920, 6, 640, 624, 44, true),
+      (2560, 5, 640, 944, 44, true),
     ];
     for (final (width, actions, centre, side, slot, oneRow) in table) {
       test('$width px, $actions actions', () {
@@ -68,9 +68,11 @@ void main() {
       });
     }
 
-    test('group is capped at 1440 and centred beyond it', () {
-      expect(desktopPlayerBarClusters(3440, actions: 6).group, 1440);
-      expect(desktopPlayerBarClusters(1920, actions: 6).group, 1440);
+    test('group spans the window less a 16 px inset each side', () {
+      expect(desktopPlayerBarClusters(3440, actions: 6).group, 3408);
+      expect(desktopPlayerBarClusters(2560, actions: 6).group, 2528);
+      expect(desktopPlayerBarClusters(1472, actions: 6).group, 1440);
+      expect(desktopPlayerBarClusters(1440, actions: 6).group, 1408);
       expect(desktopPlayerBarClusters(1000, actions: 6).group, 968);
     });
 
