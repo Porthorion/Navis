@@ -516,6 +516,8 @@ void main() {
         tint: const Color(0xFFD32F2F),
       );
     });
+    // The cache is global: later groups must not see this group's tint.
+    tearDown(debugClearNowPlayingTint);
 
     testWidgets('phone 390x844 background tinted', (tester) async {
       await golden(

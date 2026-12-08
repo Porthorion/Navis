@@ -5,15 +5,26 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/cover_art_source.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
+import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
+import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
+import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/artwork_shape.dart';
 
+import '../../../../helpers/failing_cover_cache_manager.dart';
 import '../../../../helpers/haptics_spy.dart';
 import '../../../../helpers/now_playing_harness.dart';
 import '../../../../helpers/test_database.dart';
@@ -354,6 +365,308 @@ void main() {
       await tester.longPress(find.text('3 stars'));
       await tester.pumpAndSettle();
       expect(find.byType(RatingWidget), findsNothing);
+    });
+  });
+
+  group('NowPlayingTitleBlock (no ProviderScope)', () {
+    testWidgets('title, artist and album taps fire their callbacks', (
+      tester,
+    ) async {
+      final taps = <String>[];
+      await tester.pumpWidget(
+        _app(
+          NowPlayingTitleBlock(
+            title: 'Midnight Drive',
+            artist: 'The Night Owls',
+            album: 'City Lights',
+            onTitleTap: () => taps.add('title'),
+            onArtistTap: () => taps.add('artist'),
+            onAlbumTap: () => taps.add('album'),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Midnight Drive'));
+      await tester.tap(find.text('The Night Owls'));
+      await tester.tap(find.text('City Lights'));
+      expect(taps, <String>['title', 'artist', 'album']);
+      expect(find.byType(RemoteSourceIndicator), findsNothing);
+    });
+
+    testWidgets('artistLinks render comma separated and tap on their own', (
+      tester,
+    ) async {
+      final taps = <String>[];
+      await tester.pumpWidget(
+        _app(
+          NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'A; B',
+            album: 'LIVE',
+            onArtistTap: () => taps.add('whole'),
+            artistLinks: <NowPlayingArtistLink>[
+              (name: 'A', onTap: () => taps.add('A')),
+              (name: 'B', onTap: () => taps.add('B')),
+            ],
+          ),
+        ),
+      );
+      expect(find.text(', '), findsOneWidget);
+      expect(find.text('A; B'), findsNothing);
+      await tester.tap(find.text('B'));
+      await tester.tap(find.text('A'));
+      expect(taps, <String>['B', 'A']);
+    });
+
+    testWidgets('phone foldAlbum gives one Artist · Album row', (tester) async {
+      final taps = <String>[];
+      final phone = NowPlayingPhoneLayout.compute(
+        width: 390,
+        height: 560,
+        textScaler: TextScaler.noScaling,
+      );
+      expect(phone.foldAlbum, isTrue);
+      await tester.pumpWidget(
+        _app(
+          NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'Artist',
+            album: 'Album',
+            phone: phone,
+            onArtistTap: () => taps.add('artist'),
+            onAlbumTap: () => taps.add('album'),
+          ),
+        ),
+      );
+      expect(find.text(' · '), findsOneWidget);
+      // Title only: the artist and album are plain texts, not marquees.
+      expect(find.byType(MarqueeText), findsOneWidget);
+      await tester.tap(find.text('Album'));
+      await tester.tap(find.text('Artist'));
+      expect(taps, <String>['album', 'artist']);
+    });
+
+    testWidgets('isExternalSource shows the inline indicator', (tester) async {
+      await tester.pumpWidget(
+        _app(
+          const NowPlayingTitleBlock(
+            title: 'T',
+            artist: 'A',
+            album: 'B',
+            isExternalSource: true,
+          ),
+        ),
+      );
+      expect(find.byType(RemoteSourceIndicator), findsOneWidget);
+    });
+  });
+
+  group('NowPlayingCover', () {
+    Future<void> pumpCover(
+      WidgetTester tester, {
+      String? coverArtId,
+      String? artUrl,
+      bool isRadio = false,
+      Widget Function(Widget cover)? wrap,
+    }) async {
+      final container = createNowPlayingContainer(
+        overrides: [
+          coverArtImageSourceProvider.overrideWith((ref, key) async => null),
+          coverArtCacheManagerProvider.overrideWithValue(
+            FailingCoverCacheManager(),
+          ),
+        ],
+      );
+      final cover = NowPlayingCover(
+        coverArtId: coverArtId,
+        artUrl: artUrl,
+        isRadio: isRadio,
+        isExternal: false,
+        semanticLabel: 'Midnight Drive',
+        maxSize: 300,
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _app(wrap == null ? cover : wrap(cover)),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    Finder radioArt() => find.byWidgetPredicate(
+      (w) => w.runtimeType.toString() == '_RadioCoverArt',
+    );
+
+    testWidgets('a cover id renders the Now Playing cover art', (tester) async {
+      await pumpCover(
+        tester,
+        coverArtId: 'cover-1',
+        artUrl: 'https://x.test/a',
+      );
+      final image = tester.widget<CoverArtImage>(find.byType(CoverArtImage));
+      expect(image.coverArtId, 'cover-1');
+      expect(image.shape, ArtworkShapeRole.nowPlaying);
+      expect(radioArt(), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('media art without an id takes the external art path', (
+      tester,
+    ) async {
+      await pumpCover(tester, artUrl: 'https://x.test/a');
+      expect(radioArt(), findsOneWidget);
+      expect(find.byType(CoverArtImage), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('neither id nor url renders the placeholder cover', (
+      tester,
+    ) async {
+      await pumpCover(tester);
+      final image = tester.widget<CoverArtImage>(find.byType(CoverArtImage));
+      expect(image.coverArtId, isNull);
+      expect(radioArt(), findsNothing);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('radio renders the radio art, ignoring any id', (tester) async {
+      await pumpCover(tester, coverArtId: 'cover-1', isRadio: true);
+      expect(radioArt(), findsOneWidget);
+      expect(find.byType(CoverArtImage), findsNothing);
+      expect(find.byIcon(Icons.radio), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('an unbounded axis gets an exact maxSize square', (
+      tester,
+    ) async {
+      await pumpCover(
+        tester,
+        coverArtId: 'cover-1',
+        wrap: (cover) => UnconstrainedBox(child: cover),
+      );
+      expect(
+        tester.getSize(find.byType(NowPlayingCover)),
+        const Size(300, 300),
+      );
+    }, skip: !sqliteAvailable);
+  });
+
+  group('nowPlayingTrackText', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    const station = RadioStationMetadata(
+      stationId: 'r',
+      stationName: 'Night Drive FM',
+      streamUrl: 'https://example.com/radio',
+      nowPlayingTitle: 'Live Title',
+      nowPlayingArtist: 'Live Artist',
+    );
+    const stationOnly = RadioStationMetadata(
+      stationId: 'r',
+      stationName: 'Night Drive FM',
+      streamUrl: 'https://example.com/radio',
+    );
+    const song = SongsTableData(
+      id: 'song-1',
+      title: 'Row Title',
+      artistName: 'Row Artist',
+      albumName: 'Row Album',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+    );
+    const item = MediaItem(
+      id: 'song-1',
+      title: 'Item Title',
+      artist: 'Item Artist',
+      album: 'Item Album',
+    );
+
+    test('radio prefers live metadata, then the station; album is LIVE', () {
+      expect(nowPlayingTrackText(isRadio: true, radio: station, l10n: l10n), (
+        title: 'Live Title',
+        artist: 'Live Artist',
+        album: l10n.radioLive,
+      ));
+      expect(
+        nowPlayingTrackText(isRadio: true, radio: stationOnly, l10n: l10n),
+        (
+          title: 'Night Drive FM',
+          artist: 'Night Drive FM',
+          album: l10n.radioLive,
+        ),
+      );
+      expect(nowPlayingTrackText(isRadio: true, l10n: l10n), (
+        title: l10n.radioTitle,
+        artist: '',
+        album: l10n.radioLive,
+      ));
+    });
+
+    test('a song row beats the media item, which beats the unknowns', () {
+      expect(
+        nowPlayingTrackText(
+          isRadio: false,
+          song: song,
+          mediaItem: item,
+          l10n: l10n,
+        ),
+        (title: 'Row Title', artist: 'Row Artist', album: 'Row Album'),
+      );
+      expect(nowPlayingTrackText(isRadio: false, mediaItem: item, l10n: l10n), (
+        title: 'Item Title',
+        artist: 'Item Artist',
+        album: 'Item Album',
+      ));
+      expect(nowPlayingTrackText(isRadio: false, l10n: l10n), (
+        title: l10n.nowPlayingUnknownTrack,
+        artist: l10n.nowPlayingUnknownArtist,
+        album: l10n.nowPlayingUnknownAlbum,
+      ));
+    });
+  });
+
+  group('nowPlayingArtUrl', () {
+    final item = MediaItem(
+      id: 'song-1',
+      title: 'T',
+      artUri: Uri.parse('https://x.test/media.jpg'),
+    );
+    const snapshot = PlaybackSnapshot(
+      queueSongIds: <String>['song-1'],
+      currentSongId: 'song-1',
+      currentIndex: 0,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: Duration(minutes: 3),
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+
+    test('a song uses the media item art', () {
+      expect(
+        nowPlayingArtUrl(playback: snapshot, mediaItem: item),
+        'https://x.test/media.jpg',
+      );
+    });
+
+    test('radio uses the station art, never the media item art', () {
+      final radio = snapshot.copyWith(
+        radioStation: const RadioStationMetadata(
+          stationId: 'r',
+          stationName: 'FM',
+          streamUrl: 'https://example.com/radio',
+          nowPlayingArtUrl: 'https://x.test/station.png',
+        ),
+      );
+      expect(
+        nowPlayingArtUrl(playback: radio, mediaItem: item),
+        'https://x.test/station.png',
+      );
+    });
+
+    test('no media item and no station art is null', () {
+      expect(nowPlayingArtUrl(playback: snapshot), isNull);
     });
   });
 }

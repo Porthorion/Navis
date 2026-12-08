@@ -1,0 +1,231 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:audio_service/audio_service.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
+import 'package:navis/src/common_widgets/remote_source_indicator.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
+import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+
+/// A single artist entry for [NowPlayingTitleBlock.artistLinks].
+typedef NowPlayingArtistLink = ({String name, VoidCallback? onTap});
+
+/// What the title block shows: radio prefers the live title, then the station
+/// name; a song row beats the media item, which beats the "unknown" strings.
+({String title, String artist, String album}) nowPlayingTrackText({
+  required bool isRadio,
+  RadioStationMetadata? radio,
+  SongsTableData? song,
+  MediaItem? mediaItem,
+  required AppLocalizations l10n,
+}) => (
+  title: isRadio
+      ? (radio?.nowPlayingTitle ?? radio?.stationName ?? l10n.radioTitle)
+      : (song?.title ?? mediaItem?.title ?? l10n.nowPlayingUnknownTrack),
+  artist: isRadio
+      ? (radio?.nowPlayingArtist ?? radio?.stationName ?? '')
+      : (song?.artistName ?? mediaItem?.artist ?? l10n.nowPlayingUnknownArtist),
+  album: isRadio
+      ? l10n.radioLive
+      : (song?.albumName ?? mediaItem?.album ?? l10n.nowPlayingUnknownAlbum),
+);
+
+/// The title, artist and album block. Provider-free: the strings come in as
+/// values and the navigation as callbacks.
+class NowPlayingTitleBlock extends StatelessWidget {
+  const new({
+    super.key,
+    required this.title,
+    required this.artist,
+    required this.album,
+    this.compact = false,
+    this.onTitleTap,
+    this.onArtistTap,
+    this.onAlbumTap,
+    this.artistLinks,
+    this.isExternalSource = false,
+    this.phone,
+  });
+
+  final String title;
+  final String artist;
+  final String album;
+  final bool compact;
+  final VoidCallback? onTitleTap;
+
+  /// Used when the artist is a single entity (regular tracks, non-split radio).
+  final VoidCallback? onArtistTap;
+  final VoidCallback? onAlbumTap;
+
+  /// When non-null, the artist row renders each entry as an individual
+  /// tappable link separated by commas. Takes precedence over [onArtistTap].
+  final List<NowPlayingArtistLink>? artistLinks;
+  final bool isExternalSource;
+
+  /// The portrait phone layout; its type steps replace [compact]'s and its
+  /// short class folds the album into the artist line.
+  final NowPlayingPhoneLayout? phone;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    final links = artistLinks;
+    final phone = this.phone;
+    final titleSize = phone?.titleSize ?? (compact ? 20.0 : null);
+    final artistSize = phone?.artistSize ?? (compact ? 15.0 : null);
+    final albumSize = phone?.albumSize ?? (compact ? 13.0 : null);
+    final titleGap = phone?.titleGap ?? (compact ? 2.0 : 4.0);
+    final albumGap = phone?.albumGap ?? (compact ? 1.0 : 2.0);
+    final foldAlbum = phone?.foldAlbum ?? false;
+    final titleStyle = textTheme.titleLarge?.copyWith(
+      fontWeight: FontWeight.bold,
+      fontSize: titleSize,
+      color: onTitleTap != null
+          ? NowPlayingArtworkLayerScope.accentOf(context)
+          : null,
+    );
+    final artistStyle = textTheme.bodyLarge?.copyWith(
+      fontSize: artistSize,
+      color: colorScheme.onSurfaceVariant,
+    );
+    final albumStyle = textTheme.bodyMedium?.copyWith(
+      fontSize: albumSize,
+      color: colorScheme.onSurfaceVariant,
+    );
+    // Phone: fixed-height lines, so Arabic or CJK fallback fonts cannot make
+    // the block taller than the layout budgeted.
+    final titleStrut = phone?.titleStrut(titleStyle!);
+    final artistStrut = phone?.artistStrut(artistStyle!);
+    final albumStrut = phone?.albumStrut(albumStyle!);
+    return Column(
+      children: <Widget>[
+        GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: onTitleTap,
+          child: MarqueeText(
+            title,
+            style: titleStyle!,
+            strutStyle: titleStrut,
+            // Repeats for as long as Now Playing is shown (#569); the artist
+            // and album lines below rest after a few passes.
+            textAlign: TextAlign.center,
+          ),
+        ),
+        SizedBox(height: titleGap),
+        if (isExternalSource) ...<Widget>[
+          const RemoteSourceIndicator(
+            variant: RemoteSourceIndicatorVariant.inline,
+          ),
+          SizedBox(height: titleGap),
+        ],
+        if (links != null && links.isNotEmpty && phone != null)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (i, link) in links.indexed) ...<Widget>[
+                Flexible(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: link.onTap,
+                    child: Text(
+                      '${i > 0 ? ', ' : ''}${link.name}',
+                      style: artistStyle,
+                      strutStyle: artistStrut,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          )
+        else if (links != null && links.isNotEmpty)
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 0,
+            runSpacing: 0,
+            children: [
+              for (final (i, link) in links.indexed) ...<Widget>[
+                if (i > 0)
+                  Text(', ', style: artistStyle, strutStyle: artistStrut),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: link.onTap,
+                  child: Text(
+                    link.name,
+                    style: artistStyle,
+                    strutStyle: artistStrut,
+                  ),
+                ),
+              ],
+            ],
+          )
+        else if (foldAlbum)
+          // One "Artist · Album" line; each part keeps its own tap target and
+          // ellipsizes on its own.
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              Flexible(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onArtistTap,
+                  child: Text(
+                    artist,
+                    style: artistStyle,
+                    strutStyle: artistStrut,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+              if (album.isNotEmpty) ...<Widget>[
+                Text(' \u00b7 ', style: artistStyle, strutStyle: artistStrut),
+                Flexible(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onAlbumTap,
+                    child: Text(
+                      album,
+                      style: artistStyle,
+                      strutStyle: artistStrut,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          )
+        else
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onArtistTap,
+            child: MarqueeText(
+              artist,
+              style: artistStyle!,
+              strutStyle: artistStrut,
+              passes: 3,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        if (!foldAlbum) ...<Widget>[
+          SizedBox(height: albumGap),
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onAlbumTap,
+            child: MarqueeText(
+              album,
+              style: albumStyle!,
+              strutStyle: albumStrut,
+              passes: 3,
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
