@@ -1144,12 +1144,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     TextScaler textScaler,
   ) {
     final width = constraints.maxWidth;
-    // The split column scrolls its transport below the fold on a short window
-    // with enlarged text, so it needs 600 px of scaled height.
-    final splitFitsText =
-        textScaler.scale(1) <= 1 ||
-        constraints.maxHeight >= textScaler.scale(600);
-    if (width >= 920 && splitFitsText) {
+    // The split column scrolls its transport below the fold on a short window.
+    // Measured (constraint height, any inset): Pause fits from ~641 px at
+    // 1.0x, ~659 at 1.05x and ~675 at 1.1x; the scaled 600 px plus 45 covers
+    // them and keeps the 951x669 unfolded Duo (648 px under a 21 px inset)
+    // split.
+    final splitFitsHeight = constraints.maxHeight >= textScaler.scale(600) + 45;
+    if (width >= 920 && splitFitsHeight) {
       return _NowPlayingLayoutMode.split;
     }
     if (width >= 760) {

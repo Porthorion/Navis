@@ -3442,9 +3442,10 @@ there). The player sheet, the bottom bar and the compact-wide `Padding` path
 are outside it. The rail's own `SafeArea` takes no left or right inset. The
 rail-mode Now Playing layer is clipped to the window (`ClipRect`), because its
 collapsed slide is a paint transform; it supplies the bottom `viewPadding` the
-pane `SafeArea` used to, and the rail beneath it is inert while it is open. The Library tab bar fits or scrolls by
-the page's own width (the widest label times the tab count). On a short
-window (`AdaptiveContext.useShortHeightChrome`: height under 600 dp on a phone
+pane `SafeArea` used to, and the rail beneath it is inert while it is open.
+The Library tab bar fits or scrolls by the page's own width (the widest label
+times the tab count). On a short window
+(`AdaptiveContext.useShortHeightChrome`: height under 600 dp on a phone
 or tablet runtime, taken from the window so the mini player and keyboard do not
 flip it) the Library page drops its title (toolbar height 0, in the phone and
 tablet branches) and each tab pins one 52 dp control row,

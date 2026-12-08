@@ -2539,36 +2539,26 @@ class _AppShellState extends ConsumerState<AppShell> {
                                         ? Offset.zero
                                         : const Offset(0, 1),
                                     // Stop its tickers (title marquee) while collapsed off
-                                    // screen or covered by the fullscreen queue; the floating
-                                    // panel (pane >= 600) leaves it visible.
-                                    child: LayoutBuilder(
-                                      builder: (context, pane) => TickerMode(
-                                        enabled:
-                                            isExpanded &&
-                                            (!showQueueOverlay ||
-                                                pane.maxWidth >=
-                                                    kAdaptiveMediumWidth),
-                                        child: NowPlayingScreen(
-                                          wideEmbeddedMode: true,
-                                          compactWideLandscapeMode:
-                                              useCompactWideLandscape,
-                                          sheetProgress: _playerSheetProgress,
-                                          artworkFailedKey:
-                                              _nowPlayingArtworkFailedKey,
-                                          onShowQueue: () =>
-                                              NavService.showQueue(
-                                                context,
-                                                ref,
-                                              ),
-                                          onCollapse: () => ref
-                                              .read(
-                                                playerOverlayStackProvider
-                                                    .notifier,
-                                              )
-                                              .collapse(),
-                                          onBackInterceptorChanged:
-                                              _setNowPlayingBackInterceptor,
-                                        ),
+                                    // screen; the floating queue panel leaves it visible.
+                                    child: TickerMode(
+                                      enabled: isExpanded,
+                                      child: NowPlayingScreen(
+                                        wideEmbeddedMode: true,
+                                        compactWideLandscapeMode:
+                                            useCompactWideLandscape,
+                                        sheetProgress: _playerSheetProgress,
+                                        artworkFailedKey:
+                                            _nowPlayingArtworkFailedKey,
+                                        onShowQueue: () =>
+                                            NavService.showQueue(context, ref),
+                                        onCollapse: () => ref
+                                            .read(
+                                              playerOverlayStackProvider
+                                                  .notifier,
+                                            )
+                                            .collapse(),
+                                        onBackInterceptorChanged:
+                                            _setNowPlayingBackInterceptor,
                                       ),
                                     ),
                                   ),
@@ -2577,19 +2567,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                             ),
                           if (railNowPlayingHost && showQueueOverlay)
                             Positioned.fill(
-                              // A wide pane gets the desktop floating panel; the
-                              // strip is faded under Now Playing, so no inset.
-                              child: LayoutBuilder(
-                                builder: (context, pane) {
-                                  final floating =
-                                      pane.maxWidth >= kAdaptiveMediumWidth;
-                                  return _QueueOverlay(
-                                    key: _queueOverlayKey,
-                                    fullscreen: !floating,
-                                    floatingWindow: floating,
-                                    onDismiss: _handleQueueOverlayDismissed,
-                                  );
-                                },
+                              // The rail layout is >= 840 px wide: the desktop
+                              // floating panel; the strip is faded under Now
+                              // Playing, so no inset.
+                              child: _QueueOverlay(
+                                key: _queueOverlayKey,
+                                floatingWindow: true,
+                                onDismiss: _handleQueueOverlayDismissed,
                               ),
                             ),
                           if (useSideStripNav)

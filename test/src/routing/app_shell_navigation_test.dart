@@ -13605,6 +13605,28 @@ void main() {
       expect(bottoms.reduce(math.max), lessThanOrEqualTo(814));
     });
 
+    // The split layout needs ~641 px of height under the inset for its
+    // transport (measured), so a short rail window falls back to the standard
+    // page instead of pushing Pause under the inset.
+    for (final (size, inset, split) in const <(Size, double, bool)>[
+      (Size(951, 600), 20.0, false),
+      (Size(920, 640), 20.0, false),
+      (Size(1032, 560), 20.0, false),
+      (Size(951, 669), 21.0, true),
+    ]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} with a '
+          '${inset.toInt()} px inset: Pause is above the inset, '
+          '${split ? 'split' : 'standard'} layout', (tester) async {
+        await pump(tester, size, bottomInset: inset);
+        final pause = tester.getRect(
+          find.descendant(of: nowPlaying, matching: find.byIcon(Icons.pause)),
+        );
+        expect(pause.bottom, lessThanOrEqualTo(size.height - inset));
+        // The split layout keeps the transport in its right column.
+        expect(pause.center.dx > size.width * 0.6, split);
+      });
+    }
+
     group('dismissal at 1194x834', () {
       const size = Size(1194, 834);
 
