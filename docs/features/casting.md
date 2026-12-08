@@ -194,6 +194,19 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   stream mode and the compatibility flags `poll_only`, `stop_before_load`,
   `plain_protocol_info`, `always_transcode_mp3`, `no_volume`.
 
+## Google Cast wire layer
+
+`lib/src/features/casting/data/googlecast/` holds the CASTV2 wire layer only (phase 4 C2); the session and transport
+come later. `cast_message.dart` is a hand-written codec for the 7-field `CastMessage` protobuf (unknown fields skipped),
+`castv2_channel.dart` frames it (4-byte length, 64 KiB cap: a larger header ends the stream with an error, an
+undecodable body is skipped) behind the `CastChannel` seam and implements it over TLS, and `cast_receiver_channel.dart` /
+`cast_media_channel.dart` build the JSON commands (audio metadata type 3, QUEUE_LOAD/INSERT/REMOVE/GET_ITEMS, SEEK with
+`resumeState`, SET_PLAYBACK_RATE clamped to 0.5-2.0) and parse RECEIVER_STATUS, MEDIA_STATUS and errors without
+throwing. The channel files are vendored from dart_cast 0.8.1 (MIT, (c) AbdelazizMahdy) and modified; the licence text is
+`LICENSE-dart_cast` in that folder. Trust model: the TLS channel accepts any receiver certificate and skips device
+authentication, so anyone on the LAN can impersonate a receiver, the same trust as UPnP. Golden frames in
+`test/fixtures/casting/googlecast/` come from pychromecast's protoc output, not from Dart code.
+
 ## Sonos
 
 Beta, help us test: Sonos is built against Sonos's public UPnP documentation, SoCo's
