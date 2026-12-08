@@ -120,6 +120,7 @@ void main() {
     await dao.updateNowPlayingLayout('coverFirst');
     await dao.updateMiniPlayerProgress('fill');
     await dao.updateDesktopSidePanel(open: true, tab: 'info');
+    await dao.updateDesktopSidePanelStyle('floating');
     final saved = (await repository.getSettings()).appearanceLooks.single;
     expect(saved.version, 1);
     await dao.applyAppearanceSnapshot(saved.snapshot);
@@ -145,6 +146,7 @@ void main() {
     expect(after.nowPlayingLayout, 'coverFirst');
     expect(after.desktopSidePanelOpen, isTrue);
     expect(after.desktopSidePanelTab, 'info');
+    expect(after.desktopSidePanelStyle, 'floating');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
 

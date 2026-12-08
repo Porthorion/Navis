@@ -551,6 +551,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSearchKeywordsNavbar => 'sidebar rail autohide navigation';
 
   @override
+  String get settingsSearchKeywordsSidePanelStyle =>
+      'side panel queue info dock docked float floating overlay';
+
+  @override
   String get settingsSearchKeywordsChangelog =>
       'whats new release notes version';
 
@@ -5445,6 +5449,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get desktopNavbarStyleSub =>
       'Windows narrower than 1100 points always show icons.';
+
+  @override
+  String get desktopSidePanelSectionLabel => 'Queue and Info Panel';
+
+  @override
+  String get desktopSidePanelStyleLabel => 'Panel Style';
+
+  @override
+  String get desktopSidePanelStyleDocked => 'Docked';
+
+  @override
+  String get desktopSidePanelStyleFloating => 'Floating';
+
+  @override
+  String get desktopSidePanelStyleSub =>
+      'Docked sits beside the page in windows 1200 points and wider; narrower windows always float it.';
 
   @override
   String get desktopNavbarAutohideLabel => 'Collapse Sidebar';

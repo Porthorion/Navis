@@ -81,7 +81,8 @@ void main() {
         await database.customStatement(
           "UPDATE app_settings SET now_playing_layout = 'sideways', "
           "mini_player_style = '', mini_player_progress = 'Ring', "
-          "desktop_side_panel_tab = 'lyrics'",
+          "desktop_side_panel_tab = 'lyrics', "
+          "desktop_side_panel_style = 'sideways'",
         );
         final unknown = await repository.getSettings();
         expect(unknown.nowPlayingLayout, 'classic');
@@ -89,6 +90,14 @@ void main() {
         expect(unknown.miniPlayerProgress, 'ring');
         expect(unknown.desktopSidePanelTab, 'queue');
         expect(unknown.desktopSidePanelOpen, isTrue);
+        expect(unknown.desktopSidePanelStyle, 'docked');
+        await database.customStatement(
+          "UPDATE app_settings SET desktop_side_panel_style = 'floating'",
+        );
+        expect(
+          (await repository.getSettings()).desktopSidePanelStyle,
+          'floating',
+        );
       },
       skip: !sqliteAvailable,
     );
@@ -100,6 +109,7 @@ void main() {
       await dao.updateMiniPlayerStyle('docked');
       await dao.updateMiniPlayerProgress('coverRing');
       await dao.updateDesktopSidePanel(open: true, tab: 'info');
+      await dao.updateDesktopSidePanelStyle('floating');
       await repository.saveSettings(
         initial.copyWith(fastSeekingEnabled: false),
       );
@@ -110,6 +120,7 @@ void main() {
       expect(stored.miniPlayerProgress, 'coverRing');
       expect(stored.desktopSidePanelOpen, isTrue);
       expect(stored.desktopSidePanelTab, 'info');
+      expect(stored.desktopSidePanelStyle, 'floating');
     }, skip: !sqliteAvailable);
 
     test(

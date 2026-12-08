@@ -30,35 +30,6 @@ class DesktopNavbarSettings extends StatelessWidget {
     final colorScheme = theme.colorScheme;
     final selected = currentStyle == 'icons' ? 'icons' : 'compact';
 
-    final colorStyle = NavisColorStyleData.of(context);
-    Widget styleOption({
-      required String value,
-      required String label,
-      required IconData icon,
-    }) {
-      final isSelected = selected == value;
-      return Expanded(
-        child: SizedBox(
-          height: 48,
-          child: FilledButton.icon(
-            onPressed: () => onStyleChanged(value),
-            icon: Icon(icon, size: 18),
-            label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
-            style: FilledButton.styleFrom(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              backgroundColor: isSelected
-                  ? colorStyle.tonalControlFill(colorScheme)
-                  : colorScheme.surfaceContainerLow,
-              foregroundColor: isSelected
-                  ? colorStyle.onTonalControlFill(colorScheme)
-                  : colorScheme.onSurfaceVariant,
-              shape: NavisShapeData.of(context).mdShape,
-            ),
-          ),
-        ),
-      );
-    }
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -75,16 +46,18 @@ class DesktopNavbarSettings extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
           child: Row(
             children: <Widget>[
-              styleOption(
-                value: 'compact',
+              _DesktopChoiceButton(
                 label: l10n.desktopNavbarStyleDefault,
                 icon: Icons.view_compact_alt_outlined,
+                selected: selected == 'compact',
+                onPressed: () => onStyleChanged('compact'),
               ),
               const SizedBox(width: 8),
-              styleOption(
-                value: 'icons',
+              _DesktopChoiceButton(
                 label: l10n.desktopNavbarStyleIcons,
                 icon: Icons.more_vert_rounded,
+                selected: selected == 'icons',
+                onPressed: () => onStyleChanged('icons'),
               ),
             ],
           ),
@@ -106,6 +79,107 @@ class DesktopNavbarSettings extends StatelessWidget {
             onChanged: onAutohideChanged,
           ),
       ],
+    );
+  }
+}
+
+/// Docked or Floating choice for the Queue and Info side panel, same layout
+/// as the navigation style block.
+class DesktopSidePanelSettings extends StatelessWidget {
+  const new({required this.currentStyle, required this.onStyleChanged});
+
+  final String currentStyle;
+  final ValueChanged<String> onStyleChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final floating = currentStyle == 'floating';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+          child: Text(
+            l10n.desktopSidePanelStyleLabel,
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: colorScheme.primary,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: <Widget>[
+              _DesktopChoiceButton(
+                label: l10n.desktopSidePanelStyleDocked,
+                icon: Icons.vertical_split_outlined,
+                selected: !floating,
+                onPressed: () => onStyleChanged('docked'),
+              ),
+              const SizedBox(width: 8),
+              _DesktopChoiceButton(
+                label: l10n.desktopSidePanelStyleFloating,
+                icon: Icons.layers_outlined,
+                selected: floating,
+                onPressed: () => onStyleChanged('floating'),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: Text(
+            l10n.desktopSidePanelStyleSub,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// One half of a two-button choice row on the Desktop settings page.
+class _DesktopChoiceButton extends StatelessWidget {
+  const new({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final colorStyle = NavisColorStyleData.of(context);
+    return Expanded(
+      child: SizedBox(
+        height: 48,
+        child: FilledButton.icon(
+          onPressed: onPressed,
+          icon: Icon(icon, size: 18),
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+          style: FilledButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            backgroundColor: selected
+                ? colorStyle.tonalControlFill(colorScheme)
+                : colorScheme.surfaceContainerLow,
+            foregroundColor: selected
+                ? colorStyle.onTonalControlFill(colorScheme)
+                : colorScheme.onSurfaceVariant,
+            shape: NavisShapeData.of(context).mdShape,
+          ),
+        ),
+      ),
     );
   }
 }

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -14,6 +15,7 @@ import 'package:navis/src/routing/desktop_window_controller.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/test_database.dart';
 
 void main() {
   final l10n = lookupAppLocalizations(const Locale('en'));
@@ -198,5 +200,136 @@ void main() {
             .tonalControlFill(Theme.of(context).colorScheme),
       );
     });
+  });
+
+  group('DesktopSidePanelSettings (S4b)', () {
+    Future<NavisDatabase> pumpScreen(
+      WidgetTester tester, {
+      required Size size,
+      String? style,
+      TextScaler textScaler = TextScaler.noScaling,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final database = createTestDatabase();
+      addTearDown(database.close);
+      await tester.runAsync(() async {
+        await database.appSettingsDao.getSettings();
+        if (style != null) {
+          await database.appSettingsDao.updateDesktopSidePanelStyle(style);
+        }
+      });
+      final desktopContext = resolveAdaptiveContext(
+        desktopRuntime: true,
+        viewportSize: size,
+        safePadding: EdgeInsets.zero,
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: withTestDatabase(
+            database,
+            overrides: [
+              desktopWindowControllerProvider.overrideWith(
+                (ref) => DesktopWindowController.fallback(desktopRuntime: true),
+              ),
+            ],
+          ),
+          child: MaterialApp(
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+              child: child!,
+            ),
+            home: AdaptiveContextScope(
+              adaptiveContext: desktopContext,
+              child: const DesktopSettingsScreen(),
+            ),
+          ),
+        ),
+      );
+      // The settings stream lands a frame after the first build.
+      for (var i = 0; i < 4; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return database;
+    }
+
+    Color? fill(WidgetTester tester, String label) => tester
+        .widget<FilledButton>(find.widgetWithText(FilledButton, label))
+        .style
+        ?.backgroundColor
+        ?.resolve(<WidgetState>{});
+
+    Color selectedFill(WidgetTester tester) {
+      final context = tester.element(find.byType(DesktopSidePanelSettings));
+      return NavisColorStyleData.of(context)
+          .tonalControlFill(Theme.of(context).colorScheme);
+    }
+
+    testWidgets('side panel style: Docked selected by default, tapping '
+        'Floating persists it', (tester) async {
+      final database = await pumpScreen(tester, size: const Size(1280, 1000));
+      expect(find.text(l10n.desktopSidePanelSectionLabel), findsOneWidget);
+      expect(find.text(l10n.desktopSidePanelStyleSub), findsOneWidget);
+      expect(
+        fill(tester, l10n.desktopSidePanelStyleDocked),
+        selectedFill(tester),
+      );
+      expect(
+        fill(tester, l10n.desktopSidePanelStyleFloating),
+        isNot(selectedFill(tester)),
+      );
+      await tester.tap(
+        find.widgetWithText(FilledButton, l10n.desktopSidePanelStyleFloating),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(
+        (await tester.runAsync(database.appSettingsDao.getSettings))!
+            .desktopSidePanelStyle,
+        'floating',
+      );
+      expect(
+        fill(tester, l10n.desktopSidePanelStyleFloating),
+        selectedFill(tester),
+      );
+    });
+
+    testWidgets('stored floating reads as Floating', (tester) async {
+      await pumpScreen(tester, size: const Size(1280, 1000), style: 'floating');
+      expect(
+        fill(tester, l10n.desktopSidePanelStyleFloating),
+        selectedFill(tester),
+      );
+      expect(
+        fill(tester, l10n.desktopSidePanelStyleDocked),
+        isNot(selectedFill(tester)),
+      );
+    });
+
+    for (final size in const [Size(1280, 1000), Size(360, 900)]) {
+      testWidgets('text 2.0 at ${size.width.toInt()}: no overflow', (
+        tester,
+      ) async {
+        await pumpScreen(
+          tester,
+          size: size,
+          textScaler: const TextScaler.linear(2),
+        );
+        await tester.scrollUntilVisible(
+          find.text(l10n.desktopSidePanelStyleSub),
+          200,
+          scrollable: find.byType(Scrollable).first,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text(l10n.desktopSidePanelStyleSub), findsOneWidget);
+      });
+    }
   });
 }

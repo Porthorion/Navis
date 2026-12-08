@@ -47,8 +47,15 @@ const Size kDesktopMiniPlayerDefaultSize = Size(720, 405);
 const double kDesktopPlayerBarGroupMax = 1440;
 
 /// From this window width the desktop Queue/Info side panel docks beside the
-/// page; below it the panel overlays the page area.
+/// page (style Docked); below it, or when Floating, the panel overlays the
+/// page area.
 const double kSidePanelDockWidth = 1200;
+
+/// Whether the desktop Queue/Info panel docks for a window [width] and the
+/// persisted side panel [style] ('docked' or 'floating'). Floating is the
+/// overlay at every width.
+bool desktopSidePanelDocks({required double width, required String style}) =>
+    style == 'docked' && width >= kSidePanelDockWidth;
 
 /// Width of the desktop side panel, docked or overlaid.
 const double kDesktopSidePanelWidth = 360;

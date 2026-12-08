@@ -4396,6 +4396,92 @@ CREATE TABLE scrobble_queue (
       expectDefaults((await db.appSettingsDao.getSettings())!);
     });
   }, skip: !sqliteAvailable);
+  group('124 to 125 side panel style', () {
+    Future<File> fixture124({bool noRow = false}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v125_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.appSettingsDao.updateDesktopSidePanel(open: true, tab: 'info');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute(
+          'ALTER TABLE app_settings DROP COLUMN desktop_side_panel_style',
+        );
+        if (noRow) raw.execute('DELETE FROM app_settings');
+        raw.execute('PRAGMA user_version = 124');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 125', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(125));
+    });
+
+    test('fresh profiles get docked', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.desktopSidePanelStyle,
+        'docked',
+      );
+    });
+
+    test('upgraders get docked, keep other values, re-run safely', () async {
+      final db = createTestDatabase(file: await fixture124());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.desktopSidePanelStyle, 'docked');
+      expect(settings.desktopSidePanelOpen, isTrue);
+      expect(settings.desktopSidePanelTab, 'info');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps the chosen value.
+      await db.appSettingsDao.updateDesktopSidePanelStyle('floating');
+      await db.from124To125(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.desktopSidePanelStyle,
+        'floating',
+      );
+    });
+
+    test('a file an older build lowered to 124 keeps its choice', () async {
+      final file = await fixture124();
+      final seed = createTestDatabase(file: file);
+      await seed.appSettingsDao.updateDesktopSidePanelStyle('floating');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        raw.execute('PRAGMA user_version = 124');
+      } finally {
+        raw.close();
+      }
+      final db = createTestDatabase(file: file);
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.desktopSidePanelStyle,
+        'floating',
+      );
+    });
+
+    test('a settings row created after the upgrade has the defaults', () async {
+      final db = createTestDatabase(file: await fixture124(noRow: true));
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.desktopSidePanelStyle,
+        'docked',
+      );
+    });
+  }, skip: !sqliteAvailable);
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',

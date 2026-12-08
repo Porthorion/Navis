@@ -1,7 +1,8 @@
 part of 'app_shell.dart';
 
 /// The Queue · Info panel (S4): docked beside the page from
-/// [kSidePanelDockWidth] on desktop, a scrim-backed overlay below it.
+/// [kSidePanelDockWidth] on desktop (unless the style is Floating), a
+/// scrim-backed overlay below it or when Floating.
 ///
 /// One widget for every host; the host owns the width, the scrim and the
 /// persisted tab. [elevation] is 0 when docked, 14 as an overlay.

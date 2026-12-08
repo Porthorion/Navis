@@ -2500,6 +2500,18 @@ class $AppSettingsTableTable extends AppSettingsTable
         requiredDuringInsert: false,
         defaultValue: const Constant('queue'),
       );
+  static const VerificationMeta _desktopSidePanelStyleMeta =
+      const VerificationMeta('desktopSidePanelStyle');
+  @override
+  late final GeneratedColumn<String> desktopSidePanelStyle =
+      GeneratedColumn<String>(
+        'desktop_side_panel_style',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('docked'),
+      );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2649,6 +2661,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
+    desktopSidePanelStyle,
     updatedAt,
   ];
   @override
@@ -3860,6 +3873,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('desktop_side_panel_style')) {
+      context.handle(
+        _desktopSidePanelStyleMeta,
+        desktopSidePanelStyle.isAcceptableOrUnknown(
+          data['desktop_side_panel_style']!,
+          _desktopSidePanelStyleMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4421,6 +4443,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}desktop_side_panel_tab'],
       )!,
+      desktopSidePanelStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}desktop_side_panel_style'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4833,6 +4859,10 @@ class AppSettingsTableData extends DataClass
 
   /// Desktop side panel tab: 'queue' or 'info'. Default 'queue'.
   final String desktopSidePanelTab;
+
+  /// Desktop side panel style: 'docked' (beside the page from 1200 px) or
+  /// 'floating' (over the page). Default 'docked', for upgraders too.
+  final String desktopSidePanelStyle;
   final DateTime updatedAt;
   const AppSettingsTableData({
     required this.id,
@@ -4971,6 +5001,7 @@ class AppSettingsTableData extends DataClass
     required this.miniPlayerProgress,
     required this.desktopSidePanelOpen,
     required this.desktopSidePanelTab,
+    required this.desktopSidePanelStyle,
     required this.updatedAt,
   });
   @override
@@ -5208,6 +5239,7 @@ class AppSettingsTableData extends DataClass
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
     map['desktop_side_panel_tab'] = Variable<String>(desktopSidePanelTab);
+    map['desktop_side_panel_style'] = Variable<String>(desktopSidePanelStyle);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -5408,6 +5440,7 @@ class AppSettingsTableData extends DataClass
       miniPlayerProgress: Value(miniPlayerProgress),
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
       desktopSidePanelTab: Value(desktopSidePanelTab),
+      desktopSidePanelStyle: Value(desktopSidePanelStyle),
       updatedAt: Value(updatedAt),
     );
   }
@@ -5680,6 +5713,9 @@ class AppSettingsTableData extends DataClass
       desktopSidePanelTab: serializer.fromJson<String>(
         json['desktopSidePanelTab'],
       ),
+      desktopSidePanelStyle: serializer.fromJson<String>(
+        json['desktopSidePanelStyle'],
+      ),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -5881,6 +5917,7 @@ class AppSettingsTableData extends DataClass
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
       'desktopSidePanelTab': serializer.toJson<String>(desktopSidePanelTab),
+      'desktopSidePanelStyle': serializer.toJson<String>(desktopSidePanelStyle),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -6022,6 +6059,7 @@ class AppSettingsTableData extends DataClass
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
+    String? desktopSidePanelStyle,
     DateTime? updatedAt,
   }) => AppSettingsTableData(
     id: id ?? this.id,
@@ -6237,6 +6275,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
     desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
+    desktopSidePanelStyle: desktopSidePanelStyle ?? this.desktopSidePanelStyle,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AppSettingsTableData copyWithCompanion(AppSettingsTableCompanion data) {
@@ -6642,6 +6681,9 @@ class AppSettingsTableData extends DataClass
       desktopSidePanelTab: data.desktopSidePanelTab.present
           ? data.desktopSidePanelTab.value
           : this.desktopSidePanelTab,
+      desktopSidePanelStyle: data.desktopSidePanelStyle.present
+          ? data.desktopSidePanelStyle.value
+          : this.desktopSidePanelStyle,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -6795,6 +6837,7 @@ class AppSettingsTableData extends DataClass
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
+          ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -6938,6 +6981,7 @@ class AppSettingsTableData extends DataClass
     miniPlayerProgress,
     desktopSidePanelOpen,
     desktopSidePanelTab,
+    desktopSidePanelStyle,
     updatedAt,
   ]);
   @override
@@ -7089,6 +7133,7 @@ class AppSettingsTableData extends DataClass
           other.miniPlayerProgress == this.miniPlayerProgress &&
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
           other.desktopSidePanelTab == this.desktopSidePanelTab &&
+          other.desktopSidePanelStyle == this.desktopSidePanelStyle &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -7229,6 +7274,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String> miniPlayerProgress;
   final Value<bool> desktopSidePanelOpen;
   final Value<String> desktopSidePanelTab;
+  final Value<String> desktopSidePanelStyle;
   final Value<DateTime> updatedAt;
   const AppSettingsTableCompanion({
     this.id = const Value.absent(),
@@ -7367,6 +7413,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
+    this.desktopSidePanelStyle = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   AppSettingsTableCompanion.insert({
@@ -7506,6 +7553,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.miniPlayerProgress = const Value.absent(),
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
+    this.desktopSidePanelStyle = const Value.absent(),
     required DateTime updatedAt,
   }) : updatedAt = Value(updatedAt);
   static Insertable<AppSettingsTableData> custom({
@@ -7645,6 +7693,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? miniPlayerProgress,
     Expression<bool>? desktopSidePanelOpen,
     Expression<String>? desktopSidePanelTab,
+    Expression<String>? desktopSidePanelStyle,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -7855,6 +7904,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         'desktop_side_panel_open': desktopSidePanelOpen,
       if (desktopSidePanelTab != null)
         'desktop_side_panel_tab': desktopSidePanelTab,
+      if (desktopSidePanelStyle != null)
+        'desktop_side_panel_style': desktopSidePanelStyle,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -7996,6 +8047,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String>? miniPlayerProgress,
     Value<bool>? desktopSidePanelOpen,
     Value<String>? desktopSidePanelTab,
+    Value<String>? desktopSidePanelStyle,
     Value<DateTime>? updatedAt,
   }) {
     return AppSettingsTableCompanion(
@@ -8172,6 +8224,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
+      desktopSidePanelStyle:
+          desktopSidePanelStyle ?? this.desktopSidePanelStyle,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -8689,6 +8743,11 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         desktopSidePanelTab.value,
       );
     }
+    if (desktopSidePanelStyle.present) {
+      map['desktop_side_panel_style'] = Variable<String>(
+        desktopSidePanelStyle.value,
+      );
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -8844,6 +8903,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
+          ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -38798,6 +38858,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
+      Value<String> desktopSidePanelStyle,
       required DateTime updatedAt,
     });
 typedef $$AppSettingsTableTableUpdateCompanionBuilder =
@@ -38938,6 +38999,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String> miniPlayerProgress,
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
+      Value<String> desktopSidePanelStyle,
       Value<DateTime> updatedAt,
     });
 
@@ -39629,6 +39691,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get desktopSidePanelTab => $composableBuilder(
     column: $table.desktopSidePanelTab,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get desktopSidePanelStyle => $composableBuilder(
+    column: $table.desktopSidePanelStyle,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40330,6 +40397,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get desktopSidePanelStyle => $composableBuilder(
+    column: $table.desktopSidePanelStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -41018,6 +41090,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get desktopSidePanelStyle => $composableBuilder(
+    column: $table.desktopSidePanelStyle,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -41201,6 +41278,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
+                Value<String> desktopSidePanelStyle = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => AppSettingsTableCompanion(
                 id: id,
@@ -41341,6 +41419,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
+                desktopSidePanelStyle: desktopSidePanelStyle,
                 updatedAt: updatedAt,
               ),
           createCompanionCallback:
@@ -41487,6 +41566,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String> miniPlayerProgress = const Value.absent(),
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
+                Value<String> desktopSidePanelStyle = const Value.absent(),
                 required DateTime updatedAt,
               }) => AppSettingsTableCompanion.insert(
                 id: id,
@@ -41627,6 +41707,7 @@ class $$AppSettingsTableTableTableManager
                 miniPlayerProgress: miniPlayerProgress,
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
+                desktopSidePanelStyle: desktopSidePanelStyle,
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0

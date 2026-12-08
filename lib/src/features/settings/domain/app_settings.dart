@@ -143,6 +143,7 @@ class AppSettingsModel {
     this.miniPlayerProgress = 'ring',
     this.desktopSidePanelOpen = false,
     this.desktopSidePanelTab = 'queue',
+    this.desktopSidePanelStyle = 'docked',
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
     this.matchFlowEnabled = false,
@@ -257,6 +258,7 @@ class AppSettingsModel {
       miniPlayerProgress = 'ring',
       desktopSidePanelOpen = false,
       desktopSidePanelTab = 'queue',
+      desktopSidePanelStyle = 'docked',
       queueEndStartAgain = true,
       albumQueueEnabled = true,
       matchFlowEnabled = false,
@@ -454,6 +456,10 @@ class AppSettingsModel {
   /// tab).
   static const desktopSidePanelTabs = ['queue', 'info'];
 
+  /// Desktop side panel styles, default first: docked beside the page from
+  /// 1200 px, or floating over it.
+  static const desktopSidePanelStyles = ['docked', 'floating'];
+
   /// One of [nowPlayingLayouts].
   final String nowPlayingLayout;
 
@@ -468,6 +474,9 @@ class AppSettingsModel {
 
   /// One of [desktopSidePanelTabs].
   final String desktopSidePanelTab;
+
+  /// One of [desktopSidePanelStyles].
+  final String desktopSidePanelStyle;
 
   /// "When the queue ends": true starts new queues on Repeat All, false on
   /// Repeat Off.
@@ -629,6 +638,7 @@ class AppSettingsModel {
     String? miniPlayerProgress,
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
+    String? desktopSidePanelStyle,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
     bool? matchFlowEnabled,
@@ -800,6 +810,8 @@ class AppSettingsModel {
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
       desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
+      desktopSidePanelStyle:
+          desktopSidePanelStyle ?? this.desktopSidePanelStyle,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,
       matchFlowEnabled: matchFlowEnabled ?? this.matchFlowEnabled,

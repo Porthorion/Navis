@@ -1054,6 +1054,12 @@ abstract class AppLocalizations {
   /// **'sidebar rail autohide navigation'**
   String get settingsSearchKeywordsNavbar;
 
+  /// No description provided for @settingsSearchKeywordsSidePanelStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'side panel queue info dock docked float floating overlay'**
+  String get settingsSearchKeywordsSidePanelStyle;
+
   /// No description provided for @settingsSearchKeywordsChangelog.
   ///
   /// In en, this message translates to:
@@ -8636,6 +8642,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Windows narrower than 1100 points always show icons.'**
   String get desktopNavbarStyleSub;
+
+  /// No description provided for @desktopSidePanelSectionLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Queue and Info Panel'**
+  String get desktopSidePanelSectionLabel;
+
+  /// No description provided for @desktopSidePanelStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Panel Style'**
+  String get desktopSidePanelStyleLabel;
+
+  /// No description provided for @desktopSidePanelStyleDocked.
+  ///
+  /// In en, this message translates to:
+  /// **'Docked'**
+  String get desktopSidePanelStyleDocked;
+
+  /// No description provided for @desktopSidePanelStyleFloating.
+  ///
+  /// In en, this message translates to:
+  /// **'Floating'**
+  String get desktopSidePanelStyleFloating;
+
+  /// No description provided for @desktopSidePanelStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Docked sits beside the page in windows 1200 points and wider; narrower windows always float it.'**
+  String get desktopSidePanelStyleSub;
 
   /// No description provided for @desktopNavbarAutohideLabel.
   ///

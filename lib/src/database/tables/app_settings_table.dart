@@ -512,6 +512,11 @@ class AppSettingsTable extends Table {
   TextColumn get desktopSidePanelTab =>
       text().withDefault(const Constant('queue'))();
 
+  /// Desktop side panel style: 'docked' (beside the page from 1200 px) or
+  /// 'floating' (over the page). Default 'docked', for upgraders too.
+  TextColumn get desktopSidePanelStyle =>
+      text().withDefault(const Constant('docked'))();
+
   DateTimeColumn get updatedAt => dateTime()();
 
   @override

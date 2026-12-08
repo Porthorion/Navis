@@ -49,6 +49,7 @@ enum SettingsSearchItem {
   miniPlayer(SettingsPage.desktop),
   keepOnTop(SettingsPage.desktop),
   navbar(SettingsPage.desktop),
+  sidePanelStyle(SettingsPage.desktop),
   keyboardShortcuts(SettingsPage.desktop),
   shortcutPlayPause(SettingsPage.shortcuts),
   shortcutPrevious(SettingsPage.shortcuts),
@@ -254,6 +255,11 @@ enum SettingsSearchItem {
         title: l.desktopNavbarSectionLabel,
         path: desktop,
         keywords: l.settingsSearchKeywordsNavbar,
+      ),
+      sidePanelStyle => (
+        title: l.desktopSidePanelSectionLabel,
+        path: desktop,
+        keywords: l.settingsSearchKeywordsSidePanelStyle,
       ),
       // The configurable shortcuts live behind this link row, so their labels
       // are its keywords.
