@@ -3281,6 +3281,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get nowPlayingQueue => 'Queue';
 
   @override
+  String get nowPlayingUpNextTitle => 'Up Next';
+
+  @override
+  String get nowPlayingUpNextEmpty => 'Nothing Up Next';
+
+  @override
   String nowPlayingQueuePosition(int current, int total) {
     return 'Playing $current of $total';
   }
@@ -5338,6 +5344,16 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceNowPlayingLayoutCoverFirstSub =>
       'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.';
+
+  @override
+  String get appearanceNowPlayingLayoutUpNext => 'Cover with What\'s Next';
+
+  @override
+  String get appearanceNowPlayingLayoutUpNextShort => 'What\'s Next';
+
+  @override
+  String get appearanceNowPlayingLayoutUpNextSub =>
+      'Classic, with the next songs under the controls.';
 
   @override
   String get appearanceMiniPlayerStyleLabel => 'Mini Player Style';

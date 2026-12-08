@@ -205,10 +205,14 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   }
 }
 
-/// Now Playing layouts the screen can render; N2c adds Up Next.
-const List<String> _builtNowPlayingLayouts = <String>['classic', 'coverFirst'];
+/// Now Playing layouts the screen can render.
+const List<String> _builtNowPlayingLayouts = <String>[
+  'classic',
+  'coverFirst',
+  'upNext',
+];
 
-/// Now Playing Layout: Classic or Cover First.
+/// Now Playing Layout: Classic, Cover First or Cover with What's Next.
 class _NowPlayingLayoutOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -219,30 +223,47 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final shown = _builtNowPlayingLayouts.contains(value) ? value : 'classic';
-    final sub = shown == 'coverFirst'
-        ? l10n.appearanceNowPlayingLayoutCoverFirstSub
-        : l10n.appearanceNowPlayingLayoutClassicSub;
-    return AppearanceChoiceSection(
-      title: l10n.appearanceNowPlayingLayoutLabel,
-      description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
-      selector: _FullWidthSegments(
-        selectorKey: const ValueKey<String>('nowPlayingLayoutSelector'),
-        inSection: true,
-        value: shown,
-        segments: <(String, String, IconData)>[
-          (
-            'classic',
-            l10n.appearanceNowPlayingLayoutClassic,
-            Icons.crop_portrait,
+    final sub = switch (shown) {
+      'coverFirst' => l10n.appearanceNowPlayingLayoutCoverFirstSub,
+      'upNext' => l10n.appearanceNowPlayingLayoutUpNextSub,
+      _ => l10n.appearanceNowPlayingLayoutClassicSub,
+    };
+    // Three segments: the long name clips on a narrow column or at large text.
+    // Measure the column the section gets (a settings pane can be narrower
+    // than the window), not the window.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room =
+            constraints.maxWidth / MediaQuery.textScalerOf(context).scale(1);
+        final upNextLabel = room < 340
+            ? l10n.nowPlayingUpNextTitle
+            : room < 480
+            ? l10n.appearanceNowPlayingLayoutUpNextShort
+            : l10n.appearanceNowPlayingLayoutUpNext;
+        return AppearanceChoiceSection(
+          title: l10n.appearanceNowPlayingLayoutLabel,
+          description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
+          selector: _FullWidthSegments(
+            selectorKey: const ValueKey<String>('nowPlayingLayoutSelector'),
+            inSection: true,
+            value: shown,
+            segments: <(String, String, IconData)>[
+              (
+                'classic',
+                l10n.appearanceNowPlayingLayoutClassic,
+                Icons.crop_portrait,
+              ),
+              (
+                'coverFirst',
+                l10n.appearanceNowPlayingLayoutCoverFirst,
+                Icons.fit_screen_outlined,
+              ),
+              ('upNext', upNextLabel, Icons.queue_music),
+            ],
+            onChanged: onChanged,
           ),
-          (
-            'coverFirst',
-            l10n.appearanceNowPlayingLayoutCoverFirst,
-            Icons.fit_screen_outlined,
-          ),
-        ],
-        onChanged: onChanged,
-      ),
+        );
+      },
     );
   }
 }

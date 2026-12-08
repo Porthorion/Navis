@@ -2686,9 +2686,9 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
-in `now_playing_screen.dart` maps `coverFirst` to Cover First and every other
-value (`classic`, the not-yet-built `upNext` and `justTheMusic`, garbage) to
-Classic. The desktop runtime and the compact-wide landscape strip always render
+in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
+Cover with What's Next and every other value (`classic`, the not-yet-built
+`justTheMusic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
 Classic, and the settings row is hidden on desktop
 (`showsNowPlayingLayoutRow`). Looks do not capture the setting.
 
@@ -2705,6 +2705,29 @@ the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid) with the device name under
 it while casting; radio has no action row, so cast stays in the top bar.
+
+Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is Classic plus a
+peek of the next songs under the controls: an "Up Next" header with a Queue
+button, then `QueueTrackTile` rows (title, artist, duration; tapping one calls
+`playFromIndex`, which for a casting session changes only the local logical
+index, the cast pill does not change). `nowPlayingUpNextIndexes` windows the
+rows from `queuePlayingIndex` (not the null-while-disabled current index) in
+play order, wrapping on repeat all or group, and the panel keeps its height
+with "Nothing Up Next" at the end of the queue. Phone: the layout is computed
+at the full body height and the row count drops 2, 1, 0 only while
+`artSize - peek(n) >= artFloorMin`, the cover absorbing exactly the peek (so
+the album line is never folded). Touch tablet side form: `n = min(6, floor((room
+- controls - 20 - header) / rowH))` in the controls column (3 rows at 1280x800,
+2 at the Duo's 951x669, controls never scaled); stack form: at most 2 rows, the
+cover keeping `artFloorMin`. Radio, desktop runtime, compact-wide and compact
+embedded stay Classic with no peek, and inline lyrics keep it. The peek is
+wrapped in a `Listener` (no gesture arena, so swipe-down collapse is
+untouched) that calls `onOpenQueue` on an upward fling over 300 px/s: on the
+phone the rows sit in the sheet's bottom guard zone
+(`_bottomQueueSwipeGuardHeight`), where the sheet's own swipe-up does not
+start, so the Listener is the only swipe owner there; on tablets it is
+disabled when the host `GestureDetector` owns the swipe (wide embedded), so
+exactly one handler fires.
 
 ### Now Playing phone layout
 

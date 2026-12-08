@@ -56,6 +56,7 @@ import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
@@ -90,10 +91,12 @@ part 'now_playing_settings_items.dart';
 /// The Now Playing layouts that are built; any other stored value is Classic.
 enum _NpLayout {
   classic,
-  coverFirst;
+  coverFirst,
+  upNext;
 
   static _NpLayout parse(String value) => switch (value) {
     'coverFirst' => coverFirst,
+    'upNext' => upNext,
     _ => classic,
   };
 }
@@ -541,6 +544,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           Widget buildBody({NowPlayingCoverFirstGeometry? coverFirst}) =>
               _NowPlayingBody(
                 layout: layout,
+                bottomInset: resolvedBottomSafeInset,
                 coverFirstGeometry: coverFirst,
                 playback: playback,
                 song: playback.isRadioMode ? null : song,
@@ -1058,6 +1062,7 @@ class _NowPlayingEmbeddedVolumeControl extends ConsumerWidget {
 class _NowPlayingBody extends ConsumerStatefulWidget {
   const new({
     required this.layout,
+    this.bottomInset = 0,
     this.coverFirstGeometry,
     required this.playback,
     this.song,
@@ -1073,6 +1078,10 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   });
 
   final _NpLayout layout;
+
+  /// The bottom safe inset the surface pads the body with; the Up Next panel
+  /// paints under it.
+  final double bottomInset;
 
   /// Set with [_NpLayout.coverFirst]: the geometry the screen computed once
   /// from this body's size.
@@ -2422,7 +2431,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // Portrait phones size the cover, text and gaps from the body height
         // (see NowPlayingPhoneLayout); standard, split and embedded layouts
         // keep their own geometry.
-        final phoneLayout =
+        final fullPhoneLayout =
             layoutMode == _NowPlayingLayoutMode.compact &&
                 (!widget.wideEmbeddedMode || coverFirst != null)
             ? NowPlayingPhoneLayout.compute(
@@ -2433,6 +2442,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 isExternalSource: !isRadio && (song?.isExternal ?? false),
               )
             : null;
+        // N2c: Cover with What's Next gives the phone cover's room to the peek
+        // (radio and the embedded forms stay Classic).
+        final upNextFit =
+            widget.layout == _NpLayout.upNext &&
+                !isRadio &&
+                fullPhoneLayout != null &&
+                coverFirst == null
+            ? nowPlayingUpNextPhoneFit(context, fullPhoneLayout)
+            : null;
+        final phoneLayout = upNextFit?.layout ?? fullPhoneLayout;
         // A tablet pane beside the rail (embedded, compact or standard width)
         // keeps its own layout but takes its cover size from the phone height
         // budget: the cover gets only what is left after the title, seek bar,
@@ -2933,6 +2952,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             seek: seekBar,
             transport: transportControls,
             actions: actionRow,
+            peek: upNextFit == null || upNextFit.rows == 0
+                ? null
+                : NowPlayingUpNextPeek(
+                    rows: upNextFit.rows,
+                    onOpenQueue: showQueue,
+                    bottomBleed: widget.bottomInset,
+                  ),
           );
         }
 
@@ -2940,6 +2966,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final g = nowPlayingWideGeometry(constraints.biggest);
           const margin = nowPlayingWideMargin;
           const pad = nowPlayingWideVerticalPad;
+          // N2c: the Up Next peek (radio stays Classic).
+          final upNext = widget.layout == _NpLayout.upNext && !isRadio;
+          // The embedded host's drag detector below already opens the queue
+          // on a swipe up; the peek's own listener would open it twice.
+          Widget wideUpNext({double topGap = 0}) => NowPlayingUpNextFit(
+            maxRows: g.side ? 6 : 2,
+            topGap: topGap,
+            onOpenQueue: showQueue,
+            swipeOpens: !widget.wideEmbeddedMode,
+          );
           Widget classicLayout = Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: margin,
@@ -2954,11 +2990,51 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         child: buildArtOrLyrics(g.cover),
                       ),
                       SizedBox(width: g.gap),
-                      controls(
-                        constraints.maxHeight - 2 * pad,
-                        width: g.column,
-                      ),
+                      upNext
+                          ? SizedBox(
+                              width: g.column,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  controls(
+                                    constraints.maxHeight - 2 * pad,
+                                    width: g.column,
+                                  ),
+                                  Flexible(child: wideUpNext(topGap: 20)),
+                                ],
+                              ),
+                            )
+                          : controls(
+                              constraints.maxHeight - 2 * pad,
+                              width: g.column,
+                            ),
                     ],
+                  )
+                : upNext
+                ? LayoutBuilder(
+                    builder: (context, c) => CustomMultiChildLayout(
+                      delegate: NowPlayingUpNextStackDelegate(
+                        cover: g.cover,
+                        gap: g.gap,
+                      ),
+                      children: <Widget>[
+                        LayoutId(
+                          id: NowPlayingUpNextStackDelegate.coverId,
+                          child: LayoutBuilder(
+                            builder: (context, cc) =>
+                                buildArtOrLyrics(cc.maxHeight),
+                          ),
+                        ),
+                        LayoutId(
+                          id: NowPlayingUpNextStackDelegate.controlsId,
+                          child: controls(double.infinity, width: g.column),
+                        ),
+                        LayoutId(
+                          id: NowPlayingUpNextStackDelegate.peekId,
+                          child: SizedBox(width: g.column, child: wideUpNext()),
+                        ),
+                      ],
+                    ),
                   )
                 : LayoutBuilder(
                     builder: (context, c) => Column(

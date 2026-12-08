@@ -5223,6 +5223,18 @@ abstract class AppLocalizations {
   /// **'Queue'**
   String get nowPlayingQueue;
 
+  /// No description provided for @nowPlayingUpNextTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Up Next'**
+  String get nowPlayingUpNextTitle;
+
+  /// No description provided for @nowPlayingUpNextEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing Up Next'**
+  String get nowPlayingUpNextEmpty;
+
   /// No description provided for @nowPlayingQueuePosition.
   ///
   /// In en, this message translates to:
@@ -8438,6 +8450,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.'**
   String get appearanceNowPlayingLayoutCoverFirstSub;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover with What\'s Next'**
+  String get appearanceNowPlayingLayoutUpNext;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNextShort.
+  ///
+  /// In en, this message translates to:
+  /// **'What\'s Next'**
+  String get appearanceNowPlayingLayoutUpNextShort;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNextSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic, with the next songs under the controls.'**
+  String get appearanceNowPlayingLayoutUpNextSub;
 
   /// No description provided for @appearanceMiniPlayerStyleLabel.
   ///

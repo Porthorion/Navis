@@ -1,0 +1,406 @@
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/adaptive_track_row.dart'
+    show trackRowReservedHeight;
+import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_track_row.dart';
+import 'package:navis/src/providers/app_providers.dart'
+    show playerStateProvider, songByIdProvider;
+import 'package:navis/src/theme/navis_density_scope.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
+import 'package:navis/src/utils/format_utils.dart';
+import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
+
+/// The next [count] queue indexes after [current] (Cover with What's Next).
+///
+/// Wraps past the end only when [repeatAll]; never repeats an index and never
+/// includes [current]. A null or out-of-range [current] has no upcoming rows.
+List<int> nowPlayingUpNextIndexes({
+  required int length,
+  required int? current,
+  required bool repeatAll,
+  required int count,
+}) {
+  if (current == null || current < 0 || current >= length) return const [];
+  final out = <int>[];
+  for (var i = current + 1; i < length && out.length < count; i++) {
+    out.add(i);
+  }
+  if (repeatAll) {
+    for (var i = 0; i < current && out.length < count; i++) {
+      out.add(i);
+    }
+  }
+  return out;
+}
+
+/// Height of the phone peek for [rows] rows: top pad, header, rows, bottom pad.
+double nowPlayingUpNextPeekHeight(BuildContext context, int rows) =>
+    12 +
+    48 +
+    rows *
+        trackRowReservedHeight(
+          context,
+          padding: NavisDensityScope.of(context).trackRowPadding,
+        ) +
+    8;
+
+/// How many rows the phone peek gets and the layout that leaves room for it.
+///
+/// [layout] is computed at the full body height (so the tier and the album line
+/// do not change); the cover gives up the peek's height. Rows drop 2, 1, 0
+/// while the cover would fall under [NowPlayingPhoneLayout.artFloorMin]; a
+/// layout that already scales its upper part gets no peek.
+({int rows, NowPlayingPhoneLayout layout}) nowPlayingUpNextPhoneFit(
+  BuildContext context,
+  NowPlayingPhoneLayout layout,
+) {
+  if (!layout.scalesUpper) {
+    for (final n in const <int>[2, 1]) {
+      final peek = nowPlayingUpNextPeekHeight(context, n);
+      if (layout.artSize - peek >= NowPlayingPhoneLayout.artFloorMin) {
+        return (rows: n, layout: _withArt(layout, layout.artSize - peek));
+      }
+    }
+  }
+  return (rows: 0, layout: layout);
+}
+
+NowPlayingPhoneLayout _withArt(NowPlayingPhoneLayout l, double art) =>
+    NowPlayingPhoneLayout(
+      tier: l.tier,
+      artSize: art,
+      artMargin: l.artMargin,
+      t: l.t,
+      slack: l.slack,
+      scalesUpper: l.scalesUpper,
+      showInfo: l.showInfo,
+      foldAlbum: l.foldAlbum,
+      largeTransport: l.largeTransport,
+      titleSize: l.titleSize,
+      artistSize: l.artistSize,
+      albumSize: l.albumSize,
+      titleGap: l.titleGap,
+      albumGap: l.albumGap,
+      titleBlock: l.titleBlock,
+      infoBlock: l.infoBlock,
+      seekBlock: l.seekBlock,
+      transportBlock: l.transportBlock,
+      actionBlock: l.actionBlock,
+      aboveArt: l.aboveArt,
+      artToTitle: l.artToTitle,
+      afterTitle: l.afterTitle,
+      afterInfo: l.afterInfo,
+      afterSeek: l.afterSeek,
+      afterTransport: l.afterTransport,
+      bottom: l.bottom,
+    );
+
+/// The Up Next panel under the Now Playing controls: a header with a Queue
+/// button and [rows] tappable upcoming songs. It keeps its height whatever the
+/// queue holds, so the layout never jumps at the end of the queue.
+///
+/// A swipe up anywhere on it calls [onOpenQueue]: the expandable sheet's own
+/// queue swipe ignores its bottom guard zone, where this panel sits. A
+/// [Listener] takes no part in the gesture arena, so swipe-down to collapse
+/// and row taps are unaffected.
+class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
+  const new({
+    super.key,
+    required this.rows,
+    required this.onOpenQueue,
+    this.bottomBleed = 0,
+    this.swipeOpens = true,
+  });
+
+  final int rows;
+  final VoidCallback onOpenQueue;
+
+  /// The panel paints this far below its box (the bottom safe inset).
+  final double bottomBleed;
+
+  /// False when the host already opens the queue on a swipe up (the tablet
+  /// column's drag detector), so one fling never opens it twice.
+  final bool swipeOpens;
+
+  @override
+  ConsumerState<NowPlayingUpNextPeek> createState() =>
+      _NowPlayingUpNextPeekState();
+}
+
+class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
+  static const _swipeVelocity = 300.0;
+  VelocityTracker? _tracker;
+
+  void _track(PointerEvent e) => _tracker?.addPosition(e.timeStamp, e.position);
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final queueIds = ref.watch(queueProvider);
+    final playback = ref.watch(playerStateProvider);
+    // The playing index, not the centring helper's: that one is null while a
+    // queue replacement loads, and the rows must stay (tiles disable taps).
+    final playingIndex = queuePlayingIndex(playback, queueIds);
+    final actionsDisabled = queueActionsDisabled(playback);
+    final indexes = nowPlayingUpNextIndexes(
+      length: queueIds.length,
+      current: playingIndex,
+      repeatAll:
+          playback.repeatMode == AudioServiceRepeatMode.all ||
+          playback.repeatMode == AudioServiceRepeatMode.group,
+      count: widget.rows,
+    );
+    final rowHeight = trackRowReservedHeight(
+      context,
+      padding: NavisDensityScope.of(context).trackRowPadding,
+    );
+
+    Widget row(int i) => SizedBox(
+      key: ValueKey<String>('nowPlayingUpNextRow-$i'),
+      height: rowHeight,
+      child: ref
+          .watch(songByIdProvider(queueIds[i]))
+          .when(
+            data: (song) {
+              if (song == null) return const SizedBox.shrink();
+              final duration = song.duration;
+              return QueueTrackTile(
+                song: song,
+                indicatorState: queueRowIndicatorState(
+                  playback,
+                  queueIds,
+                  i,
+                  playingIndex,
+                ),
+                actionsDisabled: actionsDisabled,
+                onTap: () => ref.read(queueProvider.notifier).playFromIndex(i),
+                trailing: duration == null
+                    ? null
+                    : Text(
+                        formatDuration(Duration(seconds: duration)),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+              );
+            },
+            loading: () => const SizedBox.shrink(),
+            error: (_, _) => const SizedBox.shrink(),
+          ),
+    );
+
+    final panel = Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            height: 48,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(start: 24, end: 12),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      container: true,
+                      child: Text(
+                        l10n.nowPlayingUpNextTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                  TextButton.icon(
+                    key: const ValueKey<String>('nowPlayingUpNextQueueButton'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                    ),
+                    onPressed: widget.onOpenQueue,
+                    icon: const Icon(Icons.keyboard_arrow_up),
+                    iconAlignment: IconAlignment.end,
+                    label: Text(l10n.nowPlayingQueue),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (indexes.isEmpty && widget.rows > 0)
+            SizedBox(
+              height: rowHeight,
+              child: Center(
+                child: Text(
+                  l10n.nowPlayingUpNextEmpty,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            )
+          else
+            for (final i in indexes) row(i),
+          // Fewer songs than rows: keep the panel's height.
+          SizedBox(
+            height:
+                (widget.rows - (indexes.isEmpty ? 1 : indexes.length)).clamp(
+                  0,
+                  widget.rows,
+                ) *
+                rowHeight,
+          ),
+        ],
+      ),
+    );
+
+    final body = Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        // ponytail: paints under the inset locally; lift into the surface
+        // if a third layout needs it.
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: -widget.bottomBleed,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(NavisRadius.xl),
+              ),
+            ),
+          ),
+        ),
+        // Rows ink on this, above the painted background.
+        Material(type: MaterialType.transparency, child: panel),
+      ],
+    );
+    if (!widget.swipeOpens) return body;
+    return Listener(
+      behavior: HitTestBehavior.translucent,
+      onPointerDown: (e) {
+        _tracker = VelocityTracker.withKind(e.kind);
+        _track(e);
+      },
+      onPointerMove: _track,
+      onPointerUp: (e) {
+        _track(e);
+        final dy = _tracker?.getVelocity().pixelsPerSecond.dy ?? 0;
+        _tracker = null;
+        if (dy < -_swipeVelocity) widget.onOpenQueue();
+      },
+      onPointerCancel: (_) => _tracker = null,
+      child: body,
+    );
+  }
+}
+
+/// The tablet peek: as many rows (up to [maxRows]) as fit the height it is
+/// given after [topGap]; nothing when not even the header fits. Never scales
+/// the controls, it only takes what they leave.
+class NowPlayingUpNextFit extends StatelessWidget {
+  const new({
+    super.key,
+    required this.maxRows,
+    required this.onOpenQueue,
+    required this.swipeOpens,
+    this.topGap = 0,
+  });
+
+  final int maxRows;
+  final VoidCallback onOpenQueue;
+  final bool swipeOpens;
+  final double topGap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final rowHeight = trackRowReservedHeight(
+        context,
+        padding: NavisDensityScope.of(context).trackRowPadding,
+      );
+      final fit = c.hasBoundedHeight
+          ? ((c.maxHeight - topGap - nowPlayingUpNextPeekHeight(context, 0)) /
+                    rowHeight)
+                .floor()
+          : maxRows;
+      final rows = math.min(maxRows, fit);
+      if (rows <= 0) return const SizedBox.shrink();
+      return Padding(
+        padding: EdgeInsets.only(top: topGap),
+        child: NowPlayingUpNextPeek(
+          rows: rows,
+          onOpenQueue: onOpenQueue,
+          swipeOpens: swipeOpens,
+        ),
+      );
+    },
+  );
+}
+
+/// Stack form of the tablet layout: cover, controls, then the peek. The
+/// controls keep their size; the peek takes what is left above the cover's
+/// [NowPlayingPhoneLayout.artFloorMin], the cover the rest (up to [cover]).
+class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
+  NowPlayingUpNextStackDelegate({required this.cover, required this.gap});
+
+  static const coverId = #cover;
+  static const controlsId = #controls;
+  static const peekId = #peek;
+
+  final double cover;
+  final double gap;
+
+  @override
+  void performLayout(Size size) {
+    final controls = layoutChild(
+      controlsId,
+      BoxConstraints.loose(
+        Size(
+          size.width,
+          math.max(0, size.height - gap - NowPlayingPhoneLayout.artFloorMin),
+        ),
+      ),
+    );
+    final peek = layoutChild(
+      peekId,
+      BoxConstraints.loose(
+        Size(
+          size.width,
+          math.max(
+            0,
+            size.height -
+                gap -
+                controls.height -
+                NowPlayingPhoneLayout.artFloorMin,
+          ),
+        ),
+      ),
+    );
+    final art = math.max(
+      0.0,
+      math.min(cover, size.height - gap - controls.height - peek.height),
+    );
+    layoutChild(coverId, BoxConstraints.tight(Size.square(art)));
+    var y = (size.height - (art + gap + controls.height + peek.height)) / 2;
+    positionChild(coverId, Offset((size.width - art) / 2, y));
+    y += art + gap;
+    positionChild(controlsId, Offset((size.width - controls.width) / 2, y));
+    y += controls.height;
+    positionChild(peekId, Offset((size.width - peek.width) / 2, y));
+  }
+
+  @override
+  bool shouldRelayout(NowPlayingUpNextStackDelegate old) =>
+      old.cover != cover || old.gap != gap;
+}

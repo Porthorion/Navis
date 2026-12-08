@@ -1401,6 +1401,8 @@
   "nowPlayingRepeatOne": "Repeat One",
   "nowPlayingLyrics": "Lyrics",
   "nowPlayingQueue": "Queue",
+  "nowPlayingUpNextTitle": "Up Next",
+  "nowPlayingUpNextEmpty": "Nothing Up Next",
   "nowPlayingQueuePosition": "Playing {current} of {total}",
   "@nowPlayingQueuePosition": {
     "placeholders": {
@@ -2505,6 +2507,9 @@
   "appearanceNowPlayingLayoutClassicSub": "Framed cover above the controls.",
   "appearanceNowPlayingLayoutCoverFirst": "Cover First",
   "appearanceNowPlayingLayoutCoverFirstSub": "The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.",
+  "appearanceNowPlayingLayoutUpNext": "Cover with What's Next",
+  "appearanceNowPlayingLayoutUpNextShort": "What's Next",
+  "appearanceNowPlayingLayoutUpNextSub": "Classic, with the next songs under the controls.",
   "appearanceMiniPlayerStyleLabel": "Mini Player Style",
   "appearanceMiniPlayerStyleSub": "The player above the navigation bar. Its card always fits around the cover.",
   "appearanceMiniPlayerStyleFloating": "Floating",
