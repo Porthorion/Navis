@@ -226,6 +226,13 @@ class SonosRendererClient implements RendererClient {
   /// nothing there until a `setUri` or a read proves the playing item ours.
   var _unverified = false;
 
+  /// The last position read followed a member's pointer to `id`, a speaker
+  /// that plays something that is not ours: the transport state of the same
+  /// poll is read there too (a member always answers PLAYING), in the
+  /// generation `gen` it was resolved in. Set once per [_view], never cleared
+  /// by a move (a state read then drops the poll instead of asking the member).
+  ({String id, int gen})? _stateFrom;
+
   /// `x-rincon-mp3radio://` URI -> the relay URL as given to `setUri`.
   final _radio = <String, String>{};
 
@@ -262,7 +269,7 @@ class SonosRendererClient implements RendererClient {
   Future<void>? _handing;
 
   /// The coordinator is not proven to hold our queue: no group operation.
-  bool get unverified => _unverified;
+  bool get unverified => _unverified || _stateFrom != null;
 
   RendererClient get _coord => _speaker(coordinator);
 
@@ -289,7 +296,7 @@ class SonosRendererClient implements RendererClient {
     bool safe = false,
   }) async {
     await _handing; // never throws: a command goes where the queue went
-    if (_unverified && !safe) {
+    if (unverified && !safe) {
       throw const RendererException(
         RendererErrorKind.io,
         'Device',
@@ -300,7 +307,7 @@ class SonosRendererClient implements RendererClient {
       return await op(_coord);
     } on RendererException catch (e) {
       if (e.code == null || topology == null || !await _refresh()) rethrow;
-      if (_unverified && !safe) rethrow;
+      if (unverified && !safe) rethrow;
       return await op(_coord);
     }
   }
@@ -420,22 +427,49 @@ class SonosRendererClient implements RendererClient {
         : null;
   }
 
-  /// `GetPositionInfo` of the coordinator, resolved: a pointer is followed to
-  /// its target (once), and an empty or foreign `TrackURI` first re-reads the
-  /// topology (our queue may play on another coordinator now). The reducer
-  /// then sees the report of the speaker that really plays.
+  /// A pointer chain longer than this (or a cycle) is not followed.
+  // ponytail: real households chain one or two members; upgrade: follow the
+  // topology's coordinator instead of the pointers.
+  static const _maxHops = 4;
+
+  /// A poll that cannot be resolved (a moved coordinator, a chain without an
+  /// end): not an io or timeout, so it never counts toward unreachable, and
+  /// the transport skips it; the next poll resolves it.
+  static const _dropped = RendererException(
+    RendererErrorKind.rejected,
+    'GetPositionInfo',
+    message: 'the coordinator moved or the pointer chain has no end',
+  );
+
+  /// `GetPositionInfo` of the coordinator, resolved: a pointer chain is
+  /// followed (bounded) to its end, and an empty or foreign `TrackURI` first
+  /// re-reads the topology (our queue may play on another coordinator now).
+  /// The reducer then sees the report of the speaker that really plays. A
+  /// chain that ends on a speaker that does not play our queue is not
+  /// followed into: the position is read there and [_stateFrom] makes the same
+  /// poll's transport state come from there too.
   Future<_View> _view() async {
     var gen = _gen; // the coordinator `at` was read from
     var at = await _on(_where, safe: true);
-    final target = await _pointerOf(_coord, at);
-    if (target != null && target != coordinator) {
-      final c = _speaker(target);
-      final there = await _where(c);
-      if (_isOurs(there.uri)) {
-        await _moveTo(target, at: there);
-        return (c: _coord, at: there, gen: _gen);
+    var id = coordinator;
+    final seen = {id};
+    for (;;) {
+      final next = await _pointerOf(_speaker(id), at);
+      if (next == null) break;
+      if (seen.length > _maxHops || !seen.add(next)) throw _dropped;
+      id = next;
+      at = await _where(_speaker(id));
+    }
+    if (id != coordinator) {
+      if (_isOurs(at.uri)) {
+        await _moveTo(id, at: at);
+        _stateFrom = null;
+        return (c: _coord, at: at, gen: _gen);
       }
-      return (c: c, at: there, gen: _gen);
+      // A move committed while this was read: the pointer is stale.
+      if (_gen != gen) throw _dropped;
+      _stateFrom = (id: id, gen: _gen);
+      return (c: _speaker(id), at: at, gen: _gen);
     }
     if (topology != null &&
         (at.uri.isEmpty || !_isOurs(at.uri)) &&
@@ -449,6 +483,7 @@ class SonosRendererClient implements RendererClient {
       // Proven only if no move committed while `at` was being read.
       if (_gen == gen) _unverified = false;
     }
+    _stateFrom = null;
     return (c: _coord, at: at, gen: _gen);
   }
 
@@ -497,6 +532,7 @@ class SonosRendererClient implements RendererClient {
     _headTrimFaults = 0;
     _updateId = null;
     _unverified = false;
+    _stateFrom = null;
     _ours.clear();
     _radio.clear();
   }
@@ -632,13 +668,13 @@ class SonosRendererClient implements RendererClient {
   /// Nothing is sent after [restore], by a client that moved since the
   /// operation was asked, or to a coordinator that is not proven ours.
   void _refuseHandOver(int gen) {
-    if (_closed || _unverified || _gen != gen) {
+    if (_closed || unverified || _gen != gen) {
       throw RendererException(
         RendererErrorKind.rejected,
         'DelegateGroupCoordinationTo',
         message: _closed
             ? 'the client is closed'
-            : _unverified
+            : unverified
             ? 'the coordinator is not proven ours'
             : 'the coordinator moved',
       );
@@ -869,7 +905,7 @@ class SonosRendererClient implements RendererClient {
   @override
   Future<void> stop() {
     // Only a stop that will be sent: `_on` refuses on an unverified one.
-    if (!_unverified) _wantStopped = true;
+    if (!unverified) _wantStopped = true;
     return _on((c) => c.stop());
   }
 
@@ -945,15 +981,25 @@ class SonosRendererClient implements RendererClient {
   /// anything.)
   @override
   Future<TransportInfo> transportInfo() async {
-    final info = await _on((c) => c.transportInfo(), safe: true);
+    await _handing;
+    // The poll's position came from a pointer's target: a member's PLAYING is
+    // never its state. A move since then leaves the pointer stale: drop.
+    final from = _stateFrom;
+    if (from != null && from.gen != _gen) throw _dropped;
+    final info = from != null
+        ? await _speaker(from.id).transportInfo()
+        : await _on((c) => c.transportInfo(), safe: true);
     final state = info.currentTransportState;
     final stopped =
         state == TransportState.stopped ||
         state == TransportState.noMediaPresent;
-    if (!stopped) _probes.remove('stopped');
+    // A pointer's target that is not playing is where a reload must go, too
+    // (never to the member): paused or transitioning counts like stopped.
+    final idle = stopped || from != null && state != TransportState.playing;
+    if (!idle) _probes.remove('stopped');
     if (topology != null &&
         !_wantStopped &&
-        stopped &&
+        idle &&
         _probeDue('stopped', '') &&
         await _refresh()) {
       return await _on((c) => c.transportInfo(), safe: true);

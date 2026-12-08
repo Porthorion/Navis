@@ -2499,8 +2499,8 @@ void main() {
       rig.household = [
         _grp(_e, [_e, _c]),
       ];
-      rig.c.faults['GetCurrentTransportActions'] = [701];
-      await client.actions();
+      rig.c.faults['GetGroupVolume'] = [701];
+      await client.volume();
       expect(client.coordinator, _e);
       final cInfo = rig.c.calls('GetTransportInfo').length;
       await expectLater(
