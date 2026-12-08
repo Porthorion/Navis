@@ -2574,4 +2574,227 @@ void main() {
       expect(rig.c.log.skip(cLog).where(_writes), isEmpty);
     });
   });
+
+  group('S7b fix round 1', () {
+    const delegate = 'DelegateGroupCoordinationTo';
+    const foreign = 'x-sonos-spotify:z';
+
+    setUp(() {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+    });
+
+    /// C is a member pointing at D, which has left empty and stopped.
+    void staysOnD({String track = '1'}) {
+      rig.c
+        ..memberTrack = track
+        ..pointTo(_d);
+      rig.d.leaveEmpty();
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+    }
+
+    void foreignOnD() {
+      rig.c.pointTo(_d);
+      rig.d.foreignQueue(foreign);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+    }
+
+    int allRequests() => rig.all.fold<int>(0, (a, t) => a + t.requests);
+
+    test(
+      'X1 SetNext while a pointer was seen: refused, zero SOAP to C',
+      () async {
+        final client = rig.client;
+        await client.setUri('http://lan/a', 'didl');
+        rig.c.memberTrack = '1';
+        foreignOnD();
+        await client.positionInfo();
+        expect(client.unverified, isTrue);
+        final asked = allRequests();
+        await expectLater(
+          client.setNext('http://lan/n', 'didl'),
+          _kind(RendererErrorKind.io),
+        );
+        expect(allRequests(), asked);
+      },
+    );
+
+    test('X2 a load after a pointer was seen re-reads the topology first: '
+        'it lands on D, C is never written', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      staysOnD();
+      rig.household = [
+        _grp(_c, [_c, _d]), // the topology still lags
+      ];
+      await client.positionInfo();
+      expect(client.unverified, isTrue);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      final cLog = rig.c.log.length;
+      await client.setUri('http://lan/b', 'didl');
+      expect(rig.c.log.skip(cLog).where(_writes), isEmpty);
+      expect(client.coordinator, _d);
+      expect(rig.d.queue, ['http://lan/b']);
+    });
+
+    for (final cycle in [false, true]) {
+      test('X3 a persistent pointer ${cycle ? 'cycle' : 'to itself'}: the '
+          'session ends in bounded polls, no speaker is written', () async {
+        await rig.load(1);
+        final logs = [for (final x in rig.all) x.log.length];
+        final reads = rig.topologyReads;
+        final polls = rig.t.polls;
+        if (cycle) {
+          rig.c.pointTo(_d);
+          rig.d.pointTo(_c);
+        } else {
+          rig.c.pointTo(_c);
+        }
+        await rig.tick(100);
+        expect(rig.ev<RemoteFailed>(), hasLength(1));
+        expect(rig.t.polls - polls, lessThan(20));
+        expect(rig.topologyReads, greaterThan(reads), reason: 'probed');
+        for (final (i, x) in rig.all.indexed) {
+          expect(x.log.skip(logs[i]).where(_writes), isEmpty, reason: x.room);
+        }
+      });
+    }
+
+    test('X3 a poll that resolves resets the drop streak', () async {
+      await rig.load(1);
+      void cycle() {
+        rig.c.pointTo(_d);
+        rig.d.pointTo(_c);
+      }
+
+      cycle();
+      await rig.tick(35);
+      rig.c
+        ..avUri = 'x-rincon-queue:$_c#0'
+        ..state = 'PLAYING';
+      rig.d.leaveEmpty();
+      await rig.tick(10);
+      cycle();
+      await rig.tick(35);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    // X4 FAILS on the fix-round-1 base (C's GetTransportInfo from the
+    // transport's _waitPlaying, then Seek:REL_TIME on C): reported to the
+    // coordinator, not redesigned here.
+    test(
+      'X4 a load past 0 s while C still points at D: C is never asked '
+      'for a state, no timed seek lands on it',
+      () async {
+        await rig.load(1);
+        foreignOnD();
+        await rig.tick(1);
+        rig.c.after['SetAVTransportURI'] = () => rig.c.pointTo(_d);
+        final cInfo = rig.c.calls('GetTransportInfo').length;
+        final cLog = rig.c.log.length;
+        unawaited(
+          rig.t.load(rig.entry(2), null, position: const Duration(seconds: 30)),
+        );
+        await settle(rig.all);
+        expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+        expect(
+          rig.c.log.skip(cLog).where((c) => c.startsWith('Seek:REL_TIME')),
+          isEmpty,
+        );
+        await rig.tick(30);
+        expect(rig.d.queue, [foreign]);
+        expect(rig.d.log.where(_writes), isEmpty);
+      },
+      skip: 'X4 fails today (C is asked for a state, then sought): coordinator decides',
+    );
+
+    test('S1 the hop cap: the chain is never read past it', () async {
+      membersTalk = true;
+      final x1 = SonosTranscript('RINCON_X1', room: 'X1');
+      final x2 = SonosTranscript('RINCON_X2', room: 'X2');
+      for (final x in [x1, x2]) {
+        await x.start();
+        rig.speakers[x.rincon] = x.client();
+        addTearDown(x.stop);
+      }
+      await rig.load(1);
+      rig.c.pointTo(_d);
+      rig.d.pointTo(_e);
+      rig.e.pointTo(_m);
+      rig.m.pointTo(x1.rincon);
+      x1.pointTo(x2.rincon);
+      x2.leaveEmpty();
+      await expectLater(
+        rig.client.positionInfo(),
+        _kind(RendererErrorKind.rejected),
+      );
+      expect(x2.calls('GetPositionInfo'), isEmpty);
+      expect(rig.client.unverified, isFalse);
+    });
+
+    test('S2 a state read waits for a hand-over in flight', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      rig.c
+        ..memberTrack = '1'
+        ..pointTo(_d);
+      rig.d.foreignQueue(foreign);
+      rig.c.delays['GetPositionInfo'] = const Duration(milliseconds: 300);
+      rig.c.delays[delegate] = const Duration(milliseconds: 700);
+      final read = client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final handed = client.handOver(_d);
+      await read;
+      expect(client.unverified, isTrue);
+      final info = client.transportInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(rig.d.calls('GetTransportInfo'), isEmpty);
+      await handed;
+      await info;
+      await settle(rig.all);
+    });
+
+    test('S3 a pointer seen: pause, stop, seek and play are refused with '
+        'zero SOAP, and a refused stop is no stop of ours', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      staysOnD();
+      await client.positionInfo();
+      expect(client.unverified, isTrue);
+      final asked = allRequests();
+      for (final call in [
+        client.pause,
+        client.play,
+        () => client.seek(const Duration(seconds: 3)),
+        client.stop, // last: play() clears the flag a stop would set
+      ]) {
+        await expectLater(call(), _kind(RendererErrorKind.io));
+      }
+      expect(allRequests(), asked);
+      // D is stopped and the topology shows it: the probe must run.
+      await client.transportInfo();
+      expect(client.coordinator, _d);
+    });
+
+    test('S4 a pointer to a foreign group, then to our queue: verified and '
+        'the next state read is not dropped', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      foreignOnD();
+      await client.positionInfo();
+      expect(client.unverified, isTrue);
+      rig.d.takeOver(rig.c);
+      await client.positionInfo();
+      expect(client.coordinator, _d);
+      expect(client.unverified, isFalse);
+      await client.transportInfo();
+    });
+  });
 }
