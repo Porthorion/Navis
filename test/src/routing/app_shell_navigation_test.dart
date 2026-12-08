@@ -4890,6 +4890,16 @@ void main() {
         expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
       });
 
+      testWidgets('golden: tablet Queue panel 1280x800', (tester) async {
+        await openQueue(tester, const Size(1280, 800));
+        expect(panel, findsOneWidget);
+        await expectLater(
+          find.byKey(const ValueKey<String>('appShellScaffold')),
+          matchesGoldenFile('goldens/tablet_side_panel_queue_1280x800.png'),
+        );
+        await tester.pump(const Duration(milliseconds: 201));
+      });
+
       testWidgets('(g) RTL docks the panel on the left', (tester) async {
         await openQueue(
           tester,
@@ -14427,6 +14437,36 @@ void main() {
         expect(panel, findsOneWidget, reason: route);
         expect(tester.takeException(), isNull, reason: route);
       }
+    });
+
+    Future<void> goldenAfterRest(WidgetTester tester, String name) async {
+      await expectLater(
+        find.byKey(const ValueKey<String>('appShellScaffold')),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+      await tester.pump(const Duration(milliseconds: 201));
+    }
+
+    testWidgets('golden: docked Queue tab 1280x800', (tester) async {
+      await pumpPanel(tester, const Size(1280, 800), open: true, tab: 'queue');
+      expect(panel, findsOneWidget);
+      await goldenAfterRest(tester, 'desktop_side_panel_queue_1280x800');
+    });
+
+    testWidgets('golden: docked Info tab 1920x1080', (tester) async {
+      await pumpPanel(tester, const Size(1920, 1080), open: true, tab: 'info');
+      expect(panel, findsOneWidget);
+      await goldenAfterRest(tester, 'desktop_side_panel_info_1920x1080');
+    });
+
+    // The overlay scrim is a static black 0.32 (the retired overlay faded to
+    // 0.45); the golden pins the panel above it with the bar left uncovered.
+    testWidgets('golden: overlay Queue 1024x768', (tester) async {
+      await pumpPanel(tester, const Size(1024, 768));
+      await tester.tap(byKey('desktopQueueButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsOneWidget);
+      await goldenAfterRest(tester, 'desktop_side_panel_overlay_1024x768');
     });
   });
 }
