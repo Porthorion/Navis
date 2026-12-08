@@ -2213,4 +2213,365 @@ void main() {
       expect(rig.all.fold<int>(0, (a, t) => a + t.requests), asked);
     });
   });
+
+  group('S7b: a member is never the poll state', () {
+    const delegate = 'DelegateGroupCoordinationTo';
+    const foreign = 'x-sonos-spotify:z';
+
+    setUp(() {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+    });
+
+    /// An external Delegate{D, rejoin} under "stays": C is a member pointing
+    /// at D (always PLAYING, refuses queue edits), D keeps its own empty queue.
+    void staysOnD({String track = '1', String dState = 'STOPPED'}) {
+      rig.c
+        ..memberTrack = track
+        ..pointTo(_d)
+        ..faults['AddURIToQueue'] = [701, 701, 701, 701];
+      rig.d
+        ..leaveEmpty()
+        ..state = dState;
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+    }
+
+    /// The queue moved to D (a Delegate that "follows").
+    void followsToD({String track = '1'}) {
+      rig.c.memberTrack = track;
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+    }
+
+    /// D plays someone else's queue: a pointer to it is never followed.
+    void foreignOnD() {
+      rig.c.pointTo(_d);
+      rig.d.foreignQueue(foreign);
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+    }
+
+    int allRequests() => rig.all.fold<int>(0, (a, t) => a + t.requests);
+
+    for (final track in ['0', '1']) {
+      test('T1 stays before the first poll (member Track $track): the '
+          'watchdog reloads onto D, nothing earlier', () async {
+        await rig.load(1);
+        final cInfo = rig.c.calls('GetTransportInfo').length;
+        staysOnD(track: track);
+        await rig.tick(13);
+        expect(
+          rig.d.log.where(_writes),
+          isEmpty,
+          reason: 'no write before 15 s',
+        );
+        await rig.tick(12);
+        expect(rig.t.watchdogRecoveries, 1);
+        expect(rig.d.state, 'PLAYING');
+        expect(rig.d.queue.first, rig.u(1));
+        expect(rig.client.coordinator, _d);
+        expect(rig.client.unverified, isFalse);
+        expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+        expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+        await rig.tick(35);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      });
+    }
+
+    test(
+      'T1 station: stays before the first poll reloads the station on D',
+      () async {
+        unawaited(rig.t.load(rig.entry(1, live: true), null));
+        await settle(rig.all);
+        staysOnD();
+        await rig.tick(25);
+        expect(rig.t.watchdogRecoveries, 1);
+        expect(rig.d.state, 'PLAYING');
+        expect(rig.d.avUri, startsWith('x-rincon-mp3radio:'));
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      },
+    );
+
+    test(
+      'T2 stays mid-play: one takeover, no recovery, nothing written to D',
+      () async {
+        await rig.playing();
+        await rig.tick(2);
+        staysOnD();
+        await rig.tick(8);
+        expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+        expect(rig.t.watchdogRecoveries, 0);
+        expect(rig.d.log.where(_writes), isEmpty);
+      },
+    );
+
+    for (final track in ['0', '1']) {
+      test('T3 follows before the first poll (member Track $track)', () async {
+        await rig.load(1);
+        followsToD(track: track);
+        await rig.tick(20);
+        expect(rig.client.coordinator, _d);
+        expect(rig.client.unverified, isFalse);
+        rig.expectHealthy();
+      });
+
+      test('T3 follows mid-play (member Track $track): continuous', () async {
+        await rig.playing();
+        await rig.tick(5);
+        followsToD(track: track);
+        await rig.tick(3);
+        final position = (await rig.client.positionInfo()).position!;
+        expect(position.inSeconds, greaterThan(5), reason: 'not restarted');
+        expect(rig.client.coordinator, _d);
+        expect(rig.client.unverified, isFalse);
+        rig.expectHealthy();
+      });
+    }
+
+    test(
+      'T4 a pointer chain C -> D -> E ends on our queue: follow to E',
+      () async {
+        rig.household = [
+          _grp(_c, [_c, _d, _e]),
+        ];
+        await rig.load(1);
+        rig.e.takeOver(rig.c);
+        rig.c.pointTo(_d);
+        rig.d.pointTo(_e);
+        rig.household = [
+          _grp(_e, [_e, _c, _d]),
+        ];
+        await rig.tick(20);
+        expect(rig.client.coordinator, _e);
+        rig.expectHealthy();
+      },
+    );
+
+    test('T4 a pointer cycle drops the poll: no move, no member state, no '
+        'takeover', () async {
+      await rig.load(1);
+      final cInfo = rig.c.calls('GetTransportInfo').length;
+      rig.c.pointTo(_d);
+      rig.d.pointTo(_c);
+      final polls = rig.t.polls;
+      await rig.tick(10);
+      expect(rig.t.polls, greaterThan(polls + 5), reason: 'the loop goes on');
+      expect(rig.client.coordinator, _c);
+      expect(rig.client.coordinatorChanges, 0);
+      expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    test('T4 a chain past the hop cap drops the poll the same way', () async {
+      membersTalk = true;
+      final x1 = SonosTranscript('RINCON_X1', room: 'X1');
+      final x2 = SonosTranscript('RINCON_X2', room: 'X2');
+      for (final x in [x1, x2]) {
+        await x.start();
+        rig.speakers[x.rincon] = x.client();
+        addTearDown(x.stop);
+      }
+      await rig.load(1);
+      final cInfo = rig.c.calls('GetTransportInfo').length;
+      rig.c.pointTo(_d);
+      rig.d.pointTo(_e);
+      rig.e.pointTo(_m);
+      rig.m.pointTo(x1.rincon);
+      x1.pointTo(x2.rincon);
+      x2.leaveEmpty();
+      await rig.tick(10);
+      expect(rig.client.coordinator, _c);
+      expect(rig.client.coordinatorChanges, 0);
+      expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+      expect(rig.ev<RemoteExternalTakeover>(), isEmpty);
+    });
+
+    test('T5 a member PLAYING never reaches the transport, D paused and '
+        'empty included: reload on D, nothing written to C', () async {
+      await rig.load(1);
+      final cInfo = rig.c.calls('GetTransportInfo').length;
+      final cLog = rig.c.log.length;
+      staysOnD(dState: 'PAUSED_PLAYBACK');
+      await rig.tick(25);
+      expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+      expect(rig.c.log.skip(cLog).where(_writes), isEmpty);
+      expect(rig.t.watchdogRecoveries, 1);
+      expect(rig.d.state, 'PLAYING');
+      expect(rig.d.queue.first, rig.u(1));
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    test('T6 the coordinator flips (stays) during the position read: not '
+        'stuck within 20 s', () async {
+      await rig.playing();
+      await rig.tick(2);
+      rig.c.after['GetPositionInfo'] = () {
+        rig.c.after.remove('GetPositionInfo');
+        staysOnD();
+      };
+      await rig.tick(20);
+      expect(
+        rig.ev<RemoteExternalTakeover>().length + rig.t.watchdogRecoveries,
+        greaterThan(0),
+        reason: 'a silent casting session on a silent coordinator',
+      );
+    });
+
+    test(
+      'T6 the coordinator flips (follows) during the position read',
+      () async {
+        await rig.playing();
+        await rig.tick(2);
+        rig.c.after['GetPositionInfo'] = () {
+          rig.c.after.remove('GetPositionInfo');
+          followsToD();
+        };
+        await rig.tick(20);
+        expect(rig.client.coordinator, _d);
+        rig.expectHealthy();
+      },
+    );
+
+    test(
+      'T7a a pointer gone before a load: the state is read from C',
+      () async {
+        final client = rig.client;
+        await client.setUri('http://lan/a', 'didl');
+        foreignOnD();
+        await client.positionInfo();
+        expect(client.unverified, isTrue);
+        rig.c
+          ..avUri = 'x-rincon-queue:$_c#0'
+          ..state = 'STOPPED';
+        rig.household = [
+          _grp(_c, [_c]),
+          _grp(_d, [_d]),
+        ];
+        await client.setUri('http://lan/b', 'didl');
+        final info = await client.transportInfo();
+        expect(info.currentTransportState?.name, 'stopped');
+        expect(rig.d.calls('GetTransportInfo'), isEmpty);
+      },
+    );
+
+    test(
+      'T7b a load while C still points at D: a takeover, D untouched',
+      () async {
+        await rig.load(1);
+        foreignOnD();
+        await rig.tick(1);
+        rig.c.after['SetAVTransportURI'] = () => rig.c.pointTo(_d);
+        await rig.load(2);
+        await rig.tick(30);
+        expect(rig.ev<RemoteExternalTakeover>(), isNotEmpty);
+        expect(rig.d.queue, [foreign]);
+        expect(rig.d.log.where(_writes), isEmpty);
+      },
+    );
+
+    test('T8 while a pointer to a foreign group is seen: unverified, a '
+        'hand-over is refused with zero SOAP', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      foreignOnD();
+      expect(client.unverified, isFalse);
+      await client.positionInfo();
+      expect(client.unverified, isTrue);
+      final asked = allRequests();
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.rejected));
+      expect(allRequests(), asked);
+    });
+
+    test('T9 the gen moved between the position and the state: the poll is '
+        'dropped, C is never asked', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      foreignOnD();
+      await client.positionInfo();
+      // A coded fault on a read re-reads the topology: the client moves on.
+      rig.household = [
+        _grp(_e, [_e, _c]),
+      ];
+      rig.c.faults['GetCurrentTransportActions'] = [701];
+      await client.actions();
+      expect(client.coordinator, _e);
+      final cInfo = rig.c.calls('GetTransportInfo').length;
+      await expectLater(
+        client.transportInfo(),
+        _kind(RendererErrorKind.rejected),
+      );
+      expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+    });
+
+    test('T9 a hand-over that timed out between the reads: dropped, C is '
+        'never asked', () async {
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (id) => rig.speakers[id]!,
+        topology: rig.topology,
+        handOverCap: const Duration(milliseconds: 200),
+      );
+      await client.setUri('http://lan/a', 'didl');
+      rig.c.delays[delegate] = const Duration(milliseconds: 600);
+      rig.c.after[delegate] = foreignOnD;
+      final cInfo = rig.c.calls('GetTransportInfo').length;
+      final handed = expectLater(
+        client.handOver(_d),
+        _kind(RendererErrorKind.timeout),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final read = expectLater(
+        client.positionInfo(),
+        _kind(RendererErrorKind.rejected),
+      );
+      await handed;
+      await read;
+      expect(rig.c.calls('GetTransportInfo'), hasLength(cInfo));
+      await settle(rig.all);
+    });
+
+    test('T10 while the next position read is held, the pointer seen before '
+        'still refuses a hand-over', () async {
+      final client = rig.client;
+      await client.setUri('http://lan/a', 'didl');
+      foreignOnD();
+      await client.positionInfo();
+      rig.c.delays['GetPositionInfo'] = const Duration(milliseconds: 400);
+      final held = client.positionInfo();
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(client.unverified, isTrue);
+      final asked = allRequests();
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.rejected));
+      expect(allRequests(), asked);
+      await held;
+      expect(client.unverified, isTrue);
+    });
+
+    test('T11 a foreign group joined before the first poll, D stopped with '
+        'its queue: a takeover, zero writes, D intact', () async {
+      await rig.load(1);
+      final cLog = rig.c.log.length;
+      rig.c.pointTo(_d);
+      rig.d
+        ..queue.add(foreign)
+        ..track = 1
+        ..state = 'STOPPED'
+        ..avUri = 'x-rincon-queue:$_d#0';
+      rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      await rig.tick(30);
+      expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+      expect(rig.d.log.where(_writes), isEmpty);
+      expect(rig.d.queue, [foreign]);
+      expect(rig.c.log.skip(cLog).where(_writes), isEmpty);
+    });
+  });
 }
