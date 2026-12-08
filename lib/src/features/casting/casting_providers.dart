@@ -35,6 +35,10 @@ const castAllowsLoopbackSonos =
     bool.fromEnvironment('NAVIS_SYNC_DIAGNOSTICS') &&
     String.fromEnvironment('NAVIS_SYNC_DIAGNOSTICS_MODE') == 'clone';
 
+/// Clone builds also let mDNS finds on loopback through (a forwarded Cast
+/// receiver); everywhere else Cast discovery refuses them.
+const castAllowsLoopbackCast = castAllowsLoopbackSonos;
+
 /// One fake backs the controller and settings store until the real
 /// implementations override them.
 final _fakeCastProvider = Provider<FakeCastController>((ref) {
@@ -64,7 +68,10 @@ final castControllerProvider = Provider<CastController>((ref) {
       lock: MulticastLock(),
       allowLoopbackSonos: castAllowsLoopbackSonos,
     ),
-    castDiscovery: CastDiscovery(io: const BonsoirCastMdnsIo()),
+    castDiscovery: CastDiscovery(
+      io: const BonsoirCastMdnsIo(),
+      allowLoopback: castAllowsLoopbackCast,
+    ),
     store: ref.watch(castDeviceSettingsStoreProvider),
     host: ref.watch(castMediaServerProvider),
     sonosIo: io,

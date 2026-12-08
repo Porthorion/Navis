@@ -43,9 +43,13 @@ class FakeSsdpIo implements SsdpIo {
   var manualFound = true;
   var searches = 0;
   var listens = 0;
+
+  /// While set, a search waits for it (a scan in progress).
+  Completer<void>? searchGate;
   @override
   Future<List<FoundRenderer>> search(Duration timeout) async {
     searches++;
+    await searchGate?.future;
     return [_tv];
   }
 
@@ -187,6 +191,16 @@ class FakeTransport implements RemoteTransport {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Records the location each device was remembered with.
+class _LocationStore extends FakeCastController {
+  final locations = <String, String?>{};
+  @override
+  Future<void> remember(CastDevice device, {String? location}) {
+    locations[device.id] = location;
+    return super.remember(device, location: location);
+  }
+}
+
 class _FailingStore extends FakeCastController {
   @override
   Future<void> remember(CastDevice device, {String? location}) =>
@@ -206,8 +220,12 @@ class Rig {
     this.noteError,
     this.rememberError = false,
     this.castDiscovery,
+    this.wifi = true,
+    FakeCastController? castStore,
   }) : noteClaimed = shown ?? {},
-       store = rememberError ? _FailingStore() : FakeCastController() {
+       store =
+           castStore ??
+           (rememberError ? _FailingStore() : FakeCastController()) {
     host = CastMediaServerHost(
       keepAlive: const CastSessionKeepAlive(),
       routeTo: (_, _) async => InternetAddress.loopbackIPv4,
@@ -222,7 +240,9 @@ class Rig {
     );
     discovery = UpnpDiscovery(
       io: io,
-      connectivity: () async => [ConnectivityResult.wifi],
+      connectivity: () async => [
+        wifi ? ConnectivityResult.wifi : ConnectivityResult.none,
+      ],
       lock: MulticastLock(isAndroid: false),
     );
     controller = UpnpCastController(
@@ -331,6 +351,7 @@ class Rig {
   final Object? noteError;
   final bool rememberError;
   final CastDiscovery? castDiscovery;
+  final bool wifi;
   final radio = StreamController<bool>.broadcast();
   var stationNow = false;
   final switches = <Switch>[];
@@ -1384,6 +1405,94 @@ void main() {
       expect(r.controller.discovery.block, CastDiscoveryBlock.none);
       await r.controller.stopDiscovery();
       expect(io.browses, 1);
+    });
+
+    test('the merged list scans while either side scans and keeps the UPnP '
+        'block', () async {
+      // Cast scanning alone: its restart window is open, the UPnP scan done.
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      await r.controller.startDiscovery();
+      await r.settle();
+      expect(r.controller.discovery.scanning, isTrue);
+      // UPnP scanning alone: the Cast browse failed, the SSDP search runs.
+      final failing = FakeCastMdns()..error = StateError('no avahi');
+      final held = withCast(failing);
+      held.io.searchGate = Completer<void>();
+      unawaited(held.controller.startDiscovery());
+      await held.settle();
+      expect(held.controller.discovery.scanning, isTrue);
+      held.io.searchGate!.complete();
+      // A UPnP block shows through while Cast works.
+      final offline = Rig(
+        wifi: false,
+        castDiscovery: CastDiscovery(io: FakeCastMdns()),
+      );
+      addTearDown(offline.controller.dispose);
+      await offline.controller.startDiscovery();
+      await offline.settle();
+      expect(offline.controller.discovery.block, CastDiscoveryBlock.noWifi);
+    });
+
+    test('connect to a Cast device during a UPnP session throws and leaves '
+        'the session alone', () async {
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      await r.connect();
+      found(io);
+      await r.settle();
+      final switches = r.switches.length;
+      await expectLater(r.controller.connect('cast-1'), throwsStateError);
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.controller.session.device?.id, 'uuid:tv');
+      expect(r.switches, hasLength(switches));
+    });
+
+    test('manual add: a receiver answering both on one host stays one UPnP '
+        'entry', () async {
+      final store = _LocationStore();
+      final r = Rig(
+        castStore: store,
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (host, port) async => _AnsweringChannel(),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      // The fake UPnP side stores 192.168.1.50 whatever is typed.
+      expect(
+        await r.controller.addManualDevice('192.168.1.50'),
+        ManualDeviceResult.ok,
+      );
+      final ids = r.controller.discovery.devices.map((d) => d.id);
+      expect(ids, contains('uuid:named'));
+      expect(ids.where((id) => id.startsWith('cast:')), isEmpty);
+      expect(store.locations.keys, ['uuid:named']);
+    });
+
+    test('manual add: UPnP ok and a Cast receiver at another host keeps both '
+        'and remembers the cast:// location', () async {
+      final store = _LocationStore();
+      final r = Rig(
+        castStore: store,
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (host, port) async => _AnsweringChannel(),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      expect(
+        await r.controller.addManualDevice('192.168.1.60'),
+        ManualDeviceResult.ok,
+      );
+      expect(
+        r.controller.discovery.devices.map((d) => d.id),
+        containsAll(['uuid:named', 'cast:192.168.1.60:8009']),
+      );
+      expect(
+        store.locations['cast:192.168.1.60:8009'],
+        'cast://192.168.1.60:8009',
+      );
     });
 
     test('connect to a Cast device throws before any state change', () async {

@@ -1,7 +1,7 @@
 pkgbase = navis-bin
 	pkgdesc = Subsonic/OpenSubsonic music player
 	pkgver = 1.5.2
-	pkgrel = 1
+	pkgrel = 2
 	url = https://navis.porthorion.com
 	arch = x86_64
 	license = GPL-3.0-or-later

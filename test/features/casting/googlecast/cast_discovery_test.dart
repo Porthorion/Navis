@@ -46,8 +46,11 @@ class FakeMdns implements CastMdnsIo {
 
 /// Answers GET_STATUS with a RECEIVER_STATUS unless [silent].
 class ProbeChannel implements CastChannel {
-  new({this.silent = false});
+  new({this.silent = false, this.noStatus = false});
   final bool silent;
+
+  /// Answers RECEIVER_STATUS without a `status` (not a receiver status).
+  final bool noStatus;
   final sent = <CastMessage>[];
   var closes = 0;
   final _in = StreamController<CastMessage>.broadcast();
@@ -70,10 +73,11 @@ class ProbeChannel implements CastChannel {
                   payload: jsonEncode({
                     'type': 'RECEIVER_STATUS',
                     'requestId': message.json?['requestId'],
-                    'status': {
-                      'applications': <Object>[],
-                      'volume': {'level': 0.5, 'muted': false},
-                    },
+                    if (!noStatus)
+                      'status': {
+                        'applications': <Object>[],
+                        'volume': {'level': 0.5, 'muted': false},
+                      },
                   }),
                 ),
               ),
@@ -90,10 +94,17 @@ class ProbeChannel implements CastChannel {
 }
 
 class Rig {
-  new({Future<CastChannel> Function(String, int)? dial}) {
+  new({
+    Future<CastChannel> Function(String, int)? dial,
+    bool allowLoopback = false,
+  }) {
     discovery = CastDiscovery(
       io: io,
-      lookup: (host) async => lookups[host] ?? const [],
+      allowLoopback: allowLoopback,
+      lookup: (host) async {
+        await lookupGate?.future;
+        return lookups[host] ?? const [];
+      },
       dial: (host, port) {
         dials.add('$host:$port');
         return (dial ?? (_, _) async => channel)(host, port);
@@ -103,6 +114,9 @@ class Rig {
   final io = FakeMdns();
   final channel = ProbeChannel();
   final dials = <String>[];
+
+  /// While set, every lookup waits for it.
+  Completer<void>? lookupGate;
   final lookups = <String, List<InternetAddress>>{};
   late final CastDiscovery discovery;
   final states = <CastDiscoveryState>[];
@@ -307,6 +321,96 @@ void main() {
     });
   });
 
+  test('a manual probe of a stale mDNS device inside the restart window keeps '
+      'it', () {
+    fakeAsync((async) {
+      final r = Rig()..start(async);
+      r.io.found('Kitchen-abc');
+      async.flushMicrotasks();
+      unawaited(r.discovery.stop());
+      unawaited(r.discovery.start());
+      async.flushMicrotasks();
+      r.discovery.probe('192.168.1.20:8009');
+      async.flushMicrotasks();
+      async.elapse(const Duration(seconds: 5));
+      expect(r.devices.map((d) => d.id), ['abc']);
+      expect(r.devices.single.manual, isTrue);
+    });
+  });
+
+  test('a browse error after a restart clears the devices not re-found', () {
+    fakeAsync((async) {
+      final r = Rig()..start(async);
+      r.io.found('Kitchen-abc');
+      async.flushMicrotasks();
+      unawaited(r.discovery.stop());
+      unawaited(r.discovery.start());
+      async.flushMicrotasks();
+      r.io.events.addError(StateError('no avahi'));
+      async.flushMicrotasks();
+      expect(r.devices, isEmpty);
+    });
+  });
+
+  test('loopback and link-local mDNS finds are dropped unless the loopback '
+      'flag is set', () {
+    fakeAsync((async) {
+      final r = Rig()..start(async);
+      r.io.found('lo', host: '127.0.0.1', txt: {'id': 'lo'});
+      r.io.found('ll', host: '169.254.3.4', txt: {'id': 'll'});
+      r.io.found('lan', host: '192.168.1.9', txt: {'id': 'lan'});
+      async.flushMicrotasks();
+      expect(r.devices.map((d) => d.id), ['lan']);
+
+      final clone = Rig(allowLoopback: true)..start(async);
+      clone.io.found('lo', host: '127.0.0.1', txt: {'id': 'lo'});
+      clone.io.found('ll', host: '169.254.3.4', txt: {'id': 'll'});
+      async.flushMicrotasks();
+      expect(clone.devices.map((d) => d.id), ['lo', 'll']);
+    });
+  });
+
+  test('a lost during the name lookup wins', () {
+    fakeAsync((async) {
+      final r = Rig()..start(async);
+      r.lookups['tv.local'] = [InternetAddress('192.168.1.30')];
+      r.lookupGate = Completer<void>();
+      r.io.found('tv', host: 'tv.local', txt: {'id': 'tv'});
+      async.flushMicrotasks();
+      r.io.lost('tv');
+      async.flushMicrotasks();
+      r.lookupGate!.complete();
+      async.flushMicrotasks();
+      expect(r.devices, isEmpty);
+    });
+  });
+
+  test('an empty id and ports outside 1-65535 are dropped, the edges kept', () {
+    fakeAsync((async) {
+      final r = Rig()..start(async);
+      r.io.found('e', txt: {'id': ''});
+      r.io.found('p0', port: 0, txt: {'id': 'p0'});
+      r.io.found('p65536', port: 65536, txt: {'id': 'p65536'});
+      r.io.found('p1', port: 1, txt: {'id': 'p1'});
+      r.io.found('p65535', port: 65535, txt: {'id': 'p65535'});
+      async.flushMicrotasks();
+      expect(r.devices.map((d) => d.id), ['p1', 'p65535']);
+    });
+  });
+
+  test('a manual device stays when its mDNS name is lost', () {
+    fakeAsync((async) {
+      final r = Rig()..start(async);
+      r.discovery.probe('192.168.1.20');
+      async.flushMicrotasks();
+      r.io.found('Kitchen-abc');
+      async.flushMicrotasks();
+      r.io.lost('Kitchen-abc');
+      async.flushMicrotasks();
+      expect(r.devices.map((d) => d.id), ['abc']);
+    });
+  });
+
   group('probe', () {
     test('host:8009 answering RECEIVER_STATUS is a manual Cast device', () {
       fakeAsync((async) {
@@ -419,6 +523,69 @@ void main() {
         r.discovery.probe('192.168.1.20');
         async.flushMicrotasks();
         expect(r.devices, hasLength(1));
+      });
+    });
+
+    test('a trailing space is trimmed before validation', () {
+      fakeAsync((async) {
+        final r = Rig();
+        ManualDeviceResult? result;
+        r.discovery.probe('192.168.1.20 ').then((v) => result = v);
+        async.flushMicrotasks();
+        expect(result, ManualDeviceResult.ok);
+      });
+    });
+
+    test('ports 1 and 65535 pass, 65536 is invalid', () {
+      fakeAsync((async) {
+        final r = Rig();
+        final results = <String, ManualDeviceResult>{};
+        for (final input in [
+          '192.168.1.20:1',
+          '192.168.1.21:65535',
+          '192.168.1.22:65536',
+        ]) {
+          r.discovery.probe(input).then((v) => results[input] = v);
+        }
+        async.flushMicrotasks();
+        expect(results, {
+          '192.168.1.20:1': ManualDeviceResult.ok,
+          '192.168.1.21:65535': ManualDeviceResult.ok,
+          '192.168.1.22:65536': ManualDeviceResult.invalidAddress,
+        });
+      });
+    });
+
+    test('a name that never resolves is unreachable at the 2 s lookup cap', () {
+      fakeAsync((async) {
+        final r = Rig()..lookupGate = Completer<void>();
+        ManualDeviceResult? result;
+        r.discovery.probe('hung.local').then((v) => result = v);
+        async.elapse(const Duration(milliseconds: 1900));
+        expect(result, isNull);
+        async.elapse(const Duration(milliseconds: 200));
+        expect(result, ManualDeviceResult.unreachable);
+      });
+    });
+
+    test('a RECEIVER_STATUS without a status is not a receiver', () {
+      fakeAsync((async) {
+        final r = Rig(dial: (_, _) async => ProbeChannel(noStatus: true));
+        ManualDeviceResult? result;
+        r.discovery.probe('192.168.1.20').then((v) => result = v);
+        async.elapse(const Duration(seconds: 4));
+        expect(result, ManualDeviceResult.notARenderer);
+      });
+    });
+
+    test('forget removes a device and its location', () {
+      fakeAsync((async) {
+        final r = Rig();
+        r.discovery.probe('192.168.1.20');
+        async.flushMicrotasks();
+        r.discovery.forget('cast:192.168.1.20:8009');
+        expect(r.devices, isEmpty);
+        expect(r.discovery.locationOf('cast:192.168.1.20:8009'), isNull);
       });
     });
 

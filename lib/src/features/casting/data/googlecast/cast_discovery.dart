@@ -132,6 +132,7 @@ class BonsoirCastMdnsIo implements CastMdnsIo {
 class CastDiscovery {
   new({
     required this._io,
+    this.allowLoopback = false,
     Future<List<InternetAddress>> Function(String host)? lookup,
     Future<CastChannel> Function(String host, int port)? dial,
     DateTime Function()? now,
@@ -150,6 +151,10 @@ class CastDiscovery {
   static const _defaultPort = 8009;
 
   final CastMdnsIo _io;
+
+  /// mDNS finds on loopback or link-local addresses are refused unless this is
+  /// set (clone diagnostics builds only, like `allowLoopbackSonos`).
+  final bool allowLoopback;
   final Future<List<InternetAddress>> Function(String host) _lookup;
   final Future<CastChannel> Function(String host, int port) _dial;
   final DateTime Function() _now;
@@ -192,6 +197,7 @@ class CastDiscovery {
         _onEvent,
         onError: (Object e) {
           AppLogger.debug('Cast mDNS browse failed: $e');
+          _dropStale();
           unawaited(stop());
         },
         onDone: () => _sub = null,
@@ -199,6 +205,7 @@ class CastDiscovery {
       _sub = sub;
     } on Object catch (e) {
       AppLogger.debug('Cast mDNS browse unavailable: $e');
+      _dropStale();
       _timer?.cancel();
       _timer = null;
     }
@@ -226,10 +233,23 @@ class CastDiscovery {
     unawaited(_changes.close());
   }
 
+  /// Drops a device (a manual add that another discovery already lists).
+  void forget(String id) {
+    _remove(id);
+    _emit();
+  }
+
   void _expire() {
     _timer = null;
-    _stale.toList().forEach(_remove);
+    _dropStale();
     _emit();
+  }
+
+  /// Removes the devices a restart carried over that no browse re-found.
+  void _dropStale() {
+    for (final id in _stale.toList()) {
+      if (!(_devices[id]?.manual ?? false)) _remove(id);
+    }
   }
 
   void _remove(String id) {
@@ -271,6 +291,7 @@ class CastDiscovery {
     final ip = await _ipv4(f.host);
     // A lost (or a dispose) during the lookup wins.
     if (ip == null || !isLocalAddress(ip) || _disposed) return;
+    if (!allowLoopback && (ip.isLoopback || ip.isLinkLocal)) return;
     if (_names[f.name] != id) return;
     final location = Uri(scheme: 'cast', host: ip.address, port: f.port);
     var manual = _devices[id]?.manual ?? false;
@@ -307,11 +328,12 @@ class CastDiscovery {
   /// Adds a receiver by `host[:port]` (port default 8009) when it answers a
   /// CONNECT + GET_STATUS within 3 s. Never throws, never launches an app.
   Future<ManualDeviceResult> probe(String address) async {
-    final parts = address.trim().split(':');
+    final input = address.trim();
+    final parts = input.split(':');
     final host = parts.first;
     final port = parts.length == 2 ? int.tryParse(parts[1]) : _defaultPort;
     if (host.isEmpty ||
-        RegExp(r'[\s\[\]]').hasMatch(address) ||
+        RegExp(r'[\s\[\]]').hasMatch(input) ||
         parts.length > 2 ||
         port == null ||
         port < 1 ||
@@ -370,6 +392,7 @@ class CastDiscovery {
         .where((d) => _locations[d.id] == location)
         .firstOrNull;
     if (known != null) {
+      _stale.remove(known.id);
       _put(known.id, known.name, location, manual: true);
     } else {
       _put('cast:$host:$port', host, location, manual: true);

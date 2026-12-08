@@ -595,23 +595,33 @@ class UpnpCastController implements CastController {
   @override
   Future<ManualDeviceResult> addManualDevice(String address) async {
     final before = {for (final d in discovery.devices) d.id};
-    // Both probes run at once; UPnP wins unless it only failed to find a
-    // renderer, then a Cast receiver answering is `ok`.
+    // Both probes run at once and both are awaited (each is capped at 3 s).
+    // UPnP wins unless it only failed to find a renderer, then a Cast
+    // receiver answering is `ok`.
     final cast = _castDiscovery?.probe(address);
     final upnp = await _discovery.addManual(address);
+    final castOk = cast != null && await cast == ManualDeviceResult.ok;
     final decisive = const {
       ManualDeviceResult.ok,
       ManualDeviceResult.invalidAddress,
       ManualDeviceResult.notLocal,
       ManualDeviceResult.upnpDisabled,
     }.contains(upnp);
-    final result = decisive || cast == null
-        ? upnp
-        : await cast == ManualDeviceResult.ok
-        ? ManualDeviceResult.ok
-        : upnp;
+    final result = decisive || !castOk ? upnp : ManualDeviceResult.ok;
     if (result == ManualDeviceResult.ok) {
-      for (final d in discovery.devices.where((d) => !before.contains(d.id))) {
+      var added = discovery.devices.where((d) => !before.contains(d.id));
+      // A receiver answering both on one host stays the UPnP entry.
+      final upnpHosts = {
+        for (final d in added.where((d) => d.kind != CastDeviceKind.cast))
+          _discovery.locationOf(d.id)?.host,
+      };
+      for (final d in added.where((d) => d.kind == CastDeviceKind.cast)) {
+        if (upnpHosts.contains(_castDiscovery?.locationOf(d.id)?.host)) {
+          _castDiscovery?.forget(d.id);
+        }
+      }
+      added = discovery.devices.where((d) => !before.contains(d.id));
+      for (final d in added.toList()) {
         await _store.remember(d, location: _locationOf(d.id)?.toString());
       }
     }
