@@ -225,6 +225,32 @@ void main() {
       expect(s.volume!.level, inInclusiveRange(0, 1));
     });
 
+    test(
+      'RECEIVER_STATUS isIdleScreen: true only when the receiver says so',
+      () {
+        final s = CastReceiverChannel.parseReceiverStatus({
+          'status': {
+            'applications': [
+              {
+                'appId': 'E8C28D3C',
+                'sessionId': 'a',
+                'transportId': 'a',
+                'isIdleScreen': true,
+              },
+              {'appId': 'CC1AD845', 'sessionId': 'b', 'transportId': 'b'},
+              {
+                'appId': 'X',
+                'sessionId': 'c',
+                'transportId': 'c',
+                'isIdleScreen': 'yes',
+              },
+            ],
+          },
+        })!;
+        expect(s.applications.map((a) => a.isIdleScreen), [true, false, false]);
+      },
+    );
+
     test('RECEIVER_STATUS fields', () {
       final s = CastReceiverChannel.parseReceiverStatus({
         'status': {

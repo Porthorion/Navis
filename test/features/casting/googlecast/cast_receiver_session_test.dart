@@ -23,12 +23,15 @@ class ScriptedCastChannel implements CastChannel {
   var sendOk = true;
   var closeCalls = 0;
 
+  /// Frames this returns true for are refused (send() false).
+  bool Function(CastMessage) refuse = (_) => false;
+
   @override
   Stream<CastMessage> get inbound => _in.stream;
 
   @override
   bool send(CastMessage message) {
-    if (!sendOk) return false;
+    if (!sendOk || refuse(message)) return false;
     sent.add(message);
     onSend(this, message);
     return true;
@@ -61,10 +64,16 @@ class ScriptedCastChannel implements CastChannel {
   Iterable<String> get types => sent.map((m) => m.json!['type'] as String);
 }
 
-Map<String, String> _app(String id, [String app = _dmr]) => {
+Map<String, Object> _app(String id, [String app = _dmr]) => {
   'appId': app,
   'sessionId': id,
   'transportId': id,
+};
+
+/// The receiver's idle-screen app (what a real Chromecast shows after ours).
+Map<String, Object> _backdrop() => {
+  ..._app('bd', 'E8C28D3C'),
+  'isIdleScreen': true,
 };
 
 /// The test's receiver: the apps it runs and how it answers.
@@ -73,14 +82,25 @@ class Rig {
   final FakeAsync async;
   final channels = <ScriptedCastChannel>[];
   final dialTimes = <Duration>[];
-  var apps = <Map<String, String>>[];
+  var apps = <Map<String, Object>>[];
   Map<String, dynamic> volume = {'level': 0.5, 'muted': false};
 
   /// Every frame is dropped (the receiver is gone): no PONG, no replies.
   var blackhole = false;
   var dialFails = false;
 
-  /// LAUNCH is ignored (`silent`) or refused (`error`).
+  /// While set, a dial stays pending until it completes.
+  Completer<void>? dialGate;
+
+  /// New channels refuse the CONNECT to an app transport (receiver-0 is fine).
+  var refuseTransportConnect = false;
+
+  /// GET_STATUS replies carry no `status`; SET_VOLUME is INVALID_REQUEST.
+  var statusless = false;
+  var volumeInvalid = false;
+
+  /// LAUNCH is ignored (`silent`), refused (`error`) or answered with a status
+  /// that does not list the app yet (`late`).
   var launch = 'ok';
 
   Map<String, dynamic> status(int rid) => {
@@ -92,7 +112,12 @@ class Rig {
   Future<CastChannel> dial() async {
     dialTimes.add(async.elapsed);
     if (dialFails) throw const FormatException('refused');
+    await dialGate?.future;
     final ch = ScriptedCastChannel(_respond);
+    if (refuseTransportConnect) {
+      ch.refuse = (m) =>
+          m.json!['type'] == 'CONNECT' && m.destinationId != 'receiver-0';
+    }
     channels.add(ch);
     return ch;
   }
@@ -105,7 +130,17 @@ class Rig {
       case 'PING':
         ch.push(_beat, {'type': 'PONG'});
       case 'GET_STATUS' when m.namespace == _recv:
-        ch.push(_recv, status(rid));
+        ch.push(
+          _recv,
+          statusless
+              ? {'type': 'RECEIVER_STATUS', 'requestId': rid}
+              : status(rid),
+        );
+      case 'GET_STATUS' when m.namespace == _mediaNs:
+        ch.push(_mediaNs, {
+          'type': 'MEDIA_STATUS',
+          'requestId': rid,
+        }, from: m.destinationId);
       case 'LAUNCH':
         if (launch == 'error') {
           ch.push(_recv, {
@@ -116,10 +151,14 @@ class Rig {
         } else if (launch == 'ok') {
           apps = [_app('s1')];
           ch.push(_recv, status(rid));
+        } else if (launch == 'late') {
+          ch.push(_recv, status(rid));
         }
       case 'STOP':
         apps = [];
         ch.push(_recv, status(rid));
+      case 'SET_VOLUME' when volumeInvalid:
+        ch.push(_recv, {'type': 'INVALID_REQUEST', 'requestId': rid});
       case 'SET_VOLUME':
         volume = {...volume, ...(j['volume'] as Map<String, dynamic>)};
         ch.push(_recv, status(rid));
@@ -218,6 +257,56 @@ void main() {
       expect(h.events, isEmpty);
     });
 
+    _t('10c dispose while the first dial is pending: late channel closed', (h) {
+      h.rig.dialGate = Completer<void>();
+      h.open();
+      h.session.dispose();
+      h.rig.dialGate!.complete();
+      h.async.flushMicrotasks();
+      expect(h.openError, isA<CastSessionClosed>());
+      final late = h.rig.channels.single;
+      expect(late.closeCalls, 1);
+      expect(late.sent, isEmpty); // not even a PING
+      expect(h.async.pendingTimers, isEmpty);
+      h.elapse(const Duration(minutes: 1));
+      expect(late.sent, isEmpty);
+    });
+
+    _t('open() fails when the transport CONNECT send fails', (h) {
+      h.rig.apps = [_app('s1')];
+      h.rig.refuseTransportConnect = true;
+      h.open();
+      expect(h.opened, isFalse);
+      expect(h.openError, isA<CastConnectionLost>());
+      expect(h.async.pendingTimers, isEmpty);
+    }, remembered: 's1');
+
+    _t(
+      '4 LAUNCH reply without the app, app in a broadcast 1 s later -> opens',
+      (h) {
+        h.rig.launch = 'late';
+        h.open();
+        expect(h.openError, isNull);
+        expect(h.opened, isFalse);
+        h.elapse(_s);
+        h.rig.apps = [_app('s1')];
+        h.rig.channels.single.push(_recv, h.rig.status(0));
+        h.async.flushMicrotasks();
+        expect(h.opened, isTrue);
+        expect(h.session.sessionId, 's1');
+        expect(h.rig.count('LAUNCH'), 1);
+      },
+    );
+
+    _t('LAUNCH reply without the app, none ever: times out at 10 s', (h) {
+      h.rig.launch = 'late';
+      h.open();
+      h.elapse(const Duration(seconds: 9));
+      expect(h.openError, isNull);
+      h.elapse(_s);
+      expect(h.openError, isA<CastLaunchTimeout>());
+    });
+
     _t('LAUNCH_ERROR is a typed failure', (h) {
       h.rig.launch = 'error';
       h.open();
@@ -245,6 +334,34 @@ void main() {
       expect(h.rig.channels.single.types, ['PING', 'PING']);
       expect(h.rig.dialTimes, hasLength(1)); // PONGs keep it alive
     });
+
+    _t("m04 the PONG goes to the PING's source", (h) {
+      h.open();
+      final ch = h.rig.channels.single;
+      for (final from in ['receiver-0', 'peer-7']) {
+        ch.sent.clear();
+        ch.push(_beat, {'type': 'PING'}, from: from);
+        h.async.flushMicrotasks();
+        expect(ch.sent.map((m) => (m.json!['type'], m.destinationId)), [
+          ('PONG', from),
+        ]);
+      }
+    });
+
+    _t('m06 a frame at 14 s defers the silence re-dial to 29 s', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.blackhole = true;
+      h.elapse(const Duration(seconds: 14));
+      h.rig.channels.single.push(_beat, {'type': 'PONG'});
+      h.async.flushMicrotasks();
+      h.elapse(const Duration(milliseconds: 14900)); // t = 28.9 s
+      expect(h.rig.dialTimes, hasLength(1));
+      h.elapse(
+        const Duration(milliseconds: 700),
+      ); // t = 29.6 s: 29 + 0.5 backoff
+      expect(h.rig.dialTimes, hasLength(2));
+    }, remembered: 's1');
   });
 
   group('reconnect', () {
@@ -399,9 +516,241 @@ void main() {
       expect(h.rig.dialTimes, hasLength(2));
       expect(h.events.whereType<CastRejoined>(), hasLength(1));
     }, remembered: 's1');
+
+    _t('re-dial whose transport CONNECT send fails retries, no rejoined', (h) {
+      joined(h);
+      h.rig.refuseTransportConnect = true;
+      h.rig.channels[0].fail();
+      h.elapse(const Duration(seconds: 4));
+      expect(h.rig.dialTimes.length, greaterThan(2)); // it retried
+      expect(h.events, isEmpty);
+      h.rig.refuseTransportConnect = false;
+      h.elapse(const Duration(seconds: 3));
+      expect(h.events.whereType<CastRejoined>(), hasLength(1));
+      expect(h.events.whereType<CastLost>(), isEmpty);
+    }, remembered: 's1');
+
+    _t('link lost right after rejoined starts a new reconnect', (h) {
+      joined(h);
+      var lostAgain = false;
+      h.session.events.listen((e) {
+        if (e is CastRejoined && !lostAgain) {
+          lostAgain = true;
+          h.rig.channels.last.sendOk = false;
+          h.session.sendMedia('{}'); // a failed send, synchronously
+        }
+      });
+      h.rig.channels[0].fail();
+      h.elapse(const Duration(seconds: 3));
+      expect(h.rig.dialTimes, hasLength(3));
+      expect(h.events.whereType<CastRejoined>(), hasLength(2));
+    }, remembered: 's1');
+
+    _t('m26 send() false starts the reconnect at once, not via silence', (h) {
+      joined(h);
+      h.rig.channels[0].sendOk = false;
+      expect(h.session.sendMedia('{}'), isFalse);
+      h.elapse(const Duration(milliseconds: 600));
+      expect(h.rig.dialTimes, hasLength(2));
+    }, remembered: 's1');
+
+    _t('m48 reconnect() after the session ended dials nothing', (h) {
+      joined(h);
+      h.rig.channels[0].push(
+        _recv,
+        h.rig.status(0)..['status'] = {'applications': <Object>[]},
+      );
+      h.async.flushMicrotasks();
+      expect(h.events, [isA<CastAppClosed>()]);
+      h.session.reconnect();
+      h.elapse(const Duration(seconds: 2));
+      expect(h.rig.dialTimes, hasLength(1));
+    }, remembered: 's1');
+
+    _t('m20 a re-dial that returns after dispose is closed untouched', (h) {
+      joined(h);
+      h.rig.dialGate = Completer<void>();
+      h.rig.channels[0].fail();
+      h.elapse(_s); // the re-dial is waiting on its dial
+      h.session.dispose();
+      h.rig.dialGate!.complete();
+      h.async.flushMicrotasks();
+      final late = h.rig.channels[1];
+      expect(late.closeCalls, 1);
+      expect(late.sent, isEmpty);
+      expect(h.events, isEmpty);
+    }, remembered: 's1');
+
+    _t('m21 a re-dial reply racing dispose leaves the session untouched', (h) {
+      joined(h);
+      h.rig.blackhole = true; // the re-dial's GET_STATUS stays unanswered
+      h.rig.channels[0].fail();
+      h.elapse(_s);
+      final ch = h.rig.channels[1];
+      h.rig.apps = [
+        {..._app('s1'), 'transportId': 't9'},
+      ];
+      ch.push(_recv, h.rig.status(ch.sent.last.json!['requestId'] as int));
+      scheduleMicrotask(() => h.session.dispose()); // between reply and resume
+      h.async.flushMicrotasks();
+      expect(h.session.transportId, 's1'); // the late reply was not adopted
+      expect(h.events, isEmpty);
+    }, remembered: 's1');
+
+    _t('m23 dispose mid-reconnect leaves no timer at once', (h) {
+      joined(h);
+      h.rig.dialFails = true;
+      h.rig.channels[0].fail();
+      h.elapse(const Duration(seconds: 3));
+      h.session.dispose();
+      h.async.flushMicrotasks();
+      expect(h.async.pendingTimers, isEmpty);
+    }, remembered: 's1');
+
+    _t('18 idle-screen app after ours exits is appClosed on re-dial too', (h) {
+      joined(h);
+      h.rig.apps = [_backdrop()];
+      h.rig.channels[0].fail();
+      h.elapse(const Duration(seconds: 2));
+      expect(h.events, [isA<CastAppClosed>()]);
+    }, remembered: 's1');
   });
 
   group('events and commands', () {
+    _t('5 app exit to the idle screen is appClosed', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.channels.single.push(
+        _recv,
+        h.rig.status(0)
+          ..['status'] = {
+            'applications': [_backdrop()],
+          },
+      );
+      h.async.flushMicrotasks();
+      expect(h.events, [isA<CastAppClosed>()]);
+    }, remembered: 's1');
+
+    _t('another app next to the idle screen is still a takeover', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.channels.single.push(
+        _recv,
+        h.rig.status(0)
+          ..['status'] = {
+            'applications': [_backdrop(), _app('o', 'YouTube')],
+          },
+      );
+      h.async.flushMicrotasks();
+      expect(h.events, [isA<CastTakenOver>()]);
+    }, remembered: 's1');
+
+    _t('a transportId change of our session is re-CONNECTed', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      final ch = h.rig.channels.single;
+      ch.sent.clear();
+      ch.push(
+        _recv,
+        h.rig.status(0)
+          ..['status'] = {
+            'applications': [
+              {..._app('s1'), 'transportId': 't2'},
+            ],
+          },
+      );
+      h.async.flushMicrotasks();
+      expect(h.events, isEmpty);
+      expect(h.session.transportId, 't2');
+      expect(ch.sent.map((m) => '${m.json!['type']}>${m.destinationId}'), [
+        'CONNECT>t2',
+      ]);
+      h.session.sendMedia('{}');
+      expect(ch.sent.last.destinationId, 't2');
+    }, remembered: 's1');
+
+    _t('media request resolves by requestId; fails on link loss', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      Map<String, dynamic>? reply;
+      Object? error;
+      h.session
+          .request(_mediaNs, {'type': 'GET_STATUS'})
+          .then<void>(
+            (r) {
+              reply = r;
+            },
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      h.async.flushMicrotasks();
+      final sent = h.rig.channels.single.sent.last;
+      expect((sent.namespace, sent.destinationId), (_mediaNs, 's1'));
+      expect(reply?['type'], 'MEDIA_STATUS');
+      expect(reply?['requestId'], sent.json!['requestId']);
+      h.rig.blackhole = true;
+      h.session
+          .request(_mediaNs, {'type': 'GET_STATUS'})
+          .then<void>(
+            (r) {
+              reply = r;
+            },
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      h.async.flushMicrotasks();
+      expect(error, isNull);
+      h.rig.channels.single.fail();
+      h.async.flushMicrotasks();
+      expect(error, isA<CastConnectionLost>());
+    }, remembered: 's1');
+
+    _t('m44 a request with no reply fails at exactly 5 s', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.blackhole = true;
+      Object? error;
+      h.session
+          .request(_recv, {'type': 'GET_STATUS'})
+          .then(
+            (_) {},
+            onError: (Object e) {
+              error = e;
+            },
+          );
+      h.elapse(const Duration(milliseconds: 4999));
+      expect(error, isNull);
+      h.elapse(const Duration(milliseconds: 1));
+      expect(error, isA<CastRequestTimeout>());
+    }, remembered: 's1');
+
+    _t('setVolume: true when applied, false on INVALID_REQUEST or timeout', (
+      h,
+    ) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      final Future<Object?> ok = h.session.setVolume(level: 0.2);
+      Object? okResult;
+      ok.then((v) => okResult = v);
+      h.async.flushMicrotasks();
+      expect(okResult, isTrue);
+      h.rig.volumeInvalid = true;
+      final Future<Object?> bad = h.session.setVolume(level: 0.3);
+      Object? badResult;
+      bad.then((v) => badResult = v);
+      h.async.flushMicrotasks();
+      expect(badResult, isFalse);
+      h.rig.volumeInvalid = false;
+      h.rig.blackhole = true;
+      final Future<Object?> slow = h.session.setVolume(muted: true);
+      Object? slowResult;
+      slow.then((v) => slowResult = v);
+      h.elapse(const Duration(seconds: 5));
+      expect(slowResult, isFalse);
+    }, remembered: 's1');
+
     _t('9 volume broadcasts become events, fixed is carried', (h) {
       h.rig.apps = [_app('s1')];
       h.open();
@@ -483,6 +832,49 @@ void main() {
       h.async.flushMicrotasks();
       expect(h.rig.count('STOP'), 1);
       expect(h.events, isEmpty); // our own stop is not appClosed
+    }, remembered: 's1');
+
+    _t('stopApp returns true when it sent STOP, and stops the heartbeat', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      final Future<Object?> f = h.session.stopApp();
+      Object? result;
+      f.then((v) => result = v);
+      h.async.flushMicrotasks();
+      expect(result, isTrue);
+      final ch = h.rig.channels.single;
+      final pings = ch.types.where((t) => t == 'PING').length;
+      h.elapse(const Duration(minutes: 1));
+      expect(ch.types.where((t) => t == 'PING').length, pings);
+      expect(h.rig.dialTimes, hasLength(1));
+      expect(h.events, isEmpty);
+    }, remembered: 's1');
+
+    _t('stopApp during a reconnect stops after the rejoin', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.blackhole = true;
+      h.elapse(const Duration(seconds: 15)); // silence: the reconnect begins
+      final Future<Object?> f = h.session.stopApp();
+      Object? result;
+      f.then((v) => result = v);
+      h.rig.blackhole = false;
+      h.elapse(const Duration(seconds: 2));
+      expect(h.events.whereType<CastRejoined>(), hasLength(1));
+      expect(h.rig.count('STOP'), 1);
+      expect(result, isTrue);
+    }, remembered: 's1');
+
+    _t('stopApp with a status-less reply sends no STOP', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.statusless = true;
+      final Future<Object?> f = h.session.stopApp();
+      Object? result;
+      f.then((v) => result = v);
+      h.async.flushMicrotasks();
+      expect(h.rig.count('STOP'), 0);
+      expect(result, isFalse);
     }, remembered: 's1');
 
     _t('12b stopApp sends nothing when another app runs', (h) {

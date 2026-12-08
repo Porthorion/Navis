@@ -212,13 +212,22 @@ authentication, so anyone on the LAN can impersonate a receiver, the same trust 
 `cast_receiver_session.dart` (phase 4 C3) owns one connection to one receiver and its app session; media commands and the
 queue sit above it. `open()` dials, sends CONNECT to `receiver-0`, the first PING (before LAUNCH), then GET_STATUS, and
 either joins the remembered session (Default Media Receiver `CC1AD845` still running: no LAUNCH) or LAUNCHes with a 10 s
-timeout (`CastLaunchTimeout` / `CastLaunchFailed`), then CONNECTs to the app's `transportId`. PING goes out every 5 s, a
+timeout (`CastLaunchTimeout`; LAUNCH_ERROR is `CastLaunchFailed` at once, a status without the app just keeps waiting for
+a reply or broadcast that lists it), then CONNECTs to the app's `transportId`. A failed transport CONNECT send fails `open()`
+and makes a re-dial retry, so `rejoined` never reports a dead link; `dispose()` during the first dial closes the late
+channel and `open()` throws `CastSessionClosed`. PING goes out every 5 s, a
 PING is answered with PONG and any inbound frame counts as life; 15 s of silence, a closed or broken socket, or a send
 that returns false start the one shared `reconnect()`: a silent re-dial at 0.5/1/2 s within a 10 s budget that rejoins
 **our sessionId only** (`rejoined`) and never sends LAUNCH, which would wake a sleeping TV. A re-dial that finds no app
 reports `appClosed`, another app `takenOver`, a spent budget `lost` (once); pending requests fail with
-`CastConnectionLost`. `events` also carries `volume` changes (`controlType` `fixed` is kept on the value). `stopApp()` sends
-receiver STOP only while the running app is ours. `dispose()` leaves no timer, event or open socket.
+`CastConnectionLost`. The receiver's idle screen (an app with `isIdleScreen`, e.g. Backdrop `E8C28D3C`) counts as no app,
+so our app exiting to it is `appClosed`, not `takenOver`. `request(namespace, payload, {destination})` is the shared
+request/reply helper for the media layer (C4b): it adds the `requestId`, defaults the destination to the app transport
+(`receiver-0` for the receiver namespace), times out after 5 s and fails with `CastConnectionLost` on link loss, through
+the same pending map as the session's own requests; `sendMedia` stays fire-and-forget. `events` also carries `volume` changes (`controlType` `fixed` is kept on the value). `setVolume()` returns false
+on INVALID_REQUEST or no answer. `stopApp()` returns true only when it sent receiver STOP: it waits for a running
+reconnect, checks that the GET_STATUS reply lists our session, then ends the session quietly (no `appClosed`, watchdogs
+stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running. `dispose()` leaves no timer, event or open socket.
 
 ## Sonos
 

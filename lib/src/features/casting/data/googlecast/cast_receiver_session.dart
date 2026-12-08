@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:navis/src/features/casting/data/googlecast/cast_media_channel.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_message.dart';
@@ -84,6 +85,11 @@ class _Stale implements Exception {
 /// semantics live above ([sendMedia] / [mediaInbound]).
 ///
 /// Time comes from [Timer] only, so `fakeAsync` drives it.
+///
+/// Known limits, by design: a failed [open] sends no CLOSE (the receiver reaps
+/// the virtual connection with the socket), and an app that starts after the
+/// launch timeout is left running (the next session finds and joins or
+/// replaces it).
 class CastReceiverSession {
   /// [dial] opens a connection (prod: `CastV2Channel.connect`); a reconnect
   /// calls it again. [rememberedSessionId] is joined instead of launching when
@@ -119,6 +125,7 @@ class CastReceiverSession {
   Timer? _silence;
   Future<void>? _reconnecting;
   Completer<void>? _expiry;
+  Completer<CastApp>? _launched;
   // Bumped whenever a link is dropped: a late dial/handshake of an older
   // attempt sees the mismatch and discards itself.
   int _gen = 0;
@@ -152,7 +159,13 @@ class CastReceiverSession {
   /// failure the session is disposed and the error rethrown.
   Future<void> open() async {
     try {
-      _connect(await dial());
+      final gen = _gen;
+      final channel = await dial();
+      if (_disposed || gen != _gen) {
+        unawaited(channel.close());
+        throw const CastSessionClosed();
+      }
+      _connect(channel);
       final info = _statusOf(await _request(_builders.buildGetStatus));
       _setVolume(info.volume);
       final remembered = rememberedSessionId;
@@ -174,29 +187,48 @@ class CastReceiverSession {
     }
   }
 
-  Future<CastApp> _launch() async {
-    final Map<String, dynamic> reply;
-    try {
-      reply = await _request(_builders.buildLaunch, timeout: launchTimeout);
-    } on CastRequestTimeout {
-      throw const CastLaunchTimeout();
-    }
-    if (CastMediaChannel.parseError(reply) case final error?) {
-      throw CastLaunchFailed(error.reason ?? error.type);
-    }
-    final app = CastReceiverChannel.parseReceiverStatus(reply)
-        ?.app(CastReceiverChannel.defaultMediaReceiverAppId);
-    return app ?? (throw const CastLaunchFailed('no app in status'));
+  /// LAUNCH, then waits (reply or broadcast) for a status listing the app
+  /// until [launchTimeout]; LAUNCH_ERROR fails at once.
+  Future<CastApp> _launch() {
+    final found = _launched = Completer<CastApp>();
+    final timer = Timer(launchTimeout, () {
+      if (!found.isCompleted) found.completeError(const CastLaunchTimeout());
+    });
+    unawaited(
+      _request(_builders.buildLaunch, timeout: launchTimeout).then(
+        (reply) {
+          if (CastMediaChannel.parseError(reply) case final error?) {
+            if (!found.isCompleted) {
+              found.completeError(CastLaunchFailed(error.reason ?? error.type));
+            }
+          }
+        },
+        onError: (Object e) {
+          if (!found.isCompleted) {
+            found.completeError(
+              e is CastRequestTimeout ? const CastLaunchTimeout() : e,
+            );
+          }
+        },
+      ),
+    );
+    return found.future.whenComplete(() {
+      timer.cancel();
+      _launched = null;
+    });
   }
 
   void _adopt(CastApp app) {
     _sessionId = app.sessionId;
     _transportId = app.transportId;
-    _send(
+    // A dead link must not count as joined: the caller retries or fails.
+    if (!_send(
       CastReceiverChannel.buildConnect(),
       CastReceiverChannel.connectionNamespace,
       app.transportId,
-    );
+    )) {
+      throw const CastConnectionLost();
+    }
     _joined = true;
   }
 
@@ -208,32 +240,83 @@ class CastReceiverSession {
     return _send(json, CastMediaChannel.mediaNamespace, transport);
   }
 
-  /// Sets the receiver volume ([level] is clamped to 0-1) and/or mute.
-  Future<void> setVolume({double? level, bool? muted}) =>
-      _request(() => _builders.buildSetVolume(level: level, muted: muted));
+  /// Sets the receiver volume ([level] is clamped to 0-1) and/or mute. False
+  /// when the receiver refused it (INVALID_REQUEST) or never answered.
+  Future<bool> setVolume({double? level, bool? muted}) async {
+    try {
+      final reply = await _request(
+        () => _builders.buildSetVolume(level: level, muted: muted),
+      );
+      return reply['type'] != 'INVALID_REQUEST';
+    } on CastRequestTimeout {
+      return false;
+    }
+  }
+
+  /// Request/reply on [namespace] (media commands for C4b): [payload] gets a
+  /// fresh `requestId` and goes to [destination], by default our app's
+  /// transport (receiver-0 for the receiver namespace). The reply is matched by
+  /// id; no reply within [timeout] is a [CastRequestTimeout]; a lost link
+  /// (reconnect included) fails with [CastConnectionLost].
+  Future<Map<String, dynamic>> request(
+    String namespace,
+    Map<String, Object?> payload, {
+    String? destination,
+    Duration timeout = requestTimeout,
+  }) {
+    if (_ended || _disposed) return Future.error(const CastSessionClosed());
+    final toReceiver = namespace == CastReceiverChannel.receiverNamespace;
+    final to = destination ?? (toReceiver ? _receiver : _transportId);
+    if (to == null || (!toReceiver && !_joined)) {
+      return Future.error(const CastConnectionLost());
+    }
+    final id = _ids.next();
+    return _requestRaw(
+      id,
+      jsonEncode({...payload, 'requestId': id}),
+      namespace,
+      to,
+      timeout,
+    );
+  }
 
   /// Stops the receiver app, only when the running app is ours: after a
-  /// takeover (or a failed status check) nothing is sent. Best effort.
-  Future<void> stopApp() async {
+  /// takeover (or a failed status check) nothing is sent. During a reconnect it
+  /// waits for the outcome first. True only when STOP was sent. Best effort.
+  Future<bool> stopApp() async {
     final id = _sessionId;
-    if (id == null || !_joined || _ended || _disposed) return;
+    if (id == null || _ended || _disposed) return false;
+    var sent = false;
     try {
+      await _reconnecting;
+      if (!_joined || _ended || _disposed) return false;
       // A reply showing another app ends the session (and fails this very
       // request), so no STOP follows then.
-      await _request(_builders.buildGetStatus);
-      _ended = true; // the status our own STOP triggers is not an event
+      final info = _statusOf(await _request(_builders.buildGetStatus));
+      if (_classify(info).$1 != _Fate.ours) return false;
+      _end(); // the status our own STOP triggers is not an event
+      sent = true;
       await _request(() => _builders.buildStop(id));
+    } on CastConnectionLost {
+      return false;
     } on CastSessionError {
-      // The receiver is unreachable or already moved on.
+      // No answer: the receiver moved on (STOP may still have been sent).
     }
+    return sent;
   }
 
   /// Silently re-dials within [reconnectBudget]: TLS, CONNECT, heartbeat,
   /// GET_STATUS and our own session only. Never sends LAUNCH. Overlapping
   /// calls share one run.
-  Future<void> reconnect() => _reconnecting ??= _runReconnect().whenComplete(
-    () => _reconnecting = null,
-  );
+  Future<void> reconnect() {
+    if (_reconnecting case final running?) return running;
+    late final Future<void> run;
+    // ignore: join_return_with_assignment, `run` is read by its own callback.
+    run = _reconnecting = _runReconnect().whenComplete(() {
+      if (identical(_reconnecting, run)) _reconnecting = null;
+    });
+    return run;
+  }
 
   Future<void> _runReconnect() async {
     if (_disposed || _ended || !_opened) return;
@@ -257,6 +340,9 @@ class CastReceiverSession {
           if (fate == null) break;
           switch (fate) {
             case _Fate.ours:
+              // Cleared before the event, so a loss right after it starts a
+              // fresh reconnect instead of being swallowed by this one.
+              _reconnecting = null;
               _joined = true;
               _emit(const CastRejoined());
             case _Fate.closed:
@@ -265,7 +351,7 @@ class CastReceiverSession {
               _end(const CastTakenOver());
           }
           return;
-        } on Object {
+        } on Exception {
           if (_disposed) return;
         }
       }
@@ -298,7 +384,9 @@ class CastReceiverSession {
         .where((a) => a.sessionId == _sessionId)
         .firstOrNull;
     if (ours != null) return (_Fate.ours, ours);
-    return (info.applications.isEmpty ? _Fate.closed : _Fate.taken, null);
+    // The idle screen (Backdrop) is what a receiver shows when nothing runs.
+    final other = info.applications.any((a) => !a.isIdleScreen);
+    return (other ? _Fate.taken : _Fate.closed, null);
   }
 
   Future<void> _pause(Duration delay, Completer<void> until) {
@@ -397,11 +485,23 @@ class CastReceiverSession {
   void _onStatus(Map<String, dynamic> json) {
     final info = CastReceiverChannel.parseReceiverStatus(json);
     if (info == null) return;
+    if (_launched case final waiting? when !waiting.isCompleted) {
+      final launched = info.app(CastReceiverChannel.defaultMediaReceiverAppId);
+      if (launched != null) waiting.complete(launched);
+    }
     _setVolume(info.volume);
     if (!_joined || _ended) return;
-    switch (_classify(info).$1) {
+    final (fate, app) = _classify(info);
+    switch (fate) {
       case _Fate.ours:
-        break;
+        if (app!.transportId != _transportId) {
+          _transportId = app.transportId;
+          _send(
+            CastReceiverChannel.buildConnect(),
+            CastReceiverChannel.connectionNamespace,
+            app.transportId,
+          );
+        }
       case _Fate.closed:
         _end(const CastAppClosed());
       case _Fate.taken:
@@ -426,28 +526,46 @@ class CastReceiverSession {
       CastReceiverChannel.parseReceiverStatus(reply) ??
       (throw CastRequestFailed(castString(reply['type'])));
 
-  /// The session is over: stop the watchdogs and tell the owner once.
-  void _end(CastSessionEvent event) {
+  /// The session is over: stop the watchdogs and tell the owner once (no
+  /// event for our own STOP).
+  void _end([CastSessionEvent? event]) {
     if (_ended || _disposed) return;
     _ended = true;
     _joined = false;
     _heartbeat?.cancel();
     _silence?.cancel();
     _failPending(const CastSessionClosed());
-    _emit(event);
+    if (event != null) _emit(event);
   }
 
   void _emit(CastSessionEvent event) {
     if (!_disposed && !_events.isClosed) _events.add(event);
   }
 
+  /// A request to the receiver namespace; [build] makes the payload and
+  /// takes the next id from [_ids].
   Future<Map<String, dynamic>> _request(
     String Function() build, {
     Duration timeout = requestTimeout,
   }) {
-    if (_channel == null) return Future.error(const CastConnectionLost());
     final payload = build();
-    final id = _ids.last;
+    return _requestRaw(
+      _ids.last,
+      payload,
+      CastReceiverChannel.receiverNamespace,
+      _receiver,
+      timeout,
+    );
+  }
+
+  Future<Map<String, dynamic>> _requestRaw(
+    int id,
+    String payload,
+    String namespace,
+    String destination,
+    Duration timeout,
+  ) {
+    if (_channel == null) return Future.error(const CastConnectionLost());
     final reply = Completer<Map<String, dynamic>>();
     _pending[id] = (
       reply,
@@ -456,7 +574,7 @@ class CastReceiverSession {
         () => _complete(id)?.completeError(const CastRequestTimeout()),
       ),
     );
-    if (!_send(payload, CastReceiverChannel.receiverNamespace, _receiver)) {
+    if (!_send(payload, namespace, destination)) {
       _complete(id)?.completeError(const CastConnectionLost());
     }
     return reply.future;
