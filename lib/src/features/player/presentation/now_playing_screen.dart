@@ -7,13 +7,11 @@ export 'now_playing_artwork_background.dart'
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
-import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';
 import 'package:navis/src/features/player/presentation/media_info.dart';
-import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_entry.dart';
@@ -21,6 +19,11 @@ import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
+import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
+import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
+import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -49,11 +52,8 @@ import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
-import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
-import 'package:navis/src/features/player/presentation/server_mix_seed_provider.dart';
-import 'package:navis/src/features/player/presentation/smart_queue_sheet.dart';
 import 'package:navis/src/common_widgets/rating_widget.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
@@ -69,20 +69,16 @@ import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
-import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/artist_utils.dart';
-import 'package:navis/src/utils/format_utils.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 
-part 'now_playing_seek_bar.dart';
 part 'now_playing_metadata_panel.dart';
-part 'now_playing_transport_controls.dart';
+part 'now_playing_live_parts.dart';
 part 'now_playing_lyrics.dart';
-part 'now_playing_actions.dart';
 part 'now_playing_phone_body.dart';
 part 'now_playing_wide_panels.dart';
 part 'now_playing_settings_items.dart';
@@ -1669,6 +1665,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     final song = widget.song;
     final playback = widget.playback;
     final isRadio = playback.isRadioMode;
+    final vm = _watchNowPlayingViewModel(ref, playback: playback, song: song);
     final radioMeta = playback.radioStation;
     final albumDetails =
         !isRadio && song?.albumId != null && song!.albumId!.isNotEmpty
@@ -2084,6 +2081,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         key: ValueKey<String>(
                           'compact-wide-info-$nowPlayingVisualKey',
                         ),
+                        vm: vm,
                         song: song,
                         album: albumDetails,
                         playback: playback,
@@ -2093,13 +2091,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       ),
                     ],
                     SizedBox(height: vSpacing),
-                    _SeekBar(playback: playback),
+                    _SeekBar(vm: vm),
                     SizedBox(height: vSpacing * 0.6),
                   ] else ...<Widget>[SizedBox(height: vSpacing)],
                   _TransportControls(
-                    playback: playback,
-                    isExternalSource: !isRadio && (song?.isExternal ?? false),
-                    isRadio: isRadio,
+                    vm: vm,
                     compact: true,
                     showVolumeControl: false,
                     quickActionsShown: _transportQuickActionsShown,
@@ -2109,9 +2105,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   if (!isRadio) ...<Widget>[
                     SizedBox(height: vSpacing * 0.6),
                     _ActionRow(
-                      song: song,
-                      songId: playback.currentSongId,
-                      isLiked: playback.isCurrentSongLiked,
+                      vm: vm,
                       showLyrics: _showLyrics,
                       onLyricsToggle: playback.currentSongId == null
                           ? null
@@ -2424,6 +2418,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? null
             : _NowPlayingInfoPanel(
                 key: ValueKey<String>('info-panel-$nowPlayingVisualKey'),
+                vm: vm,
                 song: song,
                 album: albumDetails,
                 playback: playback,
@@ -2433,7 +2428,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ? openWidePanelAction(_WideNowPlayingPanel.queue)
                     : null,
               );
-        final seekBar = isRadio ? null : _SeekBar(playback: playback);
+        final seekBar = isRadio ? null : _SeekBar(vm: vm);
 
         final trackInfoSwitcher = AnimatedSwitcher(
           key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
@@ -2473,9 +2468,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         ];
 
         final transportControls = _TransportControls(
-          playback: playback,
-          isExternalSource: !isRadio && (song?.isExternal ?? false),
-          isRadio: isRadio,
+          vm: vm,
           compact: compactTransport,
           large: phoneLayout?.largeTransport ?? false,
           showVolumeControl: showDesktopTransportVolume,
@@ -2486,9 +2479,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final actionRow = isRadio
             ? null
             : _ActionRow(
-                song: song,
-                songId: playback.currentSongId,
-                isLiked: playback.isCurrentSongLiked,
+                vm: vm,
                 showLyrics: _showLyrics,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
@@ -2745,13 +2736,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ),
             if (!isRadio) ...<Widget>[
               const SizedBox(height: 12),
-              _SeekBar(playback: playback),
+              _SeekBar(vm: vm),
               const SizedBox(height: 8),
             ],
             _TransportControls(
-              playback: playback,
-              isExternalSource: !isRadio && (song?.isExternal ?? false),
-              isRadio: isRadio,
+              vm: vm,
               compact: compactTransport,
               showVolumeControl: showDesktopTransportVolume,
               quickActionsShown: _transportQuickActionsShown,
@@ -2761,9 +2750,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             const SizedBox(height: 8),
             if (!isRadio)
               _ActionRow(
-                song: song,
-                songId: playback.currentSongId,
-                isLiked: playback.isCurrentSongLiked,
+                vm: vm,
                 showLyrics: false,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,

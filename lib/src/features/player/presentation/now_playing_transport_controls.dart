@@ -1,21 +1,44 @@
-part of 'now_playing_screen.dart';
+import 'dart:async';
 
-class _TransportControls extends ConsumerWidget {
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
+import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
+import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
+import 'package:navis/src/features/player/presentation/playback_surface_presentation.dart';
+import 'package:navis/src/features/player/presentation/server_mix_seed_provider.dart';
+import 'package:navis/src/features/player/presentation/smart_queue_sheet.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/utils/app_logger.dart';
+
+/// The Now Playing transport row: Mix, previous, Play, next, repeat, the
+/// EQ and Speed quick buttons and (wide rows) the volume slider; a radio gets
+/// EQ, Play and Stop. Takes data from [vm] and actions as callbacks; the
+/// Mix button, the quick buttons and the volume slider read their own state.
+class NowPlayingTransport extends StatelessWidget {
   const new({
-    required this.playback,
-    required this.isExternalSource,
-    this.isRadio = false,
+    super.key,
+    required this.vm,
+    required this.onPlayPause,
+    required this.onPrevious,
+    required this.onNext,
+    required this.onRepeat,
+    required this.onStopRadio,
     this.compact = false,
     this.large = false,
     this.showVolumeControl = false,
     this.quickActionsShown,
-    this.onSkipPrevious,
-    this.onSkipNext,
   });
 
-  final PlaybackSnapshot playback;
-  final bool isExternalSource;
-  final bool isRadio;
+  final NowPlayingViewModel vm;
+  final VoidCallback onPlayPause;
+  final VoidCallback onPrevious;
+  final VoidCallback onNext;
+  final VoidCallback onRepeat;
+  final VoidCallback onStopRadio;
   final bool compact;
 
   /// Tall phones: a slightly larger Play button and skip icons. Only the
@@ -27,8 +50,6 @@ class _TransportControls extends ConsumerWidget {
   /// settings sheet and panel read it to list those controls only when the
   /// row does not.
   final ValueNotifier<bool>? quickActionsShown;
-  final VoidCallback? onSkipPrevious;
-  final VoidCallback? onSkipNext;
 
   // The row's width is only known during layout, so the value is published
   // after the frame.
@@ -41,13 +62,10 @@ class _TransportControls extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final isPlaying = playback.playing;
-    final showLoading = shouldShowRemotePlaybackLoading(
-      playback: playback,
-      currentIsExternal: isExternalSource,
-    );
+    final isPlaying = vm.playing;
+    final showLoading = vm.loading;
     final colorStyle = NavisColorStyleData.of(context);
     final scheme = Theme.of(context).colorScheme;
     // The solid action role, shared with every other Play button.
@@ -59,7 +77,7 @@ class _TransportControls extends ConsumerWidget {
     final playIconSize = large ? 34.0 : (compact ? 30.0 : 36.0);
     final skipIconSize = large ? 32.0 : (compact ? 28.0 : 32.0);
 
-    if (isRadio) {
+    if (vm.isRadio) {
       // Simplified radio transport: EQ, play/pause and stop. Both side slots
       // share one width so Play stays centred; there is no Speed button.
       const radioSideSlotWidth = 56.0;
@@ -92,8 +110,7 @@ class _TransportControls extends ConsumerWidget {
                   shape: const CircleBorder(),
                   padding: EdgeInsets.all(playPadding),
                 ),
-                onPressed: () =>
-                    unawaited(togglePlayPause(ref, isPlaying: isPlaying)),
+                onPressed: onPlayPause,
                 child: _playPauseChild(
                   showLoading: showLoading,
                   isPlaying: isPlaying,
@@ -111,10 +128,7 @@ class _TransportControls extends ConsumerWidget {
               child: IconButton(
                 icon: Icon(Icons.stop, size: compact ? 28 : 32),
                 tooltip: l10n.radioStopStation,
-                onPressed: () {
-                  final handler = ref.read(audioHandlerProvider);
-                  unawaited(handler?.stopRadio());
-                },
+                onPressed: onStopRadio,
               ),
             ),
           ),
@@ -122,36 +136,7 @@ class _TransportControls extends ConsumerWidget {
       );
     }
 
-    final repeatMode = playback.repeatMode;
-    final volume = ref.watch(playbackVolumeProvider);
-
-    Future<void> setPlaybackVolume(
-      double rawValue, {
-      required String source,
-      bool logChange = false,
-    }) async {
-      final volumeNotifier = ref.read(playbackVolumeProvider.notifier);
-      final resolved = await volumeNotifier.setVolume(
-        rawValue,
-        persistImmediately: logChange,
-      );
-      if (logChange) {
-        AppLogger.debug(
-          '[ACP_INPUT] volume source=$source value=${resolved.toStringAsFixed(2)}',
-        );
-      }
-    }
-
-    Future<void> toggleMute({required String source}) async {
-      final resolved = await ref
-          .read(playbackVolumeProvider.notifier)
-          .toggleMute();
-      AppLogger.debug(
-        '[ACP_INPUT] volume source=$source value=${resolved.toStringAsFixed(2)}',
-      );
-    }
-
-    final repeat = repeatPresentation(repeatMode, l10n);
+    final repeat = repeatPresentation(vm.repeatMode, l10n);
     final repeatTooltip = repeat.tooltip;
     final repeatIcon = repeat.icon;
     final isRepeatActive = repeat.active;
@@ -209,24 +194,13 @@ class _TransportControls extends ConsumerWidget {
                 placeholderWhenUnsupported: true,
                 dense: tight,
               ),
-            _NowPlayingMixButton(
-              songId: playback.currentSongId,
-              visualDensity: density,
-            ),
+            _NowPlayingMixButton(songId: vm.songId, visualDensity: density),
             gap,
             IconButton(
               icon: Icon(Icons.skip_previous, size: skipIconSize),
               visualDensity: density,
               tooltip: l10n.nowPlayingPrevious,
-              onPressed: () {
-                if (onSkipPrevious != null) {
-                  onSkipPrevious!.call();
-                  return;
-                }
-                NavisHaptics.firm(HapticCategory.playbackButtons);
-                final handler = ref.read(audioHandlerProvider);
-                unawaited(handler?.skipToPrevious());
-              },
+              onPressed: onPrevious,
             ),
             gap,
             // Merged so VoiceOver gets one labelled button, not a bare button
@@ -242,8 +216,7 @@ class _TransportControls extends ConsumerWidget {
                     shape: const CircleBorder(),
                     padding: EdgeInsets.all(playPadding),
                   ),
-                  onPressed: () =>
-                      unawaited(togglePlayPause(ref, isPlaying: isPlaying)),
+                  onPressed: onPlayPause,
                   child: _playPauseChild(
                     showLoading: showLoading,
                     isPlaying: isPlaying,
@@ -259,15 +232,7 @@ class _TransportControls extends ConsumerWidget {
               icon: Icon(Icons.skip_next, size: skipIconSize),
               visualDensity: density,
               tooltip: l10n.nowPlayingNext,
-              onPressed: () {
-                if (onSkipNext != null) {
-                  onSkipNext!.call();
-                  return;
-                }
-                NavisHaptics.firm(HapticCategory.playbackButtons);
-                final handler = ref.read(audioHandlerProvider);
-                unawaited(handler?.skipToNext());
-              },
+              onPressed: onNext,
             ),
             gap,
             IconButton(
@@ -279,11 +244,7 @@ class _TransportControls extends ConsumerWidget {
               ),
               visualDensity: density,
               tooltip: repeatTooltip,
-              onPressed: () {
-                NavisHaptics.tick(HapticCategory.playbackButtons);
-                final handler = ref.read(audioHandlerProvider);
-                unawaited(handler?.setRepeatMode(nextRepeatMode(repeatMode)));
-              },
+              onPressed: onRepeat,
             ),
             if (showQuickActions)
               PlaybackSpeedQuickButton(
@@ -293,26 +254,7 @@ class _TransportControls extends ConsumerWidget {
               ),
             if (effectiveShowVolume) ...<Widget>[
               SizedBox(width: compact ? 6 : 10),
-              CastAwareVolumeSlider(
-                key: const ValueKey<String>('nowPlayingDesktopVolumeSlider'),
-                volume: volume,
-                compact: compact,
-                semanticLabel: l10n.playbackVolumeSemanticLabel,
-                muteTooltip: l10n.playbackMuteTooltip,
-                unmuteTooltip: l10n.playbackUnmuteTooltip,
-                onChanged: (value) => unawaited(
-                  setPlaybackVolume(value, source: 'desktop_now_playing_live'),
-                ),
-                onChangeEnd: (value) => unawaited(
-                  setPlaybackVolume(
-                    value,
-                    source: 'desktop_now_playing_settle',
-                    logChange: true,
-                  ),
-                ),
-                onMuteToggle: () =>
-                    unawaited(toggleMute(source: 'desktop_now_playing_icon')),
-              ),
+              _TransportVolume(compact: compact),
             ],
           ],
         );
@@ -343,4 +285,132 @@ Widget _playPauseChild({
     );
   }
   return Icon(isPlaying ? Icons.pause : Icons.play_arrow, size: size);
+}
+
+/// The desktop volume slider of the transport row, with the log lines the
+/// settings panel's slider shares.
+class _TransportVolume extends ConsumerWidget {
+  const new({required this.compact});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final volume = ref.watch(playbackVolumeProvider);
+
+    Future<void> setPlaybackVolume(
+      double rawValue, {
+      required String source,
+      bool logChange = false,
+    }) async {
+      final volumeNotifier = ref.read(playbackVolumeProvider.notifier);
+      final resolved = await volumeNotifier.setVolume(
+        rawValue,
+        persistImmediately: logChange,
+      );
+      if (logChange) {
+        AppLogger.debug(
+          '[ACP_INPUT] volume source=$source value=${resolved.toStringAsFixed(2)}',
+        );
+      }
+    }
+
+    Future<void> toggleMute({required String source}) async {
+      final resolved = await ref
+          .read(playbackVolumeProvider.notifier)
+          .toggleMute();
+      AppLogger.debug(
+        '[ACP_INPUT] volume source=$source value=${resolved.toStringAsFixed(2)}',
+      );
+    }
+
+    return CastAwareVolumeSlider(
+      key: const ValueKey<String>('nowPlayingDesktopVolumeSlider'),
+      volume: volume,
+      compact: compact,
+      semanticLabel: l10n.playbackVolumeSemanticLabel,
+      muteTooltip: l10n.playbackMuteTooltip,
+      unmuteTooltip: l10n.playbackUnmuteTooltip,
+      onChanged: (value) => unawaited(
+        setPlaybackVolume(value, source: 'desktop_now_playing_live'),
+      ),
+      onChangeEnd: (value) => unawaited(
+        setPlaybackVolume(
+          value,
+          source: 'desktop_now_playing_settle',
+          logChange: true,
+        ),
+      ),
+      onMuteToggle: () =>
+          unawaited(toggleMute(source: 'desktop_now_playing_icon')),
+    );
+  }
+}
+
+/// Instant Mix / Same Vibes toggle for the transport row.
+///
+/// It sits where Shuffle used to be; Shuffle now lives in the queue header
+/// because it reorders the queue rather than controlling the current track.
+class _NowPlayingMixButton extends ConsumerWidget {
+  const new({required this.songId, this.visualDensity});
+
+  static const Key buttonKey = ValueKey<String>('nowPlayingMixButton');
+
+  final String? songId;
+  final VisualDensity? visualDensity;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    final mix = ref.watch(preferredMixViewProvider);
+    final legacyMode = mix.legacyMode;
+    final mixActive = mix.active;
+    final mixLoading = mix.loading;
+    final seedSongId = songId;
+    final legacyMixUnavailable =
+        seedSongId != null &&
+        legacyMode &&
+        !serverMixSeedAvailable(ref, seedSongId);
+    final label = legacyMode
+        ? l10n.nowPlayingInstantMixLabel
+        : l10n.nowPlayingSameVibesLabel;
+
+    return IconButton(
+      key: buttonKey,
+      visualDensity: visualDensity,
+      tooltip: label,
+      isSelected: mixActive,
+      onPressed: seedSongId == null
+          ? null
+          : legacyMixUnavailable
+          ? () => showAppNotice(
+              context,
+              message: l10n.remoteSourceInstantMixUnavailable,
+              level: AppNoticeLevel.error,
+            )
+          : () =>
+                unawaited(togglePreferredMixMode(ref, seedSongId: seedSongId)),
+      icon: mixLoading
+          ? SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: mixActive
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+            )
+          : Icon(
+              mixActive ? Icons.explore : Icons.explore_outlined,
+              color: mixActive
+                  ? colorScheme.primary
+                  : legacyMixUnavailable
+                  ? colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
+                  : null,
+            ),
+    );
+  }
 }

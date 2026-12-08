@@ -14,6 +14,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -174,6 +177,200 @@ final _sheetVolumeSlider = find.descendant(
 );
 
 void main() {
+  group('N1a layout goldens', () {
+    const item = MediaItem(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artist: 'The Night Owls',
+      album: 'City Lights',
+    );
+    final radio = _songPlayback.copyWith(
+      radioStation: const RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Night Drive FM',
+        streamUrl: 'https://example.com/radio',
+        nowPlayingTitle: 'Midnight Drive',
+        nowPlayingArtist: 'The Night Owls',
+      ),
+    );
+
+    CastSessionState casting({required bool seek}) => CastSessionState(
+      status: CastStatus.casting,
+      device: CastDevice(
+        id: 'tv',
+        name: 'Living Room TV',
+        kind: CastDeviceKind.upnp,
+        lastSeen: DateTime(2026),
+      ),
+      capabilities: CastCapabilities(seek: seek, volume: true),
+      volume: 0.4,
+      volumeStep: 5,
+      streamMode: CastStreamMode.proxy,
+      queueOnReceiver: false,
+    );
+
+    Future<void> golden(
+      WidgetTester tester,
+      String name,
+      Size size, {
+      PlaybackSnapshot? playback,
+      bool wideEmbeddedMode = false,
+      bool compactWideLandscapeMode = false,
+      bool desktopRuntime = false,
+      TargetPlatform platform = TargetPlatform.linux,
+      bool? seekCaps,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      if (seekCaps != null) {
+        fake.forceSession(casting(seek: seekCaps));
+      }
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream<SongsTableData?>.value(
+              const SongsTableData(
+                id: 'song-1',
+                title: 'Midnight Drive',
+                artistName: 'The Night Owls',
+                albumName: 'City Lights',
+                suffix: 'flac',
+                bitRate: 900,
+                duration: 210,
+                isProvisional: false,
+                isExternal: false,
+              ),
+            ),
+          ),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+          playbackBufferStateProvider.overrideWith(
+            (ref) => Stream<PlaybackBufferState>.value(
+              const PlaybackBufferState(
+                songId: 'song-1',
+                bufferedPosition: Duration(minutes: 1),
+              ),
+            ),
+          ),
+          castingEnabledProvider.overrideWithValue(seekCaps != null),
+          castControllerProvider.overrideWithValue(fake),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          playback ?? _songPlayback;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: wideEmbeddedMode,
+        compactWideLandscapeMode: compactWideLandscapeMode,
+        desktopRuntime: desktopRuntime,
+        platform: platform,
+      );
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('standard 800x1280', (tester) async {
+      await golden(
+        tester,
+        'now_playing_standard_800x1280',
+        const Size(800, 1280),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('standard embedded 880x1000 desktop', (tester) async {
+      await golden(
+        tester,
+        'now_playing_standard_embedded_880x1000_desktop',
+        const Size(880, 1000),
+        wideEmbeddedMode: true,
+        desktopRuntime: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('split 1280x800', (tester) async {
+      await golden(tester, 'now_playing_split_1280x800', const Size(1280, 800));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('split 1280x800 radio', (tester) async {
+      await golden(
+        tester,
+        'now_playing_split_1280x800_radio',
+        const Size(1280, 800),
+        playback: radio,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('split embedded 1440x900 desktop', (tester) async {
+      await golden(
+        tester,
+        'now_playing_split_embedded_1440x900_desktop',
+        const Size(1440, 900),
+        wideEmbeddedMode: true,
+        desktopRuntime: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('compact embedded 700x1000 android', (tester) async {
+      await golden(
+        tester,
+        'now_playing_compact_embedded_700x1000',
+        const Size(700, 1000),
+        wideEmbeddedMode: true,
+        platform: TargetPlatform.android,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('compact wide 844x390 android', (tester) async {
+      await golden(
+        tester,
+        'now_playing_compact_wide_844x390',
+        const Size(844, 390),
+        wideEmbeddedMode: true,
+        compactWideLandscapeMode: true,
+        platform: TargetPlatform.android,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 liked repeat one', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_liked_repeat_one',
+        const Size(390, 844),
+        playback: _songPlayback.copyWith(
+          isCurrentSongLiked: true,
+          repeatMode: AudioServiceRepeatMode.one,
+        ),
+        platform: TargetPlatform.android,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 casting without seek', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_casting_noseek',
+        const Size(390, 844),
+        platform: TargetPlatform.android,
+        seekCaps: false,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('split 1280x800 casting', (tester) async {
+      await golden(
+        tester,
+        'now_playing_split_1280x800_casting',
+        const Size(1280, 800),
+        seekCaps: true,
+      );
+    }, skip: !sqliteAvailable);
+  });
+
   testWidgets('Server Mix starts from a remote song with a library copy', (
     tester,
   ) async {

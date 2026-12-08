@@ -298,9 +298,12 @@ class _TrackInfo extends StatelessWidget {
   }
 }
 
-class _NowPlayingInfoPanel extends ConsumerStatefulWidget {
+/// Connects [NowPlayingInfoChip] to the song, the settings and the casting
+/// state: builds the pages, what a hold opens and the rating callback.
+class _NowPlayingInfoPanel extends ConsumerWidget {
   const new({
     super.key,
+    required this.vm,
     required this.song,
     required this.album,
     required this.playback,
@@ -309,6 +312,7 @@ class _NowPlayingInfoPanel extends ConsumerStatefulWidget {
     this.onOpenQueue,
   });
 
+  final NowPlayingViewModel vm;
   final SongsTableData? song;
   final AlbumsTableData? album;
   final PlaybackSnapshot playback;
@@ -320,43 +324,19 @@ class _NowPlayingInfoPanel extends ConsumerStatefulWidget {
   final VoidCallback? onOpenQueue;
 
   @override
-  ConsumerState<_NowPlayingInfoPanel> createState() =>
-      _NowPlayingInfoPanelState();
-}
-
-class _NowPlayingInfoPanelState extends ConsumerState<_NowPlayingInfoPanel> {
-  int _pageIndex = 0;
-  // The page shown, by label: the ReplayGain page can come or go mid-song,
-  // and a raw index would then land on a neighbour.
-  String? _pageLabel;
-  bool _showInlineRatingEditor = false;
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    // Casting starting brings the chip to "Playing on {device}", wherever the
-    // user had paged to.
-    ref.listen(castActiveDeviceNameProvider, (previous, next) {
-      if (previous == null && next != null) {
-        _pageLabel = l10n.castPlayingOn(next);
-        // The cast page is always first; keep the index on it, so a device
-        // switch or the end of casting falls back to a valid page, not a
-        // neighbour of the old index.
-        _pageIndex = 0;
-        _showInlineRatingEditor = false;
-      }
-    });
     final pages = _buildNowPlayingInfoPages(
       l10n: l10n,
-      song: widget.song,
-      album: widget.album,
-      playback: widget.playback,
-      currentMediaItem: widget.currentMediaItem,
-      playbackSpeed: widget.playbackSpeed,
+      song: song,
+      album: album,
+      playback: playback,
+      currentMediaItem: currentMediaItem,
+      playbackSpeed: playbackSpeed,
       adjustments: ref.watch(playbackAdjustmentsProvider).asData?.value.values,
       replayGain: ref.watch(nowPlayingReplayGainProvider),
       untaggedAutomatic: ref.watch(_untaggedAutomaticProvider),
-      castDevice: ref.watch(castActiveDeviceNameProvider),
+      castDevice: vm.castDeviceName,
       castSpeedOk: !ref.watch(
         castFeatureUnavailableProvider(CastFeature.speed),
       ),
@@ -364,158 +344,34 @@ class _NowPlayingInfoPanelState extends ConsumerState<_NowPlayingInfoPanel> {
         castFeatureUnavailableProvider(CastFeature.replayGain),
       ),
     );
-    final labelIndex = pages.indexWhere((p) => p.semanticLabel == _pageLabel);
-    final activeIndex = labelIndex >= 0
-        ? labelIndex
-        : _pageIndex % pages.length;
-    final page = pages[activeIndex];
-    final colors = Theme.of(context).colorScheme;
-    final currentSongId = widget.song?.id;
-    final inlineRating = currentSongId == null
-        ? null
-        : ref.watch(songRatingProvider(currentSongId)).asData?.value;
-    final isRatingPage = page.isRatingPage;
-    final showInlineEditor =
-        isRatingPage && _showInlineRatingEditor && currentSongId != null;
-    final reduceMotion = MotionPolicy.of(context).reduceMotion;
-    final open = _infoPageOpen(
-      context,
-      ref,
-      page,
-      canOpenTrackInfo: currentSongId != null && !widget.playback.isRadioMode,
-      hasQueue: widget.playback.hasQueue && !widget.playback.isRadioMode,
-      onOpenQueue: widget.onOpenQueue,
-    );
-    // The hold is the whole chip's, like the tap: a hold anywhere on it never
-    // pages.
-    final onHold = open != null
-        ? () => unawaited(open())
-        : isRatingPage && currentSongId != null
-        ? () => setState(() => _showInlineRatingEditor = true)
-        : null;
-
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: NavisShapeData.of(context).xlAll,
-        // A no-op while the editor is open, so a hold there never pages. It
-        // stays silent too: nothing happens.
-        enableFeedback: false,
-        onLongPress: showInlineEditor ? () {} : withLongPressHaptic(onHold),
-        onTap: () => setState(() {
-          _pageIndex = (activeIndex + 1) % pages.length;
-          _pageLabel = pages[_pageIndex].semanticLabel;
-          _showInlineRatingEditor = false;
-        }),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: Column(
-            children: <Widget>[
-              AnimatedSwitcher(
-                key: const ValueKey<String>('nowPlayingInfoSwitcher'),
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 220),
-                switchInCurve: Curves.easeOut,
-                switchOutCurve: Curves.easeIn,
-                child: Row(
-                  key: ValueKey<String>(
-                    '${page.semanticLabel}:${page.value}:$showInlineEditor',
-                  ),
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Icon(
-                      page.icon,
-                      size: 14,
-                      color: colors.onSurfaceVariant.withValues(alpha: 0.72),
-                    ),
-                    const SizedBox(width: 6),
-                    AnimatedSize(
-                      key: const ValueKey<String>('nowPlayingInfoSize'),
-                      duration: reduceMotion
-                          ? Duration.zero
-                          : const Duration(milliseconds: 180),
-                      curve: Curves.easeOut,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: showInlineEditor ? 132 : 210,
-                        ),
-                        child: showInlineEditor
-                            ? RatingWidget(
-                                rating: inlineRating,
-                                compact: true,
-                                dense: true,
-                                onChanged: (next) {
-                                  setState(
-                                    () => _showInlineRatingEditor = false,
-                                  );
-                                  unawaited(
-                                    setSongRating(
-                                      currentSongId,
-                                      next,
-                                      ref,
-                                    ).catchError((_) {
-                                      if (context.mounted) {
-                                        showAppNotice(
-                                          context,
-                                          message: l10n.ratingUpdateFailed,
-                                          level: AppNoticeLevel.error,
-                                        );
-                                      }
-                                    }),
-                                  );
-                                },
-                              )
-                            : _withHoldHint(
-                                _infoPageHold(l10n, page),
-                                open,
-                                _NowPlayingInfoValue(
-                                  page: page,
-                                  maxLines: 1,
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: colors.onSurfaceVariant
-                                            .withValues(alpha: 0.82),
-                                      ),
-                                ),
-                              ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (pages.length > 1) ...<Widget>[
-                const SizedBox(height: 6),
-                // Shows that tapping cycles through more details.
-                ExcludeSemantics(
-                  child: Row(
-                    key: const ValueKey<String>('nowPlayingInfoPageDots'),
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      for (var i = 0; i < pages.length; i++)
-                        AnimatedContainer(
-                          duration: reduceMotion
-                              ? Duration.zero
-                              : const Duration(milliseconds: 180),
-                          margin: const EdgeInsets.symmetric(horizontal: 2),
-                          width: i == activeIndex ? 12 : 4,
-                          height: 4,
-                          decoration: BoxDecoration(
-                            borderRadius: NavisRadius.pillAll,
-                            color: colors.onSurfaceVariant.withValues(
-                              alpha: i == activeIndex ? 0.8 : 0.3,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        ),
+    final currentSongId = song?.id;
+    return NowPlayingInfoChip(
+      vm: vm,
+      pages: pages,
+      rating: currentSongId == null
+          ? null
+          : ref.watch(songRatingProvider(currentSongId)).asData?.value,
+      openFor: (page) => _infoPageOpen(
+        context,
+        ref,
+        page,
+        canOpenTrackInfo: currentSongId != null && !playback.isRadioMode,
+        hasQueue: playback.hasQueue && !playback.isRadioMode,
+        onOpenQueue: onOpenQueue,
       ),
+      onRate: currentSongId == null
+          ? null
+          : (next) => unawaited(
+              setSongRating(currentSongId, next, ref).catchError((_) {
+                if (context.mounted) {
+                  showAppNotice(
+                    context,
+                    message: l10n.ratingUpdateFailed,
+                    level: AppNoticeLevel.error,
+                  );
+                }
+              }),
+            ),
     );
   }
 }
@@ -527,7 +383,7 @@ class _NowPlayingInfoPanelState extends ConsumerState<_NowPlayingInfoPanel> {
 Future<void> Function()? _infoPageOpen(
   BuildContext context,
   WidgetRef ref,
-  _NowPlayingInfoPage page, {
+  NowPlayingInfoPage page, {
   required bool canOpenTrackInfo,
   required bool hasQueue,
   VoidCallback? onOpenQueue,
@@ -553,90 +409,6 @@ Future<void> Function()? _infoPageOpen(
   return null;
 }
 
-/// The screen-reader hint and action label of a held line.
-({String hint, String action}) _infoPageHold(
-  AppLocalizations l10n,
-  _NowPlayingInfoPage page,
-) {
-  if (page.isCastPage) {
-    return (hint: l10n.castButtonTooltip, action: l10n.castPickerTitle);
-  }
-  if (page.isQualityPage) {
-    return (
-      hint: l10n.nowPlayingHoldForTrackInfo,
-      action: l10n.mediaInfoTrackInfoAction,
-    );
-  }
-  if (page.isQueuePage) {
-    return (hint: l10n.nowPlayingHoldForQueue, action: l10n.nowPlayingQueue);
-  }
-  if (page.isSpeedPitchPage) {
-    return (
-      hint: l10n.nowPlayingHoldForSpeedPitch,
-      action: l10n.playbackSpeedPitchTitle,
-    );
-  }
-  return (
-    hint: l10n.nowPlayingHoldForReplayGainSettings,
-    action: l10n.nowPlayingReplayGainSettingsAction,
-  );
-}
-
-/// Gives a line that opens something on long press a screen-reader hint and
-/// action (a tooltip would never show: the long press opens it).
-Widget _withHoldHint(
-  ({String hint, String action}) label,
-  Future<void> Function()? open,
-  Widget child,
-) {
-  if (open == null) return child;
-  return Semantics(
-    hint: label.hint,
-    customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
-      CustomSemanticsAction(label: label.action): () => unawaited(open()),
-    },
-    child: child,
-  );
-}
-
-class _NowPlayingInfoPage {
-  const new({
-    required this.icon,
-    required this.semanticLabel,
-    required this.value,
-    this.valueLeadingIcon,
-    this.valueLeadingIconSemanticLabel,
-    this.isRatingPage = false,
-    this.isQualityPage = false,
-    this.isReplayGainPage = false,
-    this.isQueuePage = false,
-    this.isSpeedPitchPage = false,
-    this.isCastPage = false,
-  });
-
-  final IconData icon;
-  final String semanticLabel;
-  final String value;
-  final IconData? valueLeadingIcon;
-  final String? valueLeadingIconSemanticLabel;
-  final bool isRatingPage;
-
-  /// The audio-quality line; holding it opens the track info.
-  final bool isQualityPage;
-
-  /// What ReplayGain applies to the song; holding it opens Playback settings.
-  final bool isReplayGainPage;
-
-  /// "Playing X of Y"; holding it opens the queue.
-  final bool isQueuePage;
-
-  /// The speed and pitch summary; holding it opens the Speed & Pitch panel.
-  final bool isSpeedPitchPage;
-
-  /// "Playing on {device}"; opens the device picker.
-  final bool isCastPage;
-}
-
 /// Whether the untagged ReplayGain level follows the library (Automatic).
 final _untaggedAutomaticProvider = Provider<bool>(
   (ref) => ref.watch(
@@ -644,7 +416,7 @@ final _untaggedAutomaticProvider = Provider<bool>(
   ),
 );
 
-List<_NowPlayingInfoPage> _buildNowPlayingInfoPages({
+List<NowPlayingInfoPage> _buildNowPlayingInfoPages({
   required AppLocalizations l10n,
   required SongsTableData? song,
   required AlbumsTableData? album,
@@ -661,15 +433,15 @@ List<_NowPlayingInfoPage> _buildNowPlayingInfoPages({
   final transcodingApplied =
       currentMediaItem?.extras?['bridgeFormat'] != null ||
       currentMediaItem?.extras?['transcodingApplied'] == true;
-  return <_NowPlayingInfoPage>[
+  return <NowPlayingInfoPage>[
     if (castDevice != null)
-      _NowPlayingInfoPage(
+      NowPlayingInfoPage(
         icon: Icons.cast_connected,
         semanticLabel: l10n.castPlayingOn(castDevice),
         value: l10n.castPlayingOn(castDevice),
         isCastPage: true,
       ),
-    _NowPlayingInfoPage(
+    NowPlayingInfoPage(
       icon: Icons.info_outline,
       semanticLabel: l10n.nowPlayingAudioQuality,
       value: _formatAudioQuality(song: song, mediaItem: currentMediaItem),
@@ -681,7 +453,7 @@ List<_NowPlayingInfoPage> _buildNowPlayingInfoPages({
     ),
     if (castReplayGainOk)
       if (replayGain?.db case final db?)
-        _NowPlayingInfoPage(
+        NowPlayingInfoPage(
           icon: replayGain!.boostDb > 0
               ? Icons.volume_up_outlined
               : Icons.volume_down_outlined,
@@ -689,19 +461,19 @@ List<_NowPlayingInfoPage> _buildNowPlayingInfoPages({
           value: _formatReplayGain(l10n, replayGain, db, untaggedAutomatic),
           isReplayGainPage: true,
         ),
-    _NowPlayingInfoPage(
+    NowPlayingInfoPage(
       icon: Icons.queue_music_outlined,
       semanticLabel: l10n.queueTitle,
       value: _formatQueuePosition(l10n, playback),
       isQueuePage: true,
     ),
-    _NowPlayingInfoPage(
+    NowPlayingInfoPage(
       icon: Icons.calendar_today_outlined,
       semanticLabel: l10n.nowPlayingReleaseDate,
       value: _formatReleaseDate(song, album),
     ),
     if (castSpeedOk)
-      _NowPlayingInfoPage(
+      NowPlayingInfoPage(
         icon: Icons.speed_outlined,
         semanticLabel: l10n.playbackSpeedPitchTitle,
         value: formatPlaybackAdjustments(
@@ -710,7 +482,7 @@ List<_NowPlayingInfoPage> _buildNowPlayingInfoPages({
         ),
         isSpeedPitchPage: true,
       ),
-    _NowPlayingInfoPage(
+    NowPlayingInfoPage(
       icon: Icons.star_border,
       semanticLabel: l10n.ratingTitle,
       value: _formatPreferenceSummary(l10n, song),
@@ -762,7 +534,7 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
       ),
     );
     final infoPages = pages.where((page) => !page.isRatingPage).toList();
-    _NowPlayingInfoPage? ratingPage;
+    NowPlayingInfoPage? ratingPage;
     for (final page in pages) {
       if (page.isRatingPage) {
         ratingPage = page;
@@ -782,7 +554,7 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
         : ref.watch(songRatingProvider(currentSongId)).asData?.value;
     // A cell has nothing to cycle, so clicking or holding it opens what the
     // phone chip opens on hold.
-    Widget cell(_NowPlayingInfoPage page) => _NowPlayingInfoGridCell(
+    Widget cell(NowPlayingInfoPage page) => _NowPlayingInfoGridCell(
       page: page,
       labelStyle: labelStyle,
       valueStyle: valueStyle,
@@ -869,7 +641,7 @@ class _NowPlayingInfoGridCell extends StatelessWidget {
     required this.open,
   });
 
-  final _NowPlayingInfoPage page;
+  final NowPlayingInfoPage page;
   final TextStyle? labelStyle;
   final TextStyle? valueStyle;
 
@@ -900,7 +672,7 @@ class _NowPlayingInfoGridCell extends StatelessWidget {
                 style: labelStyle,
               ),
               const SizedBox(height: 2),
-              _NowPlayingInfoValue(page: page, maxLines: 2, style: valueStyle),
+              NowPlayingInfoValue(page: page, maxLines: 2, style: valueStyle),
             ],
           ),
         ),
@@ -908,8 +680,8 @@ class _NowPlayingInfoGridCell extends StatelessWidget {
     );
     final open = this.open;
     if (open == null) return cell;
-    return _withHoldHint(
-      _infoPageHold(l10n, page),
+    return withNowPlayingHoldHint(
+      nowPlayingInfoPageHold(l10n, page),
       open,
       InkWell(
         borderRadius: NavisShapeData.of(context).smAll,
@@ -918,61 +690,6 @@ class _NowPlayingInfoGridCell extends StatelessWidget {
         onLongPress: withLongPressHaptic(() => unawaited(open())),
         child: cell,
       ),
-    );
-  }
-}
-
-class _NowPlayingInfoValue extends StatelessWidget {
-  const new({
-    required this.page,
-    required this.maxLines,
-    required this.style,
-    this.textAlign,
-  });
-
-  final _NowPlayingInfoPage page;
-  final int maxLines;
-  final TextStyle? style;
-  final TextAlign? textAlign;
-
-  @override
-  Widget build(BuildContext context) {
-    final leadingIcon = page.valueLeadingIcon;
-    if (leadingIcon == null) {
-      return Text(
-        page.value,
-        maxLines: maxLines,
-        overflow: TextOverflow.ellipsis,
-        textAlign: textAlign,
-        style: style,
-      );
-    }
-
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: <Widget>[
-        Semantics(
-          label: page.valueLeadingIconSemanticLabel,
-          child: ExcludeSemantics(
-            child: Icon(
-              leadingIcon,
-              size: 14,
-              color: Theme.of(context).colorScheme.onSurfaceVariant
-                  .withValues(alpha: 0.72),
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            page.value,
-            maxLines: maxLines,
-            overflow: TextOverflow.ellipsis,
-            textAlign: textAlign,
-            style: style,
-          ),
-        ),
-      ],
     );
   }
 }

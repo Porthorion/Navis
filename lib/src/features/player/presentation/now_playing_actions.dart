@@ -1,33 +1,40 @@
-part of 'now_playing_screen.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/remote_source_indicator.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
+import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 
-class _ActionRow extends ConsumerStatefulWidget {
+/// The Now Playing action row: Queue, Like, Lyrics, Settings and (when
+/// [NowPlayingViewModel.showCastButton]) the cast button. Takes data from the
+/// view model and actions as callbacks; the Queue shuffle badge and the cast
+/// button read their own state.
+class NowPlayingActionRow extends StatefulWidget {
   const new({
-    this.song,
-    this.songId,
-    this.isLiked = false,
+    super.key,
+    required this.vm,
+    required this.onQueue,
+    required this.onLike,
+    required this.onSettings,
     this.showLyrics = false,
-    this.onLyricsToggle,
-    this.wideEmbeddedMode = false,
-    this.onOpenQueuePanel,
-    this.onOpenSettingsPanel,
-    this.onOpenSettingsSheet,
+    this.onLyrics,
   });
 
-  final SongsTableData? song;
-  final String? songId;
-  final bool isLiked;
+  final NowPlayingViewModel vm;
   final bool showLyrics;
-  final VoidCallback? onLyricsToggle;
-  final bool wideEmbeddedMode;
-  final VoidCallback? onOpenQueuePanel;
-  final VoidCallback? onOpenSettingsPanel;
-  final VoidCallback? onOpenSettingsSheet;
+  final VoidCallback onQueue;
+
+  /// Not called for a remote song: the row explains instead.
+  final VoidCallback onLike;
+  final VoidCallback? onLyrics;
+  final VoidCallback onSettings;
 
   @override
-  ConsumerState<_ActionRow> createState() => _ActionRowState();
+  State<NowPlayingActionRow> createState() => _NowPlayingActionRowState();
 }
 
-class _ActionRowState extends ConsumerState<_ActionRow>
+class _NowPlayingActionRowState extends State<NowPlayingActionRow>
     with SingleTickerProviderStateMixin {
   late final AnimationController _likeController;
   late final Animation<double> _likeScale;
@@ -46,9 +53,9 @@ class _ActionRowState extends ConsumerState<_ActionRow>
   }
 
   @override
-  void didUpdateWidget(_ActionRow oldWidget) {
+  void didUpdateWidget(NowPlayingActionRow oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.isLiked != oldWidget.isLiked &&
+    if (widget.vm.isLiked != oldWidget.vm.isLiked &&
         !MotionPolicy.of(context).reduceMotion) {
       _likeController.forward(from: 0);
     }
@@ -65,9 +72,8 @@ class _ActionRowState extends ConsumerState<_ActionRow>
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
 
-    final isRemote =
-        widget.songId != null &&
-        isRemoteSong(id: widget.songId!, isExternal: widget.song?.isExternal);
+    final vm = widget.vm;
+    final isRemote = vm.likeUnavailableRemote;
 
     final actionButtons = <Widget>[
       _NowPlayingActionButton(
@@ -77,18 +83,16 @@ class _ActionRowState extends ConsumerState<_ActionRow>
             color: colorScheme.onSurfaceVariant,
           ),
         ),
-        label: ref.watch(queueShuffleEnabledProvider)
+        label: vm.shuffleOn
             ? l10n.queueShuffleOnStatus(l10n.nowPlayingQueue)
             : l10n.nowPlayingQueue,
-        onTap: (widget.wideEmbeddedMode && widget.onOpenQueuePanel != null)
-            ? widget.onOpenQueuePanel
-            : () => NavService.showQueue(context, ref),
+        onTap: widget.onQueue,
       ),
       _NowPlayingActionButton(
         icon: MotionPolicy.of(context).reduceMotion
             ? Icon(
-                widget.isLiked ? Icons.favorite : Icons.favorite_border,
-                color: widget.isLiked
+                vm.isLiked ? Icons.favorite : Icons.favorite_border,
+                color: vm.isLiked
                     ? colorScheme.primary
                     : colorScheme.onSurfaceVariant,
               )
@@ -96,33 +100,25 @@ class _ActionRowState extends ConsumerState<_ActionRow>
                 key: const ValueKey<String>('nowPlayingLikeFeedbackScale'),
                 scale: _likeScale,
                 child: Icon(
-                  widget.isLiked ? Icons.favorite : Icons.favorite_border,
-                  color: widget.isLiked
+                  vm.isLiked ? Icons.favorite : Icons.favorite_border,
+                  color: vm.isLiked
                       ? colorScheme.primary
                       : colorScheme.onSurfaceVariant,
                 ),
               ),
         label: isRemote
             ? l10n.actionLikeUnavailableRemote
-            : widget.isLiked
+            : vm.isLiked
             ? l10n.actionLiked
             : l10n.actionLike,
         isDisabled: isRemote,
-        onTap: widget.songId == null
+        onTap: vm.songId == null
             ? null
             : isRemote
             ? () {
                 showRemoteSourceActionUnavailable(context);
               }
-            : () {
-                if (widget.isLiked) {
-                  NavisHaptics.tick(HapticCategory.likesAndAlerts);
-                } else {
-                  NavisHaptics.confirm(HapticCategory.likesAndAlerts);
-                }
-                final handler = ref.read(audioHandlerProvider);
-                unawaited(handler?.toggleLike());
-              },
+            : widget.onLike,
       ),
       _NowPlayingActionButton(
         icon: Icon(
@@ -132,7 +128,7 @@ class _ActionRowState extends ConsumerState<_ActionRow>
               : colorScheme.onSurfaceVariant,
         ),
         label: l10n.nowPlayingLyrics,
-        onTap: widget.songId == null ? null : widget.onLyricsToggle,
+        onTap: vm.songId == null ? null : widget.onLyrics,
       ),
       _NowPlayingActionButton(
         icon: Icon(
@@ -141,15 +137,9 @@ class _ActionRowState extends ConsumerState<_ActionRow>
         ),
         buttonKey: const ValueKey('nowPlayingSettingsAction'),
         label: l10n.settingsTitle,
-        onTap: () {
-          if (widget.wideEmbeddedMode && widget.onOpenSettingsPanel != null) {
-            widget.onOpenSettingsPanel!.call();
-            return;
-          }
-          widget.onOpenSettingsSheet?.call();
-        },
+        onTap: widget.onSettings,
       ),
-      if (ref.watch(castingEnabledProvider))
+      if (vm.showCastButton)
         CastButton(
           builder:
               (
@@ -168,73 +158,6 @@ class _ActionRowState extends ConsumerState<_ActionRow>
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: actionButtons,
-    );
-  }
-}
-
-/// Instant Mix / Same Vibes toggle for the transport row.
-///
-/// It sits where Shuffle used to be; Shuffle now lives in the queue header
-/// because it reorders the queue rather than controlling the current track.
-class _NowPlayingMixButton extends ConsumerWidget {
-  const new({required this.songId, this.visualDensity});
-
-  static const Key buttonKey = ValueKey<String>('nowPlayingMixButton');
-
-  final String? songId;
-  final VisualDensity? visualDensity;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
-    final colorScheme = Theme.of(context).colorScheme;
-    final mix = ref.watch(preferredMixViewProvider);
-    final legacyMode = mix.legacyMode;
-    final mixActive = mix.active;
-    final mixLoading = mix.loading;
-    final seedSongId = songId;
-    final legacyMixUnavailable =
-        seedSongId != null &&
-        legacyMode &&
-        !serverMixSeedAvailable(ref, seedSongId);
-    final label = legacyMode
-        ? l10n.nowPlayingInstantMixLabel
-        : l10n.nowPlayingSameVibesLabel;
-
-    return IconButton(
-      key: buttonKey,
-      visualDensity: visualDensity,
-      tooltip: label,
-      isSelected: mixActive,
-      onPressed: seedSongId == null
-          ? null
-          : legacyMixUnavailable
-          ? () => showAppNotice(
-              context,
-              message: l10n.remoteSourceInstantMixUnavailable,
-              level: AppNoticeLevel.error,
-            )
-          : () =>
-                unawaited(togglePreferredMixMode(ref, seedSongId: seedSongId)),
-      icon: mixLoading
-          ? SizedBox(
-              width: 20,
-              height: 20,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                color: mixActive
-                    ? colorScheme.primary
-                    : colorScheme.onSurfaceVariant,
-              ),
-            )
-          : Icon(
-              mixActive ? Icons.explore : Icons.explore_outlined,
-              color: mixActive
-                  ? colorScheme.primary
-                  : legacyMixUnavailable
-                  ? colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
-                  : null,
-            ),
     );
   }
 }
