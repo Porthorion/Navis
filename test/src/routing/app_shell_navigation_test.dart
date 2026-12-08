@@ -4907,6 +4907,35 @@ void main() {
         expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
       });
 
+      testWidgets('(d3) the info chip Queue line opens the Queue tab even '
+          'when Info was the saved tab', (tester) async {
+        final container = await openQueue(
+          tester,
+          const Size(1376, 1032),
+          showQueue: false,
+        );
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateDesktopSidePanel(tab: 'info');
+        await tester.pumpAndSettle();
+        final chip = byKey('nowPlayingInfoSwitcher');
+        final queueLine = find.textContaining('Playing 1 of');
+        for (var i = 0; i < 6 && queueLine.evaluate().isEmpty; i++) {
+          await tester.tap(chip);
+          await tester.pumpAndSettle();
+        }
+        await tester.longPress(queueLine);
+        await tester.pumpAndSettle();
+        expect(panel, findsOneWidget);
+        expect(find.byType(QueueSheet), findsOneWidget);
+        expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+        expect(
+          container.read(appSettingsProvider).value?.desktopSidePanelTab,
+          'queue',
+        );
+      });
+
       testWidgets('(e) rotating floats the panel and back docks it, one Now '
           'Playing throughout', (tester) async {
         await openQueue(tester, const Size(1376, 1032));

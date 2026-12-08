@@ -1043,10 +1043,10 @@ void main() {
   // focus-player-sized embedded layouts (heights measured before the change).
   for (final (name, size, desktopHeight, tabletHeight)
       in <(String, Size, double, double)>[
-        ('compact', Size(700, 640), 345, 286),
-        // 346: a short standard tablet pane now keeps compact spacing (S1a).
-        ('standard', Size(800, 700), 354, 346),
-        ('focus player', Size(840, 400), 210, 130),
+        ('compact', Size(700, 640), 345, 230),
+        // Tablet heights are the N2a Classic geometry (was 286, 346, 130).
+        ('standard', Size(800, 700), 354, 256),
+        ('focus player', Size(840, 400), 210, 120),
       ]) {
     for (final desktop in <bool>[true, false]) {
       testWidgets(
@@ -1071,12 +1071,7 @@ void main() {
           if (desktop) {
             expect(tester.getSize(cover).height, closeTo(desktopHeight, 0.5));
           } else {
-            // N2a flip: Classic and the 56 px top bar move every tablet row;
-            // the builder pins the new heights in phase 2 (red until then).
-            expect(
-              tester.getSize(cover).height,
-              isNot(closeTo(tabletHeight, 0.5)),
-            );
+            expect(tester.getSize(cover).height, closeTo(tabletHeight, 0.5));
           }
           // The "Now Playing" label stays in the embedded pane.
           expect(find.text('Now Playing'), findsOneWidget);
@@ -3023,6 +3018,26 @@ void main() {
       expect(tester.getSize(text).width, lessThanOrEqualTo(160.5));
     }, skip: !sqliteAvailable);
 
+    for (final direction in TextDirection.values) {
+      testWidgets('(e) phone 390 ${direction.name}: a long device name never '
+          'covers the drag handle', (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          wide: false,
+          casting: session('Living Room Speakers And Soundbar Upstairs'),
+          direction: direction,
+        );
+        final pill = tester.getRect(castAction);
+        final handle = tester.getRect(byKey('nowPlayingHandle'));
+        expect(pill.overlaps(handle), isFalse, reason: '$pill vs $handle');
+        expect(
+          find.descendant(of: castAction, matching: find.byType(Text)),
+          findsOneWidget,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
     testWidgets('(e) flag off: no cast action and the phone cover stays put', (
       tester,
     ) async {
@@ -3078,7 +3093,12 @@ void main() {
             'nowPlayingLyricsAction',
             'nowPlayingSettingsAction',
           ]) {
-            expect(tester.getSize(byKey(key)), const Size(48, 48), reason: key);
+            // Corner-to-corner in global space: includes any FittedBox scale.
+            final size =
+                tester.getBottomRight(byKey(key)) -
+                tester.getTopLeft(byKey(key));
+            expect(size.dx, closeTo(48, 0.01), reason: key);
+            expect(size.dy, closeTo(48, 0.01), reason: key);
           }
         }, skip: !sqliteAvailable);
       }

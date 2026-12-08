@@ -636,16 +636,28 @@ class _NowPlayingTopBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SizedBox(
     height: showCast || chevronAtStart ? 56 : 18,
-    child: Stack(
-      children: <Widget>[
-        const Align(alignment: Alignment.topCenter, child: _NowPlayingHandle()),
-        if (showCast)
-          PositionedDirectional(
-            top: 4,
-            end: 8,
-            child: NowPlayingCastAction(deviceName: castDeviceName),
+    child: LayoutBuilder(
+      builder: (context, box) => Stack(
+        children: <Widget>[
+          const Align(
+            alignment: Alignment.topCenter,
+            child: _NowPlayingHandle(),
           ),
-      ],
+          if (showCast)
+            PositionedDirectional(
+              top: 4,
+              end: 8,
+              // Never crosses the drag handle: half the width, less the end
+              // inset, the handle's half (18) and an 8 dp gap.
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(0, box.maxWidth / 2 - 8 - 18 - 8),
+                ),
+                child: NowPlayingCastAction(deviceName: castDeviceName),
+              ),
+            ),
+        ],
+      ),
     ),
   );
 }
@@ -659,6 +671,7 @@ class _NowPlayingHandle extends StatelessWidget {
       padding: const EdgeInsets.only(top: 8, bottom: 6),
       child: Center(
         child: Container(
+          key: const ValueKey('nowPlayingHandle'),
           width: 36,
           height: 4,
           decoration: BoxDecoration(
@@ -2433,7 +2446,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 );
         }
 
-        final artOrLyrics = buildArtOrLyrics(artMaxSize);
+        // Classic builds its own art at the geometry size.
+        final artOrLyrics = classicWide
+            ? const SizedBox.shrink()
+            : buildArtOrLyrics(artMaxSize);
 
         final infoPanel = isRadio
             ? null
@@ -2447,6 +2463,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 playbackSpeed: playbackSpeed,
                 onOpenQueue: supportsSplitPanelOverlay
                     ? openWidePanelAction(_WideNowPlayingPanel.queue)
+                    : classicWide
+                    ? widget.onShowQueue
                     : null,
               );
         final seekBar = isRadio ? null : _SeekBar(vm: vm);
