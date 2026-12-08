@@ -3534,9 +3534,12 @@ void main() {
         final controls = find.byWidgetPredicate(
           (w) => w is LayoutId && w.id == 'controls',
         );
-        if (band.evaluate().isEmpty || controls.evaluate().isEmpty) {
-          return; // Cover First does not apply at this size.
+        if (size.width > size.height &&
+            (band.evaluate().isEmpty || controls.evaluate().isEmpty)) {
+          return; // Cover First does not apply to the landscape phone.
         }
+        expect(band, findsOneWidget);
+        expect(controls, findsOneWidget);
         expect(
           tester.getTopLeft(controls).dy - tester.getRect(band).top,
           greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin - 0.5),
