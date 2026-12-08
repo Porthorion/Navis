@@ -2,10 +2,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/features/library/presentation/artist_virtual_playlist_artwork.dart';
 import 'package:navis/src/providers/app_providers.dart';
 
+import '../../helpers/test_database.dart';
 import '../../helpers/test_theme.dart';
 
 void _reduceMotion(WidgetTester tester, {required bool on}) {
@@ -14,8 +16,14 @@ void _reduceMotion(WidgetTester tester, {required bool on}) {
   addTearDown(tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
 }
 
+// The collage reads settings, which would otherwise open the real database.
+late NavisDatabase _database;
+
 Widget _app(Widget home) => ProviderScope(
-  overrides: [subsonicApiProvider.overrideWith((_) => null)],
+  overrides: withTestDatabase(
+    _database,
+    overrides: [subsonicApiProvider.overrideWith((_) => null)],
+  ),
   child: MaterialApp(
     theme: testTheme(),
     home: Scaffold(body: home),
@@ -23,6 +31,9 @@ Widget _app(Widget home) => ProviderScope(
 );
 
 void main() {
+  setUp(() => _database = createTestDatabase());
+  tearDown(() => _database.close());
+
   for (final reduce in [false, true]) {
     testWidgets('shimmer loops only without reduced motion (reduce=$reduce)', (
       tester,
