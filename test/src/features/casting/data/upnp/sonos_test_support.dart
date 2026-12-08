@@ -71,12 +71,14 @@ FoundRenderer sonosFound(String rincon, String ip, {String room = 'Room'}) =>
     )!;
 
 /// A `GetZoneGroupState` payload for [groups]: coordinator, then members as
-/// `(rincon, room, ip)`; a room named `~x` is invisible.
+/// `(rincon, room, ip)`; a room named `~x` is invisible; rooms in [s1] are
+/// the first Sonos generation.
 String zgsPayload(
-  List<({String coordinator, List<(String, String, String)> members})> groups,
-) =>
+  List<({String coordinator, List<(String, String, String)> members})> groups, {
+  Set<String> s1 = const {},
+}) =>
     '<ZoneGroupState><ZoneGroups>${[
       for (final (i, g) in groups.indexed) '<ZoneGroup Coordinator="${g.coordinator}" ID="${g.coordinator}:$i">${[for (final (rincon, room, ip) in g.members) '<ZoneGroupMember UUID="$rincon" ZoneName="${room.replaceFirst('~', '')}" '
-              '${room.startsWith('~') ? 'Invisible="1" ' : ''}SWGen="2" '
+              '${room.startsWith('~') ? 'Invisible="1" ' : ''}SWGen="${s1.contains(rincon) ? 1 : 2}" '
               'Location="http://$ip:1400/xml/device_description.xml"/>'].join()}</ZoneGroup>',
     ].join()}</ZoneGroups></ZoneGroupState>';

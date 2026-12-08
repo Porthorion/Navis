@@ -201,6 +201,8 @@ class SonosTranscript {
         'SetCrossfadeMode' => args['CrossfadeMode'],
         'SetVolume' => args['DesiredVolume'],
         'SetGroupVolume' => args['DesiredVolume'],
+        'DelegateGroupCoordinationTo' =>
+          '${args['NewCoordinator']} ${args['RejoinGroup']}',
         _ => null,
       };
       log.add(detail == null ? name : '$name:$detail');
@@ -328,6 +330,10 @@ class SonosTranscript {
         return {'CurrentVolume': '$groupVolume'};
       case 'SetGroupVolume':
         groupVolume = int.parse(args['DesiredVolume']!);
+        return const {};
+      case 'BecomeCoordinatorOfStandaloneGroup':
+      case 'DelegateGroupCoordinationTo':
+        // The topology moves in the test (the `after` hook and the house).
         return const {};
       case 'GetTransportInfo':
         return {

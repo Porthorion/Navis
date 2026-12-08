@@ -370,6 +370,81 @@ void main() {
       },
     );
 
+    test(
+      'leaving the session room moves the session to the coordinator '
+      'that is left; rooms outside the group and unknown ids do nothing',
+      () async {
+        await fake.connect(FakeCastController.sonosLiving);
+        await fake.leaveGroup(FakeCastController.sonosBedroom);
+        await fake.joinGroup('uuid:RINCON_NOPE');
+        expect(fake.session.members, hasLength(2));
+        await fake.leaveGroup(FakeCastController.sonosLiving);
+        expect(fake.session.device?.id, FakeCastController.sonosKitchen);
+        expect(
+          fake.session.device?.group?.coordinatorId,
+          FakeCastController.sonosKitchen,
+        );
+        expect(fake.session.members.map((m) => m.deviceId), [
+          FakeCastController.sonosKitchen,
+        ]);
+      },
+    );
+
+    test('leave needs the groups capability, and a room of another multi-room '
+        'group is left alone', () async {
+      CastDevice other(String id) => CastDevice(
+        id: id,
+        name: id,
+        kind: CastDeviceKind.sonos,
+        lastSeen: DateTime(2026),
+        group: const CastGroupInfo(
+          id: 'g2',
+          coordinatorId: 'uuid:A',
+          memberIds: ['uuid:A', 'uuid:B'],
+        ),
+      );
+      fake
+        ..addDevice(other('uuid:A'))
+        ..addDevice(other('uuid:B'));
+      await fake.connect(FakeCastController.sonosLiving);
+      await fake.leaveGroup('uuid:B');
+      expect(
+        fake.discovery.devices.firstWhere((d) => d.id == 'uuid:B').group!.id,
+        'g2',
+      );
+      expect(fake.session.members, hasLength(2));
+      await fake.disconnect();
+      fake.sonosCapabilities = const CastCapabilities(
+        seek: true,
+        gapless: true,
+        volume: true,
+        memberVolume: true,
+      );
+      await fake.connect(FakeCastController.sonosLiving);
+      await fake.leaveGroup(FakeCastController.sonosKitchen);
+      expect(
+        fake.discovery.devices
+            .firstWhere((d) => d.id == FakeCastController.sonosKitchen)
+            .group!
+            .memberIds,
+        hasLength(2),
+      );
+    });
+
+    test('leaving the session room emits the session once', () async {
+      await fake.connect(FakeCastController.sonosLiving);
+      final seen = <CastSessionState>[];
+      final sub = fake.sessionChanges.listen(seen.add);
+      await fake.leaveGroup(FakeCastController.sonosLiving);
+      await Future<void>.delayed(Duration.zero);
+      await sub.cancel();
+      expect(seen, hasLength(1));
+      expect(seen.single.device?.id, FakeCastController.sonosKitchen);
+      expect(seen.single.members.map((m) => m.deviceId), [
+        FakeCastController.sonosKitchen,
+      ]);
+    });
+
     test('member volume clamps to 0..1 and skips fixed-volume rooms', () async {
       fake.fixedVolumeRooms.add(FakeCastController.sonosKitchen);
       await fake.connect(FakeCastController.sonosLiving);

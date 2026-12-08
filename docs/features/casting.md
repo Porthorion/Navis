@@ -28,7 +28,12 @@ Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
 `CastCapabilities.groups` / `memberVolume`; `CastSessionState.members`
 (`CastGroupMember`; `volume` is the group volume when `groups`);
 `CastController.joinGroup` / `leaveGroup` / `setMemberVolume` (no-ops on UPnP,
-whose capabilities are false). Sonos offers only the `kSonosCompatibilityFlags`
+whose capabilities are false). On Sonos a join points the room at the group
+(`x-rincon:`; a room that coordinates another group breaks it up), a member
+leaves as its own group, and the coordinator leaves by delegating the group to
+another verified room, which the session follows (the session device becomes
+that room); rooms of the other Sonos generation and rooms Navis could not
+verify are refused, and groups exist only on Sonos. Sonos offers only the `kSonosCompatibilityFlags`
 toggles (`always_transcode_mp3`, `no_volume`); `poll_only` and
 `plain_protocol_info` are forced. `FakeCastController.addSonosFixtures()` seeds a
 two-room group, a lone room and a UPnP-disabled room.

@@ -181,7 +181,7 @@ class FakeCastController
 
   /// The session's members and device record, rebuilt from the session
   /// device's current group.
-  void _syncSessionGroup() {
+  void _syncSessionGroup({String? follow}) {
     final device = _session.device;
     if (device == null) return;
     // S5a: rooms and per-room volume are reported before join/leave (groups)
@@ -189,7 +189,7 @@ class FakeCastController
     if (!(_session.capabilities.groups || _session.capabilities.memberVolume)) {
       return;
     }
-    final current = _room(device.id) ?? device;
+    final current = _room(follow ?? device.id) ?? device;
     _setSession(
       _with(
         device: current,
@@ -209,7 +209,7 @@ class FakeCastController
 
   /// Moves [id] into the group [groupId] (null: its own group), reassigning
   /// the coordinator of the group it leaves.
-  void _regroup(String id, String? groupId) {
+  void _regroup(String id, String? groupId, {String? follow}) {
     final moving = _room(id);
     final from = moving?.group;
     if (moving == null || from == null) return;
@@ -261,7 +261,7 @@ class FakeCastController
             d,
       ],
     );
-    _syncSessionGroup();
+    _syncSessionGroup(follow: follow);
   }
 
   @override
@@ -365,9 +365,19 @@ class FakeCastController
 
   @override
   Future<void> leaveGroup(String deviceId) async {
-    if (_room(deviceId)?.group?.memberIds.length case final n? when n > 1) {
-      _regroup(deviceId, null);
+    // Only a room of the session's group, and never the last one.
+    final device = _session.device;
+    final group = device == null ? null : _room(device.id)?.group;
+    if (group == null || !_session.capabilities.groups) return;
+    if (!group.memberIds.contains(deviceId) || group.memberIds.length < 2) {
+      return;
     }
+    // The session follows the music: the room it was on left, so it moves to
+    // what is left of the group (as the real controller does), in one emit.
+    final next = group.coordinatorId == deviceId
+        ? group.memberIds.firstWhere((m) => m != deviceId)
+        : group.coordinatorId;
+    _regroup(deviceId, null, follow: device!.id == deviceId ? next : null);
   }
 
   @override

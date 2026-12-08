@@ -1940,4 +1940,266 @@ void main() {
       expect(rig.all.fold<int>(0, (a, t) => a + t.requests), 0);
     });
   });
+
+  group('hand over', () {
+    const delegate = 'DelegateGroupCoordinationTo';
+    SonosRendererClient clientOn(String coordinator, {Duration? cap}) =>
+        SonosRendererClient(
+          coordinator: coordinator,
+          speaker: (id) => rig.speakers[id]!,
+          topology: rig.topology,
+          handOverCap: cap ?? const Duration(seconds: 4),
+        );
+
+    /// The speaker moves the queue to D when the delegate lands.
+    void delegatesToD() => rig.c.after[delegate] = () {
+      rig.d.takeOver(rig.c);
+      rig.c.pointTo(_d);
+      rig.household = [
+        _grp(_d, [_d]),
+        _grp(_c, [_c]),
+      ];
+    };
+
+    setUp(() => membersTalk = true);
+
+    test('during a held setUri it waits, then follows the queue', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      rig.c.holds['AddURIToQueue'] = const Duration(milliseconds: 300);
+      delegatesToD();
+      final client = clientOn(_c);
+      final load = client.setUri('http://lan/a', 'didl');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final handed = client.handOver(_d);
+      await load;
+      await handed;
+      final log = rig.c.log;
+      expect(log.indexOf('$delegate:$_d 0'), greaterThan(log.indexOf('Seek')));
+      expect(rig.c.bodies[delegate], containsPair('NewCoordinator', _d));
+      expect(rig.c.bodies[delegate], containsPair('RejoinGroup', '0'));
+      expect(client.coordinator, _d);
+    });
+
+    test(
+      'a fault is refreshed and rethrown, never retried elsewhere',
+      () async {
+        rig.household = [
+          _grp(_c, [_c, _d]),
+        ];
+        final client = clientOn(_c);
+        await client.setUri('http://lan/a', 'didl');
+        rig.c.faults[delegate] = [800];
+        final reads = rig.topologyReads;
+        await expectLater(
+          client.handOver(_d),
+          _kind(RendererErrorKind.rejected),
+        );
+        expect(rig.topologyReads, reads + 1);
+        expect(rig.c.calls(delegate), hasLength(1));
+        expect(rig.d.calls(delegate), isEmpty);
+        expect(client.coordinator, _c);
+      },
+    );
+
+    test('a refresh that throws an Error keeps the delegate fault', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = SonosRendererClient(
+        coordinator: _c,
+        speaker: (id) => rig.speakers[id]!,
+        topology: () async => throw StateError('topology bug'),
+      );
+      await client.setUri('http://lan/a', 'didl');
+      rig.c.faults[delegate] = [800];
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.rejected));
+    });
+
+    test('after restore: rejected, nothing sent', () async {
+      final client = clientOn(_c);
+      await client.restore();
+      final asked = rig.all.fold<int>(0, (a, t) => a + t.requests);
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.rejected));
+      expect(rig.all.fold<int>(0, (a, t) => a + t.requests), asked);
+    });
+
+    test('queued behind a held setUri, a restore cancels it', () async {
+      rig.c.holds['AddURIToQueue'] = const Duration(milliseconds: 300);
+      final client = clientOn(_c);
+      final load = client.setUri('http://lan/a', 'didl');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      final handed = client.handOver(_d);
+      final refused = expectLater(handed, _kind(RendererErrorKind.rejected));
+      await client.restore();
+      await load;
+      await refused;
+      expect(rig.c.calls(delegate), isEmpty);
+    });
+
+    test(
+      'a command while the delegate is held lands where the queue went',
+      () async {
+        rig.household = [
+          _grp(_c, [_c, _d]),
+        ];
+        final client = clientOn(_c);
+        await client.setUri('http://lan/a', 'didl');
+        rig.c.delays[delegate] = const Duration(milliseconds: 300);
+        delegatesToD();
+        final handed = client.handOver(_d);
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+        await client.pause();
+        await handed;
+        expect(rig.d.calls('Pause'), hasLength(1));
+        expect(rig.c.calls('Pause'), isEmpty);
+      },
+    );
+
+    test(
+      'a load while the delegate is held ends on the new coordinator',
+      () async {
+        rig.household = [
+          _grp(_c, [_c, _d]),
+        ];
+        final client = clientOn(_c);
+        await client.setUri('http://lan/a', 'didl');
+        rig.c.delays[delegate] = const Duration(milliseconds: 300);
+        delegatesToD();
+        final handed = client.handOver(_d);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await client.setUri('http://lan/b', 'didl');
+        await handed;
+        expect(rig.c.calls('AddURIToQueue'), hasLength(1));
+        expect(rig.d.calls('AddURIToQueue').single, contains('http://lan/b'));
+      },
+    );
+
+    test('a delegate held past the cap frees the chain; its late follow '
+        'commits nothing under a load that started meanwhile', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = clientOn(_c, cap: const Duration(milliseconds: 200));
+      await client.setUri('http://lan/a', 'didl');
+      rig.c.delays[delegate] = const Duration(milliseconds: 600);
+      // The late topology says D coordinates the group (C still in it).
+      rig.c.after[delegate] = () => rig.household = [
+        _grp(_d, [_d, _c]),
+      ];
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.timeout));
+      // The chain is free: a load runs while the late reply is still out,
+      // and its queue add outlasts the reply.
+      rig.c.holds['AddURIToQueue'] = const Duration(milliseconds: 700);
+      await client.setUri('http://lan/b', 'didl');
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      expect(client.coordinator, _c);
+      expect(client.unverified, isFalse);
+      expect(
+        rig.c.calls('SetAVTransportURI'),
+        isNot(contains('SetAVTransportURI:x-rincon-queue:$_d#0')),
+      );
+      expect(
+        rig.c.calls('SetAVTransportURI'),
+        contains('SetAVTransportURI:x-rincon-queue:$_c#0'),
+      );
+    });
+
+    test('a hand-over abandoned while its follow reads the new coordinator '
+        'commits nothing', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = clientOn(_c, cap: const Duration(milliseconds: 200));
+      await client.setUri('http://lan/a', 'didl');
+      rig.d.delays['GetPositionInfo'] = const Duration(milliseconds: 600);
+      // D coordinates the group C stays in: the follow is `_moveTo(D)`.
+      rig.c.after[delegate] = () {
+        rig.d.takeOver(rig.c);
+        rig.c.pointTo(_d);
+        rig.household = [
+          _grp(_d, [_d, _c]),
+        ];
+      };
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.timeout));
+      await Future<void>.delayed(const Duration(milliseconds: 800));
+      expect(client.coordinator, _c);
+    });
+
+    test('a queue edit asked while the delegate is held lands after the '
+        'hand-over, at the new coordinator only', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = clientOn(_c);
+      await client.setUri('http://lan/a', 'didl');
+      final added = rig.c.calls('AddURIToQueue').length;
+      final removed = rig.c.calls('RemoveTrackRangeFromQueue').length;
+      rig.c.delays[delegate] = const Duration(milliseconds: 300);
+      delegatesToD();
+      final handed = client.handOver(_d);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await client.setNext('http://lan/n', 'didl');
+      await handed;
+      expect(rig.c.calls('AddURIToQueue'), hasLength(added));
+      expect(rig.c.calls('RemoveTrackRangeFromQueue'), hasLength(removed));
+      expect(rig.d.calls('AddURIToQueue').single, contains('http://lan/n'));
+    });
+
+    test('a topology one read late still follows the queue', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = clientOn(_c);
+      await client.setUri('http://lan/a', 'didl');
+      // The queue moved; the topology still says C coordinates.
+      rig.c.after[delegate] = () {
+        rig.d.takeOver(rig.c);
+        rig.c.pointTo(_d);
+      };
+      await client.handOver(_d);
+      expect(client.coordinator, _d);
+      expect(client.unverified, isFalse);
+    });
+
+    test('where the queue stays, the client stays', () async {
+      rig.household = [
+        _grp(_c, [_c, _d]),
+      ];
+      final client = clientOn(_c);
+      await client.setUri('http://lan/a', 'didl');
+      rig.c.after[delegate] = () => rig.household = [
+        _grp(_c, [_c]),
+        _grp(_d, [_d]),
+      ];
+      await client.handOver(_d);
+      expect(client.coordinator, _c);
+      await client.pause();
+      expect(rig.c.calls('Pause'), hasLength(1));
+    });
+
+    test('a coordinator not proven ours is refused, nothing sent', () async {
+      rig.household = [
+        _grp(_e, [_e, _c]),
+      ];
+      rig.e
+        ..queue.add('x-sonos-spotify:z')
+        ..track = 1
+        ..state = 'PLAYING'
+        ..avUri = 'x-rincon-queue:$_e#0';
+      rig.c
+        ..pointTo(_e)
+        ..faults['Seek'] = [701];
+      final client = clientOn(_c);
+      await expectLater(
+        client.seek(const Duration(seconds: 5)),
+        _kind(RendererErrorKind.transient),
+      );
+      expect(client.unverified, isTrue);
+      final asked = rig.all.fold<int>(0, (a, t) => a + t.requests);
+      await expectLater(client.handOver(_d), _kind(RendererErrorKind.rejected));
+      expect(rig.all.fold<int>(0, (a, t) => a + t.requests), asked);
+    });
+  });
 }

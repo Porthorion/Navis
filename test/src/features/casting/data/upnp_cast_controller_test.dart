@@ -422,6 +422,17 @@ void main() {
     },
   );
 
+  test('a plain UPnP session: join and leave do nothing, no SOAP', () async {
+    final r = await make();
+    await r.connect();
+    expect(r.controller.session.capabilities.groups, isFalse);
+    // FakeRenderer throws on any call it does not implement: a SOAP fails this.
+    await r.controller.joinGroup('uuid:other');
+    await r.controller.leaveGroup(_tv.udn);
+    expect(r.controller.session.status, CastStatus.casting);
+    expect(r.controller.session.device?.id, _tv.udn);
+  });
+
   test('no_volume hides the volume capability', () async {
     final r = await make();
     await r.store.write(
