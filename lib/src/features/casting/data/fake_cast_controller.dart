@@ -370,7 +370,9 @@ class FakeCastController
     );
     _syncSessionGroup();
     if (cast && castNoticeOnConnect != null) emitNotice(castNoticeOnConnect!);
+    // Sonos and Cast never send the account token (their own notices apply).
     if (!sonos &&
+        !cast &&
         connectStreamMode == CastStreamMode.directToken &&
         !_directTokenNoticeShown) {
       _directTokenNoticeShown = true;

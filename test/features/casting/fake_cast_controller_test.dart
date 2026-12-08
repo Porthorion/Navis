@@ -618,12 +618,15 @@ void main() {
       await sub.cancel();
     });
 
-    test('the three Cast notices carry the device name', () {
-      expect(
-        const DirectTokenRefused('TV', CastDeviceKind.cast).kind,
-        CastDeviceKind.cast,
-      );
-      expect(const FirstCastKeyDirect('TV').deviceName, 'TV');
+    test('a Cast connect in token mode never claims the token note', () async {
+      fake.addCastFixtures();
+      fake.connectStreamMode = CastStreamMode.directToken;
+      final seen = <CastNotice>[];
+      final sub = fake.notices.listen(seen.add);
+      await fake.connect(FakeCastController.castTv);
+      await Future<void>.delayed(Duration.zero);
+      expect(seen.whereType<FirstDirectTokenCast>(), isEmpty);
+      await sub.cancel();
     });
 
     test(
