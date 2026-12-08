@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,8 +28,7 @@ const double kNowPlayingArtworkBottomVeilAlpha = 0.15;
 /// The lightest veil that keeps [onSurface], [onSurfaceVariant] (secondary
 /// lines such as the format line) and [accent] (the accent-coloured title)
 /// readable over a cover averaging [average], within [colorStyle]'s
-/// alpha range. With no [average] it is the fixed veil. [minAlpha] raises
-/// the floor for views where text runs across the whole cover (lyrics).
+/// alpha range. With no [average] it is the fixed veil.
 Color nowPlayingAdaptiveVeil({
   required NavisColorStyleData colorStyle,
   required Color surface,
@@ -38,11 +36,9 @@ Color nowPlayingAdaptiveVeil({
   required Color? average,
   Color? accent,
   Color? onSurfaceVariant,
-  double? minAlpha,
 }) {
   final base = colorStyle.nowPlayingArtworkVeilBase(surface);
-  final (rangeMin, max) = colorStyle.nowPlayingArtworkVeilRange;
-  final min = minAlpha == null ? rangeMin : math.max(rangeMin, minAlpha);
+  final (min, max) = colorStyle.nowPlayingArtworkVeilRange;
   if (average == null) {
     final fixed = colorStyle.nowPlayingArtworkVeil(surface);
     return fixed.a >= min ? fixed : base.withValues(alpha: min);
@@ -78,7 +74,6 @@ Color nowPlayingArtworkAccent({
   required Color onSurface,
   required Color accent,
   required Color average,
-  double? minAlpha,
 }) {
   final veiled = Color.alphaBlend(
     nowPlayingAdaptiveVeil(
@@ -87,7 +82,6 @@ Color nowPlayingArtworkAccent({
       onSurface: onSurface,
       accent: accent,
       average: average,
-      minAlpha: minAlpha,
     ),
     average,
   );
@@ -188,7 +182,6 @@ class NowPlayingArtworkBackground extends ConsumerStatefulWidget {
     required this.onSurfaceColor,
     required this.fadeDuration,
     this.accentColor,
-    this.minVeilAlpha,
     this.coverAverage,
     this.useCoverAverage = false,
     this.onAvailabilityChanged,
@@ -225,9 +218,6 @@ class NowPlayingArtworkBackground extends ConsumerStatefulWidget {
 
   /// Accent text colour (the track title) the veil must also keep readable.
   final Color? accentColor;
-
-  /// Floor for the veil alpha, for views with text across the whole cover.
-  final double? minVeilAlpha;
 
   /// Crossfade between covers; zero under reduced motion.
   final Duration fadeDuration;
@@ -321,7 +311,6 @@ class _NowPlayingArtworkBackgroundState
       accent: widget.accentColor,
       onSurfaceVariant: widget.onSurfaceVariantColor,
       average: _shownAverage,
-      minAlpha: widget.minVeilAlpha,
     );
     final bottom = widget.colorStyle.nowPlayingArtworkVeilBase(
       widget.surfaceColor,

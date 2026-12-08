@@ -1207,8 +1207,7 @@ target-selection rules.
   rows.
 - Now Playing Background (`now_playing_backdrop.dart`, `now_playing_artwork_background.dart`):
   `NowPlayingBackdrop` owns image resolution, tint prewarming, failure fallback
-  and surface decoration for both `NowPlayingScreen` and the desktop lyrics
-  view. The desktop lyrics header uses `nowPlayingArtworkPanelFill` too.
+  and surface decoration for `NowPlayingScreen`, including the desktop stage.
   Art-Tinted is the existing tint/gradient (solid under Flat). Plain is the
   theme `surface` (black in OLED). Artwork decodes the standard 600 px cover
   through the shared `coverArtImageProviderFor` source resolver at 96 px
@@ -1237,8 +1236,8 @@ target-selection rules.
   the worker's field for its veil; radio/URL art uses the cached average
   computed from the same decoded thumbnail.
   Veil colour changes animate over `MotionPolicy.tint` (zero with reduced
-  motion); desktop lyrics retains its higher text-across-cover floor (dark 0.6, OLED
-  0.8, light 0.6).
+  motion). The higher text-across-cover veil floor of the retired desktop lyrics
+  overlay was deleted with it (N5a); N5c can restore it from git.
   The decode listener disposes every received image handle, including stale
   callbacks, and detaches once on success or failure. Failed source keys are
   remembered by the layer and reported after async preparation,
@@ -3303,7 +3302,9 @@ calls one handler, and desktop Escape starts from the same first steps:
 2. the queue (animated close that restores focus to its invoker);
 3. a panel inside Now Playing (compact-wide panels, full-screen or inline
    lyrics);
-4. Now Playing itself (on desktop this is the lyrics overlay);
+4. Now Playing itself (on desktop this is the stage: `_closeDesktopStage` clears
+   the diagnostics override and collapses, never toggles; a modal over the stage
+   dismisses itself first);
 5. pop the current tab's page;
 6. from another tab's root, switch to Home;
 7. at Home root, press back twice within two seconds to exit.
@@ -3560,12 +3561,28 @@ sidebar reports after layout.
 
 The desktop workspace gives pages the whole area beside the rail: it adds no
 inset of its own, so each page owns its gutter (24 px, `NavisSpace.xl`; the
-lyrics overlay is full-bleed). Sidebar styles are stored as `compact` (shown
+Now Playing stage is full-bleed). Sidebar styles are stored as `compact` (shown
 as Default, the default), `comfortable` (the retired Large style, read as
 Default) and `icons`. A Default sidebar is 240 px wide with 40 px rows from
 1100 dp and a 72 px icon rail (48x44 tiles) below it; `icons` is always the
 rail. Schema 109 moved profiles still on the old `comfortable` default to
 `compact` once.
+
+The desktop Now Playing stage (N5a) replaced the lyrics overlay. It is
+`NowPlayingScreen(desktopStage: true)` in the workspace's page area (everything
+beside the rail and above the window bottom), built by `AppShell` when
+`playerSheetExpandedProvider` or the diagnostics `player-overlay` override is
+set (`showDesktopStage`). Clicking any cover on the player bar opens it (the
+bar's Lyrics button opens it on lyrics, `_openDesktopStage({lyrics})`); the
+chevron, Esc and the Mini Player button close it. The layout is Side by side
+(`desktopStageGeometry`: cover left, Classic column right; radio has no action
+row, so its volume row spans the column). While it is open the bar slides down
+and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
+Motion; `ExcludeFocus` while it moves). Esc priority: quick search, a modal
+over the stage (it dismisses itself), the queue overlay, inline lyrics (back to
+the cover), then the stage. Entering Mini Player (the gate's button or the mode
+flip) closes the stage first. Notices sit at the window bottom while it is
+open.
 
 The tablet rail (touch, standard rail, shortest side >= 600 dp, from 840 dp
 wide) is `_TouchRail`, a fixed 80 px column: four destinations (Home, Library,

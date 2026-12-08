@@ -15558,6 +15558,77 @@ void main() {
         expect(barCover, findsNothing);
       });
 
+      const radioStage = PlaybackSnapshot(
+        queueSongIds: <String>[],
+        currentSongId: null,
+        currentIndex: null,
+        playing: true,
+        processingState: AudioProcessingState.ready,
+        position: Duration.zero,
+        duration: Duration.zero,
+        bufferedPosition: Duration.zero,
+        shuffleMode: AudioServiceShuffleMode.none,
+        repeatMode: AudioServiceRepeatMode.none,
+        radioStation: RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Test Radio',
+          streamUrl: 'https://example.com/radio',
+          nowPlayingTitle: 'A Very Long Radio Track Title',
+          nowPlayingArtist: 'First Credited Artist; Second Credited Artist',
+        ),
+      );
+
+      for (final (name, size, playback, casting, tab)
+          in <(String, Size, PlaybackSnapshot, bool, String?)>[
+            (
+              'classic_1280x800',
+              const Size(1280, 800),
+              _activePlayback,
+              false,
+              null,
+            ),
+            (
+              'classic_960x720',
+              const Size(960, 720),
+              _activePlayback,
+              false,
+              null,
+            ),
+            (
+              'docked_queue_1920x1080',
+              const Size(1920, 1080),
+              _activePlayback,
+              false,
+              'queue',
+            ),
+            ('radio_1280x800', const Size(1280, 800), radioStage, false, null),
+            (
+              'casting_1280x800',
+              const Size(1280, 800),
+              _activePlayback,
+              true,
+              null,
+            ),
+          ]) {
+        testWidgets('golden: stage $name', (tester) async {
+          await pumpPanel(
+            tester,
+            size,
+            playback: playback,
+            casting: casting,
+            open: tab == null ? null : true,
+            tab: tab,
+          );
+          await openStage(tester);
+          expect(bar, findsNothing);
+          expect(tester.takeException(), isNull);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile('goldens/desktop_stage_$name.png'),
+          );
+        });
+      }
+
       testWidgets('(n) a notice over the stage rests at the window bottom', (
         tester,
       ) async {

@@ -234,6 +234,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Click the cover on the player bar to open a full Now Playing view '
+        'with the cover beside the controls. The bar slides away while it is '
+        'open, and Esc closes it.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'On wide desktop windows and landscape tablets the queue and track info '
         'now dock in a side panel beside the page instead of covering it.',
         type: ChangelogEntryType.improvement,
