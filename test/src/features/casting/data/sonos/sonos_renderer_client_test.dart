@@ -2466,6 +2466,9 @@ void main() {
       () async {
         await rig.load(1);
         foreignOnD();
+        rig.household = [
+          _grp(_c, [_c, _d]), // the topology lags: a load re-reads, no move
+        ];
         await rig.tick(1);
         rig.c.after['SetAVTransportURI'] = () => rig.c.pointTo(_d);
         await rig.load(2);
@@ -2695,6 +2698,9 @@ void main() {
       () async {
         await rig.load(1);
         foreignOnD();
+        rig.household = [
+          _grp(_c, [_c, _d]), // the topology lags: a load re-reads, no move
+        ];
         await rig.tick(1);
         rig.c.after['SetAVTransportURI'] = () => rig.c.pointTo(_d);
         final cInfo = rig.c.calls('GetTransportInfo').length;

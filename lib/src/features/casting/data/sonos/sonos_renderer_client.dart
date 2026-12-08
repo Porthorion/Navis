@@ -441,6 +441,29 @@ class SonosRendererClient implements RendererClient {
     message: 'the coordinator moved or the pointer chain has no end',
   );
 
+  /// Consecutive polls [_dropped]; a resolved poll resets it.
+  var _drops = 0;
+
+  /// Past this many in a row the pointer chain is not going to resolve: an io
+  /// error, so the transport's unreachable rule ends the session instead of
+  /// dropping silently for ever.
+  // ponytail: ten polls is ~a minute idle; upgrade: a dedicated stuck kind.
+  static const _maxDrops = 10;
+
+  /// Drops the poll. The first drops re-read the topology first (the group may
+  /// have moved while the pointer is stale: the next poll resolves it).
+  Future<Never> _drop() async {
+    if (++_drops >= _maxDrops) {
+      throw const RendererException(
+        RendererErrorKind.io,
+        'GetPositionInfo',
+        message: 'the pointer chain never resolves',
+      );
+    }
+    if (topology != null && _probeDue('dropped', '')) await _refresh();
+    throw _dropped;
+  }
+
   /// `GetPositionInfo` of the coordinator, resolved: a pointer chain is
   /// followed (bounded) to its end, and an empty or foreign `TrackURI` first
   /// re-reads the topology (our queue may play on another coordinator now).
@@ -449,6 +472,13 @@ class SonosRendererClient implements RendererClient {
   /// followed into: the position is read there and [_stateFrom] makes the same
   /// poll's transport state come from there too.
   Future<_View> _view() async {
+    final v = await _resolveView();
+    _drops = 0;
+    _probes.remove('dropped');
+    return v;
+  }
+
+  Future<_View> _resolveView() async {
     var gen = _gen; // the coordinator `at` was read from
     var at = await _on(_where, safe: true);
     var id = coordinator;
@@ -456,7 +486,7 @@ class SonosRendererClient implements RendererClient {
     for (;;) {
       final next = await _pointerOf(_speaker(id), at);
       if (next == null) break;
-      if (seen.length > _maxHops || !seen.add(next)) throw _dropped;
+      if (seen.length > _maxHops || !seen.add(next)) await _drop();
       id = next;
       at = await _where(_speaker(id));
     }
@@ -467,7 +497,7 @@ class SonosRendererClient implements RendererClient {
         return (c: _coord, at: at, gen: _gen);
       }
       // A move committed while this was read: the pointer is stale.
-      if (_gen != gen) throw _dropped;
+      if (_gen != gen) await _drop();
       _stateFrom = (id: id, gen: _gen);
       return (c: _speaker(id), at: at, gen: _gen);
     }
@@ -517,6 +547,10 @@ class SonosRendererClient implements RendererClient {
       }
     }
     final station = radio;
+    // A pointer was seen and the topology may have moved since: the load goes
+    // to the coordinator it shows now, never to the member.
+    await _handing;
+    if (_stateFrom?.gen == _gen) await _refresh();
     await _on(
       (c) => station == null
           ? _load(c, uri, didl)
@@ -713,8 +747,16 @@ class SonosRendererClient implements RendererClient {
     }
   }
 
+  static const _notOurs = RendererException(
+    RendererErrorKind.io,
+    'SetNext',
+    message: 'not our queue',
+  );
+
   Future<void> _setNext(RendererClient c, String uri, String didl) async {
     final gen = _gen;
+    // A pointer was seen: this coordinator is a member, its queue is not ours.
+    if (_stateFrom != null) throw _notOurs;
     final queue = await _queue(c);
     // Inherent window: the speaker can move between this read of Track and the
     // first removal (one round trip); `still` guards every edit after it.
@@ -727,16 +769,11 @@ class SonosRendererClient implements RendererClient {
         message: 'the playing track is not in the queue',
       );
     }
+    if (_stateFrom != null) throw _notOurs; // a poll saw one meanwhile
     if (_unverified) {
       // `at` is the old coordinator's answer: a move that committed while the
       // read was out is not proven by it.
-      if (_gen != gen || !_isOurs(at.uri)) {
-        throw const RendererException(
-          RendererErrorKind.io,
-          'SetNext',
-          message: 'not our queue',
-        );
-      }
+      if (_gen != gen || !_isOurs(at.uri)) throw _notOurs;
       _unverified = false;
     }
     // This close to the end nothing new is added (the speaker would stop
