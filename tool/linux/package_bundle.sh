@@ -59,6 +59,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: ${NAVIS_DEB_MAINTAINER:-Porthorion <support@porthorion.com>}
 Depends: libgtk-3-0, libsecret-1-0, libpulse0, libasound2 | libasound2t64
+Recommends: avahi-daemon
 Homepage: https://navis.porthorion.com
 Description: Navis music player
  Open-source Subsonic/OpenSubsonic music player built with Flutter,
@@ -78,6 +79,7 @@ License: GPL-3.0-or-later AND LGPL-2.1-or-later
 URL: https://navis.porthorion.com
 BuildArch: x86_64
 Requires: gtk3, libsecret, pulseaudio-libs, alsa-lib
+Recommends: avahi
 # Bundled libraries are private to Navis; do not expose their SONAMEs globally.
 %global __provides_exclude_from ^/opt/.*$
 %global __requires_exclude ^lib(app|flutter_linux_gtk|.*_plugin)\\.so.*$

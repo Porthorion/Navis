@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
@@ -27,6 +28,7 @@ import 'package:navis/src/features/player/data/playback_source_resolver.dart'
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:navis/src/utils/app_logger.dart';
+import 'package:rxdart/rxdart.dart' show Rx;
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
 /// `NavisAudioHandler.switchOutput`.
@@ -315,6 +317,7 @@ extension on UpnpSourceBridge {
 class UpnpCastController implements CastController {
   new({
     required this._discovery,
+    this._castDiscovery,
     required this._store,
     required this._host,
     required this._openRenderer,
@@ -353,6 +356,10 @@ class UpnpCastController implements CastController {
   }
 
   final UpnpDiscovery _discovery;
+
+  /// Google Cast discovery, merged into the device list beside UPnP; null
+  /// (tests, no Cast) lists UPnP devices only.
+  final CastDiscovery? _castDiscovery;
   final CastDeviceSettingsStore _store;
   final CastMediaServerHost _host;
   final Future<RendererClient> Function(Uri location) _openRenderer;
@@ -482,13 +489,31 @@ class UpnpCastController implements CastController {
   @override
   Stream<CastSessionState> get sessionChanges => _sessions.stream;
   @override
-  CastDiscoveryState get discovery => _discovery.state;
+  CastDiscoveryState get discovery {
+    final upnp = _discovery.state;
+    final cast = _castDiscovery?.state;
+    if (cast == null) return upnp;
+    return CastDiscoveryState(
+      devices: [...upnp.devices, ...cast.devices],
+      scanning: upnp.scanning || cast.scanning,
+      block: upnp.block, // a Cast failure is never a block
+    );
+  }
+
+  /// A device's location from either discovery.
+  Uri? _locationOf(String id) =>
+      _discovery.locationOf(id) ?? _castDiscovery?.locationOf(id);
 
   /// Test seam: whether discovery accepts loopback Sonos topology members.
   @visibleForTesting
   bool get debugAllowsLoopbackSonos => _discovery.allowLoopbackSonos;
   @override
-  Stream<CastDiscoveryState> get discoveryChanges => _discovery.changes;
+  Stream<CastDiscoveryState> get discoveryChanges {
+    final cast = _castDiscovery;
+    if (cast == null) return _discovery.changes;
+    return Rx.merge([_discovery.changes, cast.changes]).map((_) => discovery);
+  }
+
   @override
   Stream<CastNotice> get notices => _notices.stream;
 
@@ -514,6 +539,7 @@ class UpnpCastController implements CastController {
     _activate();
     _wantsDiscovery = true;
     _pausedByDetach = false;
+    _castCall((c) => c.start());
     return _discovery.start();
   }
 
@@ -521,7 +547,20 @@ class UpnpCastController implements CastController {
   Future<void> stopDiscovery() {
     _wantsDiscovery = false;
     _pausedByDetach = false;
+    _castCall((c) => c.stop());
     return _discovery.stop();
+  }
+
+  /// Runs [call] on Cast discovery unawaited with errors logged: a Cast
+  /// failure never blocks or delays UPnP.
+  void _castCall(Future<void> Function(CastDiscovery) call) {
+    final cast = _castDiscovery;
+    if (cast == null) return;
+    unawaited(
+      Future<void>.sync(
+        () => call(cast),
+      ).catchError((Object e) => AppLogger.debug('Cast discovery failed: $e')),
+    );
   }
 
   /// `MainActivity.cleanUpFlutterEngine` releases the multicast lock when the
@@ -542,25 +581,61 @@ class UpnpCastController implements CastController {
       if (_wantsDiscovery && !_pausedByDetach) {
         _pausedByDetach = true;
         unawaited(_discovery.stop());
+        _castCall((c) => c.stop());
       }
     } else if (state == AppLifecycleState.resumed && _pausedByDetach) {
       _pausedByDetach = false;
-      if (_wantsDiscovery) unawaited(_discovery.start());
+      if (_wantsDiscovery) {
+        unawaited(_discovery.start());
+        _castCall((c) => c.start());
+      }
     }
   }
 
   @override
   Future<ManualDeviceResult> addManualDevice(String address) async {
-    final before = {for (final d in _discovery.state.devices) d.id};
-    final result = await _discovery.addManual(address);
+    final before = {for (final d in discovery.devices) d.id};
+    // Both probes run at once and both are awaited (each is capped at 3 s).
+    // UPnP wins unless it only failed to find a renderer, then a Cast
+    // receiver answering is `ok`; a Cast port that answered on TCP but is
+    // not a receiver reads `notARenderer`.
+    final cast = _castDiscovery?.probe(address);
+    final upnp = await _discovery.addManual(address);
+    final castResult = cast == null ? null : await cast;
+    final decisive = const {
+      ManualDeviceResult.ok,
+      ManualDeviceResult.invalidAddress,
+      ManualDeviceResult.notLocal,
+      ManualDeviceResult.upnpDisabled,
+    }.contains(upnp);
+    final ManualDeviceResult result;
+    if (decisive) {
+      result = upnp;
+    } else if (castResult == ManualDeviceResult.ok) {
+      result = ManualDeviceResult.ok;
+    } else if (upnp == ManualDeviceResult.unreachable &&
+        castResult == ManualDeviceResult.notARenderer) {
+      // The host answered on TCP but is not Cast: more specific than UPnP's
+      // silent unicast search.
+      result = ManualDeviceResult.notARenderer;
+    } else {
+      result = upnp;
+    }
     if (result == ManualDeviceResult.ok) {
-      for (final d in _discovery.state.devices.where(
-        (d) => !before.contains(d.id),
-      )) {
-        await _store.remember(
-          d,
-          location: _discovery.locationOf(d.id)?.toString(),
-        );
+      var added = discovery.devices.where((d) => !before.contains(d.id));
+      // A receiver answering both on one host stays the UPnP entry.
+      final upnpHosts = {
+        for (final d in added.where((d) => d.kind != CastDeviceKind.cast))
+          _discovery.locationOf(d.id)?.host,
+      };
+      for (final d in added.where((d) => d.kind == CastDeviceKind.cast)) {
+        if (upnpHosts.contains(_castDiscovery?.locationOf(d.id)?.host)) {
+          _castDiscovery?.forget(d.id);
+        }
+      }
+      added = discovery.devices.where((d) => !before.contains(d.id));
+      for (final d in added.toList()) {
+        await _store.remember(d, location: _locationOf(d.id)?.toString());
       }
     }
     return result;
@@ -574,12 +649,15 @@ class UpnpCastController implements CastController {
     final advertiseHost = debugAdvertiseHost;
     debugAdvertiseHost = null;
     _activate();
-    final device = _discovery.state.devices
-        .where((d) => d.id == deviceId)
-        .firstOrNull;
-    final location = _discovery.locationOf(deviceId);
+    final device = discovery.devices.where((d) => d.id == deviceId).firstOrNull;
+    final location = _locationOf(deviceId);
     if (device == null || location == null) {
       throw StateError('Unknown cast device $deviceId');
+    }
+    // Before any hand-back or state change: the UPnP path on a cast:// URL
+    // would only fail later. C6b adds `_connectCast`.
+    if (device.kind == CastDeviceKind.cast) {
+      throw StateError('Google Cast sessions are not supported yet');
     }
     final isSonos = device.kind == CastDeviceKind.sonos;
     if (_session.status != CastStatus.idle) {
@@ -1815,6 +1893,7 @@ class UpnpCastController implements CastController {
     }
     if (sonos != null) unawaited(_restoreSonos(sonos));
     _discovery.dispose();
+    _castDiscovery?.dispose();
     unawaited(_sessions.close());
     unawaited(_notices.close());
   }

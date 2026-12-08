@@ -13,6 +13,11 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_message.dart'
+    show CastMessage;
+import 'package:navis/src/features/casting/data/googlecast/castv2_channel.dart'
+    show CastChannel;
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
@@ -34,11 +39,17 @@ final _tv = FoundRenderer(
 );
 
 class FakeSsdpIo implements SsdpIo {
+  /// False: a manual add finds no renderer behind the description.
+  var manualFound = true;
   var searches = 0;
   var listens = 0;
+
+  /// While set, a search waits for it (a scan in progress).
+  Completer<void>? searchGate;
   @override
   Future<List<FoundRenderer>> search(Duration timeout) async {
     searches++;
+    await searchGate?.future;
     return [_tv];
   }
 
@@ -54,9 +65,12 @@ class FakeSsdpIo implements SsdpIo {
   Future<List<InternetAddress>> resolve(String host) async => [
     InternetAddress('192.168.1.50'),
   ];
+
+  /// True: the unicast search finds nothing, an unreachable manual add.
+  var manualUnreachable = false;
   @override
   Future<Uri?> unicastSearch(InternetAddress a, int port, Duration t) async =>
-      Uri.parse('http://tv.local:8080/desc.xml');
+      manualUnreachable ? null : Uri.parse('http://tv.local:8080/desc.xml');
   @override
   Future<FoundRenderer?> fetchRenderer(
     Uri location, {
@@ -64,6 +78,7 @@ class FakeSsdpIo implements SsdpIo {
     Duration timeout = const Duration(seconds: 6),
   }) async {
     pinnedTo = pinTo;
+    if (!manualFound) return null;
     return FoundRenderer(udn: 'uuid:named', name: 'Named', location: location);
   }
 
@@ -179,6 +194,16 @@ class FakeTransport implements RemoteTransport {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// Records the location each device was remembered with.
+class _LocationStore extends FakeCastController {
+  final locations = <String, String?>{};
+  @override
+  Future<void> remember(CastDevice device, {String? location}) {
+    locations[device.id] = location;
+    return super.remember(device, location: location);
+  }
+}
+
 class _FailingStore extends FakeCastController {
   @override
   Future<void> remember(CastDevice device, {String? location}) =>
@@ -197,8 +222,13 @@ class Rig {
     Set<bool>? shown,
     this.noteError,
     this.rememberError = false,
+    this.castDiscovery,
+    this.wifi = true,
+    FakeCastController? castStore,
   }) : noteClaimed = shown ?? {},
-       store = rememberError ? _FailingStore() : FakeCastController() {
+       store =
+           castStore ??
+           (rememberError ? _FailingStore() : FakeCastController()) {
     host = CastMediaServerHost(
       keepAlive: const CastSessionKeepAlive(),
       routeTo: (_, _) async => InternetAddress.loopbackIPv4,
@@ -213,11 +243,14 @@ class Rig {
     );
     discovery = UpnpDiscovery(
       io: io,
-      connectivity: () async => [ConnectivityResult.wifi],
+      connectivity: () async => [
+        wifi ? ConnectivityResult.wifi : ConnectivityResult.none,
+      ],
       lock: MulticastLock(isAndroid: false),
     );
     controller = UpnpCastController(
       discovery: discovery,
+      castDiscovery: castDiscovery,
       store: store,
       host: host,
       openRenderer: (location) async {
@@ -320,6 +353,8 @@ class Rig {
   final FakeCastController store;
   final Object? noteError;
   final bool rememberError;
+  final CastDiscovery? castDiscovery;
+  final bool wifi;
   final radio = StreamController<bool>.broadcast();
   var stationNow = false;
   final switches = <Switch>[];
@@ -354,6 +389,62 @@ class Rig {
 
   Future<void> settle() => Future<void>.delayed(Duration.zero);
 }
+
+/// A scripted Cast browse: the test pushes found events; [error] fails it.
+class FakeCastMdns implements CastMdnsIo {
+  // A new controller per browse: the latest one is the live browse.
+  var events = StreamController<CastMdnsEvent>();
+  Object? error;
+  var browses = 0;
+
+  @override
+  Stream<CastMdnsEvent> browse() {
+    browses++;
+    if (browses > 1) events = StreamController<CastMdnsEvent>();
+    return error == null ? events.stream : Stream.error(error!);
+  }
+}
+
+/// A Cast discovery whose start never finishes (a hung resolver).
+class HungCastDiscovery extends CastDiscovery {
+  new() : super(io: FakeCastMdns());
+  @override
+  Future<void> start() => Completer<void>().future;
+}
+
+/// A Cast receiver that answers GET_STATUS with a RECEIVER_STATUS.
+class _AnsweringChannel implements CastChannel {
+  final _in = StreamController<CastMessage>.broadcast();
+
+  @override
+  Stream<CastMessage> get inbound => _in.stream;
+
+  @override
+  bool send(CastMessage message) {
+    if (message.json?['type'] == 'GET_STATUS') {
+      scheduleMicrotask(
+        () => _in.isClosed
+            ? null
+            : _in.add(
+                CastMessage.json(
+                  sourceId: 'receiver-0',
+                  destinationId: 'sender-0',
+                  namespace: 'urn:x-cast:com.google.cast.receiver',
+                  payload: '{"type":"RECEIVER_STATUS","status":{}}',
+                ),
+              ),
+      );
+    }
+    return true;
+  }
+
+  @override
+  Future<void> close() => _in.close();
+}
+
+/// A dial that refuses, like a host with nothing on 8009.
+Future<CastChannel> _refuse(String host, int port) =>
+    Future.error(const SocketException('refused'));
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -1273,6 +1364,276 @@ void main() {
       );
       expect(out.didl, contains('albumArtURI'));
       expect(out.didl, contains('art?id=a1'));
+    });
+  });
+
+  group('Google Cast discovery', () {
+    const castTxt = {'id': 'cast-1', 'fn': 'Kitchen', 'md': 'Chromecast'};
+    Rig withCast(FakeCastMdns io, {List<String>? dials}) {
+      final r = Rig(
+        castDiscovery: CastDiscovery(
+          io: io,
+          dial: (host, port) {
+            dials?.add('$host:$port');
+            return _refuse(host, port);
+          },
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      return r;
+    }
+
+    void found(FakeCastMdns io) => io.events.add(
+      const CastMdnsFound(
+        name: 'Kitchen-1',
+        host: '192.168.1.20',
+        port: 8009,
+        txt: castTxt,
+      ),
+    );
+
+    test('the merged list holds UPnP and Cast devices; the Cast location '
+        'is synthetic', () async {
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      final seen = <CastDiscoveryState>[];
+      r.controller.discoveryChanges.listen(seen.add);
+      await r.controller.startDiscovery();
+      found(io);
+      await r.settle();
+      final devices = r.controller.discovery.devices;
+      expect(devices.map((d) => d.id), ['uuid:tv', 'cast-1']);
+      expect(devices.last.kind, CastDeviceKind.cast);
+      expect(seen.last.devices.map((d) => d.id), ['uuid:tv', 'cast-1']);
+      expect(r.controller.discovery.block, CastDiscoveryBlock.none);
+      await r.controller.stopDiscovery();
+      expect(io.browses, 1);
+    });
+
+    test('the merged list scans while either side scans and keeps the UPnP '
+        'block', () async {
+      // Cast scanning alone: its restart window is open, the UPnP scan done.
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      await r.controller.startDiscovery();
+      await r.settle();
+      expect(r.controller.discovery.scanning, isTrue);
+      // UPnP scanning alone: the Cast browse failed, the SSDP search runs.
+      final failing = FakeCastMdns()..error = StateError('no avahi');
+      final held = withCast(failing);
+      held.io.searchGate = Completer<void>();
+      unawaited(held.controller.startDiscovery());
+      await held.settle();
+      expect(held.controller.discovery.scanning, isTrue);
+      held.io.searchGate!.complete();
+      // A UPnP block shows through while Cast works.
+      final offline = Rig(
+        wifi: false,
+        castDiscovery: CastDiscovery(io: FakeCastMdns()),
+      );
+      addTearDown(offline.controller.dispose);
+      await offline.controller.startDiscovery();
+      await offline.settle();
+      expect(offline.controller.discovery.block, CastDiscoveryBlock.noWifi);
+    });
+
+    test('connect to a Cast device during a UPnP session throws and leaves '
+        'the session alone', () async {
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      await r.connect();
+      found(io);
+      await r.settle();
+      final switches = r.switches.length;
+      await expectLater(r.controller.connect('cast-1'), throwsStateError);
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.controller.session.device?.id, 'uuid:tv');
+      expect(r.switches, hasLength(switches));
+    });
+
+    test('manual add: a receiver answering both on one host stays one UPnP '
+        'entry', () async {
+      final store = _LocationStore();
+      final r = Rig(
+        castStore: store,
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (host, port) async => _AnsweringChannel(),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      // The fake UPnP side stores 192.168.1.50 whatever is typed.
+      expect(
+        await r.controller.addManualDevice('192.168.1.50'),
+        ManualDeviceResult.ok,
+      );
+      final ids = r.controller.discovery.devices.map((d) => d.id);
+      expect(ids, contains('uuid:named'));
+      expect(ids.where((id) => id.startsWith('cast:')), isEmpty);
+      expect(store.locations.keys, ['uuid:named']);
+    });
+
+    test('manual add: UPnP ok and a Cast receiver at another host keeps both '
+        'and remembers the cast:// location', () async {
+      final store = _LocationStore();
+      final r = Rig(
+        castStore: store,
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (host, port) async => _AnsweringChannel(),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      expect(
+        await r.controller.addManualDevice('192.168.1.60'),
+        ManualDeviceResult.ok,
+      );
+      expect(
+        r.controller.discovery.devices.map((d) => d.id),
+        containsAll(['uuid:named', 'cast:192.168.1.60:8009']),
+      );
+      expect(
+        store.locations['cast:192.168.1.60:8009'],
+        'cast://192.168.1.60:8009',
+      );
+    });
+
+    test('connect to a Cast device throws before any state change', () async {
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      await r.controller.startDiscovery();
+      found(io);
+      await r.settle();
+      await expectLater(r.controller.connect('cast-1'), throwsStateError);
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.statuses, isEmpty);
+      expect([r.switches, r.opened, r.opens], [isEmpty, isEmpty, 0]);
+    });
+
+    test('a failing Cast browse leaves UPnP listed and unblocked', () async {
+      final io = FakeCastMdns()..error = StateError('no avahi');
+      final r = withCast(io);
+      await r.controller.startDiscovery();
+      await r.settle();
+      expect(r.controller.discovery.devices.map((d) => d.id), ['uuid:tv']);
+      expect(r.controller.discovery.block, CastDiscoveryBlock.none);
+    });
+
+    test('a Cast start that never finishes does not delay UPnP', () async {
+      final r = Rig(castDiscovery: HungCastDiscovery());
+      addTearDown(r.controller.dispose);
+      await r.controller.startDiscovery().timeout(const Duration(seconds: 2));
+      expect(r.controller.discovery.devices.map((d) => d.id), ['uuid:tv']);
+    });
+
+    test(
+      'stop and the detach/resume lifecycle drive both discoveries',
+      () async {
+        final io = FakeCastMdns();
+        final r = withCast(io);
+        await r.controller.startDiscovery();
+        r.controller.onLifecycle(AppLifecycleState.detached);
+        await r.settle();
+        expect(io.events.hasListener, isFalse);
+        r.controller.onLifecycle(AppLifecycleState.resumed);
+        await r.settle();
+        expect(io.browses, 2);
+        expect(io.events.hasListener, isTrue);
+        await r.controller.stopDiscovery();
+        await r.settle();
+        expect(io.events.hasListener, isFalse);
+      },
+    );
+
+    test('manual add: UPnP failing and a Cast receiver answering is ok and '
+        'remembered', () async {
+      // The channel answers from the Cast side of the probe.
+      final dials = <String>[];
+      final r = Rig(
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (host, port) async {
+            dials.add('$host:$port');
+            return _AnsweringChannel();
+          },
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      r.io.manualFound = false;
+      expect(
+        await r.controller.addManualDevice('192.168.1.60'),
+        ManualDeviceResult.ok,
+      );
+      expect(dials, ['192.168.1.60:8009']);
+      const id = 'cast:192.168.1.60:8009';
+      expect(r.controller.discovery.devices.map((d) => d.id), contains(id));
+      final known = await r.store.watchKnownDevices().first;
+      expect(known.map((d) => d.id), contains(id));
+    });
+
+    test('manual add: neither side answering keeps the UPnP result', () async {
+      final dials = <String>[];
+      final r = withCast(FakeCastMdns(), dials: dials);
+      r.io.manualFound = false;
+      expect(
+        await r.controller.addManualDevice('192.168.1.60:9999'),
+        ManualDeviceResult.notARenderer,
+      );
+      expect(dials, ['192.168.1.60:9999']);
+    });
+
+    test('manual add: UPnP unreachable and a non-TLS Cast port is '
+        'notARenderer', () async {
+      final r = Rig(
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (_, _) => Future.error(HandshakeException('not TLS')),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      r.io.manualUnreachable = true;
+      expect(
+        await r.controller.addManualDevice('192.168.1.50'),
+        ManualDeviceResult.notARenderer,
+      );
+    });
+
+    test('manual add: UPnP and Cast both unreachable is unreachable', () async {
+      final r = Rig(
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (_, _) => Future.error(const SocketException('refused')),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      r.io.manualUnreachable = true;
+      expect(
+        await r.controller.addManualDevice('192.168.1.50'),
+        ManualDeviceResult.unreachable,
+      );
+    });
+
+    test(
+      'manual add: a public address is notLocal and nothing is dialled',
+      () async {
+        final dials = <String>[];
+        final r = withCast(FakeCastMdns(), dials: dials);
+        expect(
+          await r.controller.addManualDevice('8.8.8.8'),
+          ManualDeviceResult.notLocal,
+        );
+        expect(dials, isEmpty);
+      },
+    );
+
+    test('dispose closes the Cast browse', () async {
+      final io = FakeCastMdns();
+      final r = withCast(io);
+      await r.controller.startDiscovery();
+      expect(io.events.hasListener, isTrue);
+      r.controller.dispose();
+      await r.settle();
+      expect(io.events.hasListener, isFalse);
     });
   });
 

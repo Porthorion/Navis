@@ -201,8 +201,11 @@ Checks performed:
   Result XML must report nonzero executed tests and no failures in each suite;
   the runner prints their count, including for up-to-date results. The observed
   clean-checkout run peaks near 3.5 GiB; allow that host-memory headroom.
-  `ANDROID_STUDIO_JDK` selects an alternate JDK, and the existing
-  `NAVIS_FLUTTER_SDK` override can select the Flutter SDK. The same command runs
+  `ANDROID_STUDIO_JDK` selects an alternate JDK, otherwise
+  `~/android-studio/jbr` is used when present, then `java` on `PATH`. Gradle needs
+  JDK 17-21 because plugin build scripts (such as bonsoir_android's) are written in
+  Groovy, which cannot read newer class files ("Unsupported class file major
+  version"). The existing `NAVIS_FLUTTER_SDK` override can select the Flutter SDK. The same command runs
   in CI's separate Android `native` job; it does not prove native audio timing
 - Flutter test-log guard fixtures (`tool/check_test_log_test.sh`): reject
   reported failures and runner shutdown crashes even when Flutter exits 0

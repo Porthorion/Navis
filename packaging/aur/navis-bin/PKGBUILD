@@ -2,12 +2,13 @@
 # Repackages the official release tarball.
 pkgname=navis-bin
 pkgver=1.5.2
-pkgrel=1
+pkgrel=2
 pkgdesc='Subsonic/OpenSubsonic music player'
 arch=('x86_64')
 url='https://navis.porthorion.com'
 license=('GPL-3.0-or-later' 'LGPL-2.1-or-later')
 depends=('gtk3' 'libsecret' 'alsa-lib' 'libpulse')
+optdepends=('avahi: Google Cast discovery')
 provides=('navis')
 conflicts=('navis')
 options=('!strip' '!debug')
