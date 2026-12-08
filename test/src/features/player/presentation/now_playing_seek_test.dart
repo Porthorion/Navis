@@ -1,0 +1,335 @@
+import 'dart:async';
+import 'dart:ui' show SemanticsAction;
+
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/utils/format_utils.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/fake_playback_handler.dart';
+import '../../../../helpers/haptics_spy.dart';
+import '../../../../helpers/now_playing_harness.dart';
+import '../../../../helpers/test_database.dart';
+
+/// Characterization of the Now Playing seek bar and transport: the behaviour
+/// the parts extraction (N1a) must keep byte-for-byte.
+class _Handler extends InertPlaybackHandler {
+  final seeks = <Duration>[];
+  final previews = <Duration>[];
+  int cancels = 0;
+  int stopRadioCalls = 0;
+  int skipNextCalls = 0;
+
+  @override
+  Future<void> seek(Duration position) async => seeks.add(position);
+
+  @override
+  Future<void> previewSeek(Duration position) async => previews.add(position);
+
+  @override
+  void cancelSeekPreview() => cancels++;
+
+  @override
+  Future<void> stopRadio() async => stopRadioCalls++;
+
+  @override
+  Future<void> skipToNext() async => skipNextCalls++;
+}
+
+const _playback = PlaybackSnapshot(
+  queueSongIds: <String>['song-1', 'song-2'],
+  currentSongId: 'song-1',
+  currentIndex: 0,
+  playing: true,
+  processingState: AudioProcessingState.ready,
+  position: Duration(seconds: 42),
+  duration: Duration(minutes: 3, seconds: 30),
+  bufferedPosition: Duration(minutes: 1),
+  shuffleMode: AudioServiceShuffleMode.none,
+  repeatMode: AudioServiceRepeatMode.none,
+);
+
+final _radio = _playback.copyWith(
+  radioStation: const RadioStationMetadata(
+    stationId: 'radio-1',
+    stationName: 'Night Drive FM',
+    streamUrl: 'https://example.com/radio',
+    nowPlayingTitle: 'Midnight Drive',
+    nowPlayingArtist: 'The Night Owls',
+  ),
+);
+
+CastSessionState _casting({required bool seek}) => CastSessionState(
+  status: CastStatus.casting,
+  device: CastDevice(
+    id: 'tv',
+    name: 'Living Room TV',
+    kind: CastDeviceKind.upnp,
+    lastSeen: DateTime(2026),
+  ),
+  capabilities: CastCapabilities(seek: seek, volume: true),
+  volume: 0.4,
+  volumeStep: 5,
+  streamMode: CastStreamMode.proxy,
+  queueOnReceiver: false,
+);
+
+final _sliderKey = find.byKey(const ValueKey<String>('nowPlayingSeekSlider'));
+
+Slider _slider(WidgetTester tester) => tester.widget<Slider>(_sliderKey);
+
+/// Everything one test drives: the recording handler, the live position and
+/// buffer streams and the container behind the screen.
+class _Rig {
+  new(this.container, this.handler, this.position, this.buffer);
+
+  final ProviderContainer container;
+  final _Handler handler;
+  final StreamController<Duration> position;
+  final StreamController<PlaybackBufferState> buffer;
+
+  void emit(PlaybackSnapshot snapshot) =>
+      emitNowPlayingPlayback(container, snapshot);
+}
+
+Future<_Rig> _pump(
+  WidgetTester tester, {
+  PlaybackSnapshot playback = _playback,
+  Size size = const Size(390, 844),
+  FakeCastController? cast,
+  bool castingEnabled = false,
+}) async {
+  setAdaptiveTestViewport(tester, size);
+  final handler = _Handler();
+  final position = StreamController<Duration>.broadcast();
+  final buffer = StreamController<PlaybackBufferState>.broadcast();
+  addTearDown(() async {
+    await position.close();
+    await buffer.close();
+  });
+  final fake = cast ?? FakeCastController();
+  addTearDown(fake.dispose);
+  final container = createNowPlayingContainer(
+    overrides: [
+      audioHandlerProvider.overrideWithValue(handler),
+      playbackPositionProvider.overrideWith((ref) => position.stream),
+      playbackBufferStateProvider.overrideWith((ref) => buffer.stream),
+      songByIdProvider.overrideWith(
+        (ref, id) => Stream<SongsTableData?>.value(
+          SongsTableData(
+            id: id,
+            title: 'Midnight Drive',
+            artistName: 'The Night Owls',
+            albumName: 'City Lights',
+            duration: 210,
+            isProvisional: false,
+            isExternal: false,
+          ),
+        ),
+      ),
+      castingEnabledProvider.overrideWithValue(castingEnabled),
+      castControllerProvider.overrideWithValue(fake),
+    ],
+  );
+  emitNowPlayingPlayback(container, playback);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.android),
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(body: NowPlayingScreen(onCollapse: () {})),
+      ),
+    ),
+  );
+  await tester.pump();
+  position.add(const Duration(seconds: 42));
+  await tester.pump();
+  return _Rig(container, handler, position, buffer);
+}
+
+void main() {
+  testWidgets('seek drag previews after a rest and seeks on release', (
+    tester,
+  ) async {
+    final rig = await _pump(tester);
+    expect(find.text('0:42'), findsOneWidget);
+
+    final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(rig.handler.previews, isEmpty);
+
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(rig.handler.previews, hasLength(1));
+
+    final dragged = _slider(tester).value;
+    expect(dragged, isNot(42000));
+    expect(
+      find.text(formatDuration(Duration(milliseconds: dragged.round()))),
+      findsOneWidget,
+      reason: 'the elapsed label follows the drag',
+    );
+    expect(find.text('0:42'), findsNothing);
+
+    await drag.up();
+    await tester.pump();
+    expect(rig.handler.seeks, [Duration(milliseconds: dragged.round())]);
+    expect(
+      find.text('0:42'),
+      findsOneWidget,
+      reason: 'the label returns to the stream position',
+    );
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('a song change mid-drag cancels the preview and drops the drag', (
+    tester,
+  ) async {
+    final rig = await _pump(tester);
+    final drag = await tester.startGesture(tester.getCenter(_sliderKey));
+    await drag.moveBy(const Offset(40, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(rig.handler.previews, hasLength(1));
+    expect(rig.handler.cancels, 0);
+
+    rig.emit(_playback.copyWith(currentSongId: 'song-2', currentIndex: 1));
+    await tester.pump();
+
+    expect(rig.handler.cancels, 1);
+    expect(_slider(tester).value, 42000);
+    expect(find.text('0:42'), findsOneWidget);
+    await drag.cancel();
+    expect(tester.takeException(), isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('the buffered range follows the buffer stream', (tester) async {
+    final rig = await _pump(tester);
+    expect(_slider(tester).secondaryTrackValue, isNull);
+
+    const buffered = PlaybackBufferState(
+      songId: 'song-1',
+      bufferedPosition: Duration(minutes: 1),
+    );
+    rig.buffer.add(buffered);
+    await tester.pump();
+    expect(
+      _slider(tester).secondaryTrackValue,
+      resolveBufferedSeekValue(
+        currentSongId: 'song-1',
+        bufferState: buffered,
+        duration: _playback.duration,
+      ),
+    );
+    expect(_slider(tester).secondaryTrackValue, 60000);
+
+    rig.buffer.add(const PlaybackBufferState.idle());
+    await tester.pump();
+    expect(_slider(tester).secondaryTrackValue, isNull);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('Repeat One: a pending seek shows, then the stream moves the bar '
+      'without a song change', (tester) async {
+    final rig = await _pump(
+      tester,
+      playback: _playback.copyWith(repeatMode: AudioServiceRepeatMode.one),
+    );
+    expect(_slider(tester).value, 42000);
+
+    rig.emit(
+      _playback.copyWith(
+        repeatMode: AudioServiceRepeatMode.one,
+        pendingSeekPosition: const Duration(seconds: 10),
+      ),
+    );
+    await tester.pump();
+    expect(_slider(tester).value, 10000);
+    expect(find.text('0:10'), findsOneWidget);
+
+    rig.emit(_playback.copyWith(repeatMode: AudioServiceRepeatMode.one));
+    await tester.pump();
+    expect(_slider(tester).value, 42000);
+
+    rig.position.add(const Duration(seconds: 20));
+    await tester.pump();
+    expect(_slider(tester).value, 20000);
+    expect(find.text('0:20'), findsOneWidget);
+  }, skip: !sqliteAvailable);
+
+  group('receiver seek capability', () {
+    Finder sliderSemantics() => find.ancestor(
+      of: _sliderKey,
+      matching: find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.slider == true,
+      ),
+    );
+
+    for (final (name, seek, enabled, canSeek) in <(String, bool, bool, bool)>[
+      ('receiver without seek', false, true, false),
+      ('receiver with seek', true, true, true),
+      ('flag off ignores the receiver caps', false, false, true),
+    ]) {
+      testWidgets('$name: slider ${canSeek ? 'enabled' : 'disabled'}', (
+        tester,
+      ) async {
+        final semantics = tester.ensureSemantics();
+        final fake = FakeCastController()..forceSession(_casting(seek: seek));
+        await _pump(tester, cast: fake, castingEnabled: enabled);
+        expect(_slider(tester).onChanged == null, !canSeek);
+        final data = tester.getSemantics(sliderSemantics());
+        expect(
+          data.getSemanticsData().hasAction(SemanticsAction.increase),
+          canSeek,
+        );
+        expect(
+          data.getSemanticsData().hasAction(SemanticsAction.decrease),
+          canSeek,
+        );
+        semantics.dispose();
+      }, skip: !sqliteAvailable);
+    }
+  });
+
+  testWidgets('radio has no seek slider; EQ, Play and Stop; Stop stops radio', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, playback: _radio);
+    expect(_sliderKey, findsNothing);
+    expect(
+      find.byKey(const ValueKey<String>('nowPlayingEqualizerButton')),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Pause'), findsOneWidget);
+    await tester.tap(find.byTooltip('Stop Radio'));
+    await tester.pump();
+    expect(rig.handler.stopRadioCalls, 1);
+  }, skip: !sqliteAvailable);
+
+  testWidgets('lyrics page transport: Next skips with a firm haptic', (
+    tester,
+  ) async {
+    final rig = await _pump(tester, size: const Size(1000, 900));
+    await tester.tap(find.byTooltip('Lyrics').first);
+    await tester.pumpAndSettle();
+    expect(find.text('Lyrics'), findsOneWidget);
+
+    final spy = HapticsSpy.install(tester);
+    await tester.tap(find.byTooltip('Next'));
+    await tester.pump();
+    expect(rig.handler.skipNextCalls, 1);
+    expect(await spy.take(tester), ['firm']);
+  }, skip: !sqliteAvailable);
+}
