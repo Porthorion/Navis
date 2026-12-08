@@ -12487,6 +12487,18 @@ abstract class AppLocalizations {
   /// **'Add {room} to Group'**
   String castJoinGroup(String room);
 
+  /// No description provided for @castJoinGroupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t add {room} to the group'**
+  String castJoinGroupFailed(String room);
+
+  /// No description provided for @castLeaveGroupFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t remove {room} from the group'**
+  String castLeaveGroupFailed(String room);
+
   /// No description provided for @castLeaveGroup.
   ///
   /// In en, this message translates to:

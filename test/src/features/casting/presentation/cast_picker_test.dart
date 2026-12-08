@@ -148,6 +148,19 @@ class _NoopGroupFake extends _VolumeLogFake {
   Future<void> leaveGroup(String deviceId) async {}
 }
 
+/// The receiver refuses every join and leave.
+class _RefusedGroupFake extends _VolumeLogFake {
+  new();
+
+  @override
+  Future<void> joinGroup(String deviceId) =>
+      Future<void>.error(StateError('refused'));
+
+  @override
+  Future<void> leaveGroup(String deviceId) =>
+      Future<void>.error(StateError('refused'));
+}
+
 /// The scanning bar and spinners animate forever, so never `pumpAndSettle`.
 Future<void> settle(WidgetTester tester) async {
   await tester.pump();
@@ -1230,6 +1243,59 @@ void main() {
       await tester.tap(addBedroom);
       await tester.pump();
       await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a refused join says so and re-enables Add', (tester) async {
+      final handle = tester.ensureSemantics();
+      await openGroup(tester, controller: _RefusedGroupFake());
+      final button = find.ancestor(
+        of: addBedroom,
+        matching: find.byType(IconButton),
+      );
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(find.text("Couldn't add Bedroom to the group"), findsOneWidget);
+      expect(tester.widget<IconButton>(button).onPressed, isNotNull);
+      expect(
+        tester
+            .getSemantics(find.byKey(const ValueKey('castGroupError')))
+            .getSemanticsData()
+            .flagsCollection
+            .isLiveRegion,
+        isTrue,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('a refused leave says so', (tester) async {
+      await openGroup(tester, controller: _RefusedGroupFake());
+      await tester.tap(removeKitchen);
+      await tester.pump();
+      expect(
+        find.text("Couldn't remove Kitchen from the group"),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('castGroupError')), findsOneWidget);
+    });
+
+    testWidgets('the refusal message clears after 6 s', (tester) async {
+      await openGroup(tester, controller: _RefusedGroupFake());
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('castGroupError')), findsOneWidget);
+      await tester.pump(const Duration(seconds: 6));
+      expect(find.byKey(const ValueKey('castGroupError')), findsNothing);
+      // A fresh error timer must not outlive the picker.
+      await tester.tap(addBedroom);
+      await tester.pump();
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('a successful join shows no refusal message', (tester) async {
+      await openGroup(tester);
+      await tester.tap(addBedroom);
+      await tester.pump();
+      expect(find.byKey(const ValueKey('castGroupError')), findsNothing);
     });
 
     testWidgets('dragging Kitchen sets only its volume', (tester) async {
