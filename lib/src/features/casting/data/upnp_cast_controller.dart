@@ -484,6 +484,11 @@ class UpnpCastController implements CastController {
   Future<void> _groupOps = Future<void>.value();
   final _sonosTokenNoticed = <String>{};
   StreamSubscription<RemoteTransportEvent>? _eventSub;
+  // The Cast receiver session's events (volume only; lifecycle comes from the
+  // transport).
+  StreamSubscription<CastSessionEvent>? _castEventSub;
+  // Receiver STOP chains still running, by device id (see `_connectCast`).
+  final _stopping = <String, Future<void>>{};
   StreamSubscription<bool>? _radioSub;
   StreamSubscription<PlaybackEvent>? _trackSub;
   RemoteNavisPlayer? _deck;
@@ -508,9 +513,17 @@ class UpnpCastController implements CastController {
   InternetAddress? debugAdvertiseHost;
 
   /// Transport counters and the media server's peer drops; null when not
-  /// casting over UPnP (read by `GET /v1/cast/state`).
+  /// casting (read by `GET /v1/cast/state`).
   Map<String, Object?>? get diagnostics {
     final t = _transport;
+    if (t is CastTransport) {
+      return {
+        'advances': t.advances,
+        'loads': t.loads,
+        'queueFallback': t.queueFallback,
+        'wrongPeerDrops': _hostSession?.stats.wrongPeerDrops ?? 0,
+      };
+    }
     if (t is! UpnpTransport) return null;
     return {
       'advances': t.advances,
@@ -936,12 +949,25 @@ class UpnpCastController implements CastController {
   ) async {
     final discovery =
         _castDiscovery ?? (throw StateError('Google Cast is not available'));
+    // The old receiver's STOP (capped at 5 s by its chain) must not land on
+    // the app this connect launches: the Default Media Receiver session id is
+    // shared. Other devices never wait.
+    await _stopping[device.id];
+    if (overtaken()) return;
     final icy = _icy = StreamController<String>.broadcast();
+    // ponytail: a group's peers are a snapshot at connect, not refreshed.
+    final peers = discovery.isGroup(device.id)
+        ? {
+            for (final d in discovery.state.devices)
+              if (discovery.locationOf(d.id) case final l?)
+                ?InternetAddress.tryParse(l.host),
+          }
+        : null;
     final opened = await _openHost(
       isDirect: false,
       hostAt: location,
       advertiseHost: advertiseHost,
-      peers: null,
+      peers: peers,
       overtaken: overtaken,
     );
     if (opened.overtaken || overtaken()) return;
@@ -962,6 +988,9 @@ class UpnpCastController implements CastController {
     _castSession = cast;
     await cast.open();
     if (overtaken()) return;
+    final v = cast.volume;
+    final volume = v == null || v.controlType == 'fixed' ? null : v.level;
+    _castEventSub = cast.events.listen(_onCastEvent);
     final transport = CastTransport(
       session: cast,
       nonce: _castNonce(),
@@ -972,21 +1001,22 @@ class UpnpCastController implements CastController {
           _persistSetNext(device.id, supported),
     );
     _wire(transport, hostSession);
-    // ponytail: speed stays off until C7; volume and groups come with C6b-D.
+    // ponytail: speed stays off until C7. `stepInterval` is ignored: the
+    // store returns 5 when no row exists, so "no step stored" can't be seen.
     await _goLive(
       transport: transport,
       map: bridge.map,
-      capabilities: const CastCapabilities(
+      capabilities: CastCapabilities(
         seek: true,
         gapless: false,
-        volume: false,
+        volume: volume != null,
       ),
       icyTitles: icy.stream,
       device: device,
       location: location,
       liveDevice: device,
       readSeek: () async => true,
-      volume: null,
+      volume: volume,
       volumeStep: settings.volumeStep,
       mode: CastStreamMode.proxy,
       members: const [],
@@ -1630,6 +1660,27 @@ class UpnpCastController implements CastController {
     }
   }
 
+  /// An external volume change on the receiver (the TV remote, another
+  /// sender); our own write's echo arrives while `_volumeWrites` is odd.
+  void _onCastEvent(CastSessionEvent event) {
+    if (event is! CastVolumeChanged ||
+        _session.status != CastStatus.casting ||
+        _volumeWrites.isOdd) {
+      return;
+    }
+    final s = _session;
+    _emit(
+      _copy(
+        s,
+        volume: event.volume.level,
+        capabilities: _with(
+          s.capabilities,
+          volume: event.volume.controlType != 'fixed',
+        ),
+      ),
+    );
+  }
+
   void _onHostEnded(CastMediaSession ended, CastMediaSessionEnd end) {
     if (!identical(_hostSession, ended)) return;
     if (_session.status == CastStatus.connecting) {
@@ -1694,7 +1745,7 @@ class UpnpCastController implements CastController {
       if (transport != null) await _stopRenderer(transport);
       // The chain outlives this wait and disposes the session itself.
       if (castSession != null) {
-        await _stopAppThenDispose(castSession).timeout(
+        await _stopAppThenDispose(castSession, device?.id).timeout(
           _stopCap,
           onTimeout: () => AppLogger.debug('Cast app stop still running'),
         );
@@ -1754,7 +1805,28 @@ class UpnpCastController implements CastController {
   /// The receiver app's STOP, then the session's dispose: one owned future
   /// that runs to the end under [_stopChainCap] however long a caller waits
   /// for it (a disposed session would fail the STOP's pending status check).
-  Future<void> _stopAppThenDispose(CastReceiverSession session) async {
+  /// Recorded under [deviceId] until it ends, so a reconnect to that device
+  /// can wait for it.
+  Future<void> _stopAppThenDispose(
+    CastReceiverSession session,
+    String? deviceId,
+  ) async {
+    final run = _stopThenDispose(session);
+    if (deviceId != null) {
+      final done = run.then<void>((_) {}, onError: (Object _) {});
+      _stopping[deviceId] = done;
+      unawaited(
+        done.whenComplete(() {
+          if (identical(_stopping[deviceId], done)) {
+            unawaited(_stopping.remove(deviceId));
+          }
+        }),
+      );
+    }
+    await run;
+  }
+
+  Future<void> _stopThenDispose(CastReceiverSession session) async {
     try {
       await session.stopApp().timeout(_stopChainCap);
     } on Object catch (e) {
@@ -1785,6 +1857,7 @@ class UpnpCastController implements CastController {
   void _release() {
     unawaited(_trackSub?.cancel());
     unawaited(_eventSub?.cancel());
+    unawaited(_castEventSub?.cancel());
     unawaited(_radioSub?.cancel());
     _relockTimer?.cancel();
     _sonosTimer?.cancel();
@@ -1795,7 +1868,7 @@ class UpnpCastController implements CastController {
     _icy = null;
     _station = false;
     _deviceSeek = true;
-    _eventSub = _radioSub = _trackSub = null;
+    _eventSub = _castEventSub = _radioSub = _trackSub = null;
     _deck = null;
     _relockTimer = null;
     _transport = null;
@@ -2077,7 +2150,7 @@ class UpnpCastController implements CastController {
     }
     if (sonos != null) unawaited(_restoreSonos(sonos));
     if (castSession != null) {
-      unawaited(_stopAppThenDispose(castSession));
+      unawaited(_stopAppThenDispose(castSession, _session.device?.id));
     }
     _discovery.dispose();
     _castDiscovery?.dispose();

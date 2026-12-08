@@ -173,6 +173,8 @@ void main() {
       async.flushMicrotasks();
       expect(r.devices.single.group, isNull);
       expect(r.devices.single.kind, CastDeviceKind.cast);
+      expect(r.discovery.isGroup('grp'), isTrue);
+      expect(r.discovery.isGroup('other'), isFalse);
       expect(
         r.discovery.locationOf('grp').toString(),
         'cast://192.168.1.20:32187',

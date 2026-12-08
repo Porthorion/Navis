@@ -37,6 +37,12 @@ AudioSource _song(String id, {String format = 'flac', int? rate, int? kbps}) =>
       ),
     );
 
+/// A radio station: the proxy relays it live.
+AudioSource _radio() => AudioSource.uri(
+  Uri.parse('http://radio.example/live'),
+  tag: const MediaItem(id: 'radio:a', title: 'A', extras: {'isRadio': true}),
+);
+
 /// The proxy URL a registered song is served at (the extension is the format).
 Uri _served(IndexedAudioSource s) {
   final uri = (s as UriAudioSource).uri;
@@ -102,6 +108,26 @@ class H {
     pump(const Duration(seconds: 5));
     baseTimers = async.pendingTimers.length;
   }
+
+  /// Lists one more Cast receiver (`md` Google Cast Group makes a group).
+  void addDevice(String id, String fn, String ip, {String md = 'Chromecast'}) {
+    mdns.events.add(
+      CastMdnsFound(
+        name: '$fn-$id',
+        host: ip,
+        port: 8009,
+        txt: {'id': id, 'fn': fn, 'md': md},
+      ),
+    );
+    pump(const Duration(seconds: 1));
+  }
+
+  /// The levels of every SET_VOLUME frame sent.
+  List<Object?> get volumeFrames => [
+    for (final m in cast.channels.expand((c) => c.sent))
+      if (m.json!['type'] == 'SET_VOLUME')
+        (m.json!['volume'] as Map<String, dynamic>)['level'],
+  ];
 
   Future<void> connect([Duration d = const Duration(seconds: 3)]) {
     final f = r.controller.connect('cast-1');
@@ -518,6 +544,174 @@ void main() {
         isEmpty,
         reason: 'only the app stop and the close follow',
       );
+    });
+  });
+
+  group('D1 receiver volume', () {
+    _t('a receiver volume of 0.5 is the session volume, volume on', (h) {
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      expect(h.s.volume, 0.5);
+      expect(h.s.capabilities.volume, isTrue);
+    });
+
+    _t('a fixed-volume receiver: volume capability off', (h) {
+      h.cast.volume = {'level': 1.0, 'muted': false, 'controlType': 'fixed'};
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      expect(h.s.capabilities.volume, isFalse);
+    });
+
+    _t('an external volume change is emitted', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.cast.volume = {'level': 0.8, 'muted': false};
+      h.cast.channels.last.push(cs.castRecvNs, h.cast.status(0));
+      h.pump(_s);
+      expect(h.s.volume, 0.8);
+      expect(h.s.status, CastStatus.casting);
+      expect(h.s.capabilities.volume, isTrue);
+    });
+
+    _t('an external change to a fixed volume turns the capability off', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.cast.volume = {'level': 0.9, 'muted': false, 'controlType': 'fixed'};
+      h.cast.channels.last.push(cs.castRecvNs, h.cast.status(0));
+      h.pump(_s);
+      expect(h.s.capabilities.volume, isFalse);
+    });
+
+    _t('setVolume sends one SET_VOLUME; its echo is not a second emit', (h) {
+      h.discover();
+      unawaited(h.connect());
+      final seen = <double>[];
+      final sub = h.r.controller.sessionChanges.listen(
+        (s) => seen.add(s.volume),
+      );
+      unawaited(h.r.controller.setVolume(0.3));
+      h.pump(_s);
+      expect(h.volumeFrames, [0.3]);
+      expect(h.s.volume, 0.3);
+      expect(seen, [0.3], reason: 'the echo during the write is ignored');
+      unawaited(sub.cancel());
+    });
+  });
+
+  group('D2 group peers', () {
+    _t('a Google Cast Group lists every receiver as a peer', (h) {
+      h.discover();
+      h.addDevice('cast-2', 'Bedroom', '192.168.1.21');
+      h.addDevice('grp', 'Everywhere', '192.168.1.30', md: 'Google Cast Group');
+      unawaited(h.r.controller.connect('grp'));
+      h.pump(const Duration(seconds: 3));
+      expect(h.s.status, CastStatus.casting);
+      expect(h.r.session.peers.single.map((a) => a.address).toSet(), {
+        '192.168.1.20',
+        '192.168.1.21',
+        '192.168.1.30',
+      });
+    });
+
+    _t('a plain device sets no peers', (h) {
+      h.discover();
+      h.addDevice('cast-2', 'Bedroom', '192.168.1.21');
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      expect(h.r.session.peers, isEmpty);
+    });
+  });
+
+  _t('D3 diagnostics: Cast counters while casting, null after', (h) {
+    expect(h.r.controller.diagnostics, isNull);
+    h.discover();
+    unawaited(h.connect());
+    expect(
+      h.r.controller.diagnostics?.keys,
+      unorderedEquals(['advances', 'loads', 'queueFallback', 'wrongPeerDrops']),
+    );
+    expect(h.r.controller.diagnostics!['loads'], 1);
+    unawaited(h.disconnect());
+    expect(h.r.controller.diagnostics, isNull);
+  });
+
+  _t('D4 a live station paused (media STOP), then disconnect: receiver STOP', (
+    h,
+  ) {
+    h.discover();
+    unawaited(h.connect());
+    expect(h.s.status, CastStatus.casting);
+    unawaited(h.r.decks.single.pause());
+    h.pump(_s);
+    expect(h.fake.count('STOP'), 1, reason: 'a live pause is a media STOP');
+    expect(h.appStops, 0);
+    unawaited(h.disconnect());
+    expect(h.s.status, CastStatus.idle);
+    expect(h.appStops, 1, reason: 'the app must not be left idle on the TV');
+  }, preload: [_radio()]);
+
+  _t('D5 connecting to a second Cast device hands the first back', (h) {
+    h.discover();
+    h.addDevice('cast-2', 'Bedroom', '192.168.1.21');
+    unawaited(h.connect());
+    expect(h.s.device?.id, 'cast-1');
+    unawaited(h.r.controller.connect('cast-2'));
+    h.pump(const Duration(seconds: 6));
+    expect(h.appStops, 1, reason: 'the first receiver app is stopped');
+    expect(h.cast.channels.first.closeCalls, greaterThanOrEqualTo(1));
+    expect(h.cast.count('LAUNCH'), 2, reason: 'the second launches');
+    expect(h.s.status, CastStatus.casting);
+    expect(h.s.device?.id, 'cast-2');
+  });
+
+  group('D6 a reconnect waits for the old receiver STOP', () {
+    const slow = Duration(milliseconds: 1500);
+
+    _t('same device: the new dial follows the old STOP', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.cast.statusDelay = slow;
+      final t0 = h.async.elapsed;
+      unawaited(h.disconnect(d: const Duration(milliseconds: 1100)));
+      expect(h.s.status, CastStatus.idle);
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(milliseconds: 100));
+      expect(h.cast.dialTimes, hasLength(1), reason: 'waiting for the STOP');
+      h.cast.statusDelay = null;
+      h.pump(const Duration(seconds: 10));
+      expect(h.appStops, 1);
+      expect(h.cast.dialTimes, hasLength(2));
+      expect(h.cast.dialTimes.last - t0, greaterThanOrEqualTo(slow));
+      expect(h.s.status, CastStatus.casting);
+      expect(h.cast.apps, isNotEmpty, reason: 'the new app was not killed');
+    });
+
+    _t('a different device does not wait', (h) {
+      h.discover();
+      h.addDevice('cast-2', 'Bedroom', '192.168.1.21');
+      unawaited(h.connect());
+      h.cast.statusDelay = slow;
+      unawaited(h.disconnect(d: const Duration(milliseconds: 1100)));
+      final t = h.async.elapsed;
+      unawaited(h.r.controller.connect('cast-2'));
+      h.pump(const Duration(milliseconds: 100));
+      expect(h.cast.dialTimes, hasLength(2));
+      expect(h.cast.dialTimes.last - t, lessThan(slow));
+    });
+
+    _t('overtaken while waiting: no dial', (h) {
+      h.discover();
+      unawaited(h.connect());
+      h.cast.statusDelay = slow;
+      unawaited(h.disconnect(d: const Duration(milliseconds: 1100)));
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(milliseconds: 100));
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 10));
+      expect(h.cast.dialTimes, hasLength(1), reason: 'never dialled again');
+      expect(h.s.status, CastStatus.idle);
     });
   });
 }
