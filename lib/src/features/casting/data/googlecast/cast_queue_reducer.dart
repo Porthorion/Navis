@@ -60,8 +60,9 @@ const _maxPositionSeconds = 1e7;
 /// The queue-advance state machine for one Google Cast receiver session (the
 /// transport keeps one reducer, with one nonce, across silent rejoins):
 /// decides from MEDIA_STATUS messages and errors when the receiver moved on to
-/// the queued next entry, finished, failed or was taken over. Pure and synchronous (no I/O, no timers). Never throws on hostile or
-/// unexpected statuses.
+/// the queued next entry, finished, failed or was taken over. Pure and
+/// synchronous (no I/O, no timers). Never throws on hostile or unexpected
+/// statuses.
 ///
 /// Inputs: [onStatus] for every MEDIA_STATUS broadcast, [onStatusReply] for the
 /// reply to every media GET_STATUS the transport sent (the reducer's own asks

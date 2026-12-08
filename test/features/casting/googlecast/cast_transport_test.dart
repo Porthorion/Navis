@@ -62,6 +62,7 @@ class FakeReceiver {
   /// GET_STATUS gets no answer.
   var hold = false;
   void Function()? beforeInsert;
+  void Function(String type)? beforeRefusal;
 
   /// type -> how many of its next frames are answered INVALID_REQUEST.
   final refuse = <String, int>{};
@@ -142,6 +143,7 @@ class FakeReceiver {
         c.push(castMediaNs, body, from: 's1');
     if (type != 'GET_STATUS' && (refuse[type] ?? 0) > 0) {
       refuse[type] = refuse[type]! - 1;
+      beforeRefusal?.call(type);
       reply({'type': 'INVALID_REQUEST', 'requestId': rid});
       return true;
     }
@@ -1108,6 +1110,24 @@ void main() {
       t.fake.finishCurrent();
       t.elapse(_s);
       expect(t.marks, ['adv:3'], reason: 'never the dropped track 2');
+    });
+
+    _t('S5c a refused INSERT never removes the old next once it is current', (
+      t,
+    ) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..refuse['QUEUE_INSERT'] = 2
+        ..beforeRefusal = (type) {
+          // The track ends while the last refusal is on the wire.
+          if (type == 'QUEUE_INSERT' && t.fake.refuse[type] == 0) {
+            t.fake.finishCurrent();
+          }
+        };
+      t.run(t.transport.setNext(entry(3)));
+      t.elapse(_s);
+      expect(t.fake.count('QUEUE_REMOVE'), 0);
+      expect(t.marks, ['adv:2']);
     });
 
     _t('S5b INSERT and REMOVE both refused: the old next stays acceptable', (

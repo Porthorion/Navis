@@ -720,7 +720,8 @@ class CastTransport implements RemoteTransport {
         // The old next would still flip on the receiver: take it off once.
         // ponytail: a receiver that also refuses REMOVE keeps playing it (the
         // reducer still counts that flip); known limit, no further attempt.
-        if (old != null && oldId != null) {
+        // Never the playing item: a flip during the refusals made it current.
+        if (old != null && oldId != null && old.token != _cur?.token) {
           final removed = await _retrying(
             () => _media.buildQueueRemove([oldId]),
             gen,
