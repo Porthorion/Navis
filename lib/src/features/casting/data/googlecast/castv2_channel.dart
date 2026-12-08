@@ -30,10 +30,12 @@ class CastV2Channel implements CastChannel {
     this.closeTimeout = const Duration(seconds: 2),
   }) {
     _subscription = parseMessages(_socket).listen(
-      _controller.add,
+      (message) {
+        if (!_controller.isClosed) _controller.add(message);
+      },
       onError: (Object error, StackTrace stack) {
         // A broken stream cannot resync: drop the connection ourselves.
-        _controller.addError(error, stack);
+        if (!_controller.isClosed) _controller.addError(error, stack);
         _socket.destroy();
       },
       onDone: _controller.close,
