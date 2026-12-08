@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -29,6 +30,8 @@ import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/cover_art_source.dart';
+import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
@@ -38,6 +41,7 @@ import 'package:navis/src/theme/navis_theme.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/failing_cover_cache_manager.dart';
 import '../../../../helpers/fake_eq_controller.dart';
 import '../../../../helpers/haptics_spy.dart';
 import '../../../../helpers/library_copy_api.dart';
@@ -113,6 +117,7 @@ Future<void> _pumpNowPlaying(
   AppNoticeController? notices,
   bool desktopRuntime = false,
   VoidCallback onCollapse = _noopCollapse,
+  TextDirection? textDirection,
 }) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -127,9 +132,12 @@ Future<void> _pumpNowPlaying(
           data: MediaQuery.of(
             context,
           ).copyWith(disableAnimations: reduceMotion, textScaler: textScaler),
-          child: notices == null
-              ? child!
-              : AppNoticeScope(notifier: notices, child: child!),
+          child: _withDirection(
+            textDirection,
+            notices == null
+                ? child!
+                : AppNoticeScope(notifier: notices, child: child!),
+          ),
         ),
         home: _maybeDesktopScope(
           tester,
@@ -157,6 +165,12 @@ Future<void> _pumpNowPlaying(
 }
 
 void _noopCollapse() {}
+
+/// The app ships English only, so a right-to-left run forces the direction.
+Widget _withDirection(TextDirection? direction, Widget child) =>
+    direction == null
+    ? child
+    : Directionality(textDirection: direction, child: child);
 
 /// Marks the screen as running in the desktop shell, as the real app does.
 Widget _maybeDesktopScope(WidgetTester tester, bool desktop, Widget child) =>
@@ -367,6 +381,371 @@ void main() {
         'now_playing_split_1280x800_casting',
         const Size(1280, 800),
         seekCaps: true,
+      );
+    }, skip: !sqliteAvailable);
+  });
+
+  group('N1b layout goldens', () {
+    const song1 = SongsTableData(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artistName: 'The Night Owls',
+      albumName: 'City Lights',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+    );
+    const song2 = SongsTableData(
+      id: 'song-2',
+      title: 'Harbour Lights',
+      artistName: 'Moon Crew',
+      albumName: 'Tidewater',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 240,
+      isProvisional: false,
+      isExternal: false,
+    );
+    const twoSongs = <String>['song-1', 'song-2'];
+    final radioLinks = _songPlayback.copyWith(
+      radioStation: const RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Night Drive FM',
+        streamUrl: 'https://example.com/radio',
+        nowPlayingTitle: 'Midnight Drive',
+        nowPlayingArtist: 'The Night Owls; Moon Crew; DJ Static',
+      ),
+    );
+
+    // Everything the golden must not fetch or animate is pinned here: the
+    // cover source resolves to nothing (placeholder, no spinner), the tint
+    // comes from the seeded cache, and a scheme-less art URL forces the
+    // external-art fallback with no network.
+    Future<ProviderContainer> golden(
+      WidgetTester tester,
+      String name,
+      Size size, {
+      SongsTableData song = song1,
+      MediaItem item = const MediaItem(
+        id: 'song-1',
+        title: 'Midnight Drive',
+        artist: 'The Night Owls',
+        album: 'City Lights',
+      ),
+      PlaybackSnapshot? playback,
+      NowPlayingBackground? background,
+      ThemeData? theme,
+      TextDirection? textDirection,
+      bool reduceMotion = false,
+      bool wideEmbeddedMode = false,
+      bool compactWideLandscapeMode = false,
+      TargetPlatform platform = TargetPlatform.android,
+      Stream<TransportVisualCue>? cues,
+      bool capture = true,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(AsyncData(item)),
+          songByIdProvider.overrideWith(
+            (ref, id) =>
+                Stream<SongsTableData?>.value(id == 'song-2' ? song2 : song),
+          ),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+          playbackBufferStateProvider.overrideWith(
+            (ref) => Stream<PlaybackBufferState>.value(
+              const PlaybackBufferState(
+                songId: 'song-1',
+                bufferedPosition: Duration(minutes: 1),
+              ),
+            ),
+          ),
+          coverArtImageSourceProvider.overrideWith((ref, key) async => null),
+          coverArtCacheManagerProvider.overrideWithValue(
+            FailingCoverCacheManager(),
+          ),
+          if (background != null)
+            nowPlayingBackgroundProvider.overrideWithValue(background),
+          if (cues != null)
+            transportVisualCueProvider.overrideWith((ref) => cues),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          playback ?? _songPlayback;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: wideEmbeddedMode,
+        compactWideLandscapeMode: compactWideLandscapeMode,
+        platform: platform,
+        theme: theme,
+        textDirection: textDirection,
+        reduceMotion: reduceMotion,
+      );
+      expect(tester.takeException(), isNull);
+      if (capture) {
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }
+      return container;
+    }
+
+    const covered = SongsTableData(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artistName: 'The Night Owls',
+      albumName: 'City Lights',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+      coverArt: 'cover-1',
+    );
+
+    setUp(() {
+      debugSeedNowPlayingTint(
+        brightness: Brightness.light,
+        coverArtId: 'cover-1',
+        tint: const Color(0xFFD32F2F),
+      );
+    });
+    // The cache is global: later groups must not see this group's tint.
+    tearDown(debugClearNowPlayingTint);
+
+    testWidgets('phone 390x844 background tinted', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_bg_tinted',
+        const Size(390, 844),
+        song: covered,
+        background: NowPlayingBackground.tinted,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 background plain', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_bg_plain',
+        const Size(390, 844),
+        song: covered,
+        background: NowPlayingBackground.plain,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 background flat', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_bg_flat',
+        const Size(390, 844),
+        song: covered,
+        background: NowPlayingBackground.tinted,
+        theme: buildLightTheme(const Color(0xFF3F7F6F), flat: true),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 external media art', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_external_media_art',
+        const Size(390, 844),
+        item: MediaItem(
+          id: 'song-1',
+          title: 'Midnight Drive',
+          artist: 'The Night Owls',
+          album: 'City Lights',
+          artUri: Uri.parse('missing-art'),
+        ),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 no art', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_no_art',
+        const Size(390, 844),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 390x844 radio with artist links', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_390x844_radio_links',
+        const Size(390, 844),
+        playback: radioLinks,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('compact wide 844x390 radio', (tester) async {
+      await golden(
+        tester,
+        'now_playing_compact_wide_844x390_radio',
+        const Size(844, 390),
+        playback: radioLinks,
+        wideEmbeddedMode: true,
+        compactWideLandscapeMode: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('split 1280x800 external source', (tester) async {
+      await golden(
+        tester,
+        'now_playing_split_1280x800_external',
+        const Size(1280, 800),
+        song: song1.copyWith(isExternal: true),
+        platform: TargetPlatform.linux,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('phone 360x640 rtl folds album', (tester) async {
+      await golden(
+        tester,
+        'now_playing_phone_360x640_rtl',
+        const Size(360, 640),
+        song: const SongsTableData(
+          id: 'song-1',
+          title: 'ليلة هادئة',
+          artistName: 'فرقة النجوم',
+          albumName: 'أضواء المدينة',
+          suffix: 'flac',
+          bitRate: 900,
+          duration: 210,
+          isProvisional: false,
+          isExternal: false,
+        ),
+        item: const MediaItem(
+          id: 'song-1',
+          title: 'ليلة هادئة',
+          artist: 'فرقة النجوم',
+          album: 'أضواء المدينة',
+        ),
+        textDirection: TextDirection.rtl,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('standard 800x1280 lyrics', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(800, 1280));
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(
+            const AsyncData(
+              MediaItem(
+                id: 'song-1',
+                title: 'Midnight Drive',
+                artist: 'The Night Owls',
+                album: 'City Lights',
+              ),
+            ),
+          ),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream<SongsTableData?>.value(song1),
+          ),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+          lyricsProvider.overrideWith(
+            (ref, songId) async => const LyricsResolution(
+              lyrics: LyricsList(value: 'First line\nSecond line\nThird line'),
+              source: LyricsSource.serverPlain,
+            ),
+          ),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        platform: TargetPlatform.android,
+      );
+      await tester.tap(find.byTooltip('Lyrics').first);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.textContaining('Second line'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/now_playing_standard_800x1280_lyrics.png'),
+      );
+    }, skip: !sqliteAvailable);
+
+    // Mid-swap frames: the same cue + song change the transition test uses,
+    // sampled 110 ms in. Reduced motion has no mid frame: it equals the settled
+    // frame (the second compare below fails if it does not).
+    for (final reduced in <bool>[false, true]) {
+      testWidgets('phone 390x844 song swap${reduced ? ' reduced' : ''}', (
+        tester,
+      ) async {
+        final cues = StreamController<TransportVisualCue>.broadcast();
+        addTearDown(cues.close);
+        final container = await golden(
+          tester,
+          '',
+          const Size(390, 844),
+          capture: false,
+          cues: cues.stream,
+          reduceMotion: reduced,
+          playback: _songPlayback.copyWith(queueSongIds: twoSongs),
+        );
+        cues.add(
+          const TransportVisualCue(
+            token: 1,
+            intent: TransportVisualIntent.next,
+            fromSongId: 'song-1',
+          ),
+        );
+        await tester.pump();
+        emitNowPlayingPlayback(
+          container,
+          _songPlayback.copyWith(
+            queueSongIds: twoSongs,
+            currentSongId: 'song-2',
+            currentIndex: 1,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 110));
+        final name =
+            'now_playing_phone_390x844_swap_mid${reduced ? '_reduced' : ''}';
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+        if (reduced) {
+          await tester.pump(const Duration(milliseconds: 400));
+          await expectLater(
+            find.byType(NowPlayingScreen),
+            matchesGoldenFile('goldens/$name.png'),
+          );
+        }
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('phone 390x844 long title resting form', (tester) async {
+      // 1000 ms of settle pumps + 500 ms: inside the marquee's 1750 ms start
+      // pause, so the title is still at rest and the frame is stable.
+      final container = await golden(
+        tester,
+        '',
+        const Size(390, 844),
+        capture: false,
+        song: song1.copyWith(
+          title: 'The Extraordinarily Long Title of a Track That Cannot Fit On One Line',
+        ),
+      );
+      expect(container, isNotNull);
+      await tester.pump(const Duration(milliseconds: 500));
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/now_playing_phone_390x844_long_title.png'),
       );
     }, skip: !sqliteAvailable);
   });

@@ -18,10 +18,12 @@ import 'package:navis/src/features/equalizer/presentation/eq_entry.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
+import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 
@@ -71,7 +73,6 @@ import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/artist_utils.dart';
-import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
@@ -82,9 +83,6 @@ part 'now_playing_lyrics.dart';
 part 'now_playing_phone_body.dart';
 part 'now_playing_wide_panels.dart';
 part 'now_playing_settings_items.dart';
-
-/// A single artist entry for [_TrackInfo.artistLinks].
-typedef _ArtistLink = ({String name, VoidCallback? onTap});
 
 enum _TrackNavigationFeedback {
   restartCurrent,
@@ -243,6 +241,10 @@ void debugSeedNowPlayingTint({
   );
   if (key != null) _nowPlayingTintColorCache[key] = tint;
 }
+
+/// Empties the tint cache, so a test that seeded it leaves no tint behind.
+@visibleForTesting
+void debugClearNowPlayingTint() => _nowPlayingTintColorCache.clear();
 
 ImageProvider<Object>? resolveNowPlayingImageProvider({
   required WidgetRef ref,
@@ -463,9 +465,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         : ref.watch(songByIdProvider(currentSongId));
     final song = songAsync.asData?.value;
     final currentMediaItem = ref.watch(currentMediaItemProvider).asData?.value;
-    final activeArtUrl = playback.isRadioMode
-        ? playback.radioStation?.nowPlayingArtUrl
-        : currentMediaItem?.artUri?.toString();
+    final activeArtUrl = nowPlayingArtUrl(
+      playback: playback,
+      mediaItem: currentMediaItem,
+    );
     final mediaQuery = MediaQuery.of(context);
     final flutterView = View.maybeOf(context);
     final rawViewPaddingBottom = flutterView == null
@@ -1732,18 +1735,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         ? const Duration(milliseconds: 160)
         : const Duration(milliseconds: 300);
 
-    final title = isRadio
-        ? (radioMeta?.nowPlayingTitle ??
-              radioMeta?.stationName ??
-              l10n.radioTitle)
-        : (song?.title ??
-              currentMediaItem?.title ??
-              l10n.nowPlayingUnknownTrack);
-    final artist = isRadio
-        ? (radioMeta?.nowPlayingArtist ?? radioMeta?.stationName ?? '')
-        : (song?.artistName ??
-              currentMediaItem?.artist ??
-              l10n.nowPlayingUnknownArtist);
+    final (:title, :artist, :album) = nowPlayingTrackText(
+      isRadio: isRadio,
+      radio: radioMeta,
+      song: song,
+      mediaItem: currentMediaItem,
+      l10n: l10n,
+    );
     final mediaItemArtistIdRaw = currentMediaItem?.extras?['artistId'];
     final mediaItemArtistId = mediaItemArtistIdRaw is String
         ? mediaItemArtistIdRaw.trim()
@@ -1752,11 +1750,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         (song?.artistId != null && song!.artistId!.trim().isNotEmpty)
         ? song.artistId!.trim()
         : (mediaItemArtistId.isNotEmpty ? mediaItemArtistId : null);
-    final album = isRadio
-        ? l10n.radioLive
-        : (song?.albumName ??
-              currentMediaItem?.album ??
-              l10n.nowPlayingUnknownAlbum);
     final normalTitle = song?.title ?? currentMediaItem?.title;
     final normalArtistName = song?.artistName ?? currentMediaItem?.artist;
     final normalAlbumName = song?.albumName ?? currentMediaItem?.album;
@@ -1804,45 +1797,24 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         : null;
     final coverArtId = song?.coverArt;
     final mediaArtUrl = currentMediaItem?.artUri?.toString();
-    final hasCoverArtId = coverArtId != null && coverArtId.trim().isNotEmpty;
-    final hasMediaArtUrl = mediaArtUrl != null && mediaArtUrl.trim().isNotEmpty;
-
-    // Local factories for the pieces the three layouts (compact-wide,
-    // standard and split) construct identically. Each layout still supplies
-    // its own keys, geometry and animation wrappers.
-    // A song cover is a square of the slot it is given, so it fills the slot
-    // whatever the image's size (a 48 px cover stayed 48 px on an iPad Pro, a
-    // 600 px one filled the slot). [maxSize] only applies on an axis with no
-    // bound at all. The phone layout's tight SizedBox.square still wins.
-    Widget squareArt(double maxSize, Widget child) => LayoutBuilder(
-      builder: (context, constraints) {
-        final side = math.min(constraints.maxWidth, constraints.maxHeight);
-        return SizedBox.square(
-          dimension: side.isFinite ? side : maxSize,
-          child: child,
-        );
-      },
+    // The same art the backdrop gets: the station's while radio plays.
+    final artUrl = nowPlayingArtUrl(
+      playback: playback,
+      mediaItem: currentMediaItem,
     );
 
-    Widget buildCurrentArt(double maxSize) => hasCoverArtId
-        ? squareArt(
-            maxSize,
-            _CoverArt(
-              coverArtId: coverArtId,
-              semanticLabel: title,
-              isExternalSource: song?.isExternal ?? false,
-            ),
-          )
-        : (hasMediaArtUrl
-              ? _RadioCoverArt(artUrl: mediaArtUrl, maxSize: maxSize)
-              : squareArt(
-                  maxSize,
-                  _CoverArt(
-                    coverArtId: null,
-                    semanticLabel: title,
-                    isExternalSource: song?.isExternal ?? false,
-                  ),
-                ));
+    // Local factory for the cover the three layouts (compact-wide, standard
+    // and split) construct identically. Each layout still supplies its own
+    // keys, geometry, swipe and animation wrappers.
+    Widget buildCurrentArt(double maxSize, {Key? key}) => NowPlayingCover(
+      key: key,
+      coverArtId: coverArtId,
+      artUrl: artUrl,
+      isRadio: isRadio,
+      isExternal: song?.isExternal ?? false,
+      semanticLabel: title,
+      maxSize: maxSize,
+    );
 
     Widget buildTrackInfo({
       required Key key,
@@ -1873,7 +1845,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           ? (radioMeta?.nowPlayingArtist != null &&
                     radioMeta!.nowPlayingArtist!.isNotEmpty
                 ? splitArtistNames(radioMeta.nowPlayingArtist!)
-                      .map(
+                      .map<NowPlayingArtistLink>(
                         (name) => (
                           name: name,
                           onTap: () {
@@ -2018,10 +1990,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           );
 
           final coverOrLyrics = isRadio
-              ? _RadioCoverArt(
-                  artUrl: radioMeta?.nowPlayingArtUrl,
-                  maxSize: artMaxSize,
-                )
+              ? buildCurrentArt(artMaxSize)
               : AnimatedSwitcher(
                   key: const ValueKey<String>(
                     'compactWideNowPlayingArtLyricsSwitcher',
@@ -2389,10 +2358,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         );
 
         final artOrLyrics = isRadio
-            ? _RadioCoverArt(
-                artUrl: radioMeta?.nowPlayingArtUrl,
-                maxSize: artMaxSize,
-              )
+            ? buildCurrentArt(artMaxSize)
             : AnimatedSwitcher(
                 key: const ValueKey<String>('nowPlayingArtLyricsSwitcher'),
                 duration: artLyricsSwapDuration,
@@ -2701,10 +2667,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         );
         final splitCoverArt = songSwapArtSwitcher(
           isRadio
-              ? _RadioCoverArt(
+              ? buildCurrentArt(
+                  splitCoverArtMaxSize,
                   key: ValueKey<String>('split-radio-art-$artVisualKey'),
-                  artUrl: radioMeta?.nowPlayingArtUrl,
-                  maxSize: splitCoverArtMaxSize,
                 )
               : _buildInteractiveSwipeableArt(
                   key: ValueKey<String>('split-cover-$artVisualKey'),
