@@ -12,6 +12,7 @@ import 'package:navis/src/features/player/presentation/queue_track_row.dart';
 import 'package:navis/src/providers/app_providers.dart'
     show playerStateProvider, songByIdProvider;
 import 'package:navis/src/theme/navis_density_scope.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/format_utils.dart';
 import 'package:audio_service/audio_service.dart' show AudioServiceRepeatMode;
 
@@ -275,7 +276,7 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
             decoration: BoxDecoration(
               color: theme.colorScheme.surfaceContainerLow,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
+                top: Radius.circular(NavisRadius.xl),
               ),
             ),
           ),
