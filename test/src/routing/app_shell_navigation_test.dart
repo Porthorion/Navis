@@ -11019,6 +11019,8 @@ void main() {
             find.byKey(const ValueKey<String>('castDevicePicker')),
             findsOneWidget,
           );
+          // The real controller's Cast mDNS browse ends its 4 s stale window.
+          await tester.pump(const Duration(seconds: 5));
         }
         expect(tester.takeException(), isNull);
       });

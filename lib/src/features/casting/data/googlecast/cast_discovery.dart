@@ -342,7 +342,10 @@ class CastDiscovery {
     }
     final ip = await _ipv4(host);
     if (ip == null) return ManualDeviceResult.unreachable;
-    if (!isLocalAddress(ip)) return ManualDeviceResult.notLocal;
+    if (!isLocalAddress(ip) ||
+        (!allowLoopback && (ip.isLoopback || ip.isLinkLocal))) {
+      return ManualDeviceResult.notLocal;
+    }
 
     final dialing = _dial(ip.address, port);
     var connected = false;

@@ -487,6 +487,27 @@ void main() {
       });
     });
 
+    test('loopback and link-local are notLocal unless the loopback flag is '
+        'set', () {
+      fakeAsync((async) {
+        final r = Rig();
+        final results = <ManualDeviceResult>[];
+        r.discovery.probe('127.0.0.1:8009').then(results.add);
+        r.discovery.probe('169.254.3.4').then(results.add);
+        async.flushMicrotasks();
+        expect(results, [
+          ManualDeviceResult.notLocal,
+          ManualDeviceResult.notLocal,
+        ]);
+        expect(r.dials, isEmpty);
+
+        final clone = Rig(allowLoopback: true);
+        clone.discovery.probe('127.0.0.1:8009');
+        async.flushMicrotasks();
+        expect(clone.dials, isNotEmpty);
+      });
+    });
+
     test('garbage input is invalidAddress', () {
       fakeAsync((async) {
         final r = Rig();

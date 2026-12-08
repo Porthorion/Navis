@@ -30,10 +30,15 @@ void main() {
     };
     expect(keys['NSAllowsLocalNetworking'], 'true');
     expect(keys['NSAllowsArbitraryLoads'], 'false');
-    // Phase 3 discovers by SSDP (UDP 1900, no Bonjour), so it needs no
-    // NSBonjourServices; the multicast entitlement waits for O62 and
-    // NSBonjourServices for Cast discovery in phase 4.
-    expect(plist.containsKey('NSBonjourServices'), isFalse);
+    // UPnP discovers by SSDP (UDP 1900, no Bonjour); Google Cast discovery
+    // browses _googlecast._tcp, which iOS only allows when it is listed here.
+    // The multicast entitlement still waits for O62.
+    expect(
+      plist['NSBonjourServices']!
+          .findElements('string')
+          .map((e) => e.innerText),
+      ['_googlecast._tcp'],
+    );
   });
 
   test('macOS Release can listen for the cast media server', () {
