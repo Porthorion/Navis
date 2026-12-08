@@ -64,7 +64,7 @@ class DesktopPlaybackProgress extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = _style(context);
-    if (isLive) return Text(liveLabel, style: style);
+    if (isLive) return Center(child: Text(liveLabel, style: style));
     final elapsedSize = _measure(context, elapsed);
     final totalSize = _measure(context, total);
     Widget label(String value, String key) =>

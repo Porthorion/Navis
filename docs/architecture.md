@@ -3336,8 +3336,10 @@ the tracks. Phone and tablet layouts ignore the height band, and the desktop
 player bar no longer reads it.
 
 The persistent desktop player bar spans the window bottom and is built from
-three clusters inside a group of `min(width - 32, 1440)` dp centred in the
-window. `desktopPlayerBarClusters(width, actions:)` (`desktop_layout.dart`, pure)
+three clusters inside a group of `width - 32` dp (16 dp inset each side, no
+centred island): the left cluster starts at the left inset, the right cluster
+ends at the right inset and the transport stays centred, so wide windows grow
+the side columns only. `desktopPlayerBarClusters(width, actions:)` (`desktop_layout.dart`, pure)
 returns the group, centre and side widths, the right cluster width, the
 transport slot width and whether the right cluster fits one row; `actions` is
 the action-row button count (6 with casting, else 5). Left: 48 dp cover and the

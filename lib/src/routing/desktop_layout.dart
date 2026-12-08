@@ -2,7 +2,6 @@
 library;
 
 import 'dart:io';
-import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -42,10 +41,6 @@ const Size kDesktopMiniPlayerMinimumSize = Size(560, 360);
 /// Initial logical size used when the user enters the desktop Mini Player.
 const Size kDesktopMiniPlayerDefaultSize = Size(720, 405);
 
-/// Widest the desktop player bar's three clusters spread; beyond it the group
-/// is centred in the window.
-const double kDesktopPlayerBarGroupMax = 1440;
-
 /// From this window width the desktop Queue/Info side panel docks beside the
 /// page (style Docked); below it, or when Floating, the panel overlays the
 /// page area.
@@ -71,9 +66,13 @@ bool touchSidePanelFits(Size window) =>
 
 /// Widths of the desktop player bar's three clusters (left metadata, centre
 /// transport and seek, right actions and volume) for a window [width], with
-/// [actions] buttons in the right cluster. [slot] is one transport slot (the
-/// transport row is `7 * slot` wide); [oneRow] puts the volume slider beside
-/// the actions, otherwise it sits on a second row under them.
+/// [actions] buttons in the right cluster. The group spans the window less a
+/// 16 px inset each side (no centred island): the left cluster starts at the
+/// left inset, the right one ends at the right inset and the transport stays
+/// centred, so wide windows grow the side columns only. [slot] is one
+/// transport slot (the transport row is `7 * slot` wide); [oneRow] puts the
+/// volume slider beside the actions, otherwise it sits on a second row under
+/// them.
 ({
   double group,
   double centre,
@@ -83,7 +82,7 @@ bool touchSidePanelFits(Size window) =>
   bool oneRow,
 })
 desktopPlayerBarClusters(double width, {required int actions}) {
-  final group = math.min(width - 32, kDesktopPlayerBarGroupMax);
+  final group = width - 32;
   final twoRowNeed = actions * 32.0;
   // Actions at 40, an 8 px gap, mute 40, the slider's 2 px gap and 96 of slider.
   final oneRowNeed = actions * 40.0 + 8 + 138;
