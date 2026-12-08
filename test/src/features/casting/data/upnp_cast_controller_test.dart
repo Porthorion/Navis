@@ -65,9 +65,12 @@ class FakeSsdpIo implements SsdpIo {
   Future<List<InternetAddress>> resolve(String host) async => [
     InternetAddress('192.168.1.50'),
   ];
+
+  /// True: the unicast search finds nothing, an unreachable manual add.
+  var manualUnreachable = false;
   @override
   Future<Uri?> unicastSearch(InternetAddress a, int port, Duration t) async =>
-      Uri.parse('http://tv.local:8080/desc.xml');
+      manualUnreachable ? null : Uri.parse('http://tv.local:8080/desc.xml');
   @override
   Future<FoundRenderer?> fetchRenderer(
     Uri location, {
@@ -1577,6 +1580,37 @@ void main() {
         ManualDeviceResult.notARenderer,
       );
       expect(dials, ['192.168.1.60:9999']);
+    });
+
+    test('manual add: UPnP unreachable and a non-TLS Cast port is '
+        'notARenderer', () async {
+      final r = Rig(
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (_, _) => Future.error(HandshakeException('not TLS')),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      r.io.manualUnreachable = true;
+      expect(
+        await r.controller.addManualDevice('192.168.1.50'),
+        ManualDeviceResult.notARenderer,
+      );
+    });
+
+    test('manual add: UPnP and Cast both unreachable is unreachable', () async {
+      final r = Rig(
+        castDiscovery: CastDiscovery(
+          io: FakeCastMdns(),
+          dial: (_, _) => Future.error(const SocketException('refused')),
+        ),
+      );
+      addTearDown(r.controller.dispose);
+      r.io.manualUnreachable = true;
+      expect(
+        await r.controller.addManualDevice('192.168.1.50'),
+        ManualDeviceResult.unreachable,
+      );
     });
 
     test(

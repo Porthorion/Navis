@@ -476,6 +476,18 @@ void main() {
       });
     });
 
+    test('a non-TLS port that answers TCP is notARenderer', () {
+      fakeAsync((async) {
+        final r = Rig(
+          dial: (_, _) => Future.error(HandshakeException('not TLS')),
+        );
+        ManualDeviceResult? result;
+        r.discovery.probe('192.168.1.50').then((v) => result = v);
+        async.flushMicrotasks();
+        expect(result, ManualDeviceResult.notARenderer);
+      });
+    });
+
     test('a public address is notLocal and nothing is dialled', () {
       fakeAsync((async) {
         final r = Rig();

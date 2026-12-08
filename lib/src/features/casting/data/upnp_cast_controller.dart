@@ -597,17 +597,30 @@ class UpnpCastController implements CastController {
     final before = {for (final d in discovery.devices) d.id};
     // Both probes run at once and both are awaited (each is capped at 3 s).
     // UPnP wins unless it only failed to find a renderer, then a Cast
-    // receiver answering is `ok`.
+    // receiver answering is `ok`; a Cast port that answered on TCP but is
+    // not a receiver reads `notARenderer`.
     final cast = _castDiscovery?.probe(address);
     final upnp = await _discovery.addManual(address);
-    final castOk = cast != null && await cast == ManualDeviceResult.ok;
+    final castResult = cast == null ? null : await cast;
     final decisive = const {
       ManualDeviceResult.ok,
       ManualDeviceResult.invalidAddress,
       ManualDeviceResult.notLocal,
       ManualDeviceResult.upnpDisabled,
     }.contains(upnp);
-    final result = decisive || !castOk ? upnp : ManualDeviceResult.ok;
+    final ManualDeviceResult result;
+    if (decisive) {
+      result = upnp;
+    } else if (castResult == ManualDeviceResult.ok) {
+      result = ManualDeviceResult.ok;
+    } else if (upnp == ManualDeviceResult.unreachable &&
+        castResult == ManualDeviceResult.notARenderer) {
+      // The host answered on TCP but is not Cast: more specific than UPnP's
+      // silent unicast search.
+      result = ManualDeviceResult.notARenderer;
+    } else {
+      result = upnp;
+    }
     if (result == ManualDeviceResult.ok) {
       var added = discovery.devices.where((d) => !before.contains(d.id));
       // A receiver answering both on one host stays the UPnP entry.

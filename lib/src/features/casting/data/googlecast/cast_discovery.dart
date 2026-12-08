@@ -383,6 +383,9 @@ class CastDiscovery {
       return connected
           ? ManualDeviceResult.notARenderer
           : ManualDeviceResult.unreachable;
+    } on TlsException {
+      // The port accepted TCP but did not answer TLS: not a Cast receiver.
+      return ManualDeviceResult.notARenderer;
     } on Object catch (e) {
       AppLogger.debug('Cast probe of $address failed: $e');
       return ManualDeviceResult.unreachable;
