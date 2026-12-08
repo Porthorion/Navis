@@ -5223,6 +5223,18 @@ abstract class AppLocalizations {
   /// **'Queue'**
   String get nowPlayingQueue;
 
+  /// No description provided for @nowPlayingUpNextTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Up Next'**
+  String get nowPlayingUpNextTitle;
+
+  /// No description provided for @nowPlayingUpNextEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing Up Next'**
+  String get nowPlayingUpNextEmpty;
+
   /// No description provided for @nowPlayingQueuePosition.
   ///
   /// In en, this message translates to:

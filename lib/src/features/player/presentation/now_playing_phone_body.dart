@@ -16,6 +16,7 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
     this.info,
     this.seek,
     this.actions,
+    this.peek,
   });
 
   final NowPlayingPhoneLayout layout;
@@ -25,6 +26,10 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
   final Widget? seek;
   final Widget transport;
   final Widget? actions;
+
+  /// Cover with What's Next: the Up Next panel under the controls, full width.
+  /// Null keeps the Classic tree.
+  final Widget? peek;
 
   @override
   Widget build(BuildContext context) {
@@ -99,6 +104,7 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
             ],
           ),
         ),
+        ?peek,
       ],
     );
   }

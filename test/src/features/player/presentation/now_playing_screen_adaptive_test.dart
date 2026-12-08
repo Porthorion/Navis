@@ -33,6 +33,7 @@ import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
@@ -3890,13 +3891,18 @@ void main() {
       final title = tester.getTopLeft(find.text('Midnight Drive').first);
       await pump(tester, const Size(390, 844));
       expect(find.textContaining('City Lights'), findsWidgets);
+      // The controls move up by exactly the two-row peek.
+      final peek = nowPlayingUpNextPeekHeight(
+        tester.element(find.byType(NowPlayingScreen)),
+        2,
+      );
       expect(
         tester.getTopLeft(find.textContaining('City Lights').first).dy,
-        closeTo(album.dy, 60),
+        closeTo(album.dy - peek, 1),
       );
       expect(
         tester.getTopLeft(find.text('Midnight Drive').first).dy,
-        closeTo(title.dy, 60),
+        closeTo(title.dy - peek, 1),
       );
       expect(visibleRows(), 2);
     }, skip: !sqliteAvailable);

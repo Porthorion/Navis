@@ -1401,6 +1401,8 @@
   "nowPlayingRepeatOne": "Repeat One",
   "nowPlayingLyrics": "Lyrics",
   "nowPlayingQueue": "Queue",
+  "nowPlayingUpNextTitle": "Up Next",
+  "nowPlayingUpNextEmpty": "Nothing Up Next",
   "nowPlayingQueuePosition": "Playing {current} of {total}",
   "@nowPlayingQueuePosition": {
     "placeholders": {

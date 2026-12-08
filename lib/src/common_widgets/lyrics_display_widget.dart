@@ -481,27 +481,31 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   }
 
   Widget _buildNoLyrics(BuildContext context) {
+    // Scales down in a small cover box (Up Next peek, short phones).
     return Center(
-      child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(
-            Icons.lyrics_outlined,
-            size: 64,
-            color: Theme.of(context).colorScheme.onSurface
-                .withValues(alpha: 0.3),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            widget.instrumental
-                ? AppLocalizations.of(context)!.lyricsInstrumental
-                : AppLocalizations.of(context)!.lyricsNoneAvailable,
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(
+              Icons.lyrics_outlined,
+              size: 64,
               color: Theme.of(context).colorScheme.onSurface
-                  .withValues(alpha: 0.6),
+                  .withValues(alpha: 0.3),
             ),
-          ),
-        ],
+            const SizedBox(height: 16),
+            Text(
+              widget.instrumental
+                  ? AppLocalizations.of(context)!.lyricsInstrumental
+                  : AppLocalizations.of(context)!.lyricsNoneAvailable,
+              style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                color: Theme.of(context).colorScheme.onSurface
+                    .withValues(alpha: 0.6),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
