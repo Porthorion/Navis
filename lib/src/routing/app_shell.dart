@@ -1206,8 +1206,10 @@ class _AppShellState extends ConsumerState<AppShell> {
         );
       }),
     );
-    if (!dockSidePanel) {
-      _queueRoutedBelowDock = showQueueOverlay;
+    if (!showQueueOverlay) {
+      _queueRoutedBelowDock = false;
+    } else if (!dockSidePanel) {
+      _queueRoutedBelowDock = true;
     }
     // A queue route at 1200+ is docked in this same frame (the guard below
     // persists it): the overlay's tab if it was raised below 1200, else Queue.

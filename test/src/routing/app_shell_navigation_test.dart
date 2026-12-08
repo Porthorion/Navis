@@ -14325,6 +14325,28 @@ void main() {
       expect(panel, findsOneWidget);
     });
 
+    testWidgets('a queue route after an Info overlay was widened and closed '
+        'docks the Queue tab', (tester) async {
+      final container = await pumpPanel(tester, const Size(1199, 800));
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+
+      tester.view.physicalSize = const Size(1280, 800);
+      await tester.pumpAndSettle();
+      await tester.tap(byKey('desktopPlayerMediaInfoButton'));
+      await tester.pumpAndSettle();
+      expect(panel, findsNothing);
+
+      container
+          .read(playerOverlayStackProvider.notifier)
+          .showQueueOnly(haptic: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(QueueSheet), findsOneWidget);
+      expect(find.byType(NowPlayingInfoSidePanel), findsNothing);
+      expect(settings(container).desktopSidePanelTab, 'queue');
+    });
+
     testWidgets('two quick toggles at 1280 both count: the second sees the '
         'first', (tester) async {
       final container = await pumpPanel(tester, const Size(1280, 800));
