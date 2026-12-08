@@ -3167,6 +3167,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get queueTitle => 'Queue';
 
   @override
+  String get sidePanelInfoTab => 'Info';
+
+  @override
   String get queueUnknownTrack => 'Unknown track';
 
   @override

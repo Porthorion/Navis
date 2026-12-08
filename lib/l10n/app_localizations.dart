@@ -5013,6 +5013,12 @@ abstract class AppLocalizations {
   /// **'Queue'**
   String get queueTitle;
 
+  /// No description provided for @sidePanelInfoTab.
+  ///
+  /// In en, this message translates to:
+  /// **'Info'**
+  String get sidePanelInfoTab;
+
   /// No description provided for @queueUnknownTrack.
   ///
   /// In en, this message translates to:

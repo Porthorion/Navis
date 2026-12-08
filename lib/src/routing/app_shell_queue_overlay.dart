@@ -1,15 +1,9 @@
 part of 'app_shell.dart';
 
 class _QueueOverlay extends StatefulWidget {
-  const new({
-    super.key,
-    required this.onDismiss,
-    this.fullscreen = false,
-    this.floatingWindow = false,
-  });
+  const new({super.key, required this.onDismiss, this.floatingWindow = false});
 
   final VoidCallback onDismiss;
-  final bool fullscreen;
   final bool floatingWindow;
 
   @override
@@ -63,8 +57,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
     // A layout switch (rotation or pane resize) rebuilds the queue list, so a
     // reorder or swipe in flight never reports its end; clear the gesture
     // flags or drag-to-dismiss stays disabled.
-    if (oldWidget.fullscreen != widget.fullscreen ||
-        oldWidget.floatingWindow != widget.floatingWindow) {
+    if (oldWidget.floatingWindow != widget.floatingWindow) {
       _queueReorderActive = false;
       _queueItemSwiping = false;
       _activePointer = null;
@@ -103,8 +96,7 @@ class _QueueOverlayState extends State<_QueueOverlay>
   }
 
   double get _sheetHeight =>
-      MediaQuery.of(context).size.height *
-      (widget.fullscreen ? 1.0 : _sheetHeightFactor);
+      MediaQuery.of(context).size.height * _sheetHeightFactor;
 
   void _dismiss({double velocity = 0}) {
     if (_dismissing) return;
@@ -343,29 +335,17 @@ class _QueueOverlayState extends State<_QueueOverlay>
       builder: (context, _) {
         final progress = _controller.value;
         final scrimOpacity = progress * 0.45;
-        final useFloatingWindow = widget.floatingWindow && !widget.fullscreen;
-        final heightFactor = widget.fullscreen
-            ? 1.0
-            : (useFloatingWindow ? 0.72 : _sheetHeightFactor);
+        final useFloatingWindow = widget.floatingWindow;
+        final heightFactor = useFloatingWindow ? 0.72 : _sheetHeightFactor;
 
-        final queueContent = widget.fullscreen
-            ? SafeArea(
-                child: QueueSheet(
-                  scrollController: _scrollController,
-                  sheetDragActive: _draggingSheet,
-                  onReorderDragChanged: _setQueueReorderActive,
-                  onItemSwipeActiveChanged: _setQueueItemSwiping,
-                  onClose: _dismiss,
-                ),
-              )
-            : QueueSheet(
-                scrollController: _scrollController,
-                sheetDragActive: _draggingSheet,
-                onReorderDragChanged: _setQueueReorderActive,
-                onItemSwipeActiveChanged: _setQueueItemSwiping,
-                onClose: _dismiss,
-                embeddedMode: useFloatingWindow,
-              );
+        final queueContent = QueueSheet(
+          scrollController: _scrollController,
+          sheetDragActive: _draggingSheet,
+          onReorderDragChanged: _setQueueReorderActive,
+          onItemSwipeActiveChanged: _setQueueItemSwiping,
+          onClose: _dismiss,
+          embeddedMode: useFloatingWindow,
+        );
 
         final queueSurface = useFloatingWindow
             ? Material(
@@ -375,30 +355,24 @@ class _QueueOverlayState extends State<_QueueOverlay>
                 clipBehavior: Clip.antiAlias,
                 child: queueContent,
               )
-            : widget.fullscreen
-            ? Material(
-                color: Theme.of(context).colorScheme.surface,
-                child: SizedBox.expand(child: queueContent),
-              )
             : queueContent;
 
         return FocusScope(
           autofocus: true,
           child: Stack(
             children: <Widget>[
-              if (!widget.fullscreen)
-                Positioned.fill(
-                  child: IgnorePointer(
-                    ignoring: progress < 0.01,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _dismiss,
-                      child: ColoredBox(
-                        color: Colors.black.withValues(alpha: scrimOpacity),
-                      ),
+              Positioned.fill(
+                child: IgnorePointer(
+                  ignoring: progress < 0.01,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _dismiss,
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: scrimOpacity),
                     ),
                   ),
                 ),
+              ),
               // Sheet — slides up from the bottom with 1:1 finger tracking.
               if (useFloatingWindow)
                 Align(

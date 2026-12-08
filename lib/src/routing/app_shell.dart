@@ -67,7 +67,6 @@ import 'package:navis/src/features/player/presentation/now_playing_artwork_scope
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_lyrics_screen.dart';
-import 'package:navis/src/features/player/presentation/media_info.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
@@ -122,6 +121,7 @@ part 'app_shell_quick_search_overlay.dart';
 part 'app_shell_desktop_workspace.dart';
 part 'app_shell_desktop_player_bar.dart';
 part 'app_shell_queue_overlay.dart';
+part 'app_shell_side_panel.dart';
 part 'app_shell_navigation_widgets.dart';
 part 'app_shell_mini_player.dart';
 part 'app_shell_desktop_lyrics_overlay.dart';
@@ -156,6 +156,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   String? _lastCastDeviceId;
   final Set<String> _queueCoverArtPrefetchedKeys = <String>{};
   final ListQueue<String> _queueCoverArtPrefetchedOrder = ListQueue<String>();
+  bool _sidePanelGuardScheduled = false;
   final GlobalKey<_QueueOverlayState> _queueOverlayKey =
       GlobalKey<_QueueOverlayState>();
   final FocusNode _shellFocusNode = FocusNode(debugLabel: 'appShellRoot');
@@ -560,6 +561,11 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (overlayState != null) {
       overlayState.dismissAnimated();
       return;
+    }
+    // The desktop panel below 1200 has no overlay state to animate the close
+    // (and play its dragEnd), so the haptic plays here.
+    if (ref.read(queueOverlayVisibleProvider)) {
+      NavisHaptics.dragEnd(HapticCategory.playerGestures);
     }
     ref.read(playerOverlayStackProvider.notifier).hideQueue();
     _restoreQueueInvokerFocus();
@@ -1153,6 +1159,64 @@ class _AppShellState extends ConsumerState<AppShell> {
     if (useDesktopShell && !isMiniPlayerMode) {
       _lastDesktopViewSize = mediaSize;
     }
+    // S4: from 1200 px the desktop Queue · Info panel docks beside the page,
+    // driven by the persisted settings alone (never the queue route). Below
+    // that it is the queue route's overlay.
+    final dockSidePanel =
+        useDesktopShell &&
+        mediaSize.width >= kSidePanelDockWidth &&
+        !isMiniPlayerMode;
+    final (open: sidePanelOpen, tab: sidePanelTab) = ref.watch(
+      appSettingsProvider.select((s) {
+        final v = s.asData?.value;
+        return (
+          open: v?.desktopSidePanelOpen ?? false,
+          tab: v?.desktopSidePanelTab ?? 'queue',
+        );
+      }),
+    );
+    final dockedSidePanelTab = dockSidePanel && showPlayer && sidePanelOpen
+        ? sidePanelTab
+        : null;
+    final shownSidePanelTab =
+        dockedSidePanelTab ??
+        (useDesktopShell && !dockSidePanel && showQueueOverlay
+            ? sidePanelTab
+            : null);
+    if (dockSidePanel && showQueueOverlay && !_sidePanelGuardScheduled) {
+      // Any caller that raises the queue route at 1200+ (a widened window,
+      // diagnostics) ends up docked instead of in an overlay.
+      _sidePanelGuardScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _sidePanelGuardScheduled = false;
+        if (!mounted) {
+          return;
+        }
+        // Re-read: the window may have settled below 1200 since this build.
+        final size = MediaQuery.sizeOf(context);
+        final stillDocked =
+            resolveAdaptiveContext(
+              desktopRuntime: desktopRuntime,
+              viewportSize: size,
+              safePadding: MediaQuery.viewPaddingOf(context),
+            ).useDesktopShell &&
+            size.width >= kSidePanelDockWidth &&
+            !(desktopRuntime &&
+                ref.read(desktopWindowControllerProvider).isMiniPlayerMode);
+        if (!stillDocked || !ref.read(queueOverlayVisibleProvider)) {
+          return;
+        }
+        _hideQueueImmediately(restoreFocus: true);
+        if (ref.read(playerStateProvider).hasActivePlayback) {
+          unawaited(
+            ref
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateDesktopSidePanel(open: true),
+          );
+        }
+      });
+    }
     // The touch rail (touch, standard rail, not a phone form factor) is the
     // fixed 80 px _TouchRail; it ignores the desktop navbar style. Phone-form-
     // factor and compact-wide rails keep their own fixed widths and tiles.
@@ -1535,6 +1599,37 @@ class _AppShellState extends ConsumerState<AppShell> {
       onDestinationSelected(ShellBranch.search.index);
     }
 
+    // S4: the Queue and Info buttons and Cmd+J. Same tab on screen closes the
+    // panel, another tab switches to it. Docked (1200+) only the settings
+    // change; below that the queue route carries the overlay.
+    Future<void> toggleSidePanel(String tab, {FocusNode? invoker}) async {
+      final dao = ref.read(navisDatabaseProvider).appSettingsDao;
+      if (!useDesktopShell) {
+        if (showQueueOverlay) {
+          _hideQueueWithAnimation();
+        } else {
+          _showQueueOverlay(queueOnly: false);
+        }
+        return;
+      }
+      final shown = shownSidePanelTab == tab;
+      if (dockSidePanel) {
+        await dao.updateDesktopSidePanel(open: !shown, tab: tab);
+        return;
+      }
+      if (shown) {
+        _hideQueueWithAnimation();
+        return;
+      }
+      // The tab lands first so the overlay never paints the stale one.
+      if (sidePanelTab != tab) {
+        await dao.updateDesktopSidePanel(tab: tab);
+      }
+      if (!showQueueOverlay && mounted) {
+        _showQueueOverlay(queueOnly: true, invokerFocusNode: invoker);
+      }
+    }
+
     Future<void> executeDesktopCommand(DesktopCommandAction action) async {
       final overlay = ref.read(playerOverlayStackProvider.notifier);
       final hasPlayback = ref.read(playerStateProvider).hasActivePlayback;
@@ -1568,11 +1663,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           if (!hasPlayback) {
             return;
           }
-          if (queueVisible) {
-            _hideQueueWithAnimation();
-          } else if (hasPlayback) {
-            _showQueueOverlay(queueOnly: useDesktopShell);
-          }
+          await toggleSidePanel('queue');
           return;
         case DesktopCommandAction.toggleNowPlaying:
           // Escape: close the top-most surface without leaving the page.
@@ -1797,7 +1888,8 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 selectedIndex: selectedIndex,
                                 destinations: railDestinations,
                                 showPlayer: showPlayer,
-                                showQueueOverlay: showQueueOverlay,
+                                showQueueOverlay:
+                                    showQueueOverlay && !dockSidePanel,
                                 hasPlayerOverlay: hasPlayerOverlay,
                                 navigationShell: navigationShell,
                                 playback: playback,
@@ -1818,27 +1910,39 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 onLibrarySectionSelected:
                                     onLibrarySectionSelected,
                                 allowScrollableRail: allowScrollableRail,
-                                onToggleQueue: () {
-                                  if (showQueueOverlay) {
-                                    _hideQueueWithAnimation();
-                                  } else {
+                                onToggleQueue: () => unawaited(
+                                  toggleSidePanel(
+                                    'queue',
                                     // Return focus to the toggle only when
                                     // the keyboard opened the queue (#474):
                                     // a focused toggle would take Space.
-                                    _showQueueOverlay(
-                                      queueOnly: useDesktopShell,
-                                      invokerFocusNode:
-                                          _desktopQueueToggleFocusNode
-                                              .hasPrimaryFocus
-                                          ? _desktopQueueToggleFocusNode
-                                          : null,
-                                    );
-                                  }
-                                },
-                                onDismissQueue: _handleQueueOverlayDismissed,
+                                    invoker:
+                                        _desktopQueueToggleFocusNode
+                                            .hasPrimaryFocus
+                                        ? _desktopQueueToggleFocusNode
+                                        : null,
+                                  ),
+                                ),
+                                onToggleInfo: () =>
+                                    unawaited(toggleSidePanel('info')),
+                                onDismissQueue: _hideQueueWithAnimation,
+                                onCloseDockedSidePanel: () => unawaited(
+                                  ref
+                                      .read(navisDatabaseProvider)
+                                      .appSettingsDao
+                                      .updateDesktopSidePanel(open: false),
+                                ),
+                                sidePanelTab: sidePanelTab,
+                                dockedSidePanelTab: dockedSidePanelTab,
+                                shownSidePanelTab: shownSidePanelTab,
+                                onSidePanelTab: (tab) => unawaited(
+                                  ref
+                                      .read(navisDatabaseProvider)
+                                      .appSettingsDao
+                                      .updateDesktopSidePanel(tab: tab),
+                                ),
                                 queueToggleFocusNode:
                                     _desktopQueueToggleFocusNode,
-                                queueOverlayKey: _queueOverlayKey,
                                 showLyricsOverlay: showDesktopLyricsOverlay,
                                 onToggleLyrics: _toggleDesktopLyricsOverlay,
                                 onSystemBack: _handleShellBack,
