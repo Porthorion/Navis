@@ -1197,7 +1197,14 @@ target-selection rules.
   name that the layout builders and geometry tests find. A ticking position
   therefore rebuilds only the seek bar. Leaf consumers (EQ and Speed quick
   buttons, cast button and volume slider, queue shuffle badge, Mix button)
-  stay embedded and read their own state.
+  stay embedded and read their own state. The cover (`now_playing_cover.dart`:
+  `NowPlayingCover`, `nowPlayingArtUrl`, the shared art URL the backdrop and
+  the radio cover both read) and the title block
+  (`now_playing_title_block.dart`: `NowPlayingTitleBlock`,
+  `NowPlayingArtistLink`) follow the same shape. The Up Next row's data
+  branch is the public `QueueTrackTile` in `queue_track_row.dart`; the row
+  keeps the swipe, remove semantics and the loading, error and unknown-track
+  rows.
 - Now Playing Background (`now_playing_backdrop.dart`, `now_playing_artwork_background.dart`):
   `NowPlayingBackdrop` owns image resolution, tint prewarming, failure fallback
   and surface decoration for both `NowPlayingScreen` and the desktop lyrics
