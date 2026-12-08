@@ -29,8 +29,12 @@ class ScriptedCastChannel implements CastChannel {
   @override
   Stream<CastMessage> get inbound => _in.stream;
 
+  /// Thrown by send() while set (like frameMessage's oversize ArgumentError).
+  Error? throwOnSend;
+
   @override
   bool send(CastMessage message) {
+    if (throwOnSend case final e?) throw e;
     if (!sendOk || refuse(message)) return false;
     sent.add(message);
     onSend(this, message);
@@ -305,6 +309,16 @@ void main() {
       expect(h.openError, isNull);
       h.elapse(_s);
       expect(h.openError, isA<CastLaunchTimeout>());
+    });
+
+    _t('dispose during the LAUNCH wait closes open() and leaves no timer', (h) {
+      h.rig.launch = 'late';
+      h.open();
+      h.elapse(_s);
+      unawaited(h.session.dispose());
+      h.async.flushMicrotasks();
+      expect(h.openError, isA<CastSessionClosed>());
+      expect(h.async.pendingTimers, isEmpty);
     });
 
     _t('LAUNCH_ERROR is a typed failure', (h) {
@@ -667,6 +681,44 @@ void main() {
       ]);
       h.session.sendMedia('{}');
       expect(ch.sent.last.destinationId, 't2');
+    }, remembered: 's1');
+
+    _t('a request whose send throws leaves no pending timer behind', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      final ch = h.rig.channels.single;
+      ch.throwOnSend = ArgumentError('too big');
+      expect(
+        () => h.session.request(_mediaNs, {'type': 'QUEUE_LOAD'}),
+        throwsArgumentError,
+      );
+      ch.throwOnSend = null;
+      // Before the fix the orphaned entry fired an uncaught timeout at 5 s.
+      h.elapse(const Duration(seconds: 6));
+      expect(h.events, isEmpty);
+    }, remembered: 's1');
+
+    _t('a receiver-namespace request defaults to receiver-0', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      unawaited(h.session.request(_recv, {'type': 'GET_STATUS'}));
+      h.async.flushMicrotasks();
+      expect(h.rig.channels.single.sent.last.destinationId, 'receiver-0');
+    }, remembered: 's1');
+
+    _t('a request after the session ended fails with CastSessionClosed', (h) {
+      h.rig.apps = [_app('s1')];
+      h.open();
+      h.rig.apps = [];
+      h.rig.channels.single.push(_recv, h.rig.status(0));
+      h.async.flushMicrotasks();
+      expect(h.events.last, isA<CastAppClosed>());
+      Object? error;
+      h.session
+          .request(_mediaNs, {'type': 'GET_STATUS'})
+          .then<void>((_) {}, onError: (Object e) => error = e);
+      h.async.flushMicrotasks();
+      expect(error, isA<CastSessionClosed>());
     }, remembered: 's1');
 
     _t('media request resolves by requestId; fails on link loss', (h) {

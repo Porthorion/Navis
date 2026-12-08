@@ -351,7 +351,13 @@ class CastReceiverSession {
               _end(const CastTakenOver());
           }
           return;
-        } on Exception {
+        } catch (e) {
+          if (e is! Exception) {
+            // A bug, not a dead link: end visibly instead of leaving a zombie.
+            unawaited(_stopLink());
+            _end(const CastLost());
+            rethrow;
+          }
           if (_disposed) return;
         }
       }
@@ -574,9 +580,15 @@ class CastReceiverSession {
         () => _complete(id)?.completeError(const CastRequestTimeout()),
       ),
     );
-    if (!_send(payload, namespace, destination)) {
-      _complete(id)?.completeError(const CastConnectionLost());
+    final bool sent;
+    try {
+      sent = _send(payload, namespace, destination);
+    } catch (_) {
+      // e.g. frameMessage's ArgumentError for a body over 64 KiB.
+      _complete(id);
+      rethrow;
     }
+    if (!sent) _complete(id)?.completeError(const CastConnectionLost());
     return reply.future;
   }
 
@@ -590,6 +602,10 @@ class CastReceiverSession {
   void _failPending(CastSessionError error) {
     for (final id in _pending.keys.toList()) {
       _complete(id)?.completeError(error);
+    }
+    // A LAUNCH whose reply came without the app waits outside the map.
+    if (_launched case final waiting? when !waiting.isCompleted) {
+      waiting.completeError(error);
     }
   }
 
