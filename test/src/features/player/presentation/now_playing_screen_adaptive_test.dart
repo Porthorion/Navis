@@ -34,6 +34,9 @@ import 'package:navis/src/features/player/presentation/now_playing_cover_first_l
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/common_widgets/adaptive_track_row.dart';
+import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -71,6 +74,24 @@ const PlaybackSnapshot _songPlayback = PlaybackSnapshot(
   shuffleMode: AudioServiceShuffleMode.none,
   repeatMode: AudioServiceRepeatMode.none,
 );
+
+/// The queue the N2c peek reads. `queueProvider` follows the real playback
+/// snapshot, which the Now Playing harness does not feed, so the tests give it
+/// ids directly and record `playFromIndex` (pattern of queue_sheet_test).
+class _UpNextQueueSpy extends QueueController {
+  new(this.ids);
+
+  final List<String> ids;
+  final played = <int>[];
+
+  @override
+  List<String> build() => ids;
+
+  @override
+  Future<void> playFromIndex(int index) async {
+    played.add(index);
+  }
+}
 
 class _SpyInstantMixNotifier extends InstantMixNotifier {
   final activations = <String>[];
@@ -3621,6 +3642,560 @@ void main() {
         const Size(834, 1100),
         wide: true,
         cast: true,
+      );
+    }, skip: !sqliteAvailable);
+  });
+
+  group('N2c Up Next', () {
+    const item = MediaItem(
+      id: 'song-2',
+      title: 'Midnight Drive',
+      artist: 'The Night Owls',
+      album: 'City Lights',
+    );
+    // The playing song; every other row is 'Track song-N' by 'Row Artist', and
+    // song-4 has no duration.
+    SongsTableData songFor(String id) => id == 'song-2'
+        ? const SongsTableData(
+            id: 'song-2',
+            title: 'Midnight Drive',
+            artistName: 'The Night Owls',
+            albumName: 'City Lights',
+            suffix: 'flac',
+            bitRate: 900,
+            duration: 210,
+            isProvisional: false,
+            isExternal: false,
+          )
+        : SongsTableData(
+            id: id,
+            title: 'Track $id',
+            artistName: 'Row Artist',
+            albumName: 'Row Album',
+            duration: id == 'song-4' ? null : 180,
+            isProvisional: false,
+            isExternal: false,
+          );
+    PlaybackSnapshot playbackAt(
+      int current, {
+      int length = 5,
+      AudioServiceRepeatMode repeat = AudioServiceRepeatMode.none,
+      bool pending = false,
+    }) => _songPlayback.copyWith(
+      queueSongIds: <String>[for (var i = 1; i <= length; i++) 'song-$i'],
+      currentSongId: 'song-${current + 1}',
+      currentIndex: current,
+      repeatMode: repeat,
+      isLoading: pending,
+      hasPendingLogicalQueue: pending,
+      loadingSongId: pending ? 'song-${current + 1}' : null,
+    );
+    final radio = _songPlayback.copyWith(
+      radioStation: const RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Night Drive FM',
+        streamUrl: 'https://example.com/radio',
+      ),
+    );
+    Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+    final rowsAny = find.byWidgetPredicate((w) {
+      final key = w.key;
+      return key is ValueKey<String> &&
+          key.value.startsWith('nowPlayingUpNextRow-');
+    });
+    int visibleRows() => rowsAny.hitTestable().evaluate().length;
+    Finder row(int i) => byKey('nowPlayingUpNextRow-$i');
+    final header = find.text('Up Next');
+    final queueButton = byKey('nowPlayingUpNextQueueButton');
+    final castAction = byKey('nowPlayingCastAction');
+    final play = find.descendant(
+      of: find.byTooltip('Pause'),
+      matching: find.byType(FilledButton),
+    );
+    final actionKeys = <String>[
+      'nowPlayingQueueAction',
+      'nowPlayingLikeAction',
+      'nowPlayingLyricsAction',
+      'nowPlayingSettingsAction',
+    ];
+
+    Future<({ProviderContainer container, _UpNextQueueSpy spy})> pump(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot? playback,
+      String layout = 'upNext',
+      bool wide = false,
+      bool desktop = false,
+      bool compactWide = false,
+      bool cast = false,
+      bool casting = false,
+      TextScaler? textScaler,
+      VoidCallback? onShowQueue,
+    }) async {
+      // A second pump in one test unmounts the first tree; let Riverpod's
+      // dispose timer fire before the test ends.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+      setAdaptiveTestViewport(tester, size);
+      final snapshot = playback ?? playbackAt(1);
+      final spy = _UpNextQueueSpy(snapshot.queueSongIds);
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      if (casting) {
+        fake.forceSession(
+          CastSessionState(
+            status: CastStatus.casting,
+            device: CastDevice(
+              id: 'lr',
+              name: 'Living Room',
+              kind: CastDeviceKind.upnp,
+              lastSeen: DateTime(2026),
+            ),
+            capabilities: const CastCapabilities(seek: true, volume: true),
+            volume: 0.4,
+            volumeStep: 5,
+            streamMode: CastStreamMode.proxy,
+            queueOnReceiver: false,
+          ),
+        );
+      }
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream<SongsTableData?>.value(songFor(id)),
+          ),
+          queueProvider.overrideWith(() => spy),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+          castingEnabledProvider.overrideWithValue(cast || casting),
+          castControllerProvider.overrideWithValue(fake),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state = snapshot;
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateNowPlayingLayout(layout);
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: wide,
+        compactWideLandscapeMode: compactWide,
+        desktopRuntime: desktop,
+        platform: desktop ? TargetPlatform.linux : TargetPlatform.android,
+        textScaler: textScaler,
+        onShowQueue: onShowQueue,
+      );
+      expect(tester.takeException(), isNull);
+      return (container: container, spy: spy);
+    }
+
+    double headerTop(WidgetTester tester) => tester.getTopLeft(header.first).dy;
+    double coverHeight(WidgetTester tester) =>
+        tester.getSize(find.byType(NowPlayingCover)).height;
+
+    // The phone peek is 12 + 48 (header) + n rows + 8 tall (N2c brief).
+    int expectedPhoneRows(WidgetTester tester, double classicCoverHeight) {
+      final context = tester.element(find.byType(NowPlayingScreen));
+      final rowHeight = trackRowReservedHeight(
+        context,
+        padding: NavisDensityScope.of(context).trackRowPadding,
+      );
+      for (final n in <int>[2, 1]) {
+        final peek = 12 + 48 + n * rowHeight + 8;
+        if (classicCoverHeight - peek >= NowPlayingPhoneLayout.artFloorMin) {
+          return n;
+        }
+      }
+      return 0;
+    }
+
+    void expectChromeHittable() {
+      expect(play.hitTestable(), findsOneWidget);
+      for (final key in actionKeys) {
+        expect(byKey(key).hitTestable(), findsOneWidget, reason: key);
+      }
+    }
+
+    for (final (size, scale) in <(Size, double)>[
+      (const Size(390, 844), 1.0),
+      (const Size(430, 932), 1.0),
+      (const Size(360, 700), 1.0),
+      (const Size(360, 640), 1.0),
+      (const Size(320, 568), 1.0),
+      (const Size(320, 568), 2.0),
+    ]) {
+      testWidgets('(a) phone ${size.width.toInt()}x${size.height.toInt()} '
+          'x$scale: Classic plus the rows the cover can spare', (tester) async {
+        final textScaler = TextScaler.linear(scale);
+        // Baseline: the same screen as Classic, no peek anywhere.
+        await pump(tester, size, layout: 'classic', textScaler: textScaler);
+        expect(header, findsNothing);
+        expect(rowsAny, findsNothing);
+        expect(find.textContaining('City Lights'), findsWidgets);
+        expectChromeHittable();
+        final classicCover = coverHeight(tester);
+        final expected = expectedPhoneRows(tester, classicCover);
+        if (size.width == 390 || size.width == 430) {
+          expect(expected, 2, reason: 'a normal phone has room for two rows');
+        }
+        if (scale == 2.0) {
+          expect(expected, lessThan(2), reason: 'x2.0 degrades to 1 or 0');
+        }
+
+        await pump(tester, size, textScaler: textScaler);
+        expect(visibleRows(), expected);
+        for (var i = 2; i < 2 + expected; i++) {
+          expect(row(i).hitTestable(), findsOneWidget, reason: 'row $i');
+        }
+        expect(row(2 + expected), findsNothing);
+        if (expected > 0) {
+          expect(header.hitTestable(), findsOneWidget);
+          expect(queueButton.hitTestable(), findsOneWidget);
+          // Below the action row, in order.
+          expect(
+            tester.getRect(byKey('nowPlayingQueueAction')).bottom,
+            lessThanOrEqualTo(headerTop(tester)),
+          );
+          expect(headerTop(tester), lessThan(tester.getTopLeft(row(2)).dy));
+        } else {
+          // No header alone.
+          expect(header, findsNothing);
+          expect(queueButton, findsNothing);
+        }
+        // Classic's framed cover, floored at the art floor, and the album
+        // line survives (the peek never re-tiers the phone layout).
+        final cover = tester.widget<NowPlayingCover>(
+          find.byType(NowPlayingCover),
+        );
+        expect(cover.ignoreArtShape, isFalse);
+        expect(
+          coverHeight(tester),
+          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin - 0.5),
+        );
+        expect(find.textContaining('City Lights'), findsWidgets);
+        expectChromeHittable();
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('(a) 390x844: the album line and Classic metadata match the '
+        'no-peek layout', (tester) async {
+      await pump(tester, const Size(390, 844), layout: 'classic');
+      final album = tester.getTopLeft(find.textContaining('City Lights').first);
+      final title = tester.getTopLeft(find.text('Midnight Drive').first);
+      await pump(tester, const Size(390, 844));
+      expect(find.textContaining('City Lights'), findsWidgets);
+      expect(
+        tester.getTopLeft(find.textContaining('City Lights').first).dy,
+        closeTo(album.dy, 60),
+      );
+      expect(
+        tester.getTopLeft(find.text('Midnight Drive').first).dy,
+        closeTo(title.dy, 60),
+      );
+      expect(visibleRows(), 2);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(b) tapping row 3 plays queue index 3', (tester) async {
+      final h = await pump(tester, const Size(390, 844));
+      expect(h.spy.played, isEmpty);
+      await tester.tap(row(3));
+      await tester.pump();
+      expect(h.spy.played, [3]);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(c) end of queue: "Nothing Up Next", same panel height; '
+        'repeat all, group and the last upcoming row', (tester) async {
+      final h = await pump(tester, const Size(390, 844));
+      final top = headerTop(tester);
+      final cover = coverHeight(tester);
+      expect(find.text('Nothing Up Next'), findsNothing);
+
+      Future<void> show(PlaybackSnapshot snapshot) async {
+        emitNowPlayingPlayback(h.container, snapshot);
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(tester.takeException(), isNull);
+        // One panel height whatever the queue holds.
+        expect(headerTop(tester), closeTo(top, 0.5));
+        expect(coverHeight(tester), closeTo(cover, 0.5));
+        expect(queueButton.hitTestable(), findsOneWidget);
+      }
+
+      // One song left: its row, the panel as tall as before.
+      await show(playbackAt(3));
+      expect(row(4).hitTestable(), findsOneWidget);
+      expect(row(5), findsNothing);
+      expect(find.text('Nothing Up Next'), findsNothing);
+
+      await show(playbackAt(4));
+      expect(find.text('Nothing Up Next'), findsOneWidget);
+      expect(rowsAny, findsNothing);
+
+      await show(playbackAt(4, repeat: AudioServiceRepeatMode.all));
+      expect(row(0).hitTestable(), findsOneWidget);
+      expect(row(1).hitTestable(), findsOneWidget);
+      expect(find.text('Nothing Up Next'), findsNothing);
+
+      // Group repeat loops the queue like repeat all.
+      await show(playbackAt(4, repeat: AudioServiceRepeatMode.group));
+      expect(row(0).hitTestable(), findsOneWidget);
+      expect(row(1).hitTestable(), findsOneWidget);
+
+      // Repeat one still shows the next queue items.
+      await show(playbackAt(1, repeat: AudioServiceRepeatMode.one));
+      expect(row(2).hitTestable(), findsOneWidget);
+      expect(row(3).hitTestable(), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(d) the header Queue button calls onShowQueue once', (
+      tester,
+    ) async {
+      var calls = 0;
+      await pump(tester, const Size(390, 844), onShowQueue: () => calls++);
+      expect(queueButton.hitTestable(), findsOneWidget);
+      expect(
+        find.descendant(of: queueButton, matching: find.text('Queue')),
+        findsOneWidget,
+      );
+      expect(tester.getSize(queueButton).height, greaterThanOrEqualTo(48));
+      await tester.tap(queueButton);
+      await tester.pump();
+      expect(calls, 1);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(d2) the header is a semantics header', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(tester, const Size(390, 844));
+      expect(header, findsOneWidget, reason: 'the Up Next header');
+      expect(
+        tester.getSemantics(header),
+        matchesSemantics(label: 'Up Next', isHeader: true),
+      );
+      handle.dispose();
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(f) radio: no peek, the Classic tree', (tester) async {
+      await pump(tester, const Size(390, 844), playback: radio);
+      expect(queueButton, findsNothing);
+      expect(header, findsNothing);
+      expect(find.text('Nothing Up Next'), findsNothing);
+      expect(rowsAny, findsNothing);
+      expect(find.byTooltip('Stop Radio'), findsOneWidget);
+      final stop = tester.getRect(find.byTooltip('Stop Radio'));
+      final cover = tester.getRect(find.byType(NowPlayingCover));
+      await pump(
+        tester,
+        const Size(390, 844),
+        playback: radio,
+        layout: 'classic',
+      );
+      expect(tester.getRect(find.byTooltip('Stop Radio')), stop);
+      expect(tester.getRect(find.byType(NowPlayingCover)), cover);
+    }, skip: !sqliteAvailable);
+
+    group('(g) tablet', () {
+      Finder column(WidgetTester tester) => find.byType(NowPlayingScreen);
+
+      testWidgets('1280x800 side form: 4 to 6 rows under the actions, a '
+          'fling up on them opens the queue', (tester) async {
+        var calls = 0;
+        await pump(
+          tester,
+          const Size(1280, 800),
+          wide: true,
+          playback: playbackAt(1, length: 12),
+          onShowQueue: () => calls++,
+        );
+        expect(visibleRows(), inInclusiveRange(4, 6));
+        expect(header.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(byKey('nowPlayingQueueAction')).bottom,
+          lessThanOrEqualTo(headerTop(tester)),
+        );
+        // Beside the cover, in the controls column.
+        expect(
+          tester.getRect(find.byType(NowPlayingCover)).right,
+          lessThan(tester.getTopLeft(row(2)).dx),
+        );
+        expect(play.hitTestable(), findsOneWidget);
+        expect(column(tester), findsOneWidget);
+        await tester.flingFrom(
+          tester.getCenter(row(2)),
+          const Offset(0, -400),
+          1000,
+        );
+        await tester.pumpAndSettle();
+        expect(calls, 1);
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      for (final size in const <Size>[Size(880, 800), Size(800, 1280)]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()} stack '
+            'form: 2 rows, the cover stays above the art floor', (
+          tester,
+        ) async {
+          await pump(
+            tester,
+            size,
+            wide: true,
+            playback: playbackAt(1, length: 12),
+          );
+          expect(visibleRows(), 2);
+          expect(row(2).hitTestable(), findsOneWidget);
+          expect(row(3).hitTestable(), findsOneWidget);
+          expect(row(4), findsNothing);
+          expect(
+            coverHeight(tester),
+            greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+          );
+          expect(
+            tester.getRect(find.byType(NowPlayingCover)).bottom,
+            lessThan(tester.getTopLeft(play).dy),
+          );
+          expect(
+            tester.getRect(byKey('nowPlayingQueueAction')).bottom,
+            lessThanOrEqualTo(headerTop(tester)),
+          );
+          expect(tester.takeException(), isNull);
+        }, skip: !sqliteAvailable);
+      }
+
+      testWidgets('951x669 foldable side form: no overflow, the controls '
+          'keep their Classic size', (tester) async {
+        await pump(
+          tester,
+          const Size(951, 669),
+          wide: true,
+          layout: 'classic',
+          playback: playbackAt(1, length: 12),
+        );
+        final classicPlay = tester.getSize(play);
+        await pump(
+          tester,
+          const Size(951, 669),
+          wide: true,
+          playback: playbackAt(1, length: 12),
+        );
+        expect(tester.getSize(play), classicPlay);
+        expect(visibleRows(), greaterThanOrEqualTo(1));
+        expect(visibleRows(), lessThanOrEqualTo(6));
+        expect(rowsAny.evaluate().length, visibleRows());
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    });
+
+    testWidgets('(h) casting: the Classic pill top-end, the peek present, a '
+        'row tap plays through playFromIndex', (tester) async {
+      final h = await pump(tester, const Size(390, 844), casting: true);
+      final pill = tester.getRect(castAction);
+      expect(pill.right, greaterThanOrEqualTo(390 - 9));
+      expect(pill.top, lessThan(60));
+      expect(
+        find.descendant(of: castAction, matching: find.text('Living Room')),
+        findsOneWidget,
+      );
+      expect(header.hitTestable(), findsOneWidget);
+      expect(row(2).hitTestable(), findsOneWidget);
+      await tester.tap(row(3));
+      await tester.pump();
+      expect(h.spy.played, [3]);
+      // The pill is unchanged by the tap.
+      expect(tester.getRect(castAction), pill);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(i) a pending queue replacement keeps the rows but a tap '
+        'does nothing', (tester) async {
+      final h = await pump(
+        tester,
+        const Size(390, 844),
+        playback: playbackAt(1, pending: true),
+      );
+      expect(row(2).hitTestable(), findsOneWidget);
+      expect(row(3).hitTestable(), findsOneWidget);
+      expect(find.text('Nothing Up Next'), findsNothing);
+      await tester.tap(row(3), warnIfMissed: false);
+      await tester.pump();
+      expect(h.spy.played, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(j) desktop runtime renders Classic without a peek', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        wide: true,
+        desktop: true,
+        playback: playbackAt(1, length: 12),
+      );
+      expect(header, findsNothing);
+      expect(queueButton, findsNothing);
+      expect(rowsAny, findsNothing);
+      expect(find.byType(NowPlayingCover), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(j) compact-wide landscape renders Classic without a peek', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(844, 390),
+        compactWide: true,
+        playback: playbackAt(1, length: 12),
+      );
+      expect(header, findsNothing);
+      expect(queueButton, findsNothing);
+      expect(rowsAny, findsNothing);
+      expect(byKey('compactWideNowPlayingArtLyricsSwitcher'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(k) inline lyrics keep the peek', (tester) async {
+      await pump(tester, const Size(390, 844));
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      expect(
+        find.byWidgetPredicate((w) {
+          final key = w.key;
+          return key is ValueKey<String> &&
+              key.value.startsWith('inline-lyrics-');
+        }),
+        findsOneWidget,
+      );
+      expect(header.hitTestable(), findsOneWidget);
+      expect(row(2).hitTestable(), findsOneWidget);
+      expect(row(3).hitTestable(), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('(l) a row shows title, artist and duration; a song without '
+        'a duration shows no time', (tester) async {
+      await pump(tester, const Size(390, 844));
+      // song-3 (row 2) has 180 s; song-4 (row 3) has none.
+      expect(
+        find.descendant(of: row(2), matching: find.text('Track song-3')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(2), matching: find.text('3:00')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(3), matching: find.text('Track song-4')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: row(3), matching: find.text('0:00')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: row(3), matching: find.textContaining(':')),
+        findsNothing,
       );
     }, skip: !sqliteAvailable);
   });

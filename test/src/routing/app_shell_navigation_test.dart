@@ -14090,6 +14090,122 @@ void main() {
     }
   });
 
+  group('N2c Up Next in the phone shell', () {
+    const playback = PlaybackSnapshot(
+      queueSongIds: <String>['song-1', 'song-2', 'song-3', 'song-4', 'song-5'],
+      currentSongId: 'song-2',
+      currentIndex: 1,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration(seconds: 42),
+      duration: Duration(minutes: 3, seconds: 30),
+      bufferedPosition: Duration(minutes: 1),
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+    );
+    final header = find.text('Up Next');
+    final row3 = find.byKey(const ValueKey<String>('nowPlayingUpNextRow-3'));
+    final queueButton = find.byKey(
+      const ValueKey<String>('nowPlayingUpNextQueueButton'),
+    );
+
+    Future<ProviderContainer> open(WidgetTester tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(playback: playback),
+          appSettingsProvider.overrideWithValue(
+            AsyncData(
+              const AppSettingsModel.defaults().copyWith(
+                nowPlayingLayout: 'upNext',
+              ),
+            ),
+          ),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream.value(
+              SongsTableData(
+                id: id,
+                title: 'Track $id',
+                artistName: 'Row Artist',
+                albumName: 'Row Album',
+                duration: 180,
+                isProvisional: false,
+                isExternal: false,
+              ),
+            ),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      expect(find.byType(NowPlayingScreen), findsOneWidget);
+      expect(header, findsOneWidget, reason: 'the peek is on the phone sheet');
+      return container;
+    }
+
+    bool queueOpen(ProviderContainer container) => container
+        .read(playerOverlayStackProvider)
+        .contains(PlayerOverlayRoute.queue);
+
+    // The sheet's own up-fling stops inside its bottom guard zone (120 + the
+    // insets), where the peek sits, so the peek opens the queue itself.
+    testWidgets('a fling up from the Up Next header opens the queue', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      expect(queueOpen(container), isFalse);
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, -300),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a fling up from the last row opens the queue too', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      expect(row3, findsOneWidget);
+      await tester.flingFrom(
+        tester.getCenter(row3),
+        const Offset(0, -300),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a fling down on the peek still collapses the sheet', (
+      tester,
+    ) async {
+      final container = await open(tester);
+      await tester.flingFrom(
+        tester.getCenter(header),
+        const Offset(0, 400),
+        1200,
+      );
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isFalse);
+      expect(container.read(playerSheetExpandedProvider), isFalse);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the Queue button opens the queue', (tester) async {
+      final container = await open(tester);
+      await tester.tap(queueButton);
+      await tester.pumpAndSettle();
+      expect(queueOpen(container), isTrue);
+    });
+  });
+
   group('N2a Classic in the shell', () {
     final nowPlaying = find.byType(NowPlayingScreen);
     final pause = find.descendant(
