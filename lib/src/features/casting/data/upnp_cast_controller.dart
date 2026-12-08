@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
@@ -460,6 +460,7 @@ class UpnpCastController implements CastController {
   CastDiscoveryState get discovery => _discovery.state;
 
   /// Test seam: whether discovery accepts loopback Sonos topology members.
+  @visibleForTesting
   bool get debugAllowsLoopbackSonos => _discovery.allowLoopbackSonos;
   @override
   Stream<CastDiscoveryState> get discoveryChanges => _discovery.changes;
