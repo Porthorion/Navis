@@ -13,14 +13,24 @@ NavisDatabase createTestDatabase({File? file}) {
   // drift keeps them for one event-loop turn with a timer, which widget tests
   // report as pending when auto-disposed providers release a stream while the
   // widget tree is torn down.
-  return NavisDatabase(
-    DatabaseConnection(
-      file == null
-          ? NativeDatabase.memory(setup: registerSearchFoldFunction)
-          : NativeDatabase(file, setup: registerSearchFoldFunction),
-      closeStreamsSynchronously: true,
-    ),
-  );
+  // Every call builds its own executor, so drift's "created NavisDatabase
+  // multiple times" race (two instances sharing one executor) cannot happen
+  // here; tests that open two databases would otherwise trip the CI
+  // blocking-warning scan. A production NavisDatabase opened twice still warns.
+  final previous = driftRuntimeOptions.dontWarnAboutMultipleDatabases;
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+  try {
+    return NavisDatabase(
+      DatabaseConnection(
+        file == null
+            ? NativeDatabase.memory(setup: registerSearchFoldFunction)
+            : NativeDatabase(file, setup: registerSearchFoldFunction),
+        closeStreamsSynchronously: true,
+      ),
+    );
+  } finally {
+    driftRuntimeOptions.dontWarnAboutMultipleDatabases = previous;
+  }
 }
 
 List<Override> withTestDatabase(

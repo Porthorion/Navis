@@ -27,3 +27,23 @@ assert_no_test_failures() {
     return 1
   fi
 }
+
+# Failure guard plus app warnings that must never appear in a green run.
+assert_no_blocking_warnings() {
+  local log_file="$1"
+  assert_no_test_failures "${log_file}" || return 1
+  local patterns=(
+    "It looks like you've created the database class NavisDatabase multiple times"
+    "Tried to modify a provider while the widget tree was building"
+    "'node.built': is not true"
+    "'!child.attached': is not true"
+  )
+
+  for pattern in "${patterns[@]}"; do
+    if grep -F -q -- "${pattern}" "${log_file}"; then
+      echo "[check] Blocking warning detected: ${pattern}" >&2
+      echo "[check] See ${log_file} for details." >&2
+      return 1
+    fi
+  done
+}

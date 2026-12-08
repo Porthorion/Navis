@@ -38,4 +38,13 @@ expect_failed 'One or more uncaught errors occurred shutting down:\n' 'One or mo
 expect_ok '00:00 +1 -2: earlier progress\r00:01 +10 ~1 -0: All tests passed!\n'
 expect_failed '00:00 +0: loading test.dart\r00:01 -1: loading test.dart [E]\n' '00:01 -1: loading test.dart [E]'
 
+# Blocking app warnings fail even when no test failed.
+printf '%s\n' '00:01 +10: All tests passed!' "Tried to modify a provider while the widget tree was building" >"${tmp}/test.log"
+if (assert_no_blocking_warnings "${tmp}/test.log") >"${tmp}/output" 2>&1; then fail "expected blocking warning failure"; fi
+grep -qF 'Blocking warning detected: Tried to modify a provider' "${tmp}/output" || fail "missing blocking warning message"
+printf '%s\n' '00:01 +10: All tests passed!' >"${tmp}/test.log"
+assert_no_blocking_warnings "${tmp}/test.log" || fail "expected clean log to pass"
+printf '%s\n' "'node.built': is not true" '00:01 +10 -2: Some tests failed.' >"${tmp}/test.log"
+if (assert_no_blocking_warnings "${tmp}/test.log") >/dev/null 2>&1; then fail "expected failure guard to run first"; fi
+
 echo 'check_test_log_test: ok'

@@ -219,8 +219,7 @@ Checks performed:
 - code generation (`build_runner`)
 - static analysis (`flutter analyze --no-fatal-infos`)
 - dead-code ratchet (`dart run tool/dead_code_check.dart`)
-- migration and critical regression suites
-- full tests (`flutter test`), plus coverage when `CI=true`
+- full tests (`flutter test`, including the migration and critical regression suites), plus coverage when `CI=true`
 
 Every Flutter test capture rejects a nonzero failure count in the last progress
 line, `Some tests failed`, or `One or more uncaught errors occurred shutting down`.

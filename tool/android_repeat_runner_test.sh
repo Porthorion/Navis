@@ -93,7 +93,10 @@ def validate(check, workflow):
     ci = job(workflow, "ci")
     # Quoted keys and anchors/aliases/merges would evade these line checks: fail closed on them.
     assert not re.search(r"(?:^|[\s:\[,-])[&*][\w-]|<<\s*:", native + ci), "native/ci jobs must not use YAML anchors, aliases or merges"
-    assert not re.search(r"^\s*(?:-\s+)?[\"']?(?:if|continue-on-error)[\"']?\s*:", native, re.M), "native job and steps must run and propagate failure"
+    # The one allowed condition skips the job for docs-only changes (the ci job then requires "skipped").
+    skip_docs = "    needs: changes\n    if: needs.changes.outputs.code == 'true'\n"
+    assert native.count(skip_docs) == 1, "native must run exactly when the changes job reports code"
+    assert not re.search(r"^\s*(?:-\s+)?[\"']?(?:if|continue-on-error)[\"']?\s*:", native.replace(skip_docs, "", 1), re.M), "native job and steps must run and propagate failure"
     runs = re.findall(r"^      - run: (.+)$", native, re.M)
     for command, label in commands:
         lines = [shlex.split(line, comments=True) for line in check.splitlines() if command in line]
@@ -103,8 +106,10 @@ def validate(check, workflow):
     assert len(needs) == 1 and "native" in [name.strip() for name in needs[0].split(",")], "CI aggregate must require native"
     assert not re.search(r"^\s*(?:-\s+)?[\"']?continue-on-error[\"']?\s*:", ci, re.M)
     assert re.findall(r"^\s*(?:-\s+)?[\"']?if[\"']?\s*:.*$", ci, re.M) == ["    if: always()"]
-    gate = ' && '.join(f'test "${{{{ needs.{name}.result }}}}" = success' for name in ("static", "test", "tooling", "native", "ios"))
-    assert re.findall(r"^      - run: (.+)$", ci, re.M) == [gate], "CI aggregate must enforce each job's success"
+    for name in ("changes", "static", "test", "tooling", "native", "ios"):
+        assert f"{name.upper()}: ${{{{ needs.{name}.result }}}}" in ci, f"CI aggregate must read {name}"
+    for line in ('test "$CHANGES" = success', 'for result in "$STATIC" "$TEST" "$TOOLING" "$NATIVE" "$IOS"; do', 'test "$result" = "$want"'):
+        assert any(l.strip() == line for l in ci.splitlines()), f"CI aggregate must enforce each job's result: {line}"
 
 validate(check, workflow)
 negative_count = 0
@@ -133,6 +138,8 @@ for command, label in commands:
 for key in ("continue-on-error: true", "if: false", '"if": false', '"continue-on-error": true'):
     rejects(check, workflow.replace("  native:\n", f"  native:\n    {key}\n"), f"native {key}")
 rejects(check, workflow.replace("  ci:\n", '  ci:\n    "continue-on-error": true\n'), 'ci quoted continue-on-error')
+rejects(check, workflow.replace('test "$result" = "$want"', "true"), "ci aggregate ignoring job results")
+rejects(check, workflow.replace('test "$CHANGES" = success', "true"), "ci aggregate ignoring the changes job")
 print(f"Android repeat CI contract: {negative_count} negative variants rejected (stdlib).")
 PYTHON
 echo 'Android repeat runner: wrapper, bounds, nonzero test counts, failure propagation and gate wiring passed.'

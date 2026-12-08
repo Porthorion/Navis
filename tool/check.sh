@@ -51,25 +51,6 @@ run_cmake_script() {
   return "${status}"
 }
 
-assert_no_blocking_warnings() {
-  local log_file="$1"
-  assert_no_test_failures "${log_file}"
-  local patterns=(
-    "It looks like you've created the database class NavisDatabase multiple times"
-    "Tried to modify a provider while the widget tree was building"
-    "'node.built': is not true"
-    "'!child.attached': is not true"
-  )
-
-  for pattern in "${patterns[@]}"; do
-    if rg -F -q "${pattern}" "${log_file}"; then
-      echo "[check] Blocking warning detected: ${pattern}" >&2
-      echo "[check] See ${log_file} for details." >&2
-      exit 1
-    fi
-  done
-}
-
 run_step "playback harness tooling" python3 tool/playback_harness_test.py
 # The gate's process cleanup needs Linux pidfd and child-subreaper support.
 if [[ "$(uname -s)" == Linux ]]; then
@@ -78,6 +59,7 @@ else
   echo "[check] Skipping heavy ownership and capture: Linux-only (pidfd, child-subreaper)."
 fi
 run_step "test log guard" ./tool/check_test_log_test.sh
+run_step "test shard assignment" ./tool/test_shards_test.sh
 run_step "linux desktop entry" ./tool/linux_desktop_entry_test.sh
 run_step "linux install script" ./tool/linux_install_test.sh
 run_step "macOS libmpv fetch script" ./tool/libmpv_fetch_macos_test.sh
@@ -116,33 +98,13 @@ run_step "dead code" dart run tool/dead_code_check.dart
 # A missing native SQLite must fail the database suites, not skip them.
 export NAVIS_REQUIRE_SQLITE=1
 
-run_step_capture \
-  "migration tests (expanded)" \
-  "${tmp_log_dir}/migration.log" \
-  flutter test test/src/database/migrations/navis_migration_test.dart -r expanded
-assert_no_blocking_warnings "${tmp_log_dir}/migration.log"
-
-run_step_capture \
-  "critical reliability tests (expanded)" \
-  "${tmp_log_dir}/critical.log" \
-  flutter test \
-  test/src/routing/app_router_test.dart \
-  test/src/providers/app_providers_test.dart \
-  test/src/features/player/data/playback_source_resolver_test.dart \
-  test/src/features/player/data/navis_audio_handler_test.dart \
-  test/src/features/library/presentation/library_sync_provider_test.dart \
-  -r expanded
-assert_no_blocking_warnings "${tmp_log_dir}/critical.log"
-
+# One suite run covers the migration and critical suites too. CI=true adds coverage.
+test_args=()
+[[ "${CI:-false}" == "true" ]] && test_args+=(--coverage)
 run_step_capture \
   "tests" \
   "${tmp_log_dir}/all-tests.log" \
-  flutter test
+  flutter test ${test_args[@]+"${test_args[@]}"}
 assert_no_blocking_warnings "${tmp_log_dir}/all-tests.log"
-
-if [[ "${CI:-false}" == "true" ]]; then
-  run_step_capture "coverage (CI)" "${tmp_log_dir}/coverage.log" flutter test --coverage
-  assert_no_blocking_warnings "${tmp_log_dir}/coverage.log"
-fi
 
 echo "[check] All checks passed."
