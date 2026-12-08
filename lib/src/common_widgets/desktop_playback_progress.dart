@@ -36,44 +36,29 @@ class DesktopPlaybackProgress extends StatelessWidget {
     return size;
   }
 
-  /// Narrowest control rail the persistent player bar gives the seek bar: an
-  /// 800 px window (the smallest Desktop View) minus 18 px of padding, the
-  /// 220 px metadata region and the 184 px action region. Times that cannot
-  /// sit beside the seek bar there stack under it.
-  static const double _narrowestRailWidth = 378;
-
-  /// Transport button height in the short band.
-  static const double shortTransportExtent = 36;
-
-  /// Player bar height for a window height band. The tall band keeps the
-  /// original sizing (scaled labels can increase it); shorter bands use a fixed
-  /// height that grows only when the labels at the current text scale no longer
-  /// fit beside the seek bar.
-  static double playerHeight(
-    BuildContext context,
-    DesktopHeightClass heightClass,
-  ) {
+  /// Player bar height: 72 at text scale 1, growing only when the transport
+  /// row, seek row and labels, or the title, artist and remote-source lines
+  /// no longer fit at the current text scale. The bar spans the full window
+  /// width, so the centre cluster width (the seek bar's room, casting on as the
+  /// worst case) follows exactly from the window width.
+  static double playerHeight(BuildContext context) {
     final label = _measure(context, '00:00:00');
-    if (heightClass == DesktopHeightClass.tall) {
-      return math.max(116, label.height * 2 + 28 + 44 + 16);
-    }
-    final short = heightClass == DesktopHeightClass.short;
-    final stackedRows = label.width * 2 + 16 + 120 <= _narrowestRailWidth
+    final centre = desktopPlayerBarClusters(
+      MediaQuery.sizeOf(context).width,
+      actions: 6,
+    ).centre;
+    final stackedRows = label.width * 2 + 16 + 120 <= centre
         ? 0
-        : (label.width * 2 + 8 <= _narrowestRailWidth ? 1 : 2);
-    // Seek bar (+ stacked labels) + gap + transport row + vertical insets.
+        : (label.width * 2 + 8 <= centre ? 1 : 2);
+    // Transport row + gap + seek row (+ stacked labels) + vertical insets.
     final controls =
-        28 +
-        stackedRows * label.height +
-        1 +
-        (short ? shortTransportExtent : 44) +
-        8;
+        40 + 4 + math.max(20, label.height) + stackedRows * label.height + 8;
     // Title, artist and a remote-source line at the current text scale, plus
     // paddings.
     final text = Theme.of(context).textTheme;
     double line(TextStyle? style) => scaledLineHeight(context, style);
-    final metadata = line(text.bodyMedium) + line(text.bodySmall) * 2 + 8 + 8;
-    return math.max(short ? 84 : 100, math.max(controls, metadata));
+    final metadata = line(text.bodyMedium) + line(text.bodySmall) * 2 + 2 + 8;
+    return math.max(72, math.max(controls, metadata));
   }
 
   @override
@@ -84,7 +69,7 @@ class DesktopPlaybackProgress extends StatelessWidget {
     final totalSize = _measure(context, total);
     Widget label(String value, String key) =>
         Text(value, key: ValueKey(key), style: style, maxLines: 1);
-    final bar = SizedBox(height: 28, child: seekBar);
+    final bar = SizedBox(height: 20, child: seekBar);
     return LayoutBuilder(
       builder: (context, constraints) {
         final inline =

@@ -44,6 +44,7 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
@@ -2227,8 +2228,8 @@ void main() {
       expect(desktopActionButton(tester, key).onPressed, isNull);
       expect(
         tester.getSize(finder),
-        const Size(36, 36),
-      ); // short band (800x600)
+        const Size(32, 32),
+      ); // two-row action cluster (800x600)
       final semantics = tester.getSemantics(finder);
       expect(semantics.label, 'Unavailable Until Something Is Playing');
       expect(
@@ -2596,10 +2597,10 @@ void main() {
   );
 
   for (final (size, height) in const <(Size, double)>[
-    (Size(1008, 640), 84),
-    (Size(800, 600), 84),
-    (Size(1008, 800), 100),
-    (Size(1440, 1000), 120),
+    (Size(1008, 640), 72),
+    (Size(800, 600), 72),
+    (Size(1008, 800), 72),
+    (Size(1440, 1000), 72),
   ]) {
     testWidgets(
       '${size.width.toInt()}x${size.height.toInt()} Desktop player bar is $height high',
@@ -2640,13 +2641,406 @@ void main() {
         );
         expect(
           tester.getSize(mute),
-          size.height < 760 ? const Size(36, 36) : const Size(40, 40),
+          size.width < 1200 ? const Size(36, 36) : const Size(40, 40),
         );
+        for (final key in <String>[
+          'desktopPlayerFavoriteButton',
+          'desktopQueueButton',
+          'desktopPlayerMiniPlayerButton',
+        ]) {
+          expect(
+            tester.getSize(find.byKey(ValueKey<String>(key))),
+            size.width < 1200 ? const Size(32, 32) : const Size(40, 40),
+          );
+        }
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(milliseconds: 201));
       },
     );
   }
+
+  group('desktop player bar three clusters (S3b)', () {
+    const radio = PlaybackSnapshot(
+      queueSongIds: <String>[],
+      currentSongId: null,
+      currentIndex: null,
+      playing: true,
+      processingState: AudioProcessingState.ready,
+      position: Duration.zero,
+      duration: Duration.zero,
+      bufferedPosition: Duration.zero,
+      shuffleMode: AudioServiceShuffleMode.none,
+      repeatMode: AudioServiceRepeatMode.none,
+      radioStation: RadioStationMetadata(
+        stationId: 'radio-1',
+        stationName: 'Test Radio',
+        streamUrl: 'https://example.com/radio',
+        nowPlayingTitle: 'A Very Long Radio Track Title',
+        nowPlayingArtist:
+            'First Credited Artist; Second Credited Artist; '
+            'Third Credited Artist; Fourth Credited Artist',
+      ),
+    );
+
+    Finder byKey(String key) => find.byKey(ValueKey<String>(key));
+    final bar = byKey('desktopPlayerBar');
+
+    Future<void> pumpBar(
+      WidgetTester tester,
+      Size size, {
+      bool casting = false,
+      PlaybackSnapshot playback = _activePlayback,
+      double? textScale,
+      TextDirection? direction,
+      String style = 'compact',
+      bool autohide = false,
+    }) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+      final settings = const AppSettingsModel.defaults().copyWith(
+        desktopNavbarStyle: style,
+        desktopNavbarAutohide: autohide,
+      );
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(
+            desktopRuntime: true,
+            playback: playback,
+          ),
+          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          castingEnabledProvider.overrideWithValue(casting),
+          // The golden's real async lets the platform channel activate.
+          connectivityProvider.overrideWith((_) => const Stream.empty()),
+          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+          equalizerProvider.overrideWith(FakeEqController.new),
+        ],
+      );
+      Widget app = UncontrolledProviderScope(
+        container: container,
+        child: direction == null
+            ? testNavisApp
+            : NavisApp(
+                splashFactory: NoSplash.splashFactory,
+                debugTextDirection: direction,
+              ),
+      );
+      if (textScale != null) {
+        app = MediaQuery(
+          data: MediaQueryData.fromView(tester.view)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: app,
+        );
+      }
+      await tester.pumpWidget(app);
+      await tester.pumpAndSettle();
+    }
+
+    Rect coverRect(WidgetTester tester) {
+      final box = find
+          .descendant(of: bar, matching: find.byType(GestureDetector))
+          .evaluate()
+          .map((e) => e.renderObject! as RenderBox)
+          .firstWhere((b) => b.size == const Size(48, 48));
+      return box.localToGlobal(Offset.zero) & box.size;
+    }
+
+    const everyKey = <String>[
+      'desktopPlayerEqualizerButton',
+      'desktopPlayerInstantMixButton',
+      'desktopPlayerPreviousButton',
+      'desktopPlayerPlayPauseButton',
+      'desktopPlayerNextButton',
+      'desktopPlayerRepeatButton',
+      'desktopPlayerSpeedButton',
+      'desktopPlayerSeekSlider',
+      'desktopPlayerFavoriteButton',
+      'desktopPlayerLyricsButton',
+      'desktopQueueButton',
+      'desktopPlayerMediaInfoButton',
+      'desktopPlayerMiniPlayerButton',
+      'desktopPlayerVolumeSlider',
+    ];
+
+    for (final size in const <Size>[
+      Size(800, 600),
+      Size(960, 720),
+      Size(1024, 768),
+      Size(1280, 800),
+      Size(1440, 900),
+      Size(1920, 1080),
+      Size(2560, 1440),
+    ]) {
+      for (final casting in <bool>[false, true]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()} '
+            'casting ${casting ? 'on' : 'off'}: 72 px, three clusters', (
+          tester,
+        ) async {
+          await pumpBar(tester, size, casting: casting);
+          final g = desktopPlayerBarClusters(
+            size.width,
+            actions: casting ? 6 : 5,
+          );
+          expect(tester.getSize(bar), Size(size.width, 72));
+          for (final key in everyKey) {
+            expect(byKey(key), findsOneWidget, reason: key);
+          }
+          expect(
+            byKey('desktopPlayerCastButton'),
+            casting ? findsOneWidget : findsNothing,
+          );
+          expect(
+            tester.getCenter(byKey('desktopPlayerPlayPauseButton')).dx,
+            closeTo(size.width / 2, 0.5),
+          );
+          expect(
+            coverRect(tester).left,
+            closeTo((size.width - g.group) / 2, 1),
+          );
+          final volume = tester.getRect(byKey('desktopPlayerVolumeSlider'));
+          expect(volume.right, closeTo((size.width + g.group) / 2, 1));
+          final queue = tester.getRect(byKey('desktopQueueButton'));
+          if (g.oneRow) {
+            expect(volume.center.dy, closeTo(queue.center.dy, 0.5));
+            expect(queue.size, const Size(40, 40));
+          } else {
+            expect(volume.top, greaterThanOrEqualTo(queue.bottom));
+            expect(queue.size, const Size(32, 32));
+            // The right cluster spans the bar's full height.
+            final barRect = tester.getRect(bar);
+            expect(queue.top, closeTo(barRect.top, 0.5));
+            expect(volume.bottom, closeTo(barRect.bottom, 0.5));
+          }
+          expect(tester.takeException(), isNull);
+          await tester.pump(const Duration(milliseconds: 201));
+        });
+      }
+    }
+
+    testWidgets('radio at 1280 keeps EQ, Play and Stop on slots 1, 4 and 7', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(1280, 800), playback: radio);
+      final eq = tester.getCenter(byKey('desktopPlayerEqualizerButton')).dx;
+      final play = tester.getCenter(byKey('desktopPlayerPlayPauseButton')).dx;
+      final stop = tester.getCenter(byKey('desktopPlayerNextButton')).dx;
+      expect(play - eq, closeTo(132, 0.5));
+      expect(stop - play, closeTo(132, 0.5));
+      for (final key in <String>[
+        'desktopPlayerInstantMixButton',
+        'desktopPlayerRepeatButton',
+        'desktopPlayerSpeedButton',
+        'desktopPlayerPreviousButton',
+      ]) {
+        expect(byKey(key), findsNothing, reason: key);
+      }
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (size, casting) in const <(Size, bool)>[
+      (Size(700, 600), true),
+      (Size(800, 600), false),
+    ]) {
+      for (final direction in TextDirection.values) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()} '
+            'casting ${casting ? 'on' : 'off'} $direction: the title text '
+            'keeps 12 px from the first transport slot', (tester) async {
+          await pumpBar(
+            tester,
+            size,
+            casting: casting,
+            playback: radio,
+            direction: direction,
+          );
+          final g = desktopPlayerBarClusters(
+            size.width,
+            actions: casting ? 6 : 5,
+          );
+          final ltr = direction == TextDirection.ltr;
+          final groupStart = (size.width - g.group) / 2;
+          final play = tester
+              .getCenter(byKey('desktopPlayerPlayPauseButton'))
+              .dx;
+          final first = ltr ? play - g.slot * 3.5 : play + g.slot * 3.5;
+          // A marquee lays its text out wider than the box that clips it, so
+          // each text is cut to its clip and Expanded ancestors.
+          final texts = find
+              .descendant(of: bar, matching: find.byType(Text))
+              .evaluate()
+              .map((e) {
+                var r = tester.getRect(find.byWidget(e.widget));
+                e.visitAncestorElements((a) {
+                  if (a.widget is ClipRect || a.widget is Expanded) {
+                    r = r.intersect(tester.getRect(find.byWidget(a.widget)));
+                  }
+                  return a.widget.key !=
+                      const ValueKey<String>('desktopPlayerBar');
+                });
+                return r;
+              })
+              // Only the left cluster: everything before the centre starts.
+              .where(
+                (r) => ltr
+                    ? r.left < groupStart + g.side
+                    : r.right > groupStart + g.side + g.centre,
+              )
+              .toList();
+          expect(texts, isNotEmpty);
+          for (final r in texts) {
+            if (ltr) {
+              expect(r.right, lessThanOrEqualTo(first - 12 + 0.5));
+            } else {
+              expect(r.left, greaterThanOrEqualTo(first + 12 - 0.5));
+            }
+          }
+        });
+      }
+    }
+
+    testWidgets('RTL 1280 mirrors the clusters and keeps Play on the axis', (
+      tester,
+    ) async {
+      await pumpBar(
+        tester,
+        const Size(1280, 800),
+        direction: TextDirection.rtl,
+      );
+      expect(coverRect(tester).center.dx, greaterThan(640));
+      expect(
+        tester.getCenter(byKey('desktopPlayerVolumeSlider')).dx,
+        lessThan(640),
+      );
+      expect(
+        tester.getRect(byKey('desktopPlayerVolumeSlider')).left,
+        closeTo(16, 1),
+        reason: 'the volume box starts at the group start (W - group) / 2',
+      );
+      expect(
+        tester.getCenter(byKey('desktopPlayerPlayPauseButton')).dx,
+        closeTo(640, 0.5),
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final (style, autohide) in const <(String, bool)>[
+      ('icons', false),
+      ('comfortable', false),
+      ('comfortable', true),
+    ]) {
+      testWidgets('the bar spans the window beside $style rail '
+          '(autohide $autohide) at 1280', (tester) async {
+        await pumpBar(
+          tester,
+          const Size(1280, 800),
+          style: style,
+          autohide: autohide,
+        );
+        expect(tester.getRect(bar).left, 0);
+        expect(tester.getRect(bar).width, 1280);
+        expect(
+          tester.getCenter(byKey('desktopPlayerPlayPauseButton')).dx,
+          closeTo(640, 0.5),
+        );
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets(
+      'text scale 1.3 radio bar is playerHeight with one-line credit',
+      (tester) async {
+        await pumpBar(
+          tester,
+          const Size(1280, 800),
+          playback: radio,
+          textScale: 1.3,
+        );
+        expect(
+          tester.getSize(bar).height,
+          DesktopPlaybackProgress.playerHeight(tester.element(bar)),
+        );
+        final clip = find.ancestor(
+          of: find.text('First Credited Artist'),
+          matching: find.byType(ClipRect),
+        );
+        expect(tester.getSize(clip.first).height, lessThan(24));
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    for (final playback in <PlaybackSnapshot>[_activePlayback, radio]) {
+      testWidgets('text scale 2.0 at 800x600 does not overflow '
+          '(${playback.isRadioMode ? 'radio' : 'song'})', (tester) async {
+        await pumpBar(
+          tester,
+          const Size(800, 600),
+          playback: playback,
+          casting: true,
+          textScale: 2,
+        );
+        expect(
+          tester.getSize(bar).height,
+          DesktopPlaybackProgress.playerHeight(tester.element(bar)),
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(milliseconds: 201));
+      });
+    }
+
+    for (final (name, size, casting, playback)
+        in <(String, Size, bool, PlaybackSnapshot)>[
+          ('1024x768_casting', const Size(1024, 768), true, _activePlayback),
+          ('2560x1440', const Size(2560, 1440), false, _activePlayback),
+          ('radio_1280x800', const Size(1280, 800), false, radio),
+        ]) {
+      testWidgets('player bar golden $name', (tester) async {
+        await pumpBar(tester, size, casting: casting, playback: playback);
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          bar,
+          matchesGoldenFile('goldens/desktop_player_bar_$name.png'),
+        );
+      });
+    }
+
+    testWidgets('Tab goes play, next, queue, mini player, volume', (
+      tester,
+    ) async {
+      await pumpBar(tester, const Size(1280, 800));
+      const order = <String>[
+        'desktopPlayerPlayPauseButton',
+        'desktopPlayerNextButton',
+        'desktopQueueButton',
+        'desktopPlayerMiniPlayerButton',
+        'desktopPlayerVolumeSlider',
+      ];
+      String? keyOfFocus() {
+        String? found;
+        FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+          element,
+        ) {
+          final key = element.widget.key;
+          if (key is ValueKey<String> && order.contains(key.value)) {
+            found = key.value;
+            return false;
+          }
+          return true;
+        });
+        return found;
+      }
+
+      final seen = <String>[];
+      for (var i = 0; i < 80 && seen.length < order.length; i++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pump();
+        final key = keyOfFocus();
+        if (key != null && !seen.contains(key)) seen.add(key);
+      }
+      expect(seen, order);
+    });
+  });
 
   testWidgets('restored Desktop queue enables only resumable Play', (
     tester,
@@ -3124,7 +3518,7 @@ void main() {
       final finder = find.byKey(ValueKey<String>(key));
       expect(finder, findsOneWidget);
       expect(desktopActionButton(tester, key).onPressed, isNotNull);
-      expect(tester.getSize(finder), const Size(44, 44));
+      expect(tester.getSize(finder), const Size(32, 32));
       expect(
         tester
             .getSemantics(finder)
@@ -5854,7 +6248,7 @@ void main() {
       await tester.pumpAndSettle();
 
       final bar = find.byKey(const ValueKey<String>('desktopPlayerBar'));
-      expect(tester.getSize(bar).height, 84);
+      expect(tester.getSize(bar).height, closeTo(77.522, 0.01));
       expect(find.text('First Credited Artist'), findsOneWidget);
       // The credits sit in a one-line clip: longer runs never overflow the bar.
       final clip = find.ancestor(
@@ -5915,8 +6309,8 @@ void main() {
       expect(desktopActionButton(tester, key).onPressed, isNull);
       expect(
         tester.getSize(finder),
-        const Size(36, 36),
-      ); // short band (800x600)
+        const Size(32, 32),
+      ); // two-row action cluster (800x600)
       final semantics = tester.getSemantics(finder);
       expect(semantics.label, entry.$2);
       expect(

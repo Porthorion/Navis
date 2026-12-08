@@ -2,6 +2,7 @@
 library;
 
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -40,6 +41,42 @@ const Size kDesktopMiniPlayerMinimumSize = Size(560, 360);
 
 /// Initial logical size used when the user enters the desktop Mini Player.
 const Size kDesktopMiniPlayerDefaultSize = Size(720, 405);
+
+/// Widest the desktop player bar's three clusters spread; beyond it the group
+/// is centred in the window.
+const double kDesktopPlayerBarGroupMax = 1440;
+
+/// Widths of the desktop player bar's three clusters (left metadata, centre
+/// transport and seek, right actions and volume) for a window [width], with
+/// [actions] buttons in the right cluster. [slot] is one transport slot (the
+/// transport row is `7 * slot` wide); [oneRow] puts the volume slider beside
+/// the actions, otherwise it sits on a second row under them.
+({
+  double group,
+  double centre,
+  double side,
+  double right,
+  double slot,
+  bool oneRow,
+})
+desktopPlayerBarClusters(double width, {required int actions}) {
+  final group = math.min(width - 32, kDesktopPlayerBarGroupMax);
+  final twoRowNeed = actions * 32.0;
+  // Actions at 40, an 8 px gap, mute 40, the slider's 2 px gap and 96 of slider.
+  final oneRowNeed = actions * 40.0 + 8 + 138;
+  final minCentre = (group - 2 * twoRowNeed).clamp(280.0, 400.0);
+  final centre = (group - 800).clamp(minCentre, 640.0);
+  final side = (group - centre) / 2;
+  final oneRow = side >= oneRowNeed;
+  return (
+    group: group,
+    centre: centre,
+    side: side,
+    right: oneRow ? oneRowNeed : twoRowNeed,
+    slot: (centre / 7).floorToDouble().clamp(40.0, 44.0),
+    oneRow: oneRow,
+  );
+}
 
 // Compatibility boundary for leaf widgets rendered without AppShell. The
 // production desktop contract is defined by kDesktopViewMinimumSize instead.

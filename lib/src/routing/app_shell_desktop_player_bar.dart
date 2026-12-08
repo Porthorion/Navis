@@ -53,19 +53,14 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
     }
   }
 
-  /// The radio credit [runs] on one line below the tall band: the bar height
-  /// budgets one artist line there, and further credits wrap out of view.
-  Widget _radioArtistLine(
-    BuildContext context,
-    DesktopHeightClass heightClass,
-    Widget runs,
-  ) {
-    if (heightClass == DesktopHeightClass.tall) return runs;
+  /// The radio credit [runs] is always one clipped line: the bar height
+  /// budgets one artist line, and further credits wrap out of view.
+  Widget _radioArtistLine(BuildContext context, Widget runs) {
     return SizedBox(
       height: scaledLineHeight(context, Theme.of(context).textTheme.bodySmall),
       child: ClipRect(
         child: OverflowBox(
-          alignment: Alignment.topLeft,
+          alignment: AlignmentDirectional.topStart,
           maxHeight: double.infinity,
           child: runs,
         ),
@@ -79,8 +74,6 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
     final colors = Theme.of(context).colorScheme;
     final playback = widget.playback;
     final playbackVolume = ref.watch(playbackVolumeProvider);
-    final heightClass = desktopHeightClassOf(context);
-    final shortBar = heightClass == DesktopHeightClass.short;
     final hasPlayback =
         playback.isRadioMode ||
         (playback.currentSongId ?? '').trim().isNotEmpty;
@@ -146,23 +139,13 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
         child: SafeArea(
           top: false,
           child: SizedBox(
-            height: DesktopPlaybackProgress.playerHeight(context, heightClass),
+            height: DesktopPlaybackProgress.playerHeight(context),
             child: LayoutBuilder(
               builder: (context, constraints) {
                 final maxWidth = constraints.maxWidth;
                 if (maxWidth < 700) {
                   return const SizedBox.expand();
                 }
-                final compactLayout = maxWidth < 980;
-                final metadataWidth = maxWidth < 900
-                    ? 220.0
-                    : (compactLayout ? 292.0 : 352.0);
-                final metadataTextWidth = maxWidth < 900
-                    ? 154.0
-                    : (compactLayout ? 156.0 : 208.0);
-                final controlRailMaxWidth = math
-                    .min(760, math.max(280, maxWidth * 0.58))
-                    .toDouble();
                 final castingEnabled = ref.watch(castingEnabledProvider);
                 final castSeekOk = !ref.watch(
                   castFeatureUnavailableProvider(CastFeature.seek),
@@ -170,27 +153,25 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                 final castEqHidden = ref.watch(
                   castFeatureUnavailableProvider(CastFeature.eq),
                 );
-                final actionRegionWidth = (maxWidth * 0.20).clamp(228.0, 264.0);
-                final useCompactVolume = maxWidth < 1008;
+                // Three capped clusters centred in the window (S3b); the
+                // geometry is pure, see desktopPlayerBarClusters.
+                final clusters = desktopPlayerBarClusters(
+                  maxWidth,
+                  actions: castingEnabled ? 6 : 5,
+                );
+                final slot = clusters.slot;
                 // Keep transport sizes stable when text increases bar height.
                 const controlButtonExtent = 36.0;
-                final primaryControlExtent = shortBar
-                    ? DesktopPlaybackProgress.shortTransportExtent
-                    : 44.0;
-                // Action buttons share the transport height in the short band.
-                // Below 760 px the sixth (cast) button shrinks every action
-                // button to the short extent instead of widening the region.
-                final castTight = castingEnabled && maxWidth < 760;
-                final actionButtonExtent = shortBar || castTight
-                    ? DesktopPlaybackProgress.shortTransportExtent
-                    : 44.0;
+                const primaryControlExtent = 40.0;
+                final actionButtonExtent = clusters.oneRow ? 40.0 : 32.0;
+                final actionIconSize = clusters.oneRow ? 24.0 : 18.0;
                 const controlIconSize = 20.0;
                 const primaryIconSize = 24.0;
+                const coverSize = 48.0;
                 const verticalInset = 4.0;
                 const sliderTrackHeight = 2.5;
                 const sliderThumbRadius = 4.0;
                 const sliderOverlayRadius = 8.0;
-                final controlsAreaHeight = primaryControlExtent;
                 final quickControlStyle = IconButton.styleFrom(
                   minimumSize: const Size.square(controlButtonExtent),
                   maximumSize: const Size.square(controlButtonExtent),
@@ -276,6 +257,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                           padding: EdgeInsets.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
+                        iconSize: actionIconSize,
                         onPressed: onPressed,
                         icon: decorateIcon?.call(iconWidget) ?? iconWidget,
                       ),
@@ -293,13 +275,13 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                 if (!hasPlayback) {
                   // The empty artwork slot takes the cover shape too.
                   coverArtWidget = Container(
-                    width: compactLayout ? 42 : 48,
-                    height: compactLayout ? 42 : 48,
+                    width: coverSize,
+                    height: coverSize,
                     decoration: BoxDecoration(
                       color: colors.surfaceContainerHighest,
                       borderRadius: artworkBorderRadius(
                         ref.watch(coverArtShapeProvider),
-                        extent: compactLayout ? 42 : 48,
+                        extent: coverSize,
                       ),
                     ),
                     child: Icon(
@@ -314,7 +296,7 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                     coverArtId: widget.coverArtId,
                     coverArtUrl: widget.coverArtUrl,
                     isExternalSource: widget.isExternalSource,
-                    size: compactLayout ? 42 : 48,
+                    size: coverSize,
                     colorScheme: colors,
                   );
                 }
@@ -351,824 +333,691 @@ class _DesktopPlayerBarState extends ConsumerState<_DesktopPlayerBar> {
                   );
                 }
 
-                final playerSurface = Padding(
-                  padding: EdgeInsets.fromLTRB(
-                    compactLayout ? 10 : 14,
-                    verticalInset,
-                    compactLayout ? 8 : 12,
-                    verticalInset,
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
+                // Cover, then title and artist: the start of the left cluster.
+                final metadata = _PointerHover(
+                  builder: (context, hovered) => Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: <Widget>[
-                      SizedBox(
-                        width: metadataWidth,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 4,
+                      // Title — tappable for radio search and normal cached metadata navigation.
+                      if (playback.isRadioMode &&
+                          (widget.songTitle ?? '').trim().isNotEmpty)
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () {
+                              NavService.openSearch(
+                                context,
+                                ref,
+                                widget.songTitle!.trim(),
+                                filter: SearchResultType.songs,
+                              );
+                            },
+                            child: MarqueeText(
+                              title,
+                              passes: hovered ? null : 2,
+                              style: Theme.of(context).textTheme.bodyMedium!
+                                  .copyWith(fontWeight: FontWeight.w700),
+                            ),
                           ),
-                          child: Row(
-                            children: <Widget>[
-                              coverArtWidget,
-                              SizedBox(width: compactLayout ? 8 : 10),
-                              SizedBox(
-                                width: metadataTextWidth,
-                                child: _PointerHover(
-                                  builder: (context, hovered) => Column(
-                                    mainAxisAlignment: MainAxisAlignment.center,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: <Widget>[
-                                      // Title — tappable for radio search and normal cached metadata navigation.
-                                      if (playback.isRadioMode &&
-                                          (widget.songTitle ?? '')
-                                              .trim()
-                                              .isNotEmpty)
-                                        MouseRegion(
-                                          cursor: SystemMouseCursors.click,
-                                          child: GestureDetector(
-                                            onTap: () {
-                                              NavService.openSearch(
-                                                context,
-                                                ref,
-                                                widget.songTitle!.trim(),
-                                                filter: SearchResultType.songs,
-                                              );
-                                            },
-                                            child: MarqueeText(
-                                              title,
-                                              passes: hovered ? null : 2,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodyMedium!
-                                                  .copyWith(
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                            ),
-                                          ),
-                                        )
-                                      else if (!playback.isRadioMode &&
-                                          (widget.songTitle ?? '')
-                                              .trim()
-                                              .isNotEmpty)
-                                        MouseRegion(
-                                          cursor: SystemMouseCursors.click,
-                                          child: GestureDetector(
-                                            onTap: () => unawaited(
-                                              NormalPlaybackMetadataNavigator.goToTitle(
-                                                context,
-                                                ref,
-                                                title: widget.songTitle,
-                                                albumId: widget.albumId,
-                                                artistId: widget.artistId,
-                                                artistName: widget.songArtist,
-                                              ),
-                                            ),
-                                            child: MarqueeText(
-                                              title,
-                                              passes: hovered ? null : 2,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodyMedium!
-                                                  .copyWith(
-                                                    color: colors.primary,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                            ),
-                                          ),
-                                        )
-                                      else
-                                        MarqueeText(
-                                          title,
-                                          passes: hovered ? null : 2,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodyMedium!
-                                              .copyWith(
-                                                fontWeight: FontWeight.w700,
-                                              ),
+                        )
+                      else if (!playback.isRadioMode &&
+                          (widget.songTitle ?? '').trim().isNotEmpty)
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () => unawaited(
+                              NormalPlaybackMetadataNavigator.goToTitle(
+                                context,
+                                ref,
+                                title: widget.songTitle,
+                                albumId: widget.albumId,
+                                artistId: widget.artistId,
+                                artistName: widget.songArtist,
+                              ),
+                            ),
+                            child: MarqueeText(
+                              title,
+                              passes: hovered ? null : 2,
+                              style: Theme.of(context).textTheme.bodyMedium!
+                                  .copyWith(
+                                    color: colors.primary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ),
+                        )
+                      else
+                        MarqueeText(
+                          title,
+                          passes: hovered ? null : 2,
+                          style: Theme.of(context).textTheme.bodyMedium!
+                              .copyWith(fontWeight: FontWeight.w700),
+                        ),
+                      if (canOpenArtist)
+                        MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: TextButton(
+                            style: TextButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              visualDensity: VisualDensity.compact,
+                              alignment: AlignmentDirectional.centerStart,
+                              foregroundColor: colors.onSurfaceVariant,
+                            ),
+                            onPressed: () => unawaited(
+                              NormalPlaybackMetadataNavigator.goToArtist(
+                                context,
+                                ref,
+                                artistId: widget.artistId,
+                                artistName: widget.songArtist,
+                              ),
+                            ),
+                            // Only the title carries the
+                            // accent; the artist link stays
+                            // secondary like other metadata.
+                            child: MarqueeText(
+                              artist,
+                              active: hovered,
+                              style: Theme.of(context).textTheme.bodySmall!
+                                  .copyWith(
+                                    color: colors.onSurfaceVariant,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                            ),
+                          ),
+                        )
+                      else if (playback.isRadioMode &&
+                          (widget.songArtist ?? '').trim().isNotEmpty)
+                        _radioArtistLine(
+                          context,
+                          Wrap(
+                            spacing: 0,
+                            runSpacing: 0,
+                            children: [
+                              for (final (i, name) in splitArtistNames(
+                                widget.songArtist!,
+                              ).indexed) ...<Widget>[
+                                if (i > 0)
+                                  Text(
+                                    ', ',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: colors.onSurfaceVariant,
                                         ),
-                                      if (canOpenArtist)
-                                        MouseRegion(
-                                          cursor: SystemMouseCursors.click,
-                                          child: TextButton(
-                                            style: TextButton.styleFrom(
-                                              padding: EdgeInsets.zero,
-                                              minimumSize: Size.zero,
-                                              tapTargetSize:
-                                                  MaterialTapTargetSize
-                                                      .shrinkWrap,
-                                              visualDensity:
-                                                  VisualDensity.compact,
-                                              alignment: Alignment.centerLeft,
-                                              foregroundColor:
-                                                  colors.onSurfaceVariant,
-                                            ),
-                                            onPressed: () => unawaited(
-                                              NormalPlaybackMetadataNavigator.goToArtist(
-                                                context,
-                                                ref,
-                                                artistId: widget.artistId,
-                                                artistName: widget.songArtist,
-                                              ),
-                                            ),
-                                            // Only the title carries the
-                                            // accent; the artist link stays
-                                            // secondary like other metadata.
-                                            child: MarqueeText(
-                                              artist,
-                                              active: hovered,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodySmall!
-                                                  .copyWith(
-                                                    color:
-                                                        colors.onSurfaceVariant,
-                                                    fontWeight: FontWeight.w500,
-                                                  ),
+                                  ),
+                                MouseRegion(
+                                  cursor: SystemMouseCursors.click,
+                                  child: GestureDetector(
+                                    onTap: () {
+                                      NavService.openSearch(
+                                        context,
+                                        ref,
+                                        name,
+                                        filter: SearchResultType.artists,
+                                      );
+                                    },
+                                    child: Text(
+                                      name,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: colors.primary),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        )
+                      else
+                        MarqueeText(
+                          artist,
+                          active: hovered,
+                          style: Theme.of(context).textTheme.bodySmall!
+                              .copyWith(color: colors.onSurfaceVariant),
+                        ),
+                      if (widget.isExternalSource)
+                        const RemoteSourceIndicator(
+                          variant: RemoteSourceIndicatorVariant.inline,
+                        ),
+                    ],
+                  ),
+                );
+
+                // The seek row of the centre cluster; only it watches position ticks.
+                final progress = RepaintBoundary(
+                  child: Consumer(
+                    builder: (context, ref, _) {
+                      final position =
+                          ref.watch(playbackPositionProvider).asData?.value ??
+                          playback.position;
+                      final bufferState =
+                          ref
+                              .watch(playbackBufferStateProvider)
+                              .asData
+                              ?.value ??
+                          const PlaybackBufferState.idle();
+                      final positionMs = canSeek
+                          ? position.inMilliseconds
+                                .clamp(0, durationMs)
+                                .toDouble()
+                          : 0.0;
+                      final sliderValue = canSeek
+                          ? ((_dragSliderValue ??
+                                    playback.pendingSeekPosition?.inMilliseconds
+                                        .toDouble() ??
+                                    positionMs)
+                                .clamp(0.0, sliderMax))
+                          : 0.0;
+                      final bufferedValue = resolveBufferedSeekValue(
+                        currentSongId: playback.currentSongId,
+                        bufferState: bufferState,
+                        duration: duration,
+                      );
+                      final seekPreviewPosition = Duration(
+                        milliseconds: sliderValue.round(),
+                      );
+                      final progress = durationMs > 0
+                          ? (position.inMilliseconds / durationMs).clamp(
+                              0.0,
+                              1.0,
+                            )
+                          : 0.0;
+                      return DesktopPlaybackProgress(
+                        elapsed: hasPlayback
+                            ? formatDuration(
+                                canSeek ? seekPreviewPosition : position,
+                                showHours: true,
+                              )
+                            : '--:--',
+                        total: canSeek
+                            ? formatDuration(duration, showHours: true)
+                            : '--:--',
+                        isLive: playback.isRadioMode,
+                        liveLabel: l10n.radioLive,
+                        seekBar: canSeek
+                            ? SliderTheme(
+                                data: SliderTheme.of(context).copyWith(
+                                  padding: EdgeInsets.zero,
+                                  trackHeight: sliderTrackHeight,
+                                  trackShape: resolveAheadTrackShape(
+                                    context,
+                                    currentSongId: playback.currentSongId,
+                                    bufferState: bufferState,
+                                    duration: duration,
+                                    max: sliderMax,
+                                  ),
+                                  thumbShape: RoundSliderThumbShape(
+                                    enabledThumbRadius: sliderThumbRadius,
+                                  ),
+                                  overlayShape: RoundSliderOverlayShape(
+                                    overlayRadius: sliderOverlayRadius,
+                                  ),
+                                ),
+                                child: NavisSlider(
+                                  sliderKey: const ValueKey(
+                                    'desktopPlayerSeekSlider',
+                                  ),
+                                  value: sliderValue,
+                                  secondaryTrackValue: bufferedValue,
+                                  secondaryActiveColor:
+                                      resolveBufferedSeekColor(context),
+                                  max: sliderMax,
+                                  onChangeStart: (value) {
+                                    setState(() {
+                                      _dragSliderValue = value;
+                                    });
+                                  },
+                                  onChanged: !castSeekOk
+                                      ? null
+                                      : (value) {
+                                          _seekDrag.changed(value);
+                                          setState(() {
+                                            _dragSliderValue = value;
+                                          });
+                                        },
+                                  onChangeEnd: (value) {
+                                    _seekDrag.finish();
+                                    setState(() {
+                                      _dragSliderValue = null;
+                                    });
+                                    unawaited(
+                                      ref
+                                          .read(audioHandlerProvider)
+                                          ?.seek(
+                                            Duration(
+                                              milliseconds: value.round(),
                                             ),
                                           ),
-                                        )
-                                      else if (playback.isRadioMode &&
-                                          (widget.songArtist ?? '')
-                                              .trim()
-                                              .isNotEmpty)
-                                        _radioArtistLine(
-                                          context,
-                                          heightClass,
-                                          Wrap(
-                                            spacing: 0,
-                                            runSpacing: 0,
-                                            children: [
-                                              for (final (i, name)
-                                                  in splitArtistNames(
-                                                    widget.songArtist!,
-                                                  ).indexed) ...<Widget>[
-                                                if (i > 0)
-                                                  Text(
-                                                    ', ',
-                                                    style: Theme.of(context)
-                                                        .textTheme
-                                                        .bodySmall
-                                                        ?.copyWith(
-                                                          color: colors
-                                                              .onSurfaceVariant,
-                                                        ),
-                                                  ),
-                                                MouseRegion(
-                                                  cursor:
-                                                      SystemMouseCursors.click,
-                                                  child: GestureDetector(
-                                                    onTap: () {
-                                                      NavService.openSearch(
-                                                        context,
-                                                        ref,
-                                                        name,
-                                                        filter: SearchResultType
-                                                            .artists,
-                                                      );
-                                                    },
-                                                    child: Text(
-                                                      name,
-                                                      style: Theme.of(context)
-                                                          .textTheme
-                                                          .bodySmall
-                                                          ?.copyWith(
-                                                            color:
-                                                                colors.primary,
-                                                          ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ],
-                                            ],
-                                          ),
-                                        )
-                                      else
-                                        MarqueeText(
-                                          artist,
-                                          active: hovered,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall!
-                                              .copyWith(
-                                                color: colors.onSurfaceVariant,
-                                              ),
-                                        ),
-                                      if (widget.isExternalSource)
-                                        const RemoteSourceIndicator(
-                                          variant: RemoteSourceIndicatorVariant
-                                              .inline,
-                                        ),
-                                    ],
+                                    );
+                                  },
+                                ),
+                              )
+                            : Align(
+                                alignment: Alignment.center,
+                                child: LinearProgressIndicator(
+                                  value: playback.isRadioMode
+                                      ? (playback.processingState ==
+                                                    AudioProcessingState
+                                                        .loading ||
+                                                playback.processingState ==
+                                                    AudioProcessingState
+                                                        .buffering
+                                            ? null
+                                            : 0.0)
+                                      : progress,
+                                  minHeight: 3,
+                                  color: colors.primary,
+                                  backgroundColor: colors.primary.withValues(
+                                    alpha: 0.12,
                                   ),
                                 ),
                               ),
-                            ],
+                      );
+                    },
+                  ),
+                );
+
+                final eqButton = EqualizerQuickButton(
+                  key: const ValueKey<String>('desktopPlayerEqualizerButton'),
+                  // Casting without EQ keeps the
+                  // slot, as the speed button does,
+                  // so the transport stays centred.
+                  placeholderWhenUnsupported:
+                      playback.isRadioMode || castEqHidden,
+                  enabled: hasPlayback,
+                  disabledTooltip: l10n.desktopPlaybackUnavailableTooltip,
+                  iconSize: controlIconSize,
+                  style: quickControlStyle,
+                );
+                final mixButton = IconButton(
+                  key: const ValueKey<String>('desktopPlayerInstantMixButton'),
+                  tooltip: mixSeedUnavailable
+                      ? l10n.remoteSourceInstantMixUnavailable
+                      : canToggleMix
+                      ? l10n.nowPlayingInstantMixLabel
+                      : l10n.desktopPlaybackUnavailableTooltip,
+                  iconSize: controlIconSize,
+                  style: IconButton.styleFrom(
+                    minimumSize: Size.square(controlButtonExtent),
+                    maximumSize: Size.square(controlButtonExtent),
+                    shape: const CircleBorder(),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: !playback.isRadioMode && canToggleLegacyMix
+                      ? () => unawaited(
+                          togglePreferredMixMode(
+                            ref,
+                            seedSongId: mixSeedSongId,
                           ),
+                        )
+                      : null,
+                  icon: mixLoading
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: mixActive
+                                ? colors.primary
+                                : colors.onSurfaceVariant,
+                          ),
+                        )
+                      : Icon(
+                          mixActive ? Icons.explore : Icons.explore_outlined,
+                          color: mixActive ? colors.primary : null,
+                        ),
+                );
+                final previousButton = IconButton(
+                  key: const ValueKey<String>('desktopPlayerPreviousButton'),
+                  tooltip: hasPlayback
+                      ? l10n.nowPlayingPrevious
+                      : l10n.desktopPlaybackUnavailableTooltip,
+                  iconSize: controlIconSize,
+                  style: IconButton.styleFrom(
+                    minimumSize: Size.square(controlButtonExtent),
+                    maximumSize: Size.square(controlButtonExtent),
+                    shape: const CircleBorder(),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: hasPlayback ? skipBackward : null,
+                  icon: const Icon(Icons.skip_previous_rounded),
+                );
+                final playButton = IconButton.filled(
+                  key: const ValueKey<String>('desktopPlayerPlayPauseButton'),
+                  tooltip: hasPlayback || hasResumableQueue
+                      ? (isPlaying ? l10n.miniPlayerPause : l10n.miniPlayerPlay)
+                      : l10n.desktopPlaybackUnavailableTooltip,
+                  style: NavisColorStyleData.playStyleOf(context).merge(
+                    IconButton.styleFrom(
+                      minimumSize: Size.square(primaryControlExtent),
+                      maximumSize: Size.square(primaryControlExtent),
+                      shape: const CircleBorder(),
+                      padding: EdgeInsets.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                  ),
+                  onPressed: hasPlayback || hasResumableQueue
+                      ? () => unawaited(
+                          togglePlayPause(ref, isPlaying: isPlaying),
+                        )
+                      : null,
+                  icon: _remoteLoadingPlayPauseIcon(
+                    isExternalSource: widget.isExternalSource,
+                    playback: playback,
+                    isPlaying: isPlaying,
+                    loadingColor: NavisColorStyleData.of(context)
+                        .onPlayButtonFill(Theme.of(context).colorScheme),
+                    size: primaryIconSize,
+                  ),
+                );
+                final nextButton = IconButton(
+                  key: const ValueKey<String>('desktopPlayerNextButton'),
+                  tooltip: !hasPlayback
+                      ? l10n.desktopPlaybackUnavailableTooltip
+                      : playback.isRadioMode
+                      ? l10n.radioStopStation
+                      : l10n.miniPlayerSkipNext,
+                  iconSize: controlIconSize,
+                  style: IconButton.styleFrom(
+                    minimumSize: Size.square(controlButtonExtent),
+                    maximumSize: Size.square(controlButtonExtent),
+                    shape: const CircleBorder(),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: hasPlayback
+                      ? () => unawaited(skipForwardOrStopRadio())
+                      : null,
+                  icon: Icon(
+                    playback.isRadioMode
+                        ? Icons.stop_rounded
+                        : Icons.skip_next_rounded,
+                  ),
+                );
+                final repeatButton = IconButton(
+                  key: const ValueKey<String>('desktopPlayerRepeatButton'),
+                  tooltip: hasPlayback
+                      ? repeatTooltip
+                      : l10n.desktopPlaybackUnavailableTooltip,
+                  iconSize: controlIconSize,
+                  style: IconButton.styleFrom(
+                    minimumSize: Size.square(controlButtonExtent),
+                    maximumSize: Size.square(controlButtonExtent),
+                    shape: const CircleBorder(),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: playback.isRadioMode || !hasPlayback
+                      ? null
+                      : () {
+                          final handler = ref.read(audioHandlerProvider);
+                          unawaited(
+                            handler?.setRepeatMode(nextRepeatMode(repeatMode)),
+                          );
+                        },
+                  icon: Icon(
+                    repeatIcon,
+                    color: isRepeatActive ? colors.primary : null,
+                  ),
+                );
+                final speedButton = PlaybackSpeedQuickButton(
+                  key: const ValueKey<String>('desktopPlayerSpeedButton'),
+                  enabled: hasPlayback,
+                  disabledTooltip: l10n.desktopPlaybackUnavailableTooltip,
+                  iconSize: controlIconSize,
+                  style: quickControlStyle,
+                );
+
+                Widget slotted(Widget child) => SizedBox(
+                  width: slot,
+                  child: Center(child: child),
+                );
+                const emptySlot = SizedBox.shrink();
+                // Seven fixed slots: Play sits on the cluster's axis. Radio
+                // keeps EQ in slot 1, Play in 4 and Stop in 7; the rest stay
+                // empty.
+                final transport = <Widget>[
+                  slotted(eqButton),
+                  if (playback.isRadioMode) ...<Widget>[
+                    slotted(emptySlot),
+                    slotted(emptySlot),
+                    slotted(playButton),
+                    slotted(emptySlot),
+                    slotted(emptySlot),
+                    slotted(nextButton),
+                  ] else ...<Widget>[
+                    slotted(mixButton),
+                    slotted(previousButton),
+                    slotted(playButton),
+                    slotted(nextButton),
+                    slotted(repeatButton),
+                    slotted(speedButton),
+                  ],
+                ];
+
+                final actionButtons = <Widget>[
+                  if (castingEnabled)
+                    CastButton(
+                      builder:
+                          (
+                            context, {
+                            required tooltip,
+                            required icon,
+                            required onPressed,
+                          }) => persistentActionButton(
+                            keyName: 'desktopPlayerCastButton',
+                            tooltip: tooltip,
+                            icon: Icons.cast,
+                            decorateIcon: (_) => icon,
+                            onPressed: onPressed,
+                          ),
+                    ),
+                  persistentActionButton(
+                    keyName: 'desktopPlayerFavoriteButton',
+                    semanticsEnabled: !_isRemoteSong(
+                      playback.currentSongId,
+                      widget.isExternalSource,
+                    ),
+                    tooltip: playback.isRadioMode
+                        ? l10n.desktopFavoriteUnavailableForRadio
+                        : _isRemoteSong(
+                            playback.currentSongId,
+                            widget.isExternalSource,
+                          )
+                        ? l10n.actionLikeUnavailableRemote
+                        : hasPlayback
+                        ? (playback.isCurrentSongLiked
+                              ? l10n.actionLiked
+                              : l10n.actionLike)
+                        : l10n.desktopPlaybackUnavailableTooltip,
+                    onPressed: hasPlayback && !playback.isRadioMode
+                        ? () => _miniToggleLike(
+                            context,
+                            ref,
+                            playback.currentSongId,
+                            widget.isExternalSource,
+                          )
+                        : null,
+                    icon: playback.isCurrentSongLiked
+                        ? Icons.favorite
+                        : Icons.favorite_border,
+                    iconColor:
+                        _isRemoteSong(
+                          playback.currentSongId,
+                          widget.isExternalSource,
+                        )
+                        ? colors.onSurface.withValues(alpha: 0.38)
+                        : playback.isCurrentSongLiked
+                        ? colors.primary
+                        : null,
+                  ),
+                  persistentActionButton(
+                    keyName: 'desktopPlayerLyricsButton',
+                    tooltip: playback.isRadioMode
+                        ? l10n.desktopLyricsUnavailableForRadio
+                        : hasPlayback
+                        ? l10n.nowPlayingLyrics
+                        : l10n.desktopPlaybackUnavailableTooltip,
+                    icon: Icons.lyrics_outlined,
+                    iconColor: widget.lyricsActive ? colors.primary : null,
+                    onPressed: hasPlayback && !playback.isRadioMode
+                        ? widget.onToggleLyrics
+                        : null,
+                  ),
+                  persistentActionButton(
+                    keyName: 'desktopQueueButton',
+                    focusNode: widget.queueToggleFocusNode,
+                    tooltip: playback.isRadioMode
+                        ? l10n.desktopQueueUnavailableForRadio
+                        : canOpenQueue
+                        ? l10n.queueTitle
+                        : l10n.desktopPlaybackUnavailableTooltip,
+                    onPressed: canOpenQueue ? widget.onToggleQueue : null,
+                    icon: Icons.queue_music_outlined,
+                    decorateIcon: (icon) => QueueShuffleBadge(child: icon),
+                    semanticLabel:
+                        canOpenQueue && ref.watch(queueShuffleEnabledProvider)
+                        ? l10n.queueShuffleOnStatus(l10n.queueTitle)
+                        : null,
+                  ),
+                  persistentActionButton(
+                    keyName: 'desktopPlayerMediaInfoButton',
+                    tooltip: hasPlayback && !playback.isRadioMode
+                        ? l10n.mediaInfoTrackInfoRow
+                        : l10n.desktopPlaybackUnavailableTooltip,
+                    semanticLabel: l10n.mediaInfoTrackInfoRow,
+                    icon: Icons.info_outline,
+                    onPressed: hasPlayback && !playback.isRadioMode
+                        ? () => unawaited(showMediaInfo(context))
+                        : null,
+                  ),
+                  persistentActionButton(
+                    keyName: 'desktopPlayerMiniPlayerButton',
+                    tooltip: l10n.desktopMiniPlayerOpen,
+                    onPressed: () => unawaited(
+                      ref
+                          .read(desktopWindowControllerProvider)
+                          .setMiniPlayerMode(true),
+                    ),
+                    icon: Icons.picture_in_picture_alt_rounded,
+                  ),
+                ];
+
+                Widget volumeSlider({required bool dense}) =>
+                    CastAwareVolumeSlider(
+                      key: const ValueKey<String>('desktopPlayerVolumeSlider'),
+                      volume: playbackVolume,
+                      expanded: true,
+                      compact: dense,
+                      dense: dense,
+                      semanticLabel: l10n.playbackVolumeSemanticLabel,
+                      muteTooltip: l10n.playbackMuteTooltip,
+                      unmuteTooltip: l10n.playbackUnmuteTooltip,
+                      onChanged: (value) => unawaited(
+                        setPlaybackVolume(
+                          value,
+                          source: 'desktop_player_bar_live',
                         ),
                       ),
-                      Expanded(
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(
-                              maxWidth: controlRailMaxWidth,
+                      onChangeEnd: (value) => unawaited(
+                        setPlaybackVolume(
+                          value,
+                          source: 'desktop_player_bar_settle',
+                          logChange: true,
+                        ),
+                      ),
+                      onMuteToggle: () =>
+                          unawaited(toggleMute(source: 'desktop_player_icon')),
+                    );
+
+                final rightCluster = clusters.oneRow
+                    ? Row(
+                        children: <Widget>[
+                          ...actionButtons,
+                          const SizedBox(width: 8),
+                          // Mute 40, the slider's 2 px gap and 96 of slider.
+                          SizedBox(
+                            width: 138,
+                            child: volumeSlider(dense: false),
+                          ),
+                        ],
+                      )
+                    : Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: <Widget>[
+                          Row(children: actionButtons),
+                          const SizedBox(height: 4),
+                          volumeSlider(dense: true),
+                        ],
+                      );
+
+                final playerSurface = Center(
+                  child: SizedBox(
+                    width: clusters.group,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: <Widget>[
+                        SizedBox(
+                          width: clusters.side,
+                          child: Padding(
+                            // 12 px end gap: the text never runs flush against
+                            // the first transport slot at the narrowest widths.
+                            padding: const EdgeInsetsDirectional.only(
+                              top: verticalInset,
+                              bottom: verticalInset,
+                              end: 12,
                             ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                            child: Row(
                               children: <Widget>[
-                                RepaintBoundary(
-                                  child: Consumer(
-                                    builder: (context, ref, _) {
-                                      final position =
-                                          ref
-                                              .watch(playbackPositionProvider)
-                                              .asData
-                                              ?.value ??
-                                          playback.position;
-                                      final bufferState =
-                                          ref
-                                              .watch(
-                                                playbackBufferStateProvider,
-                                              )
-                                              .asData
-                                              ?.value ??
-                                          const PlaybackBufferState.idle();
-                                      final positionMs = canSeek
-                                          ? position.inMilliseconds
-                                                .clamp(0, durationMs)
-                                                .toDouble()
-                                          : 0.0;
-                                      final sliderValue = canSeek
-                                          ? ((_dragSliderValue ??
-                                                    playback
-                                                        .pendingSeekPosition
-                                                        ?.inMilliseconds
-                                                        .toDouble() ??
-                                                    positionMs)
-                                                .clamp(0.0, sliderMax))
-                                          : 0.0;
-                                      final bufferedValue =
-                                          resolveBufferedSeekValue(
-                                            currentSongId:
-                                                playback.currentSongId,
-                                            bufferState: bufferState,
-                                            duration: duration,
-                                          );
-                                      final seekPreviewPosition = Duration(
-                                        milliseconds: sliderValue.round(),
-                                      );
-                                      final progress = durationMs > 0
-                                          ? (position.inMilliseconds /
-                                                    durationMs)
-                                                .clamp(0.0, 1.0)
-                                          : 0.0;
-                                      return DesktopPlaybackProgress(
-                                        elapsed: hasPlayback
-                                            ? formatDuration(
-                                                canSeek
-                                                    ? seekPreviewPosition
-                                                    : position,
-                                                showHours: true,
-                                              )
-                                            : '--:--',
-                                        total: canSeek
-                                            ? formatDuration(
-                                                duration,
-                                                showHours: true,
-                                              )
-                                            : '--:--',
-                                        isLive: playback.isRadioMode,
-                                        liveLabel: l10n.radioLive,
-                                        seekBar: canSeek
-                                            ? SliderTheme(
-                                                data: SliderTheme.of(context).copyWith(
-                                                  padding: EdgeInsets.zero,
-                                                  trackHeight:
-                                                      sliderTrackHeight,
-                                                  trackShape:
-                                                      resolveAheadTrackShape(
-                                                        context,
-                                                        currentSongId: playback
-                                                            .currentSongId,
-                                                        bufferState:
-                                                            bufferState,
-                                                        duration: duration,
-                                                        max: sliderMax,
-                                                      ),
-                                                  thumbShape:
-                                                      RoundSliderThumbShape(
-                                                        enabledThumbRadius:
-                                                            sliderThumbRadius,
-                                                      ),
-                                                  overlayShape:
-                                                      RoundSliderOverlayShape(
-                                                        overlayRadius:
-                                                            sliderOverlayRadius,
-                                                      ),
-                                                ),
-                                                child: NavisSlider(
-                                                  sliderKey: const ValueKey(
-                                                    'desktopPlayerSeekSlider',
-                                                  ),
-                                                  value: sliderValue,
-                                                  secondaryTrackValue:
-                                                      bufferedValue,
-                                                  secondaryActiveColor:
-                                                      resolveBufferedSeekColor(
-                                                        context,
-                                                      ),
-                                                  max: sliderMax,
-                                                  onChangeStart: (value) {
-                                                    setState(() {
-                                                      _dragSliderValue = value;
-                                                    });
-                                                  },
-                                                  onChanged: !castSeekOk
-                                                      ? null
-                                                      : (value) {
-                                                          _seekDrag.changed(
-                                                            value,
-                                                          );
-                                                          setState(() {
-                                                            _dragSliderValue =
-                                                                value;
-                                                          });
-                                                        },
-                                                  onChangeEnd: (value) {
-                                                    _seekDrag.finish();
-                                                    setState(() {
-                                                      _dragSliderValue = null;
-                                                    });
-                                                    unawaited(
-                                                      ref
-                                                          .read(
-                                                            audioHandlerProvider,
-                                                          )
-                                                          ?.seek(
-                                                            Duration(
-                                                              milliseconds:
-                                                                  value.round(),
-                                                            ),
-                                                          ),
-                                                    );
-                                                  },
-                                                ),
-                                              )
-                                            : Align(
-                                                alignment: Alignment.center,
-                                                child: LinearProgressIndicator(
-                                                  value: playback.isRadioMode
-                                                      ? (playback.processingState ==
-                                                                    AudioProcessingState
-                                                                        .loading ||
-                                                                playback.processingState ==
-                                                                    AudioProcessingState
-                                                                        .buffering
-                                                            ? null
-                                                            : 0.0)
-                                                      : progress,
-                                                  minHeight: 3,
-                                                  color: colors.primary,
-                                                  backgroundColor: colors
-                                                      .primary
-                                                      .withValues(alpha: 0.12),
-                                                ),
-                                              ),
-                                      );
-                                    },
-                                  ),
-                                ),
-                                const SizedBox(height: 1),
-                                SizedBox(
-                                  height: controlsAreaHeight,
-                                  child: Row(
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: <Widget>[
-                                      // EQ yields first when the rail
-                                      // narrows so transport keeps its room.
-                                      // Radio has only EQ, Play and Stop, so
-                                      // EQ stays and Play stays centred.
-                                      if (playback.isRadioMode ||
-                                          !compactLayout)
-                                        EqualizerQuickButton(
-                                          key: const ValueKey<String>(
-                                            'desktopPlayerEqualizerButton',
-                                          ),
-                                          // Casting without EQ keeps the
-                                          // slot, as the speed button does,
-                                          // so the transport stays centred.
-                                          placeholderWhenUnsupported:
-                                              playback.isRadioMode ||
-                                              castEqHidden,
-                                          enabled: hasPlayback,
-                                          disabledTooltip: l10n
-                                              .desktopPlaybackUnavailableTooltip,
-                                          iconSize: controlIconSize,
-                                          style: quickControlStyle,
-                                        ),
-                                      if (!playback.isRadioMode)
-                                        IconButton(
-                                          key: const ValueKey<String>(
-                                            'desktopPlayerInstantMixButton',
-                                          ),
-                                          tooltip: mixSeedUnavailable
-                                              ? l10n.remoteSourceInstantMixUnavailable
-                                              : canToggleMix
-                                              ? l10n.nowPlayingInstantMixLabel
-                                              : l10n.desktopPlaybackUnavailableTooltip,
-                                          iconSize: controlIconSize,
-                                          style: IconButton.styleFrom(
-                                            minimumSize: Size.square(
-                                              controlButtonExtent,
-                                            ),
-                                            maximumSize: Size.square(
-                                              controlButtonExtent,
-                                            ),
-                                            shape: const CircleBorder(),
-                                            padding: EdgeInsets.zero,
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                          ),
-                                          onPressed:
-                                              !playback.isRadioMode &&
-                                                  canToggleLegacyMix
-                                              ? () => unawaited(
-                                                  togglePreferredMixMode(
-                                                    ref,
-                                                    seedSongId: mixSeedSongId,
-                                                  ),
-                                                )
-                                              : null,
-                                          icon: mixLoading
-                                              ? SizedBox(
-                                                  width: 20,
-                                                  height: 20,
-                                                  child: CircularProgressIndicator(
-                                                    strokeWidth: 2,
-                                                    color: mixActive
-                                                        ? colors.primary
-                                                        : colors
-                                                              .onSurfaceVariant,
-                                                  ),
-                                                )
-                                              : Icon(
-                                                  mixActive
-                                                      ? Icons.explore
-                                                      : Icons.explore_outlined,
-                                                  color: mixActive
-                                                      ? colors.primary
-                                                      : null,
-                                                ),
-                                        ),
-                                      if (!playback.isRadioMode)
-                                        IconButton(
-                                          key: const ValueKey<String>(
-                                            'desktopPlayerPreviousButton',
-                                          ),
-                                          tooltip: hasPlayback
-                                              ? l10n.nowPlayingPrevious
-                                              : l10n.desktopPlaybackUnavailableTooltip,
-                                          iconSize: controlIconSize,
-                                          style: IconButton.styleFrom(
-                                            minimumSize: Size.square(
-                                              controlButtonExtent,
-                                            ),
-                                            maximumSize: Size.square(
-                                              controlButtonExtent,
-                                            ),
-                                            shape: const CircleBorder(),
-                                            padding: EdgeInsets.zero,
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                          ),
-                                          onPressed: hasPlayback
-                                              ? skipBackward
-                                              : null,
-                                          icon: const Icon(
-                                            Icons.skip_previous_rounded,
-                                          ),
-                                        ),
-                                      IconButton.filled(
-                                        key: const ValueKey<String>(
-                                          'desktopPlayerPlayPauseButton',
-                                        ),
-                                        tooltip:
-                                            hasPlayback || hasResumableQueue
-                                            ? (isPlaying
-                                                  ? l10n.miniPlayerPause
-                                                  : l10n.miniPlayerPlay)
-                                            : l10n.desktopPlaybackUnavailableTooltip,
-                                        style:
-                                            NavisColorStyleData.playStyleOf(
-                                              context,
-                                            ).merge(
-                                              IconButton.styleFrom(
-                                                minimumSize: Size.square(
-                                                  primaryControlExtent,
-                                                ),
-                                                maximumSize: Size.square(
-                                                  primaryControlExtent,
-                                                ),
-                                                shape: const CircleBorder(),
-                                                padding: EdgeInsets.zero,
-                                                tapTargetSize:
-                                                    MaterialTapTargetSize
-                                                        .shrinkWrap,
-                                              ),
-                                            ),
-                                        onPressed:
-                                            hasPlayback || hasResumableQueue
-                                            ? () => unawaited(
-                                                togglePlayPause(
-                                                  ref,
-                                                  isPlaying: isPlaying,
-                                                ),
-                                              )
-                                            : null,
-                                        icon: _remoteLoadingPlayPauseIcon(
-                                          isExternalSource:
-                                              widget.isExternalSource,
-                                          playback: playback,
-                                          isPlaying: isPlaying,
-                                          loadingColor:
-                                              NavisColorStyleData.of(context)
-                                                  .onPlayButtonFill(
-                                                    Theme.of(context)
-                                                        .colorScheme,
-                                                  ),
-                                          size: primaryIconSize,
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey<String>(
-                                          'desktopPlayerNextButton',
-                                        ),
-                                        tooltip: !hasPlayback
-                                            ? l10n.desktopPlaybackUnavailableTooltip
-                                            : playback.isRadioMode
-                                            ? l10n.radioStopStation
-                                            : l10n.miniPlayerSkipNext,
-                                        iconSize: controlIconSize,
-                                        style: IconButton.styleFrom(
-                                          minimumSize: Size.square(
-                                            controlButtonExtent,
-                                          ),
-                                          maximumSize: Size.square(
-                                            controlButtonExtent,
-                                          ),
-                                          shape: const CircleBorder(),
-                                          padding: EdgeInsets.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        onPressed: hasPlayback
-                                            ? () => unawaited(
-                                                skipForwardOrStopRadio(),
-                                              )
-                                            : null,
-                                        icon: Icon(
-                                          playback.isRadioMode
-                                              ? Icons.stop_rounded
-                                              : Icons.skip_next_rounded,
-                                        ),
-                                      ),
-                                      if (!playback.isRadioMode)
-                                        IconButton(
-                                          key: const ValueKey<String>(
-                                            'desktopPlayerRepeatButton',
-                                          ),
-                                          tooltip: hasPlayback
-                                              ? repeatTooltip
-                                              : l10n.desktopPlaybackUnavailableTooltip,
-                                          iconSize: controlIconSize,
-                                          style: IconButton.styleFrom(
-                                            minimumSize: Size.square(
-                                              controlButtonExtent,
-                                            ),
-                                            maximumSize: Size.square(
-                                              controlButtonExtent,
-                                            ),
-                                            shape: const CircleBorder(),
-                                            padding: EdgeInsets.zero,
-                                            tapTargetSize: MaterialTapTargetSize
-                                                .shrinkWrap,
-                                          ),
-                                          onPressed:
-                                              playback.isRadioMode ||
-                                                  !hasPlayback
-                                              ? null
-                                              : () {
-                                                  final handler = ref.read(
-                                                    audioHandlerProvider,
-                                                  );
-                                                  unawaited(
-                                                    handler?.setRepeatMode(
-                                                      nextRepeatMode(
-                                                        repeatMode,
-                                                      ),
-                                                    ),
-                                                  );
-                                                },
-                                          icon: Icon(
-                                            repeatIcon,
-                                            color: isRepeatActive
-                                                ? colors.primary
-                                                : null,
-                                          ),
-                                        ),
-                                      if (!playback.isRadioMode)
-                                        PlaybackSpeedQuickButton(
-                                          key: const ValueKey<String>(
-                                            'desktopPlayerSpeedButton',
-                                          ),
-                                          enabled: hasPlayback,
-                                          disabledTooltip: l10n
-                                              .desktopPlaybackUnavailableTooltip,
-                                          iconSize: controlIconSize,
-                                          style: quickControlStyle,
-                                        ),
-                                    ],
-                                  ),
-                                ),
+                                coverArtWidget,
+                                const SizedBox(width: 12),
+                                Expanded(child: metadata),
                               ],
                             ),
                           ),
                         ),
-                      ),
-                      SizedBox(
-                        // One more button fits when the cast button is shown.
-                        width:
-                            actionRegionWidth +
-                            (castingEnabled && !castTight
-                                ? actionButtonExtent
-                                : 0),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          children: <Widget>[
-                            SizedBox(
-                              height: actionButtonExtent,
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.end,
-                                children: <Widget>[
-                                  if (castingEnabled)
-                                    CastButton(
-                                      builder:
-                                          (
-                                            context, {
-                                            required tooltip,
-                                            required icon,
-                                            required onPressed,
-                                          }) => persistentActionButton(
-                                            keyName: 'desktopPlayerCastButton',
-                                            tooltip: tooltip,
-                                            icon: Icons.cast,
-                                            decorateIcon: (_) => icon,
-                                            onPressed: onPressed,
-                                          ),
-                                    ),
-                                  persistentActionButton(
-                                    keyName: 'desktopPlayerFavoriteButton',
-                                    semanticsEnabled: !_isRemoteSong(
-                                      playback.currentSongId,
-                                      widget.isExternalSource,
-                                    ),
-                                    tooltip: playback.isRadioMode
-                                        ? l10n.desktopFavoriteUnavailableForRadio
-                                        : _isRemoteSong(
-                                            playback.currentSongId,
-                                            widget.isExternalSource,
-                                          )
-                                        ? l10n.actionLikeUnavailableRemote
-                                        : hasPlayback
-                                        ? (playback.isCurrentSongLiked
-                                              ? l10n.actionLiked
-                                              : l10n.actionLike)
-                                        : l10n.desktopPlaybackUnavailableTooltip,
-                                    onPressed:
-                                        hasPlayback && !playback.isRadioMode
-                                        ? () => _miniToggleLike(
-                                            context,
-                                            ref,
-                                            playback.currentSongId,
-                                            widget.isExternalSource,
-                                          )
-                                        : null,
-                                    icon: playback.isCurrentSongLiked
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    iconColor:
-                                        _isRemoteSong(
-                                          playback.currentSongId,
-                                          widget.isExternalSource,
-                                        )
-                                        ? colors.onSurface.withValues(
-                                            alpha: 0.38,
-                                          )
-                                        : playback.isCurrentSongLiked
-                                        ? colors.primary
-                                        : null,
-                                  ),
-                                  persistentActionButton(
-                                    keyName: 'desktopPlayerLyricsButton',
-                                    tooltip: playback.isRadioMode
-                                        ? l10n.desktopLyricsUnavailableForRadio
-                                        : hasPlayback
-                                        ? l10n.nowPlayingLyrics
-                                        : l10n.desktopPlaybackUnavailableTooltip,
-                                    icon: Icons.lyrics_outlined,
-                                    iconColor: widget.lyricsActive
-                                        ? colors.primary
-                                        : null,
-                                    onPressed:
-                                        hasPlayback && !playback.isRadioMode
-                                        ? widget.onToggleLyrics
-                                        : null,
-                                  ),
-                                  persistentActionButton(
-                                    keyName: 'desktopQueueButton',
-                                    focusNode: widget.queueToggleFocusNode,
-                                    tooltip: playback.isRadioMode
-                                        ? l10n.desktopQueueUnavailableForRadio
-                                        : canOpenQueue
-                                        ? l10n.queueTitle
-                                        : l10n.desktopPlaybackUnavailableTooltip,
-                                    onPressed: canOpenQueue
-                                        ? widget.onToggleQueue
-                                        : null,
-                                    icon: Icons.queue_music_outlined,
-                                    decorateIcon: (icon) =>
-                                        QueueShuffleBadge(child: icon),
-                                    semanticLabel:
-                                        canOpenQueue &&
-                                            ref.watch(
-                                              queueShuffleEnabledProvider,
-                                            )
-                                        ? l10n.queueShuffleOnStatus(
-                                            l10n.queueTitle,
-                                          )
-                                        : null,
-                                  ),
-                                  persistentActionButton(
-                                    keyName: 'desktopPlayerMediaInfoButton',
-                                    tooltip:
-                                        hasPlayback && !playback.isRadioMode
-                                        ? l10n.mediaInfoTrackInfoRow
-                                        : l10n.desktopPlaybackUnavailableTooltip,
-                                    semanticLabel: l10n.mediaInfoTrackInfoRow,
-                                    icon: Icons.info_outline,
-                                    onPressed:
-                                        hasPlayback && !playback.isRadioMode
-                                        ? () =>
-                                              unawaited(showMediaInfo(context))
-                                        : null,
-                                  ),
-                                  persistentActionButton(
-                                    keyName: 'desktopPlayerMiniPlayerButton',
-                                    tooltip: l10n.desktopMiniPlayerOpen,
-                                    onPressed: () => unawaited(
-                                      ref
-                                          .read(desktopWindowControllerProvider)
-                                          .setMiniPlayerMode(true),
-                                    ),
-                                    icon: Icons.picture_in_picture_alt_rounded,
-                                  ),
-                                ],
-                              ),
+                        SizedBox(
+                          width: clusters.centre,
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              vertical: verticalInset,
                             ),
-                            CastAwareVolumeSlider(
-                              key: const ValueKey<String>(
-                                'desktopPlayerVolumeSlider',
-                              ),
-                              volume: playbackVolume,
-                              compact: useCompactVolume,
-                              dense: shortBar,
-                              semanticLabel: l10n.playbackVolumeSemanticLabel,
-                              muteTooltip: l10n.playbackMuteTooltip,
-                              unmuteTooltip: l10n.playbackUnmuteTooltip,
-                              onChanged: (value) => unawaited(
-                                setPlaybackVolume(
-                                  value,
-                                  source: 'desktop_player_bar_live',
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: <Widget>[
+                                Center(
+                                  child: SizedBox(
+                                    width: slot * 7,
+                                    height: primaryControlExtent,
+                                    child: Row(children: transport),
+                                  ),
                                 ),
-                              ),
-                              onChangeEnd: (value) => unawaited(
-                                setPlaybackVolume(
-                                  value,
-                                  source: 'desktop_player_bar_settle',
-                                  logChange: true,
-                                ),
-                              ),
-                              onMuteToggle: () => unawaited(
-                                toggleMute(source: 'desktop_player_icon'),
-                              ),
+                                const SizedBox(height: 4),
+                                progress,
+                              ],
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ],
+                        // The right cluster spans the bar's full height, so the
+                        // vertical inset applies to the other two only.
+                        SizedBox(
+                          width: clusters.side,
+                          child: Align(
+                            alignment: AlignmentDirectional.centerEnd,
+                            child: SizedBox(
+                              width: clusters.right,
+                              child: rightCluster,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 );
 
