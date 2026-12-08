@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
+import 'package:navis/src/common_widgets/song_playback_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
@@ -141,6 +143,48 @@ Future<void> _pumpRows(
   expect(tester.takeException(), isNull);
 }
 
+Future<void> _pumpTile(
+  WidgetTester tester, {
+  bool desktop = false,
+  SongPlaybackIndicatorState state = SongPlaybackIndicatorState.inactive,
+  bool disabled = false,
+  VoidCallback? onTap,
+  Widget? trailing,
+}) async {
+  const size = Size(390, 844);
+  setAdaptiveTestViewport(tester, size);
+  Widget tile = Scaffold(
+    body: QueueTrackTile(
+      song: _song('t', 'Midnight Drive'),
+      indicatorState: state,
+      actionsDisabled: disabled,
+      onTap: onTap,
+      trailing: trailing,
+    ),
+  );
+  if (desktop) {
+    tile = AdaptiveContextScope(
+      adaptiveContext: resolveAdaptiveContext(
+        desktopRuntime: true,
+        viewportSize: size,
+        safePadding: EdgeInsets.zero,
+      ),
+      child: tile,
+    );
+  }
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: createNowPlayingContainer(),
+      child: MaterialApp(
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: tile,
+      ),
+    ),
+  );
+  await tester.pump();
+}
+
 Future<void> _golden(WidgetTester tester, String name) =>
     expectLater(find.byType(Scaffold), matchesGoldenFile('goldens/$name.png'));
 
@@ -216,6 +260,79 @@ void main() {
       await _pumpRows(tester, size: const Size(390, 844));
       expect(find.text('Unknown track'), findsOneWidget);
       expect(find.byTooltip('Remove'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+  });
+
+  group('QueueTrackTile', () {
+    testWidgets('touch: two-line w600 title slot, artist inside it', (
+      tester,
+    ) async {
+      await _pumpTile(tester);
+      final title = tester.widget<MarqueeText>(find.byType(MarqueeText));
+      expect(title.maxLines, 2);
+      expect(title.style.fontWeight, FontWeight.w600);
+      expect(tester.widget<ListTile>(find.byType(ListTile)).subtitle, isNull);
+      expect(find.text('The Night Owls'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('desktop: plain title, artist is the subtitle', (tester) async {
+      await _pumpTile(tester, desktop: true);
+      expect(find.byType(MarqueeText), findsNothing);
+      final tile = tester.widget<ListTile>(find.byType(ListTile));
+      expect(tile.subtitle, isNotNull);
+      expect(find.text('Midnight Drive'), findsOneWidget);
+      expect(find.text('The Night Owls'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('selected paints the title primary', (tester) async {
+      await _pumpTile(tester, state: SongPlaybackIndicatorState.current);
+      final scheme = Theme.of(tester.element(find.byType(ListTile)))
+          .colorScheme;
+      expect(
+        tester.widget<MarqueeText>(find.byType(MarqueeText)).style.color,
+        scheme.primary,
+      );
+      expect(tester.widget<ListTile>(find.byType(ListTile)).selected, isTrue);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('disabled dims the title and drops onTap', (tester) async {
+      var taps = 0;
+      await _pumpTile(tester, disabled: true, onTap: () => taps++);
+      final scheme = Theme.of(tester.element(find.byType(ListTile)))
+          .colorScheme;
+      final tile = tester.widget<ListTile>(find.byType(ListTile));
+      expect(tile.enabled, isFalse);
+      expect(tile.onTap, isNull);
+      expect(
+        tester.widget<MarqueeText>(find.byType(MarqueeText)).style.color,
+        scheme.onSurface.withValues(alpha: 0.38),
+      );
+      await tester.tap(find.text('Midnight Drive'), warnIfMissed: false);
+      expect(taps, 0);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('onTap fires and trailing is passed through', (tester) async {
+      var taps = 0;
+      await _pumpTile(
+        tester,
+        onTap: () => taps++,
+        trailing: const Icon(Icons.star, key: ValueKey('trail')),
+      );
+      expect(find.byKey(const ValueKey('trail')), findsOneWidget);
+      await tester.tap(find.text('Midnight Drive'));
+      expect(taps, 1);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('the 48 px cover sits in an ArtworkPlaybackMarker', (
+      tester,
+    ) async {
+      await _pumpTile(tester);
+      final leading = tester.widget<ListTile>(find.byType(ListTile)).leading;
+      expect(leading, isA<ArtworkPlaybackMarker>());
+      expect(
+        tester.getSize(find.byType(ArtworkPlaybackMarker)),
+        const Size(48, 48),
+      );
     }, skip: !sqliteAvailable);
   });
 }
