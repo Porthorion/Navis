@@ -139,6 +139,27 @@ class DesktopSettingsScreen extends ConsumerWidget {
                 ),
                 const SizedBox(height: 24),
                 SettingsSearchTarget(
+                  item: SettingsSearchItem.sidePanelStyle,
+                  child: NavisSectionHeader(
+                    title: l10n.desktopSidePanelSectionLabel,
+                    compact: true,
+                    maxLines: null,
+                    padding: _headerPadding,
+                  ),
+                ),
+                DesktopSidePanelSettings(
+                  currentStyle: ref.watch(
+                    appSettingsProvider.select(
+                      (s) => s.asData?.value.desktopSidePanelStyle ?? 'docked',
+                    ),
+                  ),
+                  onStyleChanged: (style) => ref
+                      .read(navisDatabaseProvider)
+                      .appSettingsDao
+                      .updateDesktopSidePanelStyle(style),
+                ),
+                const SizedBox(height: 24),
+                SettingsSearchTarget(
                   item: SettingsSearchItem.keyboardShortcuts,
                   child: ListTile(
                     leading: const Icon(Icons.keyboard_command_key_rounded),

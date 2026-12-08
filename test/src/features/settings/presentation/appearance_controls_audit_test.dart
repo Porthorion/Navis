@@ -1205,6 +1205,24 @@ void main() {
         effect: (c) => expect(c.read(desktopNavbarStyleProvider), value),
       ),
     _Control(
+      search: SettingsSearchItem.sidePanelStyle,
+      'Desktop side panel: Floating',
+      page: _Page.desktop,
+      desktop: true,
+      writers: {'updateDesktopSidePanelStyle'},
+      columns: {'desktopSidePanelStyle'},
+      act: (t) async {
+        await tap(
+          t,
+          find.widgetWithText(FilledButton, l10n.desktopSidePanelStyleFloating),
+        );
+      },
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.desktopSidePanelStyle,
+        'floating',
+      ),
+    ),
+    _Control(
       search: SettingsSearchItem.navbar,
       'Desktop navigation: Collapse Sidebar',
       page: _Page.desktop,
