@@ -16,8 +16,9 @@ class CastRequestIds {
 
 // Parsers face the network: a wrong-typed field reads as absent, never throws.
 String? castString(Object? v) => v is String ? v : null;
-double? castDouble(Object? v) => v is num ? v.toDouble() : null;
-int? castInt(Object? v) => v is num ? v.toInt() : null;
+// Non-finite numbers (`1e999` parses to Infinity) read as absent.
+double? castDouble(Object? v) => v is num && v.isFinite ? v.toDouble() : null;
+int? castInt(Object? v) => v is num && v.isFinite ? v.toInt() : null;
 
 /// One running receiver application of a RECEIVER_STATUS.
 class CastApp {
@@ -70,7 +71,9 @@ class ReceiverStatusInfo {
 /// Builds and parses messages of the connection, heartbeat and receiver
 /// namespaces.
 class CastReceiverChannel {
-  new({CastRequestIds? ids}) : ids = ids ?? CastRequestIds();
+  /// [ids] is required: every channel of one connection must share one
+  /// instance, or their request ids collide.
+  const new({required this.ids});
 
   static const connectionNamespace = 'urn:x-cast:com.google.cast.tp.connection';
   static const heartbeatNamespace = 'urn:x-cast:com.google.cast.tp.heartbeat';
@@ -102,14 +105,20 @@ class CastReceiverChannel {
     'requestId': ids.next(),
   });
 
-  String buildSetVolume({double? level, bool? muted}) => jsonEncode({
-    'type': 'SET_VOLUME',
-    'volume': {
-      if (level != null) 'level': clampVolumeLevel(level),
-      'muted': ?muted,
-    },
-    'requestId': ids.next(),
-  });
+  /// Throws [ArgumentError] when neither [level] nor [muted] is given.
+  String buildSetVolume({double? level, bool? muted}) {
+    if (level == null && muted == null) {
+      throw ArgumentError('SET_VOLUME needs a level or muted');
+    }
+    return jsonEncode({
+      'type': 'SET_VOLUME',
+      'volume': {
+        if (level != null) 'level': clampVolumeLevel(level),
+        'muted': ?muted,
+      },
+      'requestId': ids.next(),
+    });
+  }
 
   /// Parses a RECEIVER_STATUS payload; null when it carries no `status`. A
   /// status without `applications` means nothing runs (empty list). It is also
@@ -134,7 +143,7 @@ class CastReceiverChannel {
               ),
       ],
       volume: switch (volume) {
-        {'level': final num level} => CastVolume(
+        {'level': final num level} when level.isFinite => CastVolume(
           level: level.toDouble(),
           muted: volume['muted'] == true,
           controlType: castString(volume['controlType']),

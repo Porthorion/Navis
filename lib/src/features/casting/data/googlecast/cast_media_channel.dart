@@ -85,7 +85,9 @@ class CastError {
 
 /// Builds and parses messages of the media namespace.
 class CastMediaChannel {
-  new({CastRequestIds? ids}) : ids = ids ?? CastRequestIds();
+  /// [ids] is required: every channel of one connection must share one
+  /// instance, or their request ids collide.
+  new({required this.ids});
 
   static const mediaNamespace = 'urn:x-cast:com.google.cast.media';
 
@@ -216,13 +218,20 @@ class CastMediaChannel {
 
   /// [resumeState] `PLAYBACK_START` or `PLAYBACK_PAUSE`: without it a receiver
   /// may pause on seek.
-  String buildSeek(double position, {String? resumeState}) => jsonEncode({
-    'type': 'SEEK',
-    'mediaSessionId': _session,
-    'currentTime': position,
-    'resumeState': ?resumeState,
-    'requestId': ids.next(),
-  });
+  ///
+  /// Throws [ArgumentError] for a NaN or infinite [position].
+  String buildSeek(double position, {String? resumeState}) {
+    if (!position.isFinite) {
+      throw ArgumentError.value(position, 'position', 'must be finite');
+    }
+    return jsonEncode({
+      'type': 'SEEK',
+      'mediaSessionId': _session,
+      'currentTime': position,
+      'resumeState': ?resumeState,
+      'requestId': ids.next(),
+    });
+  }
 
   /// Clamped to 0.5-2.0. Pitch is never sent.
   String buildSetPlaybackRate(double rate) => jsonEncode({

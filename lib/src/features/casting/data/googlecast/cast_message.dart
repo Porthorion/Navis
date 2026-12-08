@@ -106,7 +106,6 @@ class CastMessage {
   }
 
   static const payloadString = 0;
-  static const payloadBinaryType = 1;
 
   /// `CASTV2_1_0` is 0.
   final int protocolVersion;

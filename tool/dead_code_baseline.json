@@ -230,12 +230,6 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_message.dart",
-      "name": "CastMessage.payloadBinaryType",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
       "name": "CastReceiverChannel",
       "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"

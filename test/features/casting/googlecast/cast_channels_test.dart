@@ -55,14 +55,29 @@ void main() {
     });
 
     test('volume is clamped and NaN becomes 0', () {
-      final r = CastReceiverChannel();
+      final r = CastReceiverChannel(ids: CastRequestIds());
       expect(_j(r.buildSetVolume(level: 3))['volume'], {'level': 1.0});
       expect(_j(r.buildSetVolume(level: double.nan))['volume'], {'level': 0.0});
       expect(_j(r.buildSetVolume(muted: true))['volume'], {'muted': true});
     });
 
+    test(
+      'seek rejects non-finite positions; setVolume needs level or muted',
+      () {
+        final m = CastMediaChannel(ids: CastRequestIds())..mediaSessionId = 1;
+        expect(() => m.buildSeek(double.nan), throwsArgumentError);
+        expect(() => m.buildSeek(double.infinity), throwsArgumentError);
+        expect(_j(m.buildSeek(2.5))['currentTime'], 2.5);
+        final r = CastReceiverChannel(ids: CastRequestIds());
+        expect(r.buildSetVolume, throwsArgumentError);
+      },
+    );
+
     test('LAUNCH defaults to the Default Media Receiver', () {
-      expect(_j(CastReceiverChannel().buildLaunch())['appId'], 'CC1AD845');
+      expect(
+        _j(CastReceiverChannel(ids: CastRequestIds()).buildLaunch())['appId'],
+        'CC1AD845',
+      );
     });
   });
 
@@ -93,7 +108,7 @@ void main() {
     });
 
     test('QUEUE_LOAD: per-item autoplay, no top-level autoplay', () {
-      final m = CastMediaChannel();
+      final m = CastMediaChannel(ids: CastRequestIds());
       final json = _j(
         m.buildQueueLoad(
           items: [
@@ -124,7 +139,7 @@ void main() {
     });
 
     test('LOAD carries autoplay and omits currentTime when live', () {
-      final m = CastMediaChannel();
+      final m = CastMediaChannel(ids: CastRequestIds());
       final load = _j(m.buildLoad(media: _media(const {}), autoplay: false));
       expect(load['autoplay'], isFalse);
       expect(load.containsKey('currentTime'), isFalse);
@@ -137,7 +152,7 @@ void main() {
     });
 
     test('queue edits and commands use the latest mediaSessionId', () {
-      final m = CastMediaChannel()..mediaSessionId = 7;
+      final m = CastMediaChannel(ids: CastRequestIds())..mediaSessionId = 7;
       expect(_j(m.buildGetStatus())['mediaSessionId'], 7);
       m.mediaSessionId = 9;
       for (final (type, json) in [
@@ -157,7 +172,7 @@ void main() {
     });
 
     test('QUEUE_INSERT insertBefore is optional; REMOVE carries itemIds', () {
-      final m = CastMediaChannel()..mediaSessionId = 1;
+      final m = CastMediaChannel(ids: CastRequestIds())..mediaSessionId = 1;
       expect(
         _j(
           m.buildQueueInsert(items: const [], insertBefore: 4),
@@ -172,7 +187,7 @@ void main() {
     });
 
     test('SEEK carries resumeState only when given', () {
-      final m = CastMediaChannel()..mediaSessionId = 1;
+      final m = CastMediaChannel(ids: CastRequestIds())..mediaSessionId = 1;
       expect(
         _j(m.buildSeek(5, resumeState: 'PLAYBACK_START'))['resumeState'],
         'PLAYBACK_START',
@@ -182,7 +197,7 @@ void main() {
     });
 
     test('SET_PLAYBACK_RATE clamps to 0.5-2.0', () {
-      final m = CastMediaChannel()..mediaSessionId = 1;
+      final m = CastMediaChannel(ids: CastRequestIds())..mediaSessionId = 1;
       expect(_j(m.buildSetPlaybackRate(3))['playbackRate'], 2.0);
       expect(_j(m.buildSetPlaybackRate(0.1))['playbackRate'], 0.5);
       expect(_j(m.buildSetPlaybackRate(1.25))['playbackRate'], 1.25);
@@ -190,7 +205,7 @@ void main() {
     });
 
     test('a command before any status throws, GET_STATUS does not', () {
-      final m = CastMediaChannel();
+      final m = CastMediaChannel(ids: CastRequestIds());
       expect(m.buildPlay, throwsStateError);
       expect(_j(m.buildGetStatus()).containsKey('mediaSessionId'), isFalse);
     });
@@ -416,6 +431,40 @@ void main() {
         CastMediaChannel.parseMediaStatus(back.json!)!.playerState,
         'PLAYING',
       );
+    });
+
+    test('non-finite numbers (1e999) read as absent, never throw', () {
+      final status = jsonDecode(
+        '{"type":"MEDIA_STATUS","status":[{"mediaSessionId":1e999},'
+        '{"mediaSessionId":2,"currentTime":1e999,"playbackRate":1e999,'
+        '"supportedMediaCommands":1e999,"currentItemId":-1e999,'
+        '"media":{"duration":1e999},"items":[{"itemId":1e999}]}]}',
+      );
+      final all = CastMediaChannel.parseMediaStatuses(
+        status as Map<String, dynamic>,
+      );
+      expect(all, hasLength(1));
+      expect(all.single.mediaSessionId, 2);
+      expect(all.single.currentTime, 0);
+      expect(all.single.playbackRate, 1);
+      expect(all.single.supportedMediaCommands, 0);
+      expect(all.single.currentItemId, isNull);
+      expect(all.single.duration, isNull);
+      expect(all.single.items, isEmpty);
+      final err = CastMediaChannel.parseError(
+        _j('{"type":"LOAD_FAILED","requestId":1e999,"itemId":1e999}'),
+      );
+      expect(err!.requestId, isNull);
+      expect(err.itemId, isNull);
+      final rs = CastReceiverChannel.parseReceiverStatus(
+        _j('{"status":{"volume":{"level":1e999,"stepInterval":1e999}}}'),
+      );
+      expect(rs!.volume, isNull);
+      final rs2 = CastReceiverChannel.parseReceiverStatus(
+        _j('{"status":{"volume":{"level":0.5,"stepInterval":1e999}}}'),
+      );
+      expect(rs2!.volume!.level, 0.5);
+      expect(rs2.volume!.stepInterval, isNull);
     });
   });
 }

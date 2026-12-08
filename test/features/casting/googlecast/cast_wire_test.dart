@@ -69,7 +69,7 @@ void main() {
 
     test('binary_payload.bin keeps payload_binary', () async {
       final m = (await _parse([_golden('binary_payload')])).single;
-      expect(m.payloadType, CastMessage.payloadBinaryType);
+      expect(m.payloadType, 1);
       expect(m.payloadBinary, [0, 1, 0xff]);
       expect(m.payloadUtf8, isNull);
       expect(m.json, isNull);
@@ -86,6 +86,16 @@ void main() {
         ...[0x7d, 1, 2, 3, 4], // field 15 fixed32
       ];
       final m = CastMessage.decode(Uint8List.fromList([...extra, ...base]));
+      expect(m.json, {'type': 'PING'});
+    });
+
+    test('skips an unknown multi-byte varint field before known fields', () {
+      final base = _msg('PING').encode();
+      // Field 15 varint, value 300 = 0xAC 0x02: two bytes, not one.
+      final extra = [0x78, 0xac, 0x02];
+      final m = CastMessage.decode(Uint8List.fromList([...extra, ...base]));
+      expect(m.sourceId, 'sender-0');
+      expect(m.destinationId, 'receiver-0');
       expect(m.json, {'type': 'PING'});
     });
 
@@ -202,6 +212,84 @@ void main() {
         _golden('ping'),
       ]);
       expect(messages, hasLength(1));
+    });
+  });
+
+  group('channel lifecycle', () {
+    late ServerSocket server;
+    late Socket peer;
+    late Socket client;
+    late CastV2Channel channel;
+
+    setUp(() async {
+      server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final accepted = server.first;
+      client = await Socket.connect(InternetAddress.loopbackIPv4, server.port);
+      peer = await accepted;
+      channel = CastV2Channel.fromSocket(
+        client,
+        closeTimeout: const Duration(milliseconds: 200),
+      );
+    });
+    tearDown(() async {
+      peer.destroy();
+      client.destroy();
+      await server.close();
+    });
+
+    test(
+      'an oversized length header errors the stream and closes the socket',
+      () async {
+        final errors = <Object>[];
+        final done = Completer<void>();
+        channel.inbound.listen(
+          (_) {},
+          onError: errors.add,
+          onDone: done.complete,
+        );
+        final peerEof = peer.fold<int>(0, (n, c) => n + c.length);
+        peer.add([0, 1, 0x11, 0x71]); // 70001 bytes
+        await peer.flush();
+        await done.future.timeout(const Duration(seconds: 5));
+        expect(errors.single, isA<FormatException>());
+        // The channel destroyed its socket: the peer sees end of stream.
+        await peerEof.timeout(const Duration(seconds: 5));
+      },
+    );
+
+    test('close is idempotent and closes socket and inbound', () async {
+      final done = Completer<void>();
+      channel.inbound.listen((_) {}, onDone: done.complete);
+      final peerEof = peer.fold<int>(0, (n, c) => n + c.length);
+      await channel.close();
+      await channel.close();
+      await done.future.timeout(const Duration(seconds: 5));
+      await peerEof.timeout(const Duration(seconds: 5));
+    });
+
+    test('send after close is a no-op returning false', () async {
+      expect(channel.send(_msg('PING')), isTrue);
+      await channel.close();
+      expect(channel.send(_msg('PING')), isFalse);
+    });
+
+    test('send on a dead socket does not throw or escape', () async {
+      client.destroy();
+      expect(() => channel.send(_msg('PING')), returnsNormally);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+
+    test('close does not hang on a peer that never reads', () async {
+      final big = CastMessage.json(
+        sourceId: 'a',
+        destinationId: 'b',
+        namespace: 'c',
+        payload: '{"p":"${'x' * 60000}"}',
+      );
+      for (var i = 0; i < 400; i++) {
+        channel.send(big);
+      }
+      await channel.close().timeout(const Duration(seconds: 5));
     });
   });
 

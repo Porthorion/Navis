@@ -14,18 +14,39 @@ abstract interface class CastChannel {
   /// done when the socket closes.
   Stream<CastMessage> get inbound;
 
-  void send(CastMessage message);
+  /// Queues [message]. Returns false, and does nothing, once the channel is
+  /// closed or its socket is dead. Throws [ArgumentError] for an oversized
+  /// message (a caller bug).
+  bool send(CastMessage message);
 
   Future<void> close();
 }
 
 /// A TLS connection to a Cast receiver with 4-byte length-prefixed framing.
 class CastV2Channel implements CastChannel {
-  new fromSocket(this._socket) {
+  /// [closeTimeout] bounds the flush in [close].
+  new fromSocket(
+    this._socket, {
+    this.closeTimeout = const Duration(seconds: 2),
+  }) {
     _subscription = parseMessages(_socket).listen(
       _controller.add,
-      onError: _controller.addError,
+      onError: (Object error, StackTrace stack) {
+        // A broken stream cannot resync: drop the connection ourselves.
+        _controller.addError(error, stack);
+        _socket.destroy();
+      },
       onDone: _controller.close,
+    );
+    // Async write errors surface here, not at add(): route them to inbound.
+    unawaited(
+      _socket.done.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          if (!_controller.isClosed) _controller.addError(error, stack);
+          unawaited(_controller.close());
+        },
+      ),
     );
   }
 
@@ -46,6 +67,8 @@ class CastV2Channel implements CastChannel {
   }
 
   final Socket _socket;
+  final Duration closeTimeout;
+  bool _closed = false;
   final _controller = StreamController<CastMessage>.broadcast();
   late final StreamSubscription<CastMessage> _subscription;
 
@@ -57,13 +80,33 @@ class CastV2Channel implements CastChannel {
   Stream<CastMessage> get inbound => _controller.stream;
 
   @override
-  void send(CastMessage message) => _socket.add(frameMessage(message));
+  bool send(CastMessage message) {
+    final frame = frameMessage(message);
+    if (_closed) return false;
+    try {
+      _socket.add(frame);
+      return true;
+    } on Object {
+      return false; // socket already closed or destroyed
+    }
+  }
 
+  /// Waits at most [closeTimeout] for queued bytes (a CLOSE message) to go
+  /// out, then destroys the socket. Idempotent.
   @override
   Future<void> close() async {
-    await _subscription.cancel();
-    await _socket.close();
-    await _controller.close();
+    if (_closed) return;
+    _closed = true;
+    try {
+      await _socket.flush().timeout(closeTimeout);
+    } on Object {
+      // Stalled or already broken peer: destroy below.
+    } finally {
+      _socket.destroy();
+      // Not awaited: cancelling the async* parser can wait on the socket.
+      unawaited(_subscription.cancel());
+      await _controller.close();
+    }
   }
 
   /// The 4-byte big-endian length followed by the encoded [message].
