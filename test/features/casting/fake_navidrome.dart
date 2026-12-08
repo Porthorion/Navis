@@ -35,6 +35,9 @@ class FakeNavidrome {
   /// Player id to the owning user; a missing id is [username]'s. The list
   /// answers every user's players, as it does for an admin.
   final playerOwners = <String, String>{};
+
+  /// Player ids whose list row has no `userName`, as an older server may send.
+  final playersWithoutOwner = <String>{};
   int? loginStatus; // forces a login answer (404, 302, 500)
   int? listStatus; // forces the player list answer
   int? createStatus; // forces the player create answer, nothing stored
@@ -155,7 +158,8 @@ class FakeNavidrome {
               {
                 'id': e.key,
                 'name': e.value.name,
-                'userName': playerOwners[e.key] ?? username,
+                if (!playersWithoutOwner.contains(e.key))
+                  'userName': playerOwners[e.key] ?? username,
                 'client': 'Navis',
                 'hasApiKey': true,
               },

@@ -302,10 +302,12 @@ class NavisCastApiKeyController implements CastApiKeyController {
       });
 
   /// Deletes every recorded session player that exists on the server and
-  /// rewrites the record with the names that could not be deleted. False when
-  /// nothing could be swept (signed out, another account active, offline,
-  /// unreadable record), so the caller may try again; an empty record is true
-  /// with no request.
+  /// rewrites the record with the names that could not be deleted or were
+  /// skipped (another user's player, or a row without `userName`); only names
+  /// absent from the server's list are dropped. False when nothing could be
+  /// swept (signed out, another account active, offline, unreadable record) or
+  /// a recorded name was skipped for a missing `userName`, so the caller may
+  /// try again; an empty record is true with no request.
   @override
   Future<bool> sweepSessionKeys(String serverId) =>
       _exclusive<bool>(serverId, () async {
@@ -320,9 +322,10 @@ class NavisCastApiKeyController implements CastApiKeyController {
           if (_disposed) return false;
           await _store.writeSessionPlayers(serverId, [
             for (final name in recorded)
-              if (result.failed.contains(name)) name,
+              if (result.failed.contains(name) || result.skipped.contains(name))
+                name,
           ]);
-          return true;
+          return !recorded.any(result.unowned.contains);
         } on Object catch (error) {
           AppLogger.warning('Cast session sweep failed: ${error.runtimeType}');
           return false;
@@ -399,11 +402,21 @@ class NavisCastApiKeyController implements CastApiKeyController {
   }
 
   /// Logs in once and deletes the account's own session players whose name
-  /// `accepts`: the names deleted, the names that failed and how many players
-  /// went. An admin's list holds every user's players; only those whose
+  /// `accepts`: the names deleted, the names that failed, the accepted names
+  /// skipped (`skipped`; `unowned` when the row had no `userName`) and how many
+  /// players went. An admin's list holds every user's players; only those whose
   /// `userName` is the active account's are ever touched. Login and list
   /// errors propagate.
-  Future<({Set<String> deleted, Set<String> failed, int count})> _deletePlayers(
+  Future<
+    ({
+      Set<String> deleted,
+      Set<String> failed,
+      Set<String> skipped,
+      Set<String> unowned,
+      int count,
+    })
+  >
+  _deletePlayers(
     ServerConfigModel server,
     bool Function(String name) accepts,
   ) async {
@@ -411,10 +424,15 @@ class NavisCastApiKeyController implements CastApiKeyController {
     final jwt = await _client.login(base, server.username, server.password);
     final deleted = <String>{};
     final failed = <String>{};
+    final skipped = <String>{};
+    final unowned = <String>{};
     var count = 0;
     final owner = server.username.toLowerCase();
     for (final player in await _client.listPlayers(base, jwt)) {
-      if (player.userName.toLowerCase() != owner || !accepts(player.name)) {
+      if (!accepts(player.name)) continue;
+      if (player.userName.toLowerCase() != owner) {
+        skipped.add(player.name);
+        if (player.userName.isEmpty) unowned.add(player.name);
         continue;
       }
       try {
@@ -426,7 +444,13 @@ class NavisCastApiKeyController implements CastApiKeyController {
         failed.add(player.name);
       }
     }
-    return (deleted: deleted, failed: failed, count: count);
+    return (
+      deleted: deleted,
+      failed: failed,
+      skipped: skipped,
+      unowned: unowned,
+      count: count,
+    );
   }
 
   /// Removes [names] from the recorded session players of [serverId].

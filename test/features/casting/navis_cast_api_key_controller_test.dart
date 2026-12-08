@@ -24,6 +24,15 @@ class _Store extends CloneDiagnosticsCastApiKeyStore {
   Completer<void>? holdNextSessionRead;
   Completer<void>? sessionReadReached;
 
+  /// How many times the session record was written.
+  int sessionWrites = 0;
+
+  @override
+  Future<void> writeSessionPlayers(String serverId, List<String> names) {
+    sessionWrites++;
+    return super.writeSessionPlayers(serverId, names);
+  }
+
   @override
   Future<List<String>> readSessionPlayers(String serverId) async {
     final names = await super.readSessionPlayers(serverId);
@@ -840,11 +849,12 @@ void main() {
         server.playerOwners['ALICE'] = 'ALICE'; // case-insensitive match
         expect(await controller.revokeCastKeys(id), 2);
         expect(server.players.keys, ['bobs']);
-        // The sweep ignores a recorded name that only another user holds.
+        // The sweep leaves a recorded name that only another user holds, and
+        // keeps it recorded (a skipped name is never dropped).
         await store.writeSessionPlayers(id, ['navis-cast-b0b00001']);
         expect(await controller.sweepSessionKeys(id), isTrue);
         expect(server.players.keys, ['bobs']);
-        expect(await store.readSessionPlayers(id), isEmpty);
+        expect(await store.readSessionPlayers(id), ['navis-cast-b0b00001']);
         expect(mine.name, isNotEmpty);
       });
 
@@ -872,12 +882,54 @@ void main() {
         await store.writeSessionPlayers(id, ['navis-cast-aaaaaaaa']);
         server.players['p0'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
         for (var i = 1; i < 1500; i++) {
-          server.players['p$i'] = (name: 'other-player-number-$i', key: 'k');
+          server.players['p$i'] = (name: 'other-${'x' * 800}-$i', key: 'k');
         }
         expect(await controller.sweepSessionKeys(id), isFalse);
         expect(await store.readSessionPlayers(id), ['navis-cast-aaaaaaaa']);
         expect(server.players, hasLength(1500));
       });
+
+      test('a 300-row admin list (over 64 KB) is read and swept', () async {
+        await store.writeSessionPlayers(id, ['navis-cast-aaaaaaaa']);
+        server.players['p0'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
+        for (var i = 1; i < 300; i++) {
+          server.players['p$i'] = (name: 'other-${'x' * 300}-$i', key: 'k');
+        }
+        expect(await controller.sweepSessionKeys(id), isTrue);
+        expect(server.players, hasLength(299));
+        expect(await store.readSessionPlayers(id), isEmpty);
+      });
+
+      test('a recorded name whose row has no userName stays recorded and '
+          'the sweep is false, so it is retried', () async {
+        await store.writeSessionPlayers(id, ['navis-cast-aaaaaaaa']);
+        server.players['p'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
+        server.playersWithoutOwner.add('p');
+        expect(await controller.sweepSessionKeys(id), isFalse);
+        expect(server.players.keys, ['p']);
+        expect(await store.readSessionPlayers(id), ['navis-cast-aaaaaaaa']);
+        server.playersWithoutOwner.clear(); // the server now names the owner
+        expect(await controller.sweepSessionKeys(id), isTrue);
+        expect(server.players, isEmpty);
+        expect(await store.readSessionPlayers(id), isEmpty);
+      });
+
+      test(
+        'a skipped name is kept while a deleted and an absent one go',
+        () async {
+          await store.writeSessionPlayers(id, [
+            'navis-cast-b0b00001', // bob's
+            'navis-cast-aaaaaaaa', // ours, deleted
+            'navis-cast-0000dead', // not on the server
+          ]);
+          server.players['bobs'] = (name: 'navis-cast-b0b00001', key: 'k');
+          server.playerOwners['bobs'] = 'bob';
+          server.players['mine'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
+          expect(await controller.sweepSessionKeys(id), isTrue);
+          expect(server.players.keys, ['bobs']);
+          expect(await store.readSessionPlayers(id), ['navis-cast-b0b00001']);
+        },
+      );
 
       test(
         "S4: an old instance's revoke cannot drop a name a new one recorded",
@@ -929,12 +981,15 @@ void main() {
         () async {
           await store.writeSessionPlayers(id, ['navis-cast-aaaaaaaa']);
           server.players['p'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
+          server.deleteStatus = 500; // the name would be written back
           server.latency = const Duration(milliseconds: 40);
           final sweeping = controller.sweepSessionKeys(id);
           await Future<void>.delayed(const Duration(milliseconds: 10));
           controller.dispose();
           await store.deleteAll(activeServerId: id); // the sign-out wipe
-          await sweeping;
+          final writes = store.sessionWrites;
+          expect(await sweeping, isFalse);
+          expect(store.sessionWrites, writes);
           expect(await store.readSessionPlayers(id), isEmpty);
         },
       );
@@ -948,7 +1003,21 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 10));
           controller.dispose();
           await store.deleteAll(activeServerId: id);
+          final writes = store.sessionWrites;
           await revoking;
+          expect(server.players, isEmpty); // the delete did go through
+          expect(store.sessionWrites, writes);
+          expect(await store.readSessionPlayers(id), isEmpty);
+        },
+      );
+
+      test(
+        'N2: a mint after dispose returns null and creates nothing',
+        () async {
+          controller.dispose();
+          expect(await controller.mintSessionKey(id), isNull);
+          expect(server.players, isEmpty);
+          expect(store.sessionWrites, 0);
           expect(await store.readSessionPlayers(id), isEmpty);
         },
       );

@@ -25,6 +25,9 @@ class CastApiKeyException implements Exception {
 const _insecureHost = 'insecure host';
 const _maxBody = 65536;
 
+/// An admin's unfiltered player list holds every user's rows.
+const _maxListBody = 1 << 20;
+
 /// Names a Cast session's player: `navis-cast-<8 hex>`. Distinct from the
 /// stored key's `Navis cast <installId>`.
 const castSessionPlayerPrefix = 'navis-cast-';
@@ -94,7 +97,13 @@ class NavidromeNativeClient {
     Uri base,
     String jwt,
   ) async {
-    final reply = await _send('GET', base, '/api/player', jwt: jwt);
+    final reply = await _send(
+      'GET',
+      base,
+      '/api/player',
+      jwt: jwt,
+      maxBody: _maxListBody,
+    );
     final rows = _decode(reply.body);
     if (reply.status != 200 || rows is! List) {
       throw CastApiKeyException('player list failed', status: reply.status);
@@ -172,6 +181,7 @@ class NavidromeNativeClient {
     String? jwt,
     Map<String, Object?>? json,
     Map<String, String> query = const {},
+    int maxBody = _maxBody,
   }) async {
     final plain = base.scheme == 'http';
     final client = _createClient();
@@ -190,6 +200,7 @@ class NavidromeNativeClient {
         json: json,
         query: query,
         guardPlainHttp: plain,
+        maxBody: maxBody,
       ).timeout(_timeout);
     } on CastApiKeyException {
       rethrow;
@@ -210,6 +221,7 @@ class NavidromeNativeClient {
     required Map<String, Object?>? json,
     required Map<String, String> query,
     required bool guardPlainHttp,
+    required int maxBody,
   }) async {
     final prefix = base.path.replaceFirst(RegExp(r'/+$'), '');
     final uri = base.replace(
@@ -243,11 +255,11 @@ class NavidromeNativeClient {
     final bytes = <int>[];
     await for (final chunk in response) {
       bytes.addAll(chunk);
-      if (bytes.length > _maxBody) break;
+      if (bytes.length > maxBody) break;
     }
     // Never hand back a cut-off or oversized body as if it were the answer:
     // a list that looks shorter would make the sweep drop live names.
-    if (bytes.length > _maxBody) {
+    if (bytes.length > maxBody) {
       throw const CastApiKeyException('response too large');
     }
     return (
