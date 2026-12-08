@@ -102,7 +102,7 @@ class _CoverFirstStackDelegate extends MultiChildLayoutDelegate {
       BoxConstraints(
         maxWidth: column,
         maxHeight: math.max(
-          size.height - pad - NowPlayingPhoneLayout.artFloorMin + overlap,
+          size.height - pad - NowPlayingPhoneLayout.artFloorMin,
           0,
         ),
       ),

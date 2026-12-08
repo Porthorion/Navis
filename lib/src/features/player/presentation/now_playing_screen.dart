@@ -2818,12 +2818,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final overlap = nowPlayingCoverFirstOverlap(tablet: tablet);
           final scrim = tablet ? 96.0 : 128.0;
           final column = coverFirst.column;
+          // The side form has no controls overlapping the band.
           Widget band({required bool fadeBottom}) => _CoverFirstBand(
             scrim: scrim,
             overlap: overlap,
             fadeBottom: fadeBottom,
-            buildArt: (size) =>
-                buildArtOrLyrics(0, bleed: (band: size, overlap: overlap)),
+            buildArt: (size) => buildArtOrLyrics(
+              0,
+              bleed: (band: size, overlap: fadeBottom ? overlap : 0),
+            ),
           );
           late final Widget cfLayout;
           if (tablet && coverFirst.side) {

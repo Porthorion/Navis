@@ -83,6 +83,8 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
+    final captionStyle = Theme.of(context).textTheme.labelSmall
+        ?.copyWith(color: colorScheme.primary);
 
     final vm = widget.vm;
     final isRemote = vm.likeUnavailableRemote;
@@ -188,7 +190,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
                       caption: onSlot.indexOf(s) == 4 && widget.castCaption
                           ? vm.castDeviceName
                           : null,
-                      colorScheme: colorScheme,
+                      captionStyle: captionStyle,
                     )
                   : null,
             ),
@@ -203,7 +205,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
             _slotButton(
               actionButtons[i],
               caption: vm.castDeviceName,
-              colorScheme: colorScheme,
+              captionStyle: captionStyle,
             )
           else
             actionButtons[i],
@@ -217,7 +219,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
 Widget _slotButton(
   Widget button, {
   required String? caption,
-  required ColorScheme colorScheme,
+  required TextStyle? captionStyle,
 }) => Center(
   heightFactor: 1,
   child: SizedBox(
@@ -238,11 +240,7 @@ Widget _slotButton(
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colorScheme.primary,
-                    ),
+                    style: captionStyle,
                   ),
                 ),
               ),

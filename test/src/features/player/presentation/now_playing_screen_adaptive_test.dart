@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:audio_service/audio_service.dart';
@@ -30,6 +31,7 @@ import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
@@ -3505,6 +3507,43 @@ void main() {
       expect(lyricsRect.top, greaterThanOrEqualTo(18));
       expect(lyricsRect.bottom, lessThanOrEqualTo(bandRect.bottom - 56 + 1));
     }, skip: !sqliteAvailable);
+
+    testWidgets('(i2) side form lyrics do not reserve a stack overlap', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 800), wide: true);
+      await tester.tap(byKey('nowPlayingLyricsAction'));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      final lyrics = find.byWidgetPredicate((w) {
+        final key = w.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('inline-lyrics-');
+      });
+      final bandRect = tester.getRect(band);
+      expect(
+        tester.getSize(lyrics).height,
+        closeTo(math.min(bandRect.width - 48, bandRect.height - 18), 1),
+      );
+    }, skip: !sqliteAvailable);
+
+    for (final size in const <Size>[Size(320, 568), Size(844, 390)]) {
+      testWidgets('(k) ${size.width.toInt()}x${size.height.toInt()} x2.0: '
+          'at least the art floor shows above the controls', (tester) async {
+        await pump(tester, size, textScaler: const TextScaler.linear(2));
+        final controls = find.byWidgetPredicate(
+          (w) => w is LayoutId && w.id == 'controls',
+        );
+        if (band.evaluate().isEmpty || controls.evaluate().isEmpty) {
+          return; // Cover First does not apply at this size.
+        }
+        expect(
+          tester.getTopLeft(controls).dy - tester.getRect(band).top,
+          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin - 0.5),
+        );
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+    }
 
     testWidgets('(j) classic stored: no Cover First band', (tester) async {
       await pump(tester, const Size(390, 844), layout: 'classic');

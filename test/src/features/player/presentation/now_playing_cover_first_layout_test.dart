@@ -13,6 +13,7 @@ void main() {
       (1024, 1366, 330, true, 1092),
       (880, 800, 330, true, 526),
       (760, 500, 330, true, 226),
+      (140, 300, 200, false, 176),
     ];
     for (final (w, h, controls, tablet, band) in rows) {
       test('${w}x$h controls $controls tablet=$tablet -> $band', () {

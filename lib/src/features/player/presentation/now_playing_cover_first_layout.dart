@@ -33,6 +33,6 @@ double nowPlayingCoverFirstBand({
   final overlap = nowPlayingCoverFirstOverlap(tablet: tablet);
   return (page.height - (tablet ? 24 : 0) - controls + overlap).clamp(
     overlap + 120,
-    page.width * (tablet ? 1.15 : 1.0),
+    math.max(overlap + 120, page.width * (tablet ? 1.15 : 1.0)),
   );
 }
