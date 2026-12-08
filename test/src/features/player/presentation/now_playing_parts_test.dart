@@ -192,6 +192,7 @@ void main() {
       bool onSlotGrid = false,
       bool castCaption = false,
       double width = 400,
+      Widget? trailing,
     }) async {
       final calls = <String>[];
       // The cast button also needs the feature flag; the part's own switch is
@@ -211,6 +212,7 @@ void main() {
                   vm: vm,
                   onSlotGrid: onSlotGrid,
                   castCaption: castCaption,
+                  trailing: trailing,
                   showLyrics: false,
                   onQueue: () => calls.add('queue'),
                   onLike: () => calls.add('like'),
@@ -290,6 +292,108 @@ void main() {
       for (final (i, want) in [24.0, 120.0, 180.0, 240.0, 336.0].indexed) {
         expect(xs[i], closeTo(want, 1));
       }
+    }, skip: !sqliteAvailable);
+
+    // N5a pin (green today): at the stage column of 440 the slot grid spreads
+    // the 7 slots [48,48,48,72,48,48,48] with equal gaps (80 / 6).
+    testWidgets('slot grid at 440 without trailing: centres are unchanged', (
+      tester,
+    ) async {
+      await pumpRow(tester, _vm(), onSlotGrid: true, width: 440);
+      final left = tester.getTopLeft(find.byType(NowPlayingActionRow)).dx;
+      final xs = <double>[
+        for (final k in const [
+          'nowPlayingQueueAction',
+          'nowPlayingLikeAction',
+          'nowPlayingLyricsAction',
+          'nowPlayingSettingsAction',
+        ])
+          tester.getCenter(find.byKey(ValueKey(k))).dx - left,
+      ];
+      for (final (i, want) in [24.0, 146.67, 293.33, 416.0].indexed) {
+        expect(xs[i], closeTo(want, 1));
+      }
+    }, skip: !sqliteAvailable);
+
+    // N5a: `trailing` (the stage's volume) joins the actions in one row when
+    // a slider of >= 164 fits after 4 x 48 + 3 x 12 = 228 of actions and a 16
+    // gap (>= 408), otherwise it takes its own full-width row below them.
+    const trailingKey = ValueKey<String>('testTrailing');
+    final trailingFinder = find.byKey(trailingKey);
+    final queue = find.byKey(const ValueKey('nowPlayingQueueAction'));
+    final like = find.byKey(const ValueKey('nowPlayingLikeAction'));
+
+    Future<void> pumpTrailing(
+      WidgetTester tester,
+      double width, {
+      bool onSlotGrid = false,
+    }) => pumpRow(
+      tester,
+      _vm(),
+      width: width,
+      onSlotGrid: onSlotGrid,
+      trailing: const SizedBox(key: trailingKey, height: 40),
+    );
+
+    testWidgets('trailing at 440: one row, actions at the start and the '
+        'trailing slider to the end edge', (tester) async {
+      await pumpTrailing(tester, 440);
+      final row = tester.getRect(find.byType(NowPlayingActionRow));
+      expect(tester.getRect(queue).left, closeTo(row.left, 1));
+      expect(tester.getRect(trailingFinder).right, closeTo(row.right, 1));
+      expect(tester.getRect(trailingFinder).width, greaterThanOrEqualTo(164));
+      // Same row: vertical centres agree.
+      expect(
+        tester.getCenter(trailingFinder).dy,
+        closeTo(tester.getCenter(queue).dy, 1),
+      );
+      expect(
+        tester.getRect(trailingFinder).left,
+        greaterThan(
+          tester
+              .getRect(find.byKey(const ValueKey('nowPlayingSettingsAction')))
+              .right,
+        ),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('trailing ignores onSlotGrid: actions are 48 + 12 apart', (
+      tester,
+    ) async {
+      await pumpTrailing(tester, 440, onSlotGrid: true);
+      expect(
+        tester.getCenter(like).dx - tester.getCenter(queue).dx,
+        closeTo(60, 1),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('trailing at 360: its own full-width row under the actions', (
+      tester,
+    ) async {
+      await pumpTrailing(tester, 360);
+      final row = tester.getRect(find.byType(NowPlayingActionRow));
+      final t = tester.getRect(trailingFinder);
+      expect(tester.getRect(queue).left, closeTo(row.left, 1));
+      expect(t.left, closeTo(row.left, 1));
+      expect(t.width, closeTo(360, 1));
+      expect(t.top, greaterThanOrEqualTo(tester.getRect(queue).bottom));
+    }, skip: !sqliteAvailable);
+
+    testWidgets('trailing threshold: 408 fits one row, 407 stacks', (
+      tester,
+    ) async {
+      await pumpTrailing(tester, 408);
+      expect(tester.getRect(trailingFinder).width, closeTo(164, 1));
+      expect(
+        tester.getCenter(trailingFinder).dy,
+        closeTo(tester.getCenter(queue).dy, 1),
+      );
+      await pumpTrailing(tester, 407);
+      expect(
+        tester.getRect(trailingFinder).top,
+        greaterThanOrEqualTo(tester.getRect(queue).bottom),
+      );
+      expect(tester.getRect(trailingFinder).width, closeTo(407, 1));
     }, skip: !sqliteAvailable);
 
     testWidgets('castCaption shows the device name below the 48 px row', (
