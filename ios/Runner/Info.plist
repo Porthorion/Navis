@@ -42,6 +42,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Navis connects to music servers, TVs and speakers on your local network.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_googlecast._tcp</string>
+	</array>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoads</key>

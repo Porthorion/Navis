@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
 import 'package:navis/src/features/casting/data/cast_wifi_lock_keep_alive.dart';
 import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
@@ -63,6 +64,7 @@ final castControllerProvider = Provider<CastController>((ref) {
       lock: MulticastLock(),
       allowLoopbackSonos: castAllowsLoopbackSonos,
     ),
+    castDiscovery: CastDiscovery(io: const BonsoirCastMdnsIo()),
     store: ref.watch(castDeviceSettingsStoreProvider),
     host: ref.watch(castMediaServerProvider),
     sonosIo: io,

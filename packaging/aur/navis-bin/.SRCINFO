@@ -10,6 +10,7 @@ pkgbase = navis-bin
 	depends = libsecret
 	depends = alsa-lib
 	depends = libpulse
+	optdepends = avahi: Google Cast discovery
 	provides = navis
 	conflicts = navis
 	options = !strip

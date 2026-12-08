@@ -8,6 +8,7 @@ arch=('x86_64')
 url='https://navis.porthorion.com'
 license=('GPL-3.0-or-later' 'LGPL-2.1-or-later')
 depends=('gtk3' 'libsecret' 'alsa-lib' 'libpulse')
+optdepends=('avahi: Google Cast discovery')
 provides=('navis')
 conflicts=('navis')
 options=('!strip' '!debug')

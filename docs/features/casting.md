@@ -207,6 +207,22 @@ throwing. The channel files are vendored from dart_cast 0.8.1 (MIT, (c) Abdelazi
 authentication, so anyone on the LAN can impersonate a receiver, the same trust as UPnP. Golden frames in
 `test/fixtures/casting/googlecast/` come from pychromecast's protoc output, not from Dart code.
 
+## Google Cast discovery
+
+`cast_discovery.dart` (phase 4 C5) finds receivers by mDNS (`_googlecast._tcp`) through `bonsoir` (Android NSD, Apple
+Bonjour, Windows DNS-SD, Linux avahi over D-Bus) behind the `CastMdnsIo` seam, and adds receivers by address with a
+CONNECT + GET_STATUS probe (3 s, port 8009 by default, local addresses only, no app launched). One `CastDevice(kind:
+cast)` per TXT `id` (name `fn`; a Google Home group is a plain device); the location is a synthetic
+`cast://<ipv4>:<port>`. Only IPv4 answers on a local address are kept, a `.local` name is resolved with a 2 s cap, and an
+entry without `id` is dropped. A restart drops devices not re-found within 4 s; a manual device is kept, and an mDNS find at
+its address replaces it. Failures are silent (an empty list, never a `CastDiscoveryBlock`). `UpnpCastController` merges the two
+discoveries (UPnP `block` only) and drives the Cast side unawaited, so Cast never delays UPnP; a manual add runs both probes and
+UPnP wins unless it found no renderer. `connect` to a Cast device throws until the Cast branch lands.
+
+Platform notes: Linux needs the avahi daemon (packages recommend it; without it only manual add works); Windows needs
+Windows 10 19H1 or newer; iOS and macOS declare `NSBonjourServices` = `_googlecast._tcp` and the local-network
+permission; Android needs nothing new (INTERNET and the multicast permission are already declared).
+
 ## Google Cast receiver session
 
 `cast_receiver_session.dart` (phase 4 C3) owns one connection to one receiver and its app session; media commands and the
