@@ -25,6 +25,7 @@ import 'package:navis/src/features/player/presentation/now_playing_info_chip.dar
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
+import 'package:navis/src/features/player/presentation/now_playing_wide_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 
 import 'dart:async';
@@ -379,7 +380,6 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.onShowQueue,
     this.wideEmbeddedMode = false,
     this.compactWideLandscapeMode = false,
-    this.queueOpensSidePanel = false,
     this.sheetProgress,
     this.artworkFailedKey,
     this.showEmbeddedVolumeBelowActions = false,
@@ -392,10 +392,6 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   final VoidCallback? onShowQueue;
   final bool wideEmbeddedMode;
   final bool compactWideLandscapeMode;
-
-  /// The queue opens through [onShowQueue] (the shell's Queue . Info side
-  /// panel) instead of the embedded right pane or compact-wide sheet.
-  final bool queueOpensSidePanel;
 
   /// The sheet's open progress (the shell's notifier). In compact wide the
   /// pane paints its own backdrop until this reaches 1, then hands over to the
@@ -527,9 +523,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             showEmbeddedVolumeBelowActions:
                 widget.showEmbeddedVolumeBelowActions,
             onCollapse: widget.onCollapse,
-            onOpenQueueSidePanel: widget.queueOpensSidePanel
-                ? widget.onShowQueue
-                : null,
+            onShowQueue: widget.onShowQueue,
             onBackInterceptorChanged: widget.onBackInterceptorChanged,
             onCompactWideOverlayActiveChanged:
                 widget.onCompactWideOverlayActiveChanged,
@@ -920,7 +914,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.compactWideLandscapeMode = false,
     this.showEmbeddedVolumeBelowActions = false,
     this.onCollapse,
-    this.onOpenQueueSidePanel,
+    this.onShowQueue,
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
@@ -934,9 +928,10 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   final bool showEmbeddedVolumeBelowActions;
   final VoidCallback? onCollapse;
 
-  /// Non-null when the queue opens the shell's side panel: every queue
-  /// writer calls it instead of opening the embedded pane or sheet.
-  final VoidCallback? onOpenQueueSidePanel;
+  /// The host's queue opener (the shell's touch Queue panel, which also picks
+  /// its Queue tab). Classic's Queue button and swipe-up use it; null opens the
+  /// shell's queue overlay directly.
+  final VoidCallback? onShowQueue;
   final BackInterceptorSetter? onBackInterceptorChanged;
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
   final ValueChanged<VoidCallback?>? onCompactWideQueueRequestChanged;
@@ -1175,9 +1170,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     final sidePadding = widget.wideEmbeddedMode ? 14.0 : 16.0;
     final contentWidth = constraints.maxWidth - (sidePadding * 2);
     final contentHeight = constraints.maxHeight;
-    // Allow the split layout down to focus-player-mode window sizes
-    // (min focus window: 840 × 376).
-    if (contentWidth < 790 || contentHeight < 360) {
+    if (contentWidth < 790) {
       return null;
     }
 
@@ -1564,14 +1557,14 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
   void _handleWideVerticalSwipe(
     DragEndDetails details, {
-    required bool splitLayout,
+    required VoidCallback? onSwipeUp,
   }) {
     if (!widget.wideEmbeddedMode) {
       return;
     }
     final velocity = details.primaryVelocity ?? 0;
-    if (velocity < -320 && splitLayout) {
-      _showQueuePanel();
+    if (velocity < -320 && onSwipeUp != null) {
+      onSwipeUp();
       return;
     }
     if (velocity > 320) {
@@ -1580,11 +1573,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   }
 
   void _showQueuePanel() {
-    final openSidePanel = widget.onOpenQueueSidePanel;
-    if (openSidePanel != null) {
-      openSidePanel();
-      return;
-    }
     _updateWideOverlayState(() {
       _isCompactWidePanelDismissing = false;
       _widePanel = _WideNowPlayingPanel.queue;
@@ -1627,7 +1615,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
   void _handleWideVerticalDragUpdate(
     DragUpdateDetails details, {
-    required bool splitLayout,
+    required VoidCallback? onSwipeUp,
   }) {
     if (!widget.wideEmbeddedMode || _handledWideSwipe) {
       return;
@@ -1644,18 +1632,18 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       return;
     }
 
-    if (splitLayout && _wideSwipeDistance <= -_wideSwipeQueueDistance) {
+    if (onSwipeUp != null && _wideSwipeDistance <= -_wideSwipeQueueDistance) {
       _handledWideSwipe = true;
-      _showQueuePanel();
+      onSwipeUp();
     }
   }
 
   void _handleWideVerticalDragEnd(
     DragEndDetails details, {
-    required bool splitLayout,
+    required VoidCallback? onSwipeUp,
   }) {
     if (!_handledWideSwipe) {
-      _handleWideVerticalSwipe(details, splitLayout: splitLayout);
+      _handleWideVerticalSwipe(details, onSwipeUp: onSwipeUp);
     }
     _wideSwipeDistance = 0;
     _handledWideSwipe = false;
@@ -1897,16 +1885,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 : title,
           );
 
-    VoidCallback openWidePanelAction(_WideNowPlayingPanel panel) => () {
-      final openSidePanel = widget.onOpenQueueSidePanel;
-      if (openSidePanel != null && panel == _WideNowPlayingPanel.queue) {
-        openSidePanel();
-        return;
-      }
-      _updateWideOverlayState(() {
-        _widePanel = panel;
-      });
-    };
+    VoidCallback openWidePanelAction(_WideNowPlayingPanel panel) =>
+        () => _updateWideOverlayState(() {
+          _widePanel = panel;
+        });
     final nowPlayingVisualKey = isRadio
         ? 'radio:${radioMeta?.nowPlayingTitle ?? ''}:${radioMeta?.nowPlayingArtist ?? ''}:${radioMeta?.nowPlayingArtUrl ?? ''}'
         : 'song:${playback.currentSongId ?? currentMediaItem?.id ?? 'none'}';
@@ -1944,7 +1926,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           constraints,
           MediaQuery.textScalerOf(context),
         );
-        final splitMetrics = layoutMode == _NowPlayingLayoutMode.split
+        // N2a: touch tablets show Classic (side or stack) from 760 up; the
+        // split and standard forms below are desktop runtime only.
+        final classicWide =
+            !resolveAdaptiveContextFor(context).desktopRuntime &&
+            layoutMode != _NowPlayingLayoutMode.compact;
+        final splitMetrics =
+            layoutMode == _NowPlayingLayoutMode.split && !classicWide
             ? _resolveSplitMetrics(constraints)
             : null;
         final isSplitNowPlaying = splitMetrics != null;
@@ -2366,43 +2354,46 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             _showLyrics &&
             playback.currentSongId != null &&
             !supportsSplitPanelOverlay;
-        final nowPlayingArtSwitcher = songSwapArtSwitcher(
-          _buildInteractiveSwipeableArt(
-            key: ValueKey<String>('cover-$artVisualKey'),
-            swipeEnabled: !isRadio,
-            // The phone layout draws every cover, placeholder and radio art
-            // as an exact square of the computed size.
-            currentArt: phoneLayout == null
-                ? buildCurrentArt(artMaxSize)
-                : SizedBox.square(
-                    dimension: artMaxSize,
-                    child: buildCurrentArt(artMaxSize),
-                  ),
-          ),
-        );
-
-        final artOrLyrics = isRadio
-            ? buildCurrentArt(artMaxSize)
-            : AnimatedSwitcher(
-                key: const ValueKey<String>('nowPlayingArtLyricsSwitcher'),
-                duration: artLyricsSwapDuration,
-                switchInCurve: Curves.easeOutCubic,
-                switchOutCurve: Curves.easeInCubic,
-                layoutBuilder: _coverArtSwitcherLayoutBuilder,
-                transitionBuilder: songSwapTransitionBuilder,
-                child: showInlineLyrics
-                    ? PlaybackLyricsContent(
-                        key: ValueKey<String>(
-                          'inline-lyrics-$nowPlayingVisualKey',
+        Widget buildArtOrLyrics(double size) {
+          final artSwitcher = songSwapArtSwitcher(
+            _buildInteractiveSwipeableArt(
+              key: ValueKey<String>('cover-$artVisualKey'),
+              swipeEnabled: !isRadio,
+              // The phone layout draws every cover, placeholder and radio art
+              // as an exact square of the computed size.
+              currentArt: phoneLayout == null
+                  ? buildCurrentArt(size)
+                  : SizedBox.square(
+                      dimension: size,
+                      child: buildCurrentArt(size),
+                    ),
+            ),
+          );
+          return isRadio
+              ? buildCurrentArt(size)
+              : AnimatedSwitcher(
+                  key: const ValueKey<String>('nowPlayingArtLyricsSwitcher'),
+                  duration: artLyricsSwapDuration,
+                  switchInCurve: Curves.easeOutCubic,
+                  switchOutCurve: Curves.easeInCubic,
+                  layoutBuilder: _coverArtSwitcherLayoutBuilder,
+                  transitionBuilder: songSwapTransitionBuilder,
+                  child: showInlineLyrics
+                      ? PlaybackLyricsContent(
+                          key: ValueKey<String>(
+                            'inline-lyrics-$nowPlayingVisualKey',
+                          ),
+                          songId: playback.currentSongId!,
+                          maxSize: size,
+                        )
+                      : KeyedSubtree(
+                          key: const ValueKey<String>('art-shell'),
+                          child: artSwitcher,
                         ),
-                        songId: playback.currentSongId!,
-                        maxSize: artMaxSize,
-                      )
-                    : KeyedSubtree(
-                        key: const ValueKey<String>('art-shell'),
-                        child: nowPlayingArtSwitcher,
-                      ),
-              );
+                );
+        }
+
+        final artOrLyrics = buildArtOrLyrics(artMaxSize);
 
         final infoPanel = isRadio
             ? null
@@ -2459,9 +2450,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
         final transportControls = _TransportControls(
           vm: vm,
-          compact: compactTransport,
+          compact: compactTransport && !classicWide,
           large: phoneLayout?.largeTransport ?? false,
           showVolumeControl: showDesktopTransportVolume,
+          spanColumn: classicWide,
           quickActionsShown: _transportQuickActionsShown,
           onSkipPrevious: _handleManualPreviousButton,
           onSkipNext: _handleManualNextButton,
@@ -2471,6 +2463,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             : _ActionRow(
                 vm: vm,
                 showLyrics: _showLyrics,
+                onSlotGrid: classicWide,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
                 ),
@@ -2502,6 +2495,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 wideEmbeddedMode: supportsSplitPanelOverlay,
                 onOpenQueuePanel: supportsSplitPanelOverlay
                     ? openWidePanelAction(_WideNowPlayingPanel.queue)
+                    : classicWide
+                    ? widget.onShowQueue
                     : null,
                 onOpenSettingsPanel: supportsSplitPanelOverlay
                     ? openWidePanelAction(_WideNowPlayingPanel.settings)
@@ -2583,6 +2578,90 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           );
         }
 
+        if (classicWide) {
+          final g = nowPlayingWideGeometry(constraints.biggest);
+          const margin = nowPlayingWideMargin;
+          const pad = nowPlayingWideVerticalPad;
+          // The column only ever shrinks, at extreme text scale on a short
+          // window. Never a scroll view: that would take the swipe-down drag.
+          Widget controls(double room) => ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: math.max(room, 0)),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: SizedBox(
+                width: g.column,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    ...metadataTopChildren,
+                    transportControls,
+                    const SizedBox(height: 8),
+                    ?actionRow,
+                  ],
+                ),
+              ),
+            ),
+          );
+          void showQueue() =>
+              (widget.onShowQueue ??
+              () => NavService.showQueue(context, ref))();
+          Widget classicLayout = Padding(
+            padding: const EdgeInsets.symmetric(
+              horizontal: margin,
+              vertical: pad,
+            ),
+            child: g.side
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: <Widget>[
+                      SizedBox.square(
+                        dimension: g.cover,
+                        child: buildArtOrLyrics(g.cover),
+                      ),
+                      SizedBox(width: g.gap),
+                      controls(constraints.maxHeight - 2 * pad),
+                    ],
+                  )
+                : LayoutBuilder(
+                    builder: (context, c) => Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        Flexible(
+                          child: LayoutBuilder(
+                            builder: (context, cc) {
+                              final size = math.min(cc.maxHeight, g.cover);
+                              return SizedBox.square(
+                                dimension: size,
+                                child: buildArtOrLyrics(size),
+                              );
+                            },
+                          ),
+                        ),
+                        SizedBox(height: g.gap),
+                        controls(
+                          c.maxHeight -
+                              g.gap -
+                              NowPlayingPhoneLayout.artFloorMin,
+                        ),
+                      ],
+                    ),
+                  ),
+          );
+          if (widget.wideEmbeddedMode) {
+            classicLayout = GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onVerticalDragStart: _handleWideVerticalDragStart,
+              onVerticalDragUpdate: (details) =>
+                  _handleWideVerticalDragUpdate(details, onSwipeUp: showQueue),
+              onVerticalDragEnd: (details) =>
+                  _handleWideVerticalDragEnd(details, onSwipeUp: showQueue),
+              onVerticalDragCancel: _handleWideVerticalDragCancel,
+              child: classicLayout,
+            );
+          }
+          return classicLayout;
+        }
+
         if (!isSplitNowPlaying) {
           Widget standardLayout = Padding(
             padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
@@ -2609,9 +2688,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               behavior: HitTestBehavior.opaque,
               onVerticalDragStart: _handleWideVerticalDragStart,
               onVerticalDragUpdate: (details) =>
-                  _handleWideVerticalDragUpdate(details, splitLayout: false),
+                  _handleWideVerticalDragUpdate(details, onSwipeUp: null),
               onVerticalDragEnd: (details) =>
-                  _handleWideVerticalDragEnd(details, splitLayout: false),
+                  _handleWideVerticalDragEnd(details, onSwipeUp: null),
               onVerticalDragCancel: _handleWideVerticalDragCancel,
               child: standardLayout,
             );
@@ -2950,10 +3029,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           splitLayout = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onVerticalDragStart: _handleWideVerticalDragStart,
-            onVerticalDragUpdate: (details) =>
-                _handleWideVerticalDragUpdate(details, splitLayout: true),
+            onVerticalDragUpdate: (details) => _handleWideVerticalDragUpdate(
+              details,
+              onSwipeUp: _showQueuePanel,
+            ),
             onVerticalDragEnd: (details) =>
-                _handleWideVerticalDragEnd(details, splitLayout: true),
+                _handleWideVerticalDragEnd(details, onSwipeUp: _showQueuePanel),
             onVerticalDragCancel: _handleWideVerticalDragCancel,
             child: splitLayout,
           );

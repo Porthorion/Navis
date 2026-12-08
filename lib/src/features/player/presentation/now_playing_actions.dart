@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/theme/motion_policy.dart';
@@ -9,7 +10,9 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// The Now Playing action row: Queue, Like, Lyrics, Settings and (when
 /// [NowPlayingViewModel.showCastButton]) the cast button. Takes data from the
 /// view model and actions as callbacks; the Queue shuffle badge and the cast
-/// button read their own state.
+/// button read their own state. With [onSlotGrid] the four actions sit on
+/// slots 1, 3, 5 and 7 of the transport row and the cast button is left to
+/// the top bar.
 class NowPlayingActionRow extends StatefulWidget {
   const new({
     super.key,
@@ -19,6 +22,7 @@ class NowPlayingActionRow extends StatefulWidget {
     required this.onSettings,
     this.showLyrics = false,
     this.onLyrics,
+    this.onSlotGrid = false,
   });
 
   final NowPlayingViewModel vm;
@@ -29,6 +33,7 @@ class NowPlayingActionRow extends StatefulWidget {
   final VoidCallback onLike;
   final VoidCallback? onLyrics;
   final VoidCallback onSettings;
+  final bool onSlotGrid;
 
   @override
   State<NowPlayingActionRow> createState() => _NowPlayingActionRowState();
@@ -83,6 +88,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
             color: colorScheme.onSurfaceVariant,
           ),
         ),
+        buttonKey: const ValueKey('nowPlayingQueueAction'),
         label: vm.shuffleOn
             ? l10n.queueShuffleOnStatus(l10n.nowPlayingQueue)
             : l10n.nowPlayingQueue,
@@ -106,6 +112,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
                       : colorScheme.onSurfaceVariant,
                 ),
               ),
+        buttonKey: const ValueKey('nowPlayingLikeAction'),
         label: isRemote
             ? l10n.actionLikeUnavailableRemote
             : vm.isLiked
@@ -127,6 +134,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
               ? colorScheme.primary
               : colorScheme.onSurfaceVariant,
         ),
+        buttonKey: const ValueKey('nowPlayingLyricsAction'),
         label: l10n.nowPlayingLyrics,
         onTap: vm.songId == null ? null : widget.onLyrics,
       ),
@@ -139,7 +147,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
         label: l10n.settingsTitle,
         onTap: widget.onSettings,
       ),
-      if (vm.showCastButton)
+      if (vm.showCastButton && !widget.onSlotGrid)
         CastButton(
           builder:
               (
@@ -155,6 +163,18 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
         ),
     ];
 
+    if (widget.onSlotGrid) {
+      const slots = nowPlayingSlotWidths;
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: <Widget>[
+          for (var i = 0; i < 4; i++) ...<Widget>[
+            SizedBox(width: 48, child: actionButtons[i]),
+            if (i < 3) SizedBox(width: slots[2 * i + 1]),
+          ],
+        ],
+      );
+    }
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: actionButtons,

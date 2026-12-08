@@ -2701,9 +2701,11 @@ void main() {
             TargetPlatform.linux,
           ),
           (
+            // N2a: touch Classic stacks here (side would leave a 280 cover) and
+            // the controls shrink, so the cover floors at artFloorMin (120).
             'embedded 840x400',
             Size(840, 400),
-            130,
+            120,
             true,
             false,
             false,
@@ -3083,7 +3085,18 @@ void main() {
 
     testWidgets('(h) touch 1000x900: the lyrics action swaps the cover inline, '
         'no page', (tester) async {
-      await pump(tester, const Size(1000, 900));
+      await pump(
+        tester,
+        const Size(1000, 900),
+        extra: <Override>[
+          lyricsProvider.overrideWith(
+            (ref, songId) async => const LyricsResolution(
+              lyrics: LyricsList(value: 'First line\nSecond line'),
+              source: LyricsSource.serverPlain,
+            ),
+          ),
+        ],
+      );
       await tester.tap(byKey('nowPlayingLyricsAction'));
       await tester.pump(const Duration(milliseconds: 600));
       expect(

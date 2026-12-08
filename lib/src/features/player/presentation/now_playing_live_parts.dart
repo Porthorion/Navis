@@ -96,12 +96,14 @@ class _TransportControls extends ConsumerWidget {
     this.quickActionsShown,
     this.onSkipPrevious,
     this.onSkipNext,
+    this.spanColumn = false,
   });
 
   final NowPlayingViewModel vm;
   final bool compact;
   final bool large;
   final bool showVolumeControl;
+  final bool spanColumn;
   final ValueNotifier<bool>? quickActionsShown;
   final VoidCallback? onSkipPrevious;
   final VoidCallback? onSkipNext;
@@ -112,6 +114,7 @@ class _TransportControls extends ConsumerWidget {
     compact: compact,
     large: large,
     showVolumeControl: showVolumeControl,
+    spanColumn: spanColumn,
     quickActionsShown: quickActionsShown,
     onPlayPause: () => unawaited(togglePlayPause(ref, isPlaying: vm.playing)),
     onPrevious:
@@ -150,6 +153,7 @@ class _ActionRow extends ConsumerWidget {
     this.onOpenQueuePanel,
     this.onOpenSettingsPanel,
     this.onOpenSettingsSheet,
+    this.onSlotGrid = false,
   });
 
   final NowPlayingViewModel vm;
@@ -159,14 +163,14 @@ class _ActionRow extends ConsumerWidget {
   final VoidCallback? onOpenQueuePanel;
   final VoidCallback? onOpenSettingsPanel;
   final VoidCallback? onOpenSettingsSheet;
+  final bool onSlotGrid;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => NowPlayingActionRow(
     vm: vm,
     showLyrics: showLyrics,
-    onQueue: (wideEmbeddedMode && onOpenQueuePanel != null)
-        ? onOpenQueuePanel!
-        : () => NavService.showQueue(context, ref),
+    onSlotGrid: onSlotGrid,
+    onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () {
       if (vm.isLiked) {
         NavisHaptics.tick(HapticCategory.likesAndAlerts);

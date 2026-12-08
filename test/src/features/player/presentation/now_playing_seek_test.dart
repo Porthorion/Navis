@@ -13,6 +13,7 @@ import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/format_utils.dart';
@@ -110,6 +111,7 @@ Future<_Rig> _pump(
   Size size = const Size(390, 844),
   FakeCastController? cast,
   bool castingEnabled = false,
+  bool desktop = false,
 }) async {
   setAdaptiveTestViewport(tester, size);
   final handler = _Handler();
@@ -151,7 +153,17 @@ Future<_Rig> _pump(
         theme: ThemeData(platform: TargetPlatform.android),
         localizationsDelegates: navisLocalizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(body: NowPlayingScreen(onCollapse: () {})),
+        // N2a: touch Classic has no fullscreen lyrics page; desktop split does.
+        home: desktop
+            ? AdaptiveContextScope(
+                adaptiveContext: resolveAdaptiveContext(
+                  desktopRuntime: true,
+                  viewportSize: tester.view.physicalSize,
+                  safePadding: EdgeInsets.zero,
+                ),
+                child: Scaffold(body: NowPlayingScreen(onCollapse: () {})),
+              )
+            : Scaffold(body: NowPlayingScreen(onCollapse: () {})),
       ),
     ),
   );
@@ -321,7 +333,7 @@ void main() {
   testWidgets('lyrics page transport: Next skips with a firm haptic', (
     tester,
   ) async {
-    final rig = await _pump(tester, size: const Size(1000, 900));
+    final rig = await _pump(tester, size: const Size(1000, 900), desktop: true);
     await tester.tap(find.byTooltip('Lyrics').first);
     await tester.pumpAndSettle();
     expect(find.text('Lyrics'), findsOneWidget);

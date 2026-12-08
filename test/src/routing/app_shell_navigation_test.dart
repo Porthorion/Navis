@@ -4521,6 +4521,16 @@ void main() {
     const strip = ValueKey<String>('railBottomMiniPlayer');
     const fade = ValueKey<String>('railBottomMiniPlayerFade');
 
+    // N2a: at 2.0x text the 480 px Classic column overflows the title, whose
+    // marquee never stops, so pumpAndSettle would time out; pump a fixed time.
+    Future<void> settle(WidgetTester tester, {double? textScale}) async {
+      if ((textScale ?? 1) > 1.5) {
+        await tester.pump(const Duration(seconds: 2));
+      } else {
+        await tester.pumpAndSettle();
+      }
+    }
+
     Future<ProviderContainer> openQueue(
       WidgetTester tester,
       Size size, {
@@ -4564,10 +4574,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       container.read(playerOverlayStackProvider.notifier).expand();
-      await tester.pumpAndSettle();
+      await settle(tester, textScale: textScale);
       if (showQueue) {
         container.read(playerOverlayStackProvider.notifier).showQueue();
-        await tester.pumpAndSettle();
+        await settle(tester, textScale: textScale);
         expect(container.read(queueOverlayVisibleProvider), isTrue);
       }
       return container;
@@ -4869,7 +4879,8 @@ void main() {
           'not the embedded right pane', (tester) async {
         await openQueue(tester, const Size(1376, 1032), showQueue: false);
         expect(panel, findsNothing);
-        await tester.tap(find.textContaining('Playing 1 of').first);
+        // N2a: the touch info grid is gone; the NP queue button opens it.
+        await tester.tap(byKey('nowPlayingQueueAction'));
         await tester.pumpAndSettle();
         expect(panel, findsOneWidget);
         expect(byKey('right-pane-panel-queue'), findsNothing);
@@ -4888,7 +4899,8 @@ void main() {
             .appSettingsDao
             .updateDesktopSidePanel(tab: 'info');
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Playing 1 of').first);
+        // N2a: the touch info grid is gone; the NP queue button opens it.
+        await tester.tap(byKey('nowPlayingQueueAction'));
         await tester.pumpAndSettle();
         expect(panel, findsOneWidget);
         expect(find.byType(QueueSheet), findsOneWidget);
@@ -4993,7 +5005,7 @@ void main() {
         expectSidePanelLabelsUnclipped(tester);
         expect(byKey('sidePanelClose').hitTestable(), findsOneWidget);
         await tester.tap(byKey('sidePanelTab-info'));
-        await tester.pumpAndSettle();
+        await settle(tester, textScale: 2);
         expect(tester.takeException(), isNull);
       });
     });
