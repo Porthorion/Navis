@@ -274,6 +274,33 @@ class SonosDirectTokenRefused extends CastNotice {
   final String deviceName;
 }
 
+/// The user chose direct mode, no API key could be used and account-token
+/// direct is refused for this device [kind] (Cast never sends the account
+/// token). The session uses the proxy instead; on iOS it also gets
+/// [CastKeepAppOpen]. Sonos keeps its own [SonosDirectTokenRefused] for now.
+class DirectTokenRefused extends CastNotice {
+  const new(this.deviceName, this.kind);
+
+  final String deviceName;
+  final CastDeviceKind kind;
+}
+
+/// An iOS proxy session started: playback stops if Navis is suspended.
+class CastKeepAppOpen extends CastNotice {
+  const new(this.deviceName);
+
+  final String deviceName;
+}
+
+/// Once per install, on the first API-key direct Cast: household devices can
+/// read the stream link, the dedicated cast key is revoked when casting ends,
+/// and "Revoke cast keys now" is in casting settings.
+class FirstCastKeyDirect extends CastNotice {
+  const new(this.deviceName);
+
+  final String deviceName;
+}
+
 class CastCompatibilityFlag {
   const new({required this.id, required this.labelKey});
 

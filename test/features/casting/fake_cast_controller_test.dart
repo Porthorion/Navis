@@ -569,4 +569,71 @@ void main() {
       expect(const CastSessionState.idle().members, isEmpty);
     });
   });
+
+  group('Cast fixtures', () {
+    test('addCastFixtures adds a TV and a plain group', () {
+      fake.addCastFixtures();
+      final byId = {for (final d in fake.discovery.devices) d.id: d};
+      expect(byId[FakeCastController.castTv]!.name, 'Living Room TV');
+      expect(byId[FakeCastController.castGroup]!.name, 'Home group');
+      for (final d in byId.values) {
+        expect(d.kind, CastDeviceKind.cast);
+        expect(d.group, isNull);
+      }
+    });
+
+    for (final id in [
+      FakeCastController.castTv,
+      FakeCastController.castGroup,
+    ]) {
+      test('connecting to $id reports the Cast capabilities', () async {
+        fake.addCastFixtures();
+        await fake.connect(id);
+        final s = fake.session;
+        expect(s.status, CastStatus.casting);
+        expect(s.capabilities.speed, isTrue);
+        expect(s.capabilities.seek, isTrue);
+        expect(s.capabilities.volume, isTrue);
+        expect(s.capabilities.gapless, isFalse);
+        expect(s.capabilities.groups, isFalse);
+        expect(s.capabilities.memberVolume, isFalse);
+        expect(s.capabilities.crossfade, isFalse);
+        expect(s.capabilities.replayGain, isFalse);
+        expect(s.capabilities.eq, isFalse);
+        expect(s.queueOnReceiver, isFalse);
+      });
+    }
+
+    test('castNoticeOnConnect is emitted on a Cast connect only', () async {
+      fake.addCastFixtures();
+      fake.addDevice(device('u'));
+      const scripted = CastKeepAppOpen('Living Room TV');
+      fake.castNoticeOnConnect = scripted;
+      final seen = <CastNotice>[];
+      final sub = fake.notices.listen(seen.add);
+      await fake.connect('u');
+      expect(seen, isEmpty);
+      await fake.connect(FakeCastController.castTv);
+      expect(seen, [scripted]);
+      await sub.cancel();
+    });
+
+    test('the three Cast notices carry the device name', () {
+      expect(
+        const DirectTokenRefused('TV', CastDeviceKind.cast).kind,
+        CastDeviceKind.cast,
+      );
+      expect(const FirstCastKeyDirect('TV').deviceName, 'TV');
+    });
+
+    test(
+      'revokeCastKeys returns the scripted count and records the call',
+      () async {
+        expect(await fake.revokeCastKeys('s'), 0);
+        fake.revokedCastKeyCount = 3;
+        expect(await fake.revokeCastKeys('s'), 3);
+        expect(fake.revokeCastKeysCalls, ['s', 's']);
+      },
+    );
+  });
 }

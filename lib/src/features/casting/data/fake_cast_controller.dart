@@ -43,6 +43,24 @@ class FakeCastController
   ManualDeviceResult manualResult = ManualDeviceResult.ok;
   bool disposed = false;
 
+  // Cast scripting.
+  static const castTv = 'cast:living-room-tv';
+  static const castGroup = 'cast:home-group';
+
+  /// Capabilities a Cast [connect] reports.
+  CastCapabilities castCapabilities = const CastCapabilities(
+    seek: true,
+    volume: true,
+    speed: true,
+  );
+
+  /// Emitted on connect to a Cast device (null = none).
+  CastNotice? castNoticeOnConnect;
+
+  /// What [revokeCastKeys] returns, and the server ids it was called with.
+  int revokedCastKeyCount = 0;
+  final revokeCastKeysCalls = <String>[];
+
   // Sonos scripting.
   static const sonosLiving = 'uuid:RINCON_LIVING01400';
   static const sonosKitchen = 'uuid:RINCON_KITCHEN01400';
@@ -127,6 +145,23 @@ class FakeCastController
       room(sonosOffice, 'Office', issue: CastDeviceIssue.upnpDisabled),
     ];
     rooms.forEach(addDevice);
+  }
+
+  /// A Cast TV and a Cast group (a plain device, no [CastDevice.group]).
+  void addCastFixtures() {
+    for (final (id, name) in [
+      (castTv, 'Living Room TV'),
+      (castGroup, 'Home group'),
+    ]) {
+      addDevice(
+        CastDevice(
+          id: id,
+          name: name,
+          kind: CastDeviceKind.cast,
+          lastSeen: DateTime(2026),
+        ),
+      );
+    }
   }
 
   void setBlock(CastDiscoveryBlock block) => _setDiscovery(block: block);
@@ -318,6 +353,7 @@ class FakeCastController
       return;
     }
     final sonos = device.kind == CastDeviceKind.sonos;
+    final cast = device.kind == CastDeviceKind.cast;
     if (sonos && connectStreamMode == CastStreamMode.directToken) {
       _setSession(_with(streamMode: CastStreamMode.proxy));
       emitNotice(SonosDirectTokenRefused(device.name));
@@ -325,10 +361,15 @@ class FakeCastController
     _setSession(
       _with(
         status: CastStatus.casting,
-        capabilities: sonos ? sonosCapabilities : connectCapabilities,
+        capabilities: sonos
+            ? sonosCapabilities
+            : cast
+            ? castCapabilities
+            : connectCapabilities,
       ),
     );
     _syncSessionGroup();
+    if (cast && castNoticeOnConnect != null) emitNotice(castNoticeOnConnect!);
     if (!sonos &&
         connectStreamMode == CastStreamMode.directToken &&
         !_directTokenNoticeShown) {
@@ -483,6 +524,12 @@ class FakeCastController
   @override
   Future<void> revokeKey(String serverId) async =>
       _setKey(serverId, CastApiKeyState.pasteRequired);
+
+  @override
+  Future<int> revokeCastKeys(String serverId) async {
+    revokeCastKeysCalls.add(serverId);
+    return revokedCastKeyCount;
+  }
 
   @override
   void dispose() {

@@ -70,4 +70,8 @@ abstract interface class CastApiKeyController {
   Future<void> createNavisCastKey(String serverId);
   Future<void> pasteKey(String serverId, String key);
   Future<void> revokeKey(String serverId);
+
+  /// The settings "Revoke cast keys now" action: revokes every Navis cast key
+  /// on [serverId]'s account and returns how many were revoked.
+  Future<int> revokeCastKeys(String serverId);
 }
