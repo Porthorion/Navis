@@ -91,7 +91,11 @@ class RemoteFailed extends RemoteTransportEvent {
 
 /// Something else took the renderer over (foreign URI, unrequested stop).
 class RemoteExternalTakeover extends RemoteTransportEvent {
-  const new();
+  const new({this.ownContent = false});
+
+  /// The renderer plays one of our own URIs (evicted or already played), not
+  /// another sender's: it is still ours to stop.
+  final bool ownContent;
 }
 
 /// The wire to one renderer. UPnP implements it in B6b; Cast in phase 4.

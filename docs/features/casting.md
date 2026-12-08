@@ -274,7 +274,7 @@ request/reply helper for the media layer (C4b): it adds the `requestId`, default
 the same pending map as the session's own requests; `sendMedia` stays fire-and-forget. `events` also carries `volume` changes (`controlType` `fixed` is kept on the value). `setVolume()` returns false
 on INVALID_REQUEST or no answer. `stopApp()` returns true only when it sent receiver STOP: it waits for a running
 reconnect, checks that the GET_STATUS reply lists our session, then ends the session quietly (no `appClosed`, watchdogs
-stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running. `dispose()` leaves no timer, event or open socket.
+stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running; so is one that starts after a hand-back overtook the LAUNCH (`stopApp` is a no-op before a session id exists), which may leave an idle receiver app. `dispose()` leaves no timer, event or open socket.
 
 ## Google Cast queue reducer
 
@@ -345,8 +345,13 @@ speed and volume off for now). There is no API-key direct mode yet: every Cast i
 
 - **One teardown path:** the session goes into `_castSession` right after an overtaken check with no await between, so
   an overtaking hand-back or `dispose` always releases it; `_release` clears the field.
-- **Hand-back:** after the media STOP, `stopApp()` (capped by `_stopCap`; it checks the receiver still shows our app, so
-  nothing is sent after a takeover) then `dispose()`. A takeover skips both STOPs. Sign-out runs both STOPs before the
+- **Hand-back:** after the media STOP, one owned chain `stopApp()` then `dispose()` (`_stopAppThenDispose`): the hand-back
+  waits for it at most `_stopCap`, but the chain runs on up to 5 s, so a slow status check or a rejoin in flight still
+  gets its STOP before the session is disposed. `stopApp` checks the receiver still shows our app, which does not
+  protect a foreign LOAD into the shared Default Media Receiver session: that case is caught by the takeover event, and
+  a takeover (another sender's, also while the connect is still going) skips both STOPs, silently. The UPnP reducer's
+  `ownContent` takeover (the renderer plays one of our own evicted or already-played URIs) is not another sender's:
+  its STOP still goes out. Sign-out runs both STOPs before the
   paused switch back to the local deck. `RemoteFailed` (ack timeout) goes silent in the transport, so the app STOP is
   what ends a late-starting load.
 

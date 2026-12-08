@@ -362,8 +362,9 @@ extension on UpnpSourceBridge {
 /// touches the network before [startDiscovery] or [connect].
 ///
 /// Hand-back (`_handBack`) is the only way a session ends: the deck goes back
-/// to this device, then the controller alone stops the renderer (1 s cap, never after a takeover) and
-/// disposes the transport without waiting (its GENA stop can take seconds).
+/// to this device, then the controller alone stops the renderer (1 s cap,
+/// never after another sender's takeover) and disposes the transport without
+/// waiting (its GENA stop can take seconds).
 class UpnpCastController implements CastController {
   new({
     required this._discovery,
@@ -494,7 +495,8 @@ class UpnpCastController implements CastController {
   Timer? _relockTimer;
   CastMediaSession? _hostSession;
   var _switchAttempted = false;
-  var _lostWhileConnecting = false;
+  // The first terminal event while connecting (the connect then fails).
+  RemoteTransportEvent? _lostEvent;
   // Position of the current track as the renderer last reported it, zero
   // right after an advance, null before anything is known.
   Duration? _reported;
@@ -714,7 +716,7 @@ class UpnpCastController implements CastController {
       await _handBack(notify: false, play: false);
     }
     final gen = ++_gen;
-    _lostWhileConnecting = false;
+    _lostEvent = null;
     _emit(
       CastSessionState(
         status: CastStatus.connecting,
@@ -910,7 +912,14 @@ class UpnpCastController implements CastController {
     } on Object catch (e) {
       if (overtaken()) return;
       AppLogger.warning('Cast connect to ${device.name} failed: $e');
-      await _handBack(notify: true, play: false);
+      // Another sender's takeover mid-connect is a silent hand-back like a
+      // live one; any other loss (or failure) is a notice.
+      final lost = e is _LostWhileConnecting ? e.event : null;
+      await _handBack(
+        notify: lost is! RemoteExternalTakeover,
+        play: false,
+        takeover: _isForeign(lost),
+      );
     }
   }
 
@@ -1105,9 +1114,7 @@ class UpnpCastController implements CastController {
       ),
     );
     if (overtaken()) return false;
-    if (_lostWhileConnecting) {
-      throw StateError('The renderer was lost while connecting');
-    }
+    if (_lostEvent case final lost?) throw _LostWhileConnecting(lost);
     // A failed write must not end a cast that is already playing.
     try {
       await _store.remember(
@@ -1128,9 +1135,7 @@ class UpnpCastController implements CastController {
     final seek = await readSeek();
     if (overtaken()) return false;
     // The renderer may have failed or the host closed during the reads.
-    if (_lostWhileConnecting) {
-      throw StateError('The renderer was lost while connecting');
-    }
+    if (_lostEvent case final lost?) throw _LostWhileConnecting(lost);
     _deviceSeek = seek;
     // The subscription's first value is async: the first casting emit
     // must already know a station is playing (no one-tick seek:true).
@@ -1607,7 +1612,7 @@ class UpnpCastController implements CastController {
     };
     if (!handBack) return;
     if (_session.status == CastStatus.connecting) {
-      _lostWhileConnecting = true;
+      _lostEvent ??= event;
     } else if (_session.status == CastStatus.casting) {
       // Resume found the current and the next track both ended: the deck sits
       // at the start of the next one with nothing reported since, and its
@@ -1619,7 +1624,7 @@ class UpnpCastController implements CastController {
           notify: notify,
           play: false,
           position: atStart ? Duration.zero : null,
-          takeover: event is RemoteExternalTakeover,
+          takeover: _isForeign(event),
         ),
       );
     }
@@ -1628,7 +1633,7 @@ class UpnpCastController implements CastController {
   void _onHostEnded(CastMediaSession ended, CastMediaSessionEnd end) {
     if (!identical(_hostSession, ended)) return;
     if (_session.status == CastStatus.connecting) {
-      _lostWhileConnecting = true;
+      _lostEvent ??= const RemoteFailed();
     } else if (_session.status == CastStatus.casting) {
       // `closed` without our asking is a server switch or sign-out.
       unawaited(
@@ -1687,7 +1692,13 @@ class UpnpCastController implements CastController {
     // late-starting load or a live pause must not be left on the receiver.
     Future<void> stopReceiver() async {
       if (transport != null) await _stopRenderer(transport);
-      if (castSession != null) await _stopApp(castSession);
+      // The chain outlives this wait and disposes the session itself.
+      if (castSession != null) {
+        await _stopAppThenDispose(castSession).timeout(
+          _stopCap,
+          onTimeout: () => AppLogger.debug('Cast app stop still running'),
+        );
+      }
     }
 
     final hasReceiver = transport != null || castSession != null;
@@ -1712,7 +1723,8 @@ class UpnpCastController implements CastController {
         ),
       );
     }
-    if (castSession != null) unawaited(castSession.dispose());
+    // A stopped session is disposed by its stop chain.
+    if (castSession != null && skipStop) unawaited(castSession.dispose());
     if (sonos != null) {
       // ponytail: after a takeover this overwrites the other controller's
       // play mode with ours from before; a "changed since" check needs a
@@ -1739,12 +1751,16 @@ class UpnpCastController implements CastController {
     }
   }
 
-  Future<void> _stopApp(CastReceiverSession session) async {
+  /// The receiver app's STOP, then the session's dispose: one owned future
+  /// that runs to the end under [_stopChainCap] however long a caller waits
+  /// for it (a disposed session would fail the STOP's pending status check).
+  Future<void> _stopAppThenDispose(CastReceiverSession session) async {
     try {
-      await session.stopApp().timeout(_stopCap);
+      await session.stopApp().timeout(_stopChainCap);
     } on Object catch (e) {
       AppLogger.debug('Cast app stop failed: $e');
     }
+    await session.dispose();
   }
 
   Future<void> _closeHost() => _host.close().catchError(
@@ -1787,7 +1803,7 @@ class UpnpCastController implements CastController {
     _castSession = null;
     _hostSession = null;
     _switchAttempted = false;
-    _lostWhileConnecting = false;
+    _lostEvent = null;
     _reported = null;
   }
 
@@ -2061,7 +2077,7 @@ class UpnpCastController implements CastController {
     }
     if (sonos != null) unawaited(_restoreSonos(sonos));
     if (castSession != null) {
-      unawaited(_stopApp(castSession).whenComplete(castSession.dispose));
+      unawaited(_stopAppThenDispose(castSession));
     }
     _discovery.dispose();
     _castDiscovery?.dispose();
@@ -2079,6 +2095,25 @@ class _DirectAborted implements Exception {
 }
 
 const _sonosFetchCap = Duration(seconds: 2);
+
+/// How long a hand-back's receiver STOP may take in all before the session is
+/// disposed (the hand-back itself waits only the stop cap).
+const _stopChainCap = Duration(seconds: 5);
+
+/// A connect that lost its renderer: the event that did it.
+class _LostWhileConnecting implements Exception {
+  const new(this.event);
+
+  final RemoteTransportEvent event;
+
+  @override
+  String toString() => 'The renderer was lost while connecting ($event)';
+}
+
+/// Another sender took the renderer over: whatever plays there is theirs, so
+/// nothing of ours is stopped (our own evicted URIs are still ours).
+bool _isForeign(RemoteTransportEvent? event) =>
+    event is RemoteExternalTakeover && !event.ownContent;
 
 String _bareId(String id) => id.startsWith('uuid:') ? id.substring(5) : id;
 

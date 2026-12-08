@@ -207,6 +207,19 @@ class _LocationStore extends FakeCastController {
   }
 }
 
+/// Holds the connect inside `_goLive` (the state is still `connecting`) until
+/// [gate] completes; [reached] says it got there.
+class GatedStore extends FakeCastController {
+  final gate = Completer<void>();
+  final reached = Completer<void>();
+  @override
+  Future<void> remember(CastDevice device, {String? location}) async {
+    if (!reached.isCompleted) reached.complete();
+    await gate.future;
+    return super.remember(device, location: location);
+  }
+}
+
 class _FailingStore extends FakeCastController {
   @override
   Future<void> remember(CastDevice device, {String? location}) =>
@@ -687,7 +700,60 @@ void main() {
     },
   );
 
-  test('sign-out right after a takeover hands back cleanly, no stop', () async {
+  test('our own evicted or already-played URI is not a takeover: the renderer '
+      'is still stopped, silently', () async {
+    final r = await make();
+    await r.connect();
+    r.transport.eventsC.add(const RemoteExternalTakeover(ownContent: true));
+    await r.settle();
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices, isEmpty);
+    expect(r.transport.stops, 1);
+    expect(r.transport.disposed, isTrue);
+  });
+
+  test(
+    'a takeover while connecting is silent and never stops the renderer',
+    () async {
+      final store = GatedStore();
+      final r = Rig(castStore: store);
+      addTearDown(r.controller.dispose);
+      await r.controller.startDiscovery();
+      final connecting = r.controller.connect(_tv.udn);
+      await store.reached.future;
+      expect(r.controller.session.status, CastStatus.connecting);
+      r.transport.eventsC.add(const RemoteExternalTakeover());
+      await r.settle();
+      store.gate.complete();
+      await connecting;
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, isEmpty);
+      expect(r.transport.stops, 0);
+      expect(r.switches.last.remote, isFalse, reason: 'deck back to local');
+    },
+  );
+
+  test('a failure while connecting still notifies and stops', () async {
+    final store = GatedStore();
+    final r = Rig(castStore: store);
+    addTearDown(r.controller.dispose);
+    await r.controller.startDiscovery();
+    final connecting = r.controller.connect(_tv.udn);
+    await store.reached.future;
+    r.transport.eventsC.add(const RemoteFailed());
+    await r.settle();
+    store.gate.complete();
+    await connecting;
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices.single, isA<HandedBackAfterFailure>());
+    expect(r.transport.stops, 1);
+  });
+
+  test('a disconnect that joins a takeover hand-back in flight stays one, no '
+      'stop', () async {
     final r = await make();
     await r.connect();
     r.backGate = Completer<void>();

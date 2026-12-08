@@ -104,6 +104,9 @@ class Rig {
   /// that does not list the app yet (`late`).
   var launch = 'ok';
 
+  /// Receiver GET_STATUS answers come this late (a slow TV).
+  Duration? statusDelay;
+
   /// Answers media-namespace frames first (true = handled); C4b's receiver.
   bool Function(ScriptedCastChannel ch, CastMessage m)? media;
 
@@ -135,12 +138,16 @@ class Rig {
       case 'PING':
         ch.push(castBeatNs, {'type': 'PONG'});
       case 'GET_STATUS' when m.namespace == castRecvNs:
-        ch.push(
-          castRecvNs,
-          statusless
-              ? {'type': 'RECEIVER_STATUS', 'requestId': rid}
-              : status(rid),
-        );
+        final reply = statusless
+            ? {'type': 'RECEIVER_STATUS', 'requestId': rid}
+            : status(rid);
+        if (statusDelay case final delay?) {
+          unawaited(
+            Future<void>.delayed(delay, () => ch.push(castRecvNs, reply)),
+          );
+        } else {
+          ch.push(castRecvNs, reply);
+        }
       case 'GET_STATUS' when m.namespace == castMediaNs:
         ch.push(castMediaNs, {
           'type': 'MEDIA_STATUS',

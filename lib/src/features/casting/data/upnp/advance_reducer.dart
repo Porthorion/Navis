@@ -326,7 +326,7 @@ class AdvanceReducer {
       final since = _strayAt ??= now;
       if (now - since < stoppedGrace) return const [];
       _done = true;
-      return [const AdvanceEvent(RemoteExternalTakeover())];
+      return [const AdvanceEvent(RemoteExternalTakeover(ownContent: true))];
     }
     // A flip under way that only old-URI reports have followed for longer
     // than the window did not happen (checked before any early return).
@@ -380,7 +380,7 @@ class AdvanceReducer {
         final since = _strayAt ??= now;
         if (now - since < stoppedGrace) return out;
         _done = true;
-        return [const AdvanceEvent(RemoteExternalTakeover())];
+        return [const AdvanceEvent(RemoteExternalTakeover(ownContent: true))];
       } else {
         _done = true;
         return [const AdvanceEvent(RemoteExternalTakeover())];

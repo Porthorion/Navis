@@ -12,7 +12,9 @@ import '../../../../features/casting/googlecast/cast_test_support.dart' as cs;
 import '../../../../features/casting/googlecast/cast_transport_test.dart'
     as ct
     show FakeReceiver;
-import 'upnp_cast_controller_test.dart' as up show FakeCastMdns, Rig;
+import 'upnp_cast_controller_test.dart'
+    as up
+    show FakeCastMdns, GatedStore, Rig;
 
 const _s = Duration(seconds: 1);
 const _castTxt = {'id': 'cast-1', 'fn': 'Kitchen', 'md': 'Chromecast'};
@@ -46,12 +48,13 @@ Uri _served(IndexedAudioSource s) {
 
 /// A UPnP controller with a Cast receiver behind it, driven in fakeAsync.
 class H {
-  new(this.async, {List<AudioSource>? preload}) {
+  new(this.async, {List<AudioSource>? preload, this.store}) {
     mdns = up.FakeCastMdns();
     cast = cs.Rig(async);
     fake = ct.FakeReceiver(cast);
     cast.media = fake.on;
     r = up.Rig(
+      castStore: store,
       castDiscovery: CastDiscovery(
         io: mdns,
         lookup: (h) async => [InternetAddress(h)],
@@ -68,6 +71,9 @@ class H {
   }
 
   final FakeAsync async;
+
+  /// Holds the connect inside `_goLive` when set.
+  final up.GatedStore? store;
   late final up.FakeCastMdns mdns;
   late final cs.Rig cast;
   late final ct.FakeReceiver fake;
@@ -134,20 +140,25 @@ class H {
           .cast<Map<String, dynamic>>();
 }
 
-void _t(String name, void Function(H h) body, {List<AudioSource>? preload}) =>
-    test(
-      name,
-      () => fakeAsync((async) {
-        final h = H(
-          async,
-          preload: preload ?? [_song('1'), _song('2', format: 'alac')],
-        );
-        addTearDown(h.r.controller.dispose);
-        body(h);
-        h.r.controller.dispose();
-        async.flushMicrotasks();
-      }),
+void _t(
+  String name,
+  void Function(H h) body, {
+  List<AudioSource>? preload,
+  bool gated = false,
+}) => test(
+  name,
+  () => fakeAsync((async) {
+    final h = H(
+      async,
+      preload: preload ?? [_song('1'), _song('2', format: 'alac')],
+      store: gated ? up.GatedStore() : null,
     );
+    addTearDown(h.r.controller.dispose);
+    body(h);
+    h.r.controller.dispose();
+    async.flushMicrotasks();
+  }),
+);
 
 void main() {
   _t('C1 proxy connect: one LAUNCH then QUEUE_LOAD through the proxy', (h) {
@@ -282,6 +293,30 @@ void main() {
         ..broadcast();
       expectSilent(h);
     });
+
+    _t('a foreign LOAD while the connect is still going', (h) {
+      h.discover();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(const Duration(seconds: 3));
+      expect(h.s.status, CastStatus.connecting);
+      expect(h.fake.count('QUEUE_LOAD'), 1);
+      h.fake.queue
+        ..clear()
+        ..add({
+          'itemId': 99,
+          'media': {'contentId': 'http://elsewhere/x.mp3'},
+          'customData': {'navis': 1, 's': 'other'},
+        });
+      h.fake
+        ..current = 99
+        ..session += 1
+        ..state = 'PLAYING'
+        ..broadcast();
+      h.pump(_s);
+      h.store!.gate.complete();
+      unawaited(f);
+      expectSilent(h);
+    }, gated: true);
   });
 
   _t('C4 reconnect budget spent: exactly one notice, idle', (h) {
@@ -346,6 +381,60 @@ void main() {
     expect(h.s.status, CastStatus.idle);
   });
 
+  group('C10 the receiver STOP outlives the hand-back cap', () {
+    _t('a slow status check: idle within the cap, the STOP still goes out', (
+      h,
+    ) {
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      h.cast.statusDelay = const Duration(milliseconds: 1500);
+      unawaited(h.disconnect(d: const Duration(milliseconds: 1100)));
+      expect(h.s.status, CastStatus.idle, reason: 'the cap is 1 s');
+      expect(h.appStops, 0);
+      expect(h.cast.channels.single.closeCalls, 0, reason: 'not yet disposed');
+      h.pump(const Duration(seconds: 2));
+      expect(h.appStops, 1, reason: 'the STOP follows the slow reply');
+      expect(h.cast.channels.single.closeCalls, 1);
+      expect(h.async.pendingTimers, hasLength(h.baseTimers));
+    });
+
+    _t('a muted receiver: idle within the cap, the session gone by 5 s', (h) {
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      h.cast.blackhole = true;
+      unawaited(h.disconnect(d: const Duration(milliseconds: 2500)));
+      expect(h.s.status, CastStatus.idle, reason: 'media 1 s + app 1 s caps');
+      h.pump(const Duration(seconds: 6));
+      expect(h.appStops, 0);
+      expect(h.cast.channels.single.closeCalls, greaterThanOrEqualTo(1));
+      expect(h.async.pendingTimers, hasLength(h.baseTimers));
+    });
+
+    _t('the media STOP goes out before the receiver STOP', (h) {
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.disconnect());
+      final stops = [
+        for (final m in h.cast.channels.expand((c) => c.sent))
+          if (m.json!['type'] == 'STOP') m.namespace,
+      ];
+      expect(stops, [cs.castMediaNs, cs.castRecvNs]);
+    });
+
+    _t('controller dispose() sends the receiver STOP, slow status or not', (h) {
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      h.cast.statusDelay = const Duration(milliseconds: 1500);
+      h.r.controller.dispose();
+      h.pump(const Duration(seconds: 3));
+      expect(h.appStops, 1);
+      expect(h.cast.channels.single.closeCalls, 1);
+    });
+  });
+
   group('C8 an overtaken connect leaves nothing behind', () {
     void expectClean(H h, {Set<String> allowed = const {}}) {
       expect(h.s.status, CastStatus.idle);
@@ -368,6 +457,20 @@ void main() {
       h.pump(const Duration(seconds: 3));
       unawaited(f);
       expectClean(h);
+      expect(h.cast.channels, isEmpty, reason: 'never dialled');
+    });
+
+    _t('host open, then the controller is disposed', (h) {
+      h.discover();
+      h.r.openGate = Completer<void>();
+      final f = h.r.controller.connect('cast-1');
+      h.pump(_s);
+      expect(h.r.opens, 1);
+      h.r.controller.dispose();
+      h.r.openGate!.complete();
+      h.pump(const Duration(seconds: 3));
+      unawaited(f);
+      expect(h.r.session.closes, 1, reason: 'the overtaken open is closed');
       expect(h.cast.channels, isEmpty, reason: 'never dialled');
     });
 
