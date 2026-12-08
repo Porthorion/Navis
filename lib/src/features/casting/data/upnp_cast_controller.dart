@@ -639,12 +639,19 @@ class UpnpCastController implements CastController {
     if (_activated) return;
     _activated = true;
     _onActive?.call();
-    unawaited(_sweepOnce());
+    // Never while a connect or a session holds a minted key: the sweep would
+    // delete that live key. A connect sweeps itself, before its own mint.
+    if (_castKey == null && _session.status == CastStatus.idle) {
+      unawaited(_sweepOnce());
+    }
   }
 
   /// The account the last successful sweep ran for.
   String? _sweptFor;
-  Future<void>? _sweeping;
+
+  /// In-flight sweeps by account: one account's run is never reused for
+  /// another, whose own sweep must finish before its first mint.
+  final _sweeping = <String?, Future<void>>{};
 
   /// Deletes the session keys an earlier run left, once per account and run:
   /// the key side has no live-key exclusion, so it must finish before the
@@ -656,14 +663,14 @@ class UpnpCastController implements CastController {
     if (sweep == null || (scope != null && scope == _sweptFor)) {
       return Future.value();
     }
-    return _sweeping ??= () async {
+    return _sweeping[scope] ??= () async {
       try {
         // Marked only when it ran for a signed-in account.
         if (await Future.sync(sweep) && scope != null) _sweptFor = scope;
       } on Object catch (e) {
         AppLogger.warning('Cast key sweep failed: ${e.runtimeType}');
       } finally {
-        _sweeping = null;
+        unawaited(_sweeping.remove(scope));
       }
     }();
   }

@@ -342,8 +342,8 @@ inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost`
 parses as the renderer address), `UpnpSourceBridge(cast: true, sink: castSinkProtocols)`, a `CastReceiverSession` dialled
 through `CastDiscovery.dial(location)` (the manual probe's seam), a `CastTransport` and `_goLive` (seek on, gapless,
 speed and volume off for now). `_resolveMode(cast: true)` picks the mode: `directToken` is `directApiKey` (the account token never
-goes to a Cast device), which first mints a dedicated session key (after the launch sweep, once per account and run; a
-sweep that is still pending after 2 s no longer holds the mint: the key side queues both per server), else uses the stored
+goes to a Cast device), which first mints a dedicated session key (after the launch sweep, once per account and run, and never while a
+connect or session holds its key; a sweep that is still pending after 2 s no longer holds the mint: the key side queues both per server), else uses the stored
 key if it still verifies, else falls back to the proxy (no `ApiKeyNeeded`, no abort). A proxy item is never a credential;
 notices (`FirstCastKeyDirect`, `CastKeepAppOpen` on iOS, `DirectTokenRefused` once per device per run) follow go-live.
 The hand-back revokes the session key after the receiver STOP (never awaited, not even at sign-out). No key is minted

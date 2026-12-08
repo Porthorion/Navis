@@ -1082,6 +1082,68 @@ void main() {
     });
   });
 
+  group('F3 no sweep while a session holds its key', () {
+    _t('a sweep retried after a live mint never runs again', (h) {
+      var calls = 0;
+      h.r.sweep = () async => ++calls > 1;
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      expect(h.r.sweeps, 1, reason: 'offline blip: false');
+      unawaited(h.connect());
+      expect(h.r.sweeps, 2, reason: 'the connect retried it before its mint');
+      expect(h.s.status, CastStatus.casting);
+      unawaited(h.r.controller.startDiscovery());
+      h.pump(const Duration(seconds: 3));
+      expect(h.r.sweeps, 2, reason: 'a live key is never swept');
+      expect(h.r.revoked, isEmpty);
+    });
+
+    _t('after the hand-back the next connect sweeps first', (h) {
+      final order = <String>[];
+      h.r.sweep = () async {
+        order.add('sweep');
+        return false;
+      };
+      h.keys();
+      final mint = h.r.mint!;
+      h.r.mint = () {
+        order.add('mint');
+        return mint();
+      };
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.disconnect());
+      unawaited(h.connect(const Duration(seconds: 8)));
+      expect(order, ['sweep', 'sweep', 'mint', 'sweep', 'mint']);
+    });
+
+    _t('an in-flight sweep of account A is never reused for B', (h) {
+      final order = <String>[];
+      final hung = Completer<bool>();
+      h.r.account = 'A';
+      h.r.sweep = () {
+        final who = h.r.account;
+        order.add('sweep:$who');
+        return who == 'A' ? hung.future : Future.value(true);
+      };
+      h.keys();
+      final mint = h.r.mint!;
+      h.r.mint = () {
+        order.add('mint');
+        return mint();
+      };
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      expect(order, ['sweep:A']);
+      h.r.account = 'B';
+      unawaited(h.connect());
+      expect(order, ['sweep:A', 'sweep:B', 'mint'], reason: 'B sweeps itself');
+      expect(h.s.status, CastStatus.casting);
+    });
+  });
+
   group('F5 fix round', () {
     _t('a key note claimed after the hand-back is not announced', (h) {
       final claim = Completer<bool>();
