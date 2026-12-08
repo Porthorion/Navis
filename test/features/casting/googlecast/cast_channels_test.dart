@@ -212,6 +212,28 @@ void main() {
   });
 
   group('parsers', () {
+    test('parseItems reads an ITEMS reply and ignores other types', () {
+      final items = CastMediaChannel.parseItems({
+        'type': 'ITEMS',
+        'requestId': 3,
+        'items': [
+          {
+            'itemId': 7,
+            'customData': {'navis': 1, 's': 'n'},
+            'media': {'contentId': 'http://lan/t1'},
+          },
+          {'itemId': 'x'},
+          {'media': <String, Object?>{}},
+        ],
+      })!;
+      expect(items, hasLength(1));
+      expect(items.single.itemId, 7);
+      expect(items.single.customData, {'navis': 1, 's': 'n'});
+      expect(items.single.contentId, 'http://lan/t1');
+      expect(CastMediaChannel.parseItems({'type': 'MEDIA_STATUS'}), isNull);
+      expect(CastMediaChannel.parseItems({'type': 'ITEMS'}), isEmpty);
+    });
+
     test('RECEIVER_STATUS golden', () async {
       final s = CastReceiverChannel.parseReceiverStatus(
         await _golden('receiver_status'),
