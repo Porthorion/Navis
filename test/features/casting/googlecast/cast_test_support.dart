@@ -38,10 +38,15 @@ class ScriptedCastChannel implements CastChannel {
     return true;
   }
 
+  /// While set, close() stays pending until it completes (a socket that
+  /// never lets go).
+  Completer<void>? closeGate;
+
   @override
   Future<void> close() async {
     closeCalls++;
     unawaited(_in.close());
+    await closeGate?.future;
   }
 
   void push(

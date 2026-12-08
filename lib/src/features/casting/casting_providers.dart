@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart'
+    show SessionTransition, sessionTransitionProvider;
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
@@ -131,7 +133,12 @@ final castControllerProvider = Provider<CastController>((ref) {
       mintCastKey: () async {
         final id = ref.read(integrationAccountScopeProvider);
         final k = keys;
-        return id == null || k is! NavisCastApiKeyController
+        // During a sign-out the credentials go and the recorded names are
+        // deleted: a key minted now would be neither revoked nor recorded.
+        // The cast falls back (stored key or proxy).
+        return id == null ||
+                k is! NavisCastApiKeyController ||
+                ref.read(sessionTransitionProvider) != SessionTransition.idle
             ? null
             : await k.mintSessionKey(id);
       },

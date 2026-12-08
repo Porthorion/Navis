@@ -609,6 +609,11 @@ class UpnpCastController implements CastController {
   /// Test seam: whether discovery accepts loopback Sonos topology members.
   @visibleForTesting
   bool get debugAllowsLoopbackSonos => _discovery.allowLoopbackSonos;
+
+  /// Test seam: the provider's direct-access closures, to reach the real key
+  /// controller and settings DAO behind them.
+  @visibleForTesting
+  CastDirectAccess? get debugDirect => _direct;
   @override
   Stream<CastDiscoveryState> get discoveryChanges {
     final cast = _castDiscovery;
@@ -637,19 +642,24 @@ class UpnpCastController implements CastController {
     unawaited(_sweepOnce());
   }
 
-  var _swept = false;
+  /// The account the last successful sweep ran for.
+  String? _sweptFor;
   Future<void>? _sweeping;
 
-  /// Deletes the session keys an earlier run left, once per run: the key side
-  /// has no live-key exclusion, so it must finish before the first mint. A
-  /// sweep that could not run for an account (signed out) is retried by the
+  /// Deletes the session keys an earlier run left, once per account and run:
+  /// the key side has no live-key exclusion, so it must finish before the
+  /// first mint. A sweep that could not run (signed out) is retried by the
   /// next caller. Never throws.
   Future<void> _sweepOnce() {
     final sweep = _direct?.sweepCastKeys;
-    if (sweep == null || _swept) return Future.value();
+    final scope = _direct?.serverId();
+    if (sweep == null || (scope != null && scope == _sweptFor)) {
+      return Future.value();
+    }
     return _sweeping ??= () async {
       try {
-        _swept = await Future.sync(sweep);
+        // Marked only when it ran for a signed-in account.
+        if (await Future.sync(sweep) && scope != null) _sweptFor = scope;
       } on Object catch (e) {
         AppLogger.warning('Cast key sweep failed: ${e.runtimeType}');
       } finally {
@@ -1012,7 +1022,7 @@ class UpnpCastController implements CastController {
     // The old receiver's STOP (capped at 5 s by its chain) must not land on
     // the app this connect launches: the Default Media Receiver session id is
     // shared. Other devices never wait.
-    await _stopping[device.id];
+    await _stopping[device.id]?.timeout(_stoppingWaitCap, onTimeout: () {});
     if (overtaken()) return;
     final direct = _direct;
     final resolved = await _resolveMode(
@@ -1112,6 +1122,7 @@ class UpnpCastController implements CastController {
     if (mode == CastStreamMode.directApiKey) {
       try {
         if (await direct!.claimCastKeyNote?.call() == true &&
+            !overtaken() &&
             !_notices.isClosed) {
           _notices.add(FirstCastKeyDirect(device.name));
         }
@@ -1170,7 +1181,9 @@ class UpnpCastController implements CastController {
     } else if (mode == CastStreamMode.directApiKey) {
       final mint = cast ? direct.mintCastKey : null;
       if (mint != null) {
-        // Never mint before the launch sweep finished: it would delete it.
+        // The key side queues the sweep and the mint per server, so a mint
+        // after the cap still runs behind the sweep and is never deleted by it.
+        // The cap only bounds how long this connect waits for the sweep.
         await _sweepOnce().timeout(_settleCap, onTimeout: () {});
         if (overtaken()) return null;
         CastSessionKey? minted;
@@ -1982,7 +1995,10 @@ class UpnpCastController implements CastController {
     } on Object catch (e) {
       AppLogger.debug('Cast app stop failed: $e');
     }
-    await session.dispose();
+    await session.dispose().timeout(
+      _disposeCap,
+      onTimeout: () => AppLogger.debug('Cast session close still running'),
+    );
   }
 
   Future<void> _closeHost() => _host.close().catchError(
@@ -2328,6 +2344,11 @@ const _sonosFetchCap = Duration(seconds: 2);
 /// How long a hand-back's receiver STOP may take in all before the session is
 /// disposed (the hand-back itself waits only the stop cap).
 const _stopChainCap = Duration(seconds: 5);
+
+/// The session close inside the STOP chain, and how long a reconnect waits
+/// for that whole chain.
+const _disposeCap = Duration(seconds: 2);
+const _stoppingWaitCap = Duration(seconds: 8);
 
 /// A connect that lost its renderer: the event that did it.
 class _LostWhileConnecting implements Exception {

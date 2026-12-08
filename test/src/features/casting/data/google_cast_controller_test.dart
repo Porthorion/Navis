@@ -1082,6 +1082,104 @@ void main() {
     });
   });
 
+  group('F5 fix round', () {
+    _t('a key note claimed after the hand-back is not announced', (h) {
+      final claim = Completer<bool>();
+      h.r.claimNote = () => claim.future;
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      unawaited(h.disconnect());
+      claim.complete(true);
+      h.pump(const Duration(seconds: 3));
+      expect(h.r.notices.whereType<FirstCastKeyDirect>(), isEmpty);
+    });
+
+    _t('an account switch inside one run sweeps the new account first', (h) {
+      final order = <String>[];
+      h.r.sweep = () async {
+        order.add('sweep:${h.r.account ?? 'acct'}');
+        return true;
+      };
+      h.keys();
+      final mint = h.r.mint!;
+      h.r.mint = () {
+        order.add('mint');
+        return mint();
+      };
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.disconnect());
+      unawaited(h.connect(const Duration(seconds: 8)));
+      expect(order, ['sweep:acct', 'mint', 'mint'], reason: 'same account');
+      unawaited(h.disconnect());
+      h.r.account = 'other';
+      unawaited(h.connect(const Duration(seconds: 8)));
+      expect(order, [
+        'sweep:acct',
+        'mint',
+        'mint',
+        'sweep:other',
+        'mint',
+      ], reason: 'the new account is swept before its mint');
+      expect(h.s.status, CastStatus.casting);
+    });
+
+    _t('dispose() before the receiver session exists still revokes the key', (
+      h,
+    ) {
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      // Inside the station check: the key is owned, no session yet.
+      h.r.onRadioNow = h.r.controller.dispose;
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(seconds: 3));
+      expect(h.r.revoked, [same(_key)]);
+      expect(h.cast.channels, isEmpty, reason: 'never dialled');
+    });
+
+    _t('a hand-back clears the key: the next one revokes nothing', (h) {
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      unawaited(h.disconnect());
+      h.pump(const Duration(seconds: 3));
+      expect(h.r.revoked, [same(_key)]);
+      final gate = Completer<CastSessionKey?>();
+      h.r.mint = () => gate.future;
+      final f = h.r.controller.connect('cast-1');
+      h.pump(_s);
+      unawaited(h.disconnect());
+      gate.complete(null);
+      h.pump(const Duration(seconds: 3));
+      unawaited(f);
+      expect(h.r.revoked, [
+        same(_key),
+      ], reason: 'the old key is not revoked twice');
+    });
+
+    _t('a session close that never ends does not hold the reconnect', (h) {
+      h.keys();
+      h.mode(CastStreamMode.directToken);
+      h.discover();
+      unawaited(h.connect());
+      h.cast.channels.single.closeGate = Completer<void>();
+      unawaited(h.disconnect());
+      final t = h.async.elapsed;
+      unawaited(h.r.controller.connect('cast-1'));
+      h.pump(const Duration(seconds: 4));
+      expect(h.cast.dialTimes, hasLength(2));
+      expect(h.cast.dialTimes.last - t, lessThan(const Duration(seconds: 4)));
+      expect(h.s.status, CastStatus.casting);
+      expect(h.r.revoked, hasLength(1), reason: 'the first key, after the cap');
+    });
+  });
+
   test('F4 no key reaches the logs or the diagnostics', () {
     final lines = <String>[];
     AppLogger.debugWarningSink = lines.add;

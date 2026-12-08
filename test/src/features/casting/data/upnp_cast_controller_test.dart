@@ -291,12 +291,15 @@ class Rig {
         yield stationNow;
         yield* radio.stream;
       },
-      radioNow: () => stationNow,
+      radioNow: () {
+        onRadioNow?.call();
+        return stationNow;
+      },
       artFile: (_) async => cover,
       isIOS: isIOS,
       onActive: () => actives++,
       direct: CastDirectAccess(
-        serverId: () => signedIn ? 'acct' : null,
+        serverId: () => account ?? (signedIn ? 'acct' : null),
         apiKey: () async => 'nds_key',
         verifyKey: (_) async => keyCheck,
         markRejected: rejected.add,
@@ -319,7 +322,8 @@ class Rig {
           sweeps++;
           return await sweep?.call() ?? true;
         },
-        claimCastKeyNote: () async => castKeyNoteClaimed.add(true),
+        claimCastKeyNote: () async =>
+            await claimNote?.call() ?? castKeyNoteClaimed.add(true),
       ),
       transportFactory:
           ({
@@ -388,6 +392,16 @@ class Rig {
   Future<void> Function(CastSessionKey key)? onRevoke;
   final revoked = <CastSessionKey>[];
   var sweeps = 0;
+
+  /// The signed-in account when set (an account switch inside one run).
+  String? account;
+
+  /// Runs inside the controller's synchronous station check (a precise point
+  /// to dispose it at).
+  void Function()? onRadioNow;
+
+  /// What the once-per-install key-note claim answers (default: first wins).
+  Future<bool> Function()? claimNote;
   final castKeyNoteClaimed = <bool>{};
   final io = FakeSsdpIo();
   var session = FakeSession();

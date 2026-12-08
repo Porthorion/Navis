@@ -24,7 +24,7 @@ The only user-visible events are the `CastNotice` types (`HandedBackAfterFailure
 `CastKeepAppOpen` (iOS proxy session) and `FirstCastKeyDirect` (once per install)). UX copy for
 the trio is pending. `CastApiKeyController.revokeCastKeys(serverId)` backs the settings "Revoke cast
 keys now" action: it first hands a live Cast session back (the controller's `beforeRevokeAll`, wired
-by the session phase), then deletes every `navis-cast-` player of the account's own user, other devices' included (an admin's list
+by the session phase; the session's STOP and its own key revoke start before the delete-all), then deletes every `navis-cast-` player of the account's own user, other devices' included (an admin's list
 holds every user's players; rows are matched on `userName`, case-insensitively, and
 another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
 recorded. It never touches the stored `Navis cast <installId>` key.
@@ -342,10 +342,15 @@ inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost`
 parses as the renderer address), `UpnpSourceBridge(cast: true, sink: castSinkProtocols)`, a `CastReceiverSession` dialled
 through `CastDiscovery.dial(location)` (the manual probe's seam), a `CastTransport` and `_goLive` (seek on, gapless,
 speed and volume off for now). `_resolveMode(cast: true)` picks the mode: `directToken` is `directApiKey` (the account token never
-goes to a Cast device), which first mints a dedicated session key (after the once-per-run launch sweep), else uses the stored
+goes to a Cast device), which first mints a dedicated session key (after the launch sweep, once per account and run; a
+sweep that is still pending after 2 s no longer holds the mint: the key side queues both per server), else uses the stored
 key if it still verifies, else falls back to the proxy (no `ApiKeyNeeded`, no abort). A proxy item is never a credential;
 notices (`FirstCastKeyDirect`, `CastKeepAppOpen` on iOS, `DirectTokenRefused` once per device per run) follow go-live.
-The hand-back revokes the session key after the receiver STOP (never awaited, not even at sign-out).
+The hand-back revokes the session key after the receiver STOP (never awaited, not even at sign-out). No key is minted
+while a sign-out is in progress (`sessionTransitionProvider` not idle): the cast falls back to the stored key or the proxy.
+The session close inside the STOP chain is capped at 2 s and a reconnect waits at most 8 s for the old chain. A station
+is checked after the mint: in direct mode a playing station mints a key, then refuses (`StationNotCastable`) and revokes
+it (accepted: one extra create and delete).
 
 - **One teardown path:** the session goes into `_castSession` right after an overtaken check with no await between, so
   an overtaking hand-back or `dispose` always releases it; `_release` clears the field.
