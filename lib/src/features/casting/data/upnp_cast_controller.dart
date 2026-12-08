@@ -635,7 +635,8 @@ class UpnpCastController implements CastController {
       if (overtaken()) return;
       final direct = _direct;
       final resolved = await _resolveMode(streamMode, direct, overtaken);
-      if (resolved == null) return;
+      // An await always yields: re-check what the inline code never had to.
+      if (resolved == null || overtaken()) return;
       final mode = resolved.mode;
       final apiKey = resolved.apiKey;
       final isDirect = mode != CastStreamMode.proxy;
@@ -652,7 +653,7 @@ class UpnpCastController implements CastController {
         peers: link?.peers,
         overtaken: overtaken,
       );
-      if (opened.overtaken) return;
+      if (opened.overtaken || overtaken()) return;
       final hostSession = opened.session;
       // Sonos is polled and takes plain protocolInfo whatever the user set.
       final flags = isSonos
@@ -705,8 +706,8 @@ class UpnpCastController implements CastController {
       _hostSession = hostSession;
       _eventSub = transport.events.listen(_onTransportEvent);
       if (hostSession != null) {
-        final opened = hostSession;
-        unawaited(opened.ended.then((end) => _onHostEnded(opened, end)));
+        final session = hostSession;
+        unawaited(session.ended.then((end) => _onHostEnded(session, end)));
       }
       if (sonos != null) {
         await _sonosSettling;
@@ -747,7 +748,8 @@ class UpnpCastController implements CastController {
         hasHost: hostSession != null,
         overtaken: overtaken,
       );
-      if (!live) return;
+      // A hand-back in the gap after the casting emit must not re-arm the poll.
+      if (!live || overtaken()) return;
       if (link != null && link.group != null) {
         _link = link;
         _sonosTimer = Timer.periodic(_sonosPoll, (_) => _pollSonos());
