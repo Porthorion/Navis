@@ -180,6 +180,11 @@ class CastDiscovery {
 
   Uri? locationOf(String id) => _locations[id];
 
+  /// Opens a channel to the receiver at [location] (`cast://ip:port`): the
+  /// same seam as the manual probe, so a session and tests share one dial.
+  Future<CastChannel> dial(Uri location) =>
+      _dial(location.host, location.hasPort ? location.port : _defaultPort);
+
   void _emit() {
     if (!_disposed) _changes.add(state);
   }

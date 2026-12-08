@@ -308,6 +308,21 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   ignored, a foreign load still hands back) and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
   transitioning.
 
+## Google Cast sessions (proxy mode)
+
+`UpnpCastController.connect` dispatches a `CastDeviceKind.cast` device to `_connectCast` right after the settings read,
+inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost` (the relay host, `cast://ip:port`
+parses as the renderer address), `UpnpSourceBridge(cast: true, sink: castSinkProtocols)`, a `CastReceiverSession` dialled
+through `CastDiscovery.dial(location)` (the manual probe's seam), a `CastTransport` and `_goLive` (seek on, gapless,
+speed and volume off for now). There is no API-key direct mode yet: every Cast item is a proxy URL, never a credential.
+
+- **One teardown path:** the session goes into `_castSession` right after an overtaken check with no await between, so
+  an overtaking hand-back or `dispose` always releases it; `_release` clears the field.
+- **Hand-back:** after the media STOP, `stopApp()` (capped by `_stopCap`; it checks the receiver still shows our app, so
+  nothing is sent after a takeover) then `dispose()`. A takeover skips both STOPs. Sign-out runs both STOPs before the
+  paused switch back to the local deck. `RemoteFailed` (ack timeout) goes silent in the transport, so the app STOP is
+  what ends a late-starting load.
+
 ## Sonos
 
 Beta, help us test: Sonos is built against Sonos's public UPnP documentation, SoCo's
