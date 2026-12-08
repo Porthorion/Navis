@@ -51,17 +51,28 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
   /// button stays disabled until that room's membership changes.
   final _pending = <String, Timer>{};
 
+  /// The last refused join or leave, shown until the next tap or 6 s pass.
+  String? _groupError;
+  Timer? _groupErrorTimer;
+
   @override
   void dispose() {
+    _groupErrorTimer?.cancel();
     for (final timer in _pending.values) {
       timer.cancel();
     }
     super.dispose();
   }
 
-  Future<void> _act(String id, Future<void> Function(String) action) async {
+  Future<void> _act(
+    String id,
+    String failed,
+    Future<void> Function(String) action,
+  ) async {
     setState(() {
       _pending.remove(id)?.cancel();
+      _groupErrorTimer?.cancel();
+      _groupError = null;
       // ponytail: 10 s safety re-enable; S5b tunes against real join latency
       _pending[id] = Timer(const Duration(seconds: 10), () {
         if (mounted) setState(() => _pending.remove(id));
@@ -70,8 +81,17 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
     try {
       await action(id);
     } on Object {
-      // The controller reports failures itself; the button just comes back.
-      if (mounted) setState(() => _pending.remove(id)?.cancel());
+      // The receiver refused (S1 into S2, group changing, fault): say so
+      // here, because the controller emits no notice for join/leave.
+      if (!mounted) return;
+      setState(() {
+        _pending.remove(id)?.cancel();
+        _groupError = failed;
+        _groupErrorTimer?.cancel();
+        _groupErrorTimer = Timer(const Duration(seconds: 6), () {
+          if (mounted) setState(() => _groupError = null);
+        });
+      });
     }
   }
 
@@ -150,7 +170,23 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
           _CastingHeader(
             session: session,
             pending: _pending.keys,
-            onLeave: (id) => unawaited(_act(id, controller.leaveGroup)),
+            onLeave: (id, name) => unawaited(
+              _act(id, l10n.castLeaveGroupFailed(name), controller.leaveGroup),
+            ),
+          ),
+        if (casting && _groupError != null)
+          Semantics(
+            key: const ValueKey<String>('castGroupError'),
+            liveRegion: true,
+            child: Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _groupError!,
+                style: textTheme.bodySmall?.copyWith(
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
           ),
         if (discovery.scanning && message == null)
           const LinearProgressIndicator(
@@ -181,7 +217,13 @@ class _PickerBodyState extends ConsumerState<_PickerBody> {
                   device.issue == null,
               onJoin: _pending.containsKey(device.id)
                   ? null
-                  : () => unawaited(_act(device.id, controller.joinGroup)),
+                  : () => unawaited(
+                      _act(
+                        device.id,
+                        l10n.castJoinGroupFailed(device.name),
+                        controller.joinGroup,
+                      ),
+                    ),
             )
         else if (!casting && discovery.scanning)
           empty([
@@ -231,7 +273,7 @@ class _CastingHeader extends ConsumerWidget {
 
   final CastSessionState session;
   final Iterable<String> pending;
-  final ValueChanged<String> onLeave;
+  final void Function(String id, String name) onLeave;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -329,7 +371,7 @@ class _CastingHeader extends ConsumerWidget {
                       icon: const Icon(Icons.remove_circle_outline),
                       onPressed: pending.contains(member.deviceId)
                           ? null
-                          : () => onLeave(member.deviceId),
+                          : () => onLeave(member.deviceId, member.name),
                     ),
                 ],
               ),

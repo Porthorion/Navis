@@ -7780,6 +7780,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String castJoinGroupFailed(String room) {
+    return 'Couldn\'t add $room to the group';
+  }
+
+  @override
+  String castLeaveGroupFailed(String room) {
+    return 'Couldn\'t remove $room from the group';
+  }
+
+  @override
   String castLeaveGroup(String room) {
     return 'Remove $room from Group';
   }
