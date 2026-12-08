@@ -104,48 +104,6 @@
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.buildClose",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.buildPing",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.buildPong",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.connectionNamespace",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.heartbeatNamespace",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.receiverNamespace",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
       "name": "CastMediaChannel.buildLoad",
       "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
@@ -219,44 +177,32 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
-      "name": "CastMediaChannel.mediaNamespace",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_media_channel.dart",
       "name": "CastMediaChannel.parseMediaStatus",
       "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
+      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
+      "name": "CastReceiverSession",
+      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.buildConnect",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
+      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
+      "name": "CastReceiverSession.mediaInbound",
+      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.buildLaunch",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
+      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
+      "name": "CastReceiverSession.sendMedia",
+      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
     },
     {
       "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.buildSetVolume",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
-    },
-    {
-      "kind": "declaration",
-      "path": "lib/src/features/casting/data/googlecast/cast_receiver_channel.dart",
-      "name": "CastReceiverChannel.parseReceiverStatus",
-      "reason": "deliberate: Google Cast wire layer (#2, phase 4 C2), wired by phase 4 C3/C4b"
+      "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
+      "name": "CastReceiverSession.stopApp",
+      "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
     }
   ],
   "dependencyUses": [

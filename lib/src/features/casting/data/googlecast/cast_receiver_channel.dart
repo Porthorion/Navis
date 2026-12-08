@@ -26,7 +26,11 @@ class CastApp {
     required this.appId,
     required this.sessionId,
     required this.transportId,
+    this.isIdleScreen = false,
   });
+
+  /// The receiver's idle screen (e.g. Backdrop), not a user-launched app.
+  final bool isIdleScreen;
 
   final String appId;
   final String sessionId;
@@ -140,6 +144,7 @@ class CastReceiverChannel {
                 appId: app['appId'] as String,
                 sessionId: app['sessionId'] as String,
                 transportId: app['transportId'] as String,
+                isIdleScreen: app['isIdleScreen'] == true,
               ),
       ],
       volume: switch (volume) {
