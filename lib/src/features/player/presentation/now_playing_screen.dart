@@ -2966,6 +2966,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final g = nowPlayingWideGeometry(constraints.biggest);
           const margin = nowPlayingWideMargin;
           const pad = nowPlayingWideVerticalPad;
+          // N2c: the Up Next peek (radio stays Classic).
+          final upNext = widget.layout == _NpLayout.upNext && !isRadio;
+          // The embedded host's drag detector below already opens the queue
+          // on a swipe up; the peek's own listener would open it twice.
+          Widget wideUpNext({double topGap = 0}) => NowPlayingUpNextFit(
+            maxRows: g.side ? 6 : 2,
+            topGap: topGap,
+            onOpenQueue: showQueue,
+            swipeOpens: !widget.wideEmbeddedMode,
+          );
           Widget classicLayout = Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: margin,
@@ -2980,11 +2990,51 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         child: buildArtOrLyrics(g.cover),
                       ),
                       SizedBox(width: g.gap),
-                      controls(
-                        constraints.maxHeight - 2 * pad,
-                        width: g.column,
-                      ),
+                      upNext
+                          ? SizedBox(
+                              width: g.column,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: <Widget>[
+                                  controls(
+                                    constraints.maxHeight - 2 * pad,
+                                    width: g.column,
+                                  ),
+                                  Flexible(child: wideUpNext(topGap: 20)),
+                                ],
+                              ),
+                            )
+                          : controls(
+                              constraints.maxHeight - 2 * pad,
+                              width: g.column,
+                            ),
                     ],
+                  )
+                : upNext
+                ? LayoutBuilder(
+                    builder: (context, c) => CustomMultiChildLayout(
+                      delegate: NowPlayingUpNextStackDelegate(
+                        cover: g.cover,
+                        gap: g.gap,
+                      ),
+                      children: <Widget>[
+                        LayoutId(
+                          id: NowPlayingUpNextStackDelegate.coverId,
+                          child: LayoutBuilder(
+                            builder: (context, cc) =>
+                                buildArtOrLyrics(cc.maxHeight),
+                          ),
+                        ),
+                        LayoutId(
+                          id: NowPlayingUpNextStackDelegate.controlsId,
+                          child: controls(double.infinity, width: g.column),
+                        ),
+                        LayoutId(
+                          id: NowPlayingUpNextStackDelegate.peekId,
+                          child: SizedBox(width: g.column, child: wideUpNext()),
+                        ),
+                      ],
+                    ),
                   )
                 : LayoutBuilder(
                     builder: (context, c) => Column(

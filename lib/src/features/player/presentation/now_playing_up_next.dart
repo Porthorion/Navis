@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -112,6 +114,7 @@ class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
     required this.rows,
     required this.onOpenQueue,
     this.bottomBleed = 0,
+    this.swipeOpens = true,
   });
 
   final int rows;
@@ -119,6 +122,10 @@ class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
 
   /// The panel paints this far below its box (the bottom safe inset).
   final double bottomBleed;
+
+  /// False when the host already opens the queue on a swipe up (the tablet
+  /// column's drag detector), so one fling never opens it twice.
+  final bool swipeOpens;
 
   @override
   ConsumerState<NowPlayingUpNextPeek> createState() =>
@@ -254,6 +261,30 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
       ),
     );
 
+    final body = Stack(
+      clipBehavior: Clip.none,
+      children: <Widget>[
+        // ponytail: paints under the inset locally; lift into the surface
+        // if a third layout needs it.
+        Positioned(
+          left: 0,
+          right: 0,
+          top: 0,
+          bottom: -widget.bottomBleed,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: theme.colorScheme.surfaceContainerLow,
+              borderRadius: const BorderRadius.vertical(
+                top: Radius.circular(28),
+              ),
+            ),
+          ),
+        ),
+        // Rows ink on this, above the painted background.
+        Material(type: MaterialType.transparency, child: panel),
+      ],
+    );
+    if (!widget.swipeOpens) return body;
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (e) {
@@ -268,29 +299,107 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
         if (dy < -_swipeVelocity) widget.onOpenQueue();
       },
       onPointerCancel: (_) => _tracker = null,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: <Widget>[
-          // ponytail: paints under the inset locally; lift into the surface
-          // if a third layout needs it.
-          Positioned(
-            left: 0,
-            right: 0,
-            top: 0,
-            bottom: -widget.bottomBleed,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerLow,
-                borderRadius: const BorderRadius.vertical(
-                  top: Radius.circular(28),
-                ),
-              ),
-            ),
-          ),
-          // Rows ink on this, above the painted background.
-          Material(type: MaterialType.transparency, child: panel),
-        ],
-      ),
+      child: body,
     );
   }
+}
+
+/// The tablet peek: as many rows (up to [maxRows]) as fit the height it is
+/// given after [topGap]; nothing when not even the header fits. Never scales
+/// the controls, it only takes what they leave.
+class NowPlayingUpNextFit extends StatelessWidget {
+  const new({
+    super.key,
+    required this.maxRows,
+    required this.onOpenQueue,
+    required this.swipeOpens,
+    this.topGap = 0,
+  });
+
+  final int maxRows;
+  final VoidCallback onOpenQueue;
+  final bool swipeOpens;
+  final double topGap;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, c) {
+      final rowHeight = trackRowReservedHeight(
+        context,
+        padding: NavisDensityScope.of(context).trackRowPadding,
+      );
+      final fit = c.hasBoundedHeight
+          ? ((c.maxHeight - topGap - nowPlayingUpNextPeekHeight(context, 0)) /
+                    rowHeight)
+                .floor()
+          : maxRows;
+      final rows = math.min(maxRows, fit);
+      if (rows <= 0) return const SizedBox.shrink();
+      return Padding(
+        padding: EdgeInsets.only(top: topGap),
+        child: NowPlayingUpNextPeek(
+          rows: rows,
+          onOpenQueue: onOpenQueue,
+          swipeOpens: swipeOpens,
+        ),
+      );
+    },
+  );
+}
+
+/// Stack form of the tablet layout: cover, controls, then the peek. The
+/// controls keep their size; the peek takes what is left above the cover's
+/// [NowPlayingPhoneLayout.artFloorMin], the cover the rest (up to [cover]).
+class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
+  NowPlayingUpNextStackDelegate({required this.cover, required this.gap});
+
+  static const coverId = #cover;
+  static const controlsId = #controls;
+  static const peekId = #peek;
+
+  final double cover;
+  final double gap;
+
+  @override
+  void performLayout(Size size) {
+    final controls = layoutChild(
+      controlsId,
+      BoxConstraints.loose(
+        Size(
+          size.width,
+          math.max(0, size.height - gap - NowPlayingPhoneLayout.artFloorMin),
+        ),
+      ),
+    );
+    final peek = layoutChild(
+      peekId,
+      BoxConstraints.loose(
+        Size(
+          size.width,
+          math.max(
+            0,
+            size.height -
+                gap -
+                controls.height -
+                NowPlayingPhoneLayout.artFloorMin,
+          ),
+        ),
+      ),
+    );
+    final art = math.max(
+      0.0,
+      math.min(cover, size.height - gap - controls.height - peek.height),
+    );
+    layoutChild(coverId, BoxConstraints.tight(Size.square(art)));
+    var y = (size.height - (art + gap + controls.height + peek.height)) / 2;
+    positionChild(coverId, Offset((size.width - art) / 2, y));
+    y += art + gap;
+    positionChild(controlsId, Offset((size.width - controls.width) / 2, y));
+    y += controls.height;
+    positionChild(peekId, Offset((size.width - peek.width) / 2, y));
+  }
+
+  @override
+  bool shouldRelayout(NowPlayingUpNextStackDelegate old) =>
+      old.cover != cover || old.gap != gap;
 }

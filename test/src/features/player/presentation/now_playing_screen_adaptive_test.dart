@@ -4008,7 +4008,8 @@ void main() {
     group('(g) tablet', () {
       Finder column(WidgetTester tester) => find.byType(NowPlayingScreen);
 
-      testWidgets('1280x800 side form: 4 to 6 rows under the actions, a '
+      testWidgets('1280x800 side form: 3 rows (the R1 formula, no floor of 4) '
+          'under the actions, a '
           'fling up on them opens the queue', (tester) async {
         var calls = 0;
         await pump(
@@ -4018,7 +4019,7 @@ void main() {
           playback: playbackAt(1, length: 12),
           onShowQueue: () => calls++,
         );
-        expect(visibleRows(), inInclusiveRange(4, 6));
+        expect(visibleRows(), 3);
         expect(header.hitTestable(), findsOneWidget);
         expect(
           tester.getRect(byKey('nowPlayingQueueAction')).bottom,
