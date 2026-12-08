@@ -2438,6 +2438,21 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
         defaultValue: const Constant(false),
       );
+  static const VerificationMeta _castKeyNoteShownMeta = const VerificationMeta(
+    'castKeyNoteShown',
+  );
+  @override
+  late final GeneratedColumn<bool> castKeyNoteShown = GeneratedColumn<bool>(
+    'cast_key_note_shown',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("cast_key_note_shown" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
   static const VerificationMeta _nowPlayingLayoutMeta = const VerificationMeta(
     'nowPlayingLayout',
   );
@@ -2656,6 +2671,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     setupCardDismissedRelease,
     lastFullSyncAppBuild,
     castDirectTokenNoteShown,
+    castKeyNoteShown,
     nowPlayingLayout,
     miniPlayerStyle,
     miniPlayerProgress,
@@ -3828,6 +3844,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('cast_key_note_shown')) {
+      context.handle(
+        _castKeyNoteShownMeta,
+        castKeyNoteShown.isAcceptableOrUnknown(
+          data['cast_key_note_shown']!,
+          _castKeyNoteShownMeta,
+        ),
+      );
+    }
     if (data.containsKey('now_playing_layout')) {
       context.handle(
         _nowPlayingLayoutMeta,
@@ -4423,6 +4448,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.bool,
         data['${effectivePrefix}cast_direct_token_note_shown'],
       )!,
+      castKeyNoteShown: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}cast_key_note_shown'],
+      )!,
       nowPlayingLayout: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}now_playing_layout'],
@@ -4841,6 +4870,10 @@ class AppSettingsTableData extends DataClass
   /// shown; the cast controller emits it at most once ever.
   final bool castDirectTokenNoteShown;
 
+  /// True once the one-time "Cast plays with a key on the receiver" note was
+  /// shown; the cast controller emits it at most once ever.
+  final bool castKeyNoteShown;
+
   /// Now Playing layout: 'classic', 'coverFirst', 'upNext' (Cover with
   /// What's Next) or 'justTheMusic'. Default 'classic'.
   final String nowPlayingLayout;
@@ -4996,6 +5029,7 @@ class AppSettingsTableData extends DataClass
     this.setupCardDismissedRelease,
     this.lastFullSyncAppBuild,
     required this.castDirectTokenNoteShown,
+    required this.castKeyNoteShown,
     required this.nowPlayingLayout,
     required this.miniPlayerStyle,
     required this.miniPlayerProgress,
@@ -5234,6 +5268,7 @@ class AppSettingsTableData extends DataClass
     map['cast_direct_token_note_shown'] = Variable<bool>(
       castDirectTokenNoteShown,
     );
+    map['cast_key_note_shown'] = Variable<bool>(castKeyNoteShown);
     map['now_playing_layout'] = Variable<String>(nowPlayingLayout);
     map['mini_player_style'] = Variable<String>(miniPlayerStyle);
     map['mini_player_progress'] = Variable<String>(miniPlayerProgress);
@@ -5435,6 +5470,7 @@ class AppSettingsTableData extends DataClass
           ? const Value.absent()
           : Value(lastFullSyncAppBuild),
       castDirectTokenNoteShown: Value(castDirectTokenNoteShown),
+      castKeyNoteShown: Value(castKeyNoteShown),
       nowPlayingLayout: Value(nowPlayingLayout),
       miniPlayerStyle: Value(miniPlayerStyle),
       miniPlayerProgress: Value(miniPlayerProgress),
@@ -5702,6 +5738,7 @@ class AppSettingsTableData extends DataClass
       castDirectTokenNoteShown: serializer.fromJson<bool>(
         json['castDirectTokenNoteShown'],
       ),
+      castKeyNoteShown: serializer.fromJson<bool>(json['castKeyNoteShown']),
       nowPlayingLayout: serializer.fromJson<String>(json['nowPlayingLayout']),
       miniPlayerStyle: serializer.fromJson<String>(json['miniPlayerStyle']),
       miniPlayerProgress: serializer.fromJson<String>(
@@ -5912,6 +5949,7 @@ class AppSettingsTableData extends DataClass
       'castDirectTokenNoteShown': serializer.toJson<bool>(
         castDirectTokenNoteShown,
       ),
+      'castKeyNoteShown': serializer.toJson<bool>(castKeyNoteShown),
       'nowPlayingLayout': serializer.toJson<String>(nowPlayingLayout),
       'miniPlayerStyle': serializer.toJson<String>(miniPlayerStyle),
       'miniPlayerProgress': serializer.toJson<String>(miniPlayerProgress),
@@ -6054,6 +6092,7 @@ class AppSettingsTableData extends DataClass
     Value<String?> setupCardDismissedRelease = const Value.absent(),
     Value<String?> lastFullSyncAppBuild = const Value.absent(),
     bool? castDirectTokenNoteShown,
+    bool? castKeyNoteShown,
     String? nowPlayingLayout,
     String? miniPlayerStyle,
     String? miniPlayerProgress,
@@ -6270,6 +6309,7 @@ class AppSettingsTableData extends DataClass
         : this.lastFullSyncAppBuild,
     castDirectTokenNoteShown:
         castDirectTokenNoteShown ?? this.castDirectTokenNoteShown,
+    castKeyNoteShown: castKeyNoteShown ?? this.castKeyNoteShown,
     nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
     miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
     miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
@@ -6666,6 +6706,9 @@ class AppSettingsTableData extends DataClass
       castDirectTokenNoteShown: data.castDirectTokenNoteShown.present
           ? data.castDirectTokenNoteShown.value
           : this.castDirectTokenNoteShown,
+      castKeyNoteShown: data.castKeyNoteShown.present
+          ? data.castKeyNoteShown.value
+          : this.castKeyNoteShown,
       nowPlayingLayout: data.nowPlayingLayout.present
           ? data.nowPlayingLayout.value
           : this.nowPlayingLayout,
@@ -6832,6 +6875,7 @@ class AppSettingsTableData extends DataClass
           ..write('setupCardDismissedRelease: $setupCardDismissedRelease, ')
           ..write('lastFullSyncAppBuild: $lastFullSyncAppBuild, ')
           ..write('castDirectTokenNoteShown: $castDirectTokenNoteShown, ')
+          ..write('castKeyNoteShown: $castKeyNoteShown, ')
           ..write('nowPlayingLayout: $nowPlayingLayout, ')
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
@@ -6976,6 +7020,7 @@ class AppSettingsTableData extends DataClass
     setupCardDismissedRelease,
     lastFullSyncAppBuild,
     castDirectTokenNoteShown,
+    castKeyNoteShown,
     nowPlayingLayout,
     miniPlayerStyle,
     miniPlayerProgress,
@@ -7128,6 +7173,7 @@ class AppSettingsTableData extends DataClass
           other.setupCardDismissedRelease == this.setupCardDismissedRelease &&
           other.lastFullSyncAppBuild == this.lastFullSyncAppBuild &&
           other.castDirectTokenNoteShown == this.castDirectTokenNoteShown &&
+          other.castKeyNoteShown == this.castKeyNoteShown &&
           other.nowPlayingLayout == this.nowPlayingLayout &&
           other.miniPlayerStyle == this.miniPlayerStyle &&
           other.miniPlayerProgress == this.miniPlayerProgress &&
@@ -7269,6 +7315,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<String?> setupCardDismissedRelease;
   final Value<String?> lastFullSyncAppBuild;
   final Value<bool> castDirectTokenNoteShown;
+  final Value<bool> castKeyNoteShown;
   final Value<String> nowPlayingLayout;
   final Value<String> miniPlayerStyle;
   final Value<String> miniPlayerProgress;
@@ -7408,6 +7455,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.setupCardDismissedRelease = const Value.absent(),
     this.lastFullSyncAppBuild = const Value.absent(),
     this.castDirectTokenNoteShown = const Value.absent(),
+    this.castKeyNoteShown = const Value.absent(),
     this.nowPlayingLayout = const Value.absent(),
     this.miniPlayerStyle = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
@@ -7548,6 +7596,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.setupCardDismissedRelease = const Value.absent(),
     this.lastFullSyncAppBuild = const Value.absent(),
     this.castDirectTokenNoteShown = const Value.absent(),
+    this.castKeyNoteShown = const Value.absent(),
     this.nowPlayingLayout = const Value.absent(),
     this.miniPlayerStyle = const Value.absent(),
     this.miniPlayerProgress = const Value.absent(),
@@ -7688,6 +7737,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<String>? setupCardDismissedRelease,
     Expression<String>? lastFullSyncAppBuild,
     Expression<bool>? castDirectTokenNoteShown,
+    Expression<bool>? castKeyNoteShown,
     Expression<String>? nowPlayingLayout,
     Expression<String>? miniPlayerStyle,
     Expression<String>? miniPlayerProgress,
@@ -7896,6 +7946,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         'last_full_sync_app_build': lastFullSyncAppBuild,
       if (castDirectTokenNoteShown != null)
         'cast_direct_token_note_shown': castDirectTokenNoteShown,
+      if (castKeyNoteShown != null) 'cast_key_note_shown': castKeyNoteShown,
       if (nowPlayingLayout != null) 'now_playing_layout': nowPlayingLayout,
       if (miniPlayerStyle != null) 'mini_player_style': miniPlayerStyle,
       if (miniPlayerProgress != null)
@@ -8042,6 +8093,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<String?>? setupCardDismissedRelease,
     Value<String?>? lastFullSyncAppBuild,
     Value<bool>? castDirectTokenNoteShown,
+    Value<bool>? castKeyNoteShown,
     Value<String>? nowPlayingLayout,
     Value<String>? miniPlayerStyle,
     Value<String>? miniPlayerProgress,
@@ -8219,6 +8271,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       lastFullSyncAppBuild: lastFullSyncAppBuild ?? this.lastFullSyncAppBuild,
       castDirectTokenNoteShown:
           castDirectTokenNoteShown ?? this.castDirectTokenNoteShown,
+      castKeyNoteShown: castKeyNoteShown ?? this.castKeyNoteShown,
       nowPlayingLayout: nowPlayingLayout ?? this.nowPlayingLayout,
       miniPlayerStyle: miniPlayerStyle ?? this.miniPlayerStyle,
       miniPlayerProgress: miniPlayerProgress ?? this.miniPlayerProgress,
@@ -8724,6 +8777,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         castDirectTokenNoteShown.value,
       );
     }
+    if (castKeyNoteShown.present) {
+      map['cast_key_note_shown'] = Variable<bool>(castKeyNoteShown.value);
+    }
     if (nowPlayingLayout.present) {
       map['now_playing_layout'] = Variable<String>(nowPlayingLayout.value);
     }
@@ -8898,6 +8954,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('setupCardDismissedRelease: $setupCardDismissedRelease, ')
           ..write('lastFullSyncAppBuild: $lastFullSyncAppBuild, ')
           ..write('castDirectTokenNoteShown: $castDirectTokenNoteShown, ')
+          ..write('castKeyNoteShown: $castKeyNoteShown, ')
           ..write('nowPlayingLayout: $nowPlayingLayout, ')
           ..write('miniPlayerStyle: $miniPlayerStyle, ')
           ..write('miniPlayerProgress: $miniPlayerProgress, ')
@@ -38853,6 +38910,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<String?> setupCardDismissedRelease,
       Value<String?> lastFullSyncAppBuild,
       Value<bool> castDirectTokenNoteShown,
+      Value<bool> castKeyNoteShown,
       Value<String> nowPlayingLayout,
       Value<String> miniPlayerStyle,
       Value<String> miniPlayerProgress,
@@ -38994,6 +39052,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<String?> setupCardDismissedRelease,
       Value<String?> lastFullSyncAppBuild,
       Value<bool> castDirectTokenNoteShown,
+      Value<bool> castKeyNoteShown,
       Value<String> nowPlayingLayout,
       Value<String> miniPlayerStyle,
       Value<String> miniPlayerProgress,
@@ -39666,6 +39725,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<bool> get castDirectTokenNoteShown => $composableBuilder(
     column: $table.castDirectTokenNoteShown,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get castKeyNoteShown => $composableBuilder(
+    column: $table.castKeyNoteShown,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40372,6 +40436,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<bool> get castKeyNoteShown => $composableBuilder(
+    column: $table.castKeyNoteShown,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get nowPlayingLayout => $composableBuilder(
     column: $table.nowPlayingLayout,
     builder: (column) => ColumnOrderings(column),
@@ -41065,6 +41134,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<bool> get castKeyNoteShown => $composableBuilder(
+    column: $table.castKeyNoteShown,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get nowPlayingLayout => $composableBuilder(
     column: $table.nowPlayingLayout,
     builder: (column) => column,
@@ -41273,6 +41347,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> setupCardDismissedRelease = const Value.absent(),
                 Value<String?> lastFullSyncAppBuild = const Value.absent(),
                 Value<bool> castDirectTokenNoteShown = const Value.absent(),
+                Value<bool> castKeyNoteShown = const Value.absent(),
                 Value<String> nowPlayingLayout = const Value.absent(),
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
@@ -41414,6 +41489,7 @@ class $$AppSettingsTableTableTableManager
                 setupCardDismissedRelease: setupCardDismissedRelease,
                 lastFullSyncAppBuild: lastFullSyncAppBuild,
                 castDirectTokenNoteShown: castDirectTokenNoteShown,
+                castKeyNoteShown: castKeyNoteShown,
                 nowPlayingLayout: nowPlayingLayout,
                 miniPlayerStyle: miniPlayerStyle,
                 miniPlayerProgress: miniPlayerProgress,
@@ -41561,6 +41637,7 @@ class $$AppSettingsTableTableTableManager
                 Value<String?> setupCardDismissedRelease = const Value.absent(),
                 Value<String?> lastFullSyncAppBuild = const Value.absent(),
                 Value<bool> castDirectTokenNoteShown = const Value.absent(),
+                Value<bool> castKeyNoteShown = const Value.absent(),
                 Value<String> nowPlayingLayout = const Value.absent(),
                 Value<String> miniPlayerStyle = const Value.absent(),
                 Value<String> miniPlayerProgress = const Value.absent(),
@@ -41702,6 +41779,7 @@ class $$AppSettingsTableTableTableManager
                 setupCardDismissedRelease: setupCardDismissedRelease,
                 lastFullSyncAppBuild: lastFullSyncAppBuild,
                 castDirectTokenNoteShown: castDirectTokenNoteShown,
+                castKeyNoteShown: castKeyNoteShown,
                 nowPlayingLayout: nowPlayingLayout,
                 miniPlayerStyle: miniPlayerStyle,
                 miniPlayerProgress: miniPlayerProgress,

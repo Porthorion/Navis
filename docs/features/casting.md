@@ -23,7 +23,9 @@ The only user-visible events are the `CastNotice` types (`HandedBackAfterFailure
 `SonosDirectTokenRefused`, and the Google Cast trio `DirectTokenRefused(deviceName, kind)`,
 `CastKeepAppOpen` (iOS proxy session) and `FirstCastKeyDirect` (once per install)). UX copy for
 the trio is pending. `CastApiKeyController.revokeCastKeys(serverId)` backs the settings "Revoke cast
-keys now" action and returns the number of Navis cast keys revoked (a placeholder `0` until the C6b sweep).
+keys now" action: it first hands a live Cast session back (the controller's `beforeRevokeAll`, wired
+by the session phase), then deletes every `navis-cast-` player on the account, other devices' included, and returns how
+many it deleted. It never touches the stored `Navis cast <installId>` key.
 
 Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
 (`CastGroupInfo`, a standalone room is a group of one) and `CastDevice.issue`
@@ -137,6 +139,27 @@ cannot leave it behind). A create still running then finds the controller
 disposed or the account gone, deletes the player it made and stores nothing.
 `hydrate` runs on the same per-account queue as create, paste and revoke, and
 the automatic load happens once per account.
+
+**Session keys.** A Cast session gets its own key: `mintSessionKey` names the
+player `navis-cast-<8 hex>`, appends that NAME to a per-account record
+(`navis.cast.api_key.<serverId>.session` in secure storage, a JSON list; the clone
+store keeps it in memory) BEFORE creating the player, then logs in and creates it
+with a fresh `nds_` key. It does not verify the key (a bad one shows up as a
+receiver load failure) and returns null on any failure; the recorded name stays, so
+a player whose create answer was lost is still found. `revokeSessionKey` deletes by
+id and drops the name; offline, or when another account is active, the name stays
+under its own account. `sweepSessionKeys(serverId)` logs in once, lists
+`GET /api/player` (a non-admin gets their own players; rows carry `id`, `name`,
+`hasApiKey`, never the key), deletes every player whose name is recorded and
+rewrites the record with the names that failed. It is false when it could not run
+(signed out, another account active, offline, unreadable record) so the caller can
+retry, and true with no request for an empty record. There is no in-memory live
+set: the controller is rebuilt at sign-out and account change, so the session
+phase must run the sweep once per run before its first mint. Sign-out runs the
+sweep right after `revokeKey` while the password exists (same 10 s cap), then the
+record is wiped with the other cast keys. A signed-in account is never switched in
+place: changing account is a sign-out first, so a session key is revoked under its
+own account or, when that fails, lost with the record and left on the server.
 
 **Security.** The password and JWT exist only inside one call and are never
 logged or stored; exceptions carry a reason and status, never a URI. Plain-http

@@ -4482,6 +4482,59 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('125 to 126 Cast key note flag', () {
+    Future<File> fixture125({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v126_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN cast_key_note_shown',
+          );
+        }
+        raw.execute('PRAGMA user_version = 125');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 126', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(126));
+    });
+
+    test('upgraders get the flag unset, keep values, re-run safely', () async {
+      final db = createTestDatabase(file: await fixture125());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.castKeyNoteShown, isFalse);
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      expect(await db.appSettingsDao.claimCastKeyNote(), isTrue);
+      // Idempotent: running the step again keeps the claimed flag.
+      await db.from125To126(Migrator(db));
+      expect((await db.appSettingsDao.getSettings())!.castKeyNoteShown, isTrue);
+    });
+
+    test('a column that already exists is left alone', () async {
+      final db = createTestDatabase(file: await fixture125(dropColumn: false));
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.castKeyNoteShown,
+        isFalse,
+      );
+    });
+  }, skip: !sqliteAvailable);
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',
