@@ -203,6 +203,30 @@
       "path": "lib/src/features/casting/data/googlecast/cast_receiver_session.dart",
       "name": "CastReceiverSession.stopApp",
       "reason": "deliberate: Google Cast receiver session (#2, phase 4 C3), wired by phase 4 C4b/C6b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.nextInserted",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.nextRemoved",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.onItems",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
     }
   ],
   "dependencyUses": [

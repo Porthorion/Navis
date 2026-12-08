@@ -229,6 +229,18 @@ on INVALID_REQUEST or no answer. `stopApp()` returns true only when it sent rece
 reconnect, checks that the GET_STATUS reply lists our session, then ends the session quietly (no `appClosed`, watchdogs
 stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running. `dispose()` leaves no timer, event or open socket.
 
+## Google Cast queue reducer
+
+`cast_queue_reducer.dart` (phase 4 C4a) is the pure advance state machine the Cast transport will drive (C4b wires it):
+MEDIA_STATUS, `CastError` and `QUEUE_GET_ITEMS` answers in, `RemoteTransportEvent`s plus requests (`CastRequestItems`,
+`CastRequestStatus`, `CastNextIgnored`) out, with no I/O or timers. The transport reports its own commands first
+(`loaded`, `nextInserted`, `nextRemoved`, `stopped`). Entries are keyed by receiver `itemId`; ownership is three-valued
+(`customData.s` equals the session nonce or the item's `contentId` is one we sent, foreign, or unknown). Only a foreign
+item, an IDLE `CANCELLED` or a stop of the session is a takeover; a status that cannot be judged requests the items and
+never hands back. A flip to the queued next, or to a next a newer `setNext` replaced (up to `replacedNextCap`), advances
+once; INTERRUPTED and LOAD_CANCELLED caused by our own load are ignored, and a status of an older `mediaSessionId` is
+dropped.
+
 ## Sonos
 
 Beta, help us test: Sonos is built against Sonos's public UPnP documentation, SoCo's
