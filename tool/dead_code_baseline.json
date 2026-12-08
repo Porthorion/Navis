@@ -213,6 +213,18 @@
     {
       "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.itemIdOf",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.loadAcknowledged",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
       "name": "CastQueueReducer.nextInserted",
       "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
     },
@@ -226,6 +238,18 @@
       "kind": "declaration",
       "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
       "name": "CastQueueReducer.onItems",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.onStatusReply",
+      "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
+    },
+    {
+      "kind": "declaration",
+      "path": "lib/src/features/casting/data/googlecast/cast_queue_reducer.dart",
+      "name": "CastQueueReducer.stillOurs",
       "reason": "deliberate: Google Cast queue reducer (#2, phase 4 C4a), wired by phase 4 C4b"
     }
   ],

@@ -3,6 +3,9 @@ import 'package:navis/src/features/casting/data/googlecast/cast_media_channel.da
 import 'package:navis/src/features/casting/data/googlecast/cast_queue_reducer.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 
+// Equivalent by design (no test): `_sessionId` reset in loaded() (re-adopted
+// before use), `_held` (its session is <= the pre-load id), and
+// `_statusRequestedFor` (a load always mints a new session id).
 const _nonce = 'nonce-1';
 
 CastQueueEntry _entry(int token, {int? itemId}) => CastQueueEntry(
@@ -60,10 +63,27 @@ String _show(CastQueueOutput output) => switch (output) {
 List<String> _shown(List<CastQueueOutput> outputs) =>
     outputs.map(_show).toList();
 
+/// The first status of a load as the emulator sends it: BUFFERING with
+/// `currentItemId` + `contentId` and no items (they come on a later reply).
+/// [strip] adds the item as a receiver echoes it without `customData`.
+MediaStatusInfo _ack(int session, int item, int token, {bool strip = false}) =>
+    MediaStatusInfo(
+      mediaSessionId: session,
+      playerState: 'BUFFERING',
+      currentItemId: item,
+      contentId: 'http://lan/t$token',
+      items: strip ? [_item(item, token, strip: true)] : null,
+    );
+
+List<CastQueueOutput> _reply(
+  CastQueueReducer r,
+  List<MediaStatusInfo> statuses,
+) => r.onStatusReply(statuses);
+
 /// A reducer after `load(t1, t2)` whose ack named item 10 = t1 and 11 = t2.
 CastQueueReducer _loaded({bool ack = true, bool next = true}) {
   final reducer = CastQueueReducer(nonce: _nonce)
-    ..loaded(_entry(1), next ? _entry(2) : null);
+    ..loaded(_entry(1), next ? _entry(2) : null, requestId: 1);
   if (ack) {
     reducer.onStatus(
       _status(
@@ -176,7 +196,8 @@ void main() {
     });
 
     test('loop-one: the same token advances twice when re-mapped', () {
-      final r = CastQueueReducer(nonce: _nonce)..loaded(_entry(1), _entry(2));
+      final r = CastQueueReducer(nonce: _nonce)
+        ..loaded(_entry(1), _entry(2), requestId: 0);
       r.onStatus(
         _status('PLAYING', current: 10, items: [_item(10, 1), _item(11, 2)]),
       );
@@ -247,10 +268,12 @@ void main() {
       r.onStatus(_status('IDLE', idle: 'CANCELLED'));
       expect(r.onStatus(_status('PLAYING', current: 10)), isEmpty);
       r
-        ..loaded(_entry(7), null)
-        ..onStatus(_status('BUFFERING', current: 30, items: [_item(30, 7)]));
+        ..loaded(_entry(7), null, requestId: 0)
+        ..onStatus(
+          _status('BUFFERING', session: 2, current: 30, items: [_item(30, 7)]),
+        );
       expect(
-        _shown(r.onStatus(_status('PLAYING', current: 30))),
+        _shown(r.onStatus(_status('PLAYING', session: 2, current: 30))),
         contains('state:playing'),
       );
     });
@@ -265,7 +288,7 @@ void main() {
     test('INTERRUPTED of the replaced item emits nothing', () {
       final r = _loaded();
       r.onStatus(_status('PLAYING', current: 10));
-      r.loaded(_entry(5), null);
+      r.loaded(_entry(5), null, requestId: 0);
       expect(
         r.onStatus(_status('IDLE', current: 10, idle: 'INTERRUPTED')),
         isEmpty,
@@ -273,7 +296,7 @@ void main() {
     });
 
     test('LOAD_CANCELLED of the replaced load emits nothing', () {
-      final r = _loaded()..loaded(_entry(5), null);
+      final r = _loaded()..loaded(_entry(5), null, requestId: 0);
       expect(r.onError(const CastError(type: 'LOAD_CANCELLED')), isEmpty);
     });
 
@@ -292,7 +315,7 @@ void main() {
     test('the old item (customData stripped) is not foreign after a load', () {
       final r = _loaded();
       r.onStatus(_status('PLAYING', current: 10));
-      r.loaded(_entry(5), null);
+      r.loaded(_entry(5), null, requestId: 0);
       expect(
         r.onStatus(
           _status(
@@ -324,11 +347,12 @@ void main() {
       );
     });
 
-    test('LOAD_FAILED without an item id (the load itself)', () {
+    test('LOAD_FAILED of the load itself (its request id)', () {
       final r = _loaded(ack: false);
-      expect(_shown(r.onError(const CastError(type: 'LOAD_FAILED'))), [
-        'failed',
-      ]);
+      expect(
+        _shown(r.onError(const CastError(type: 'LOAD_FAILED', requestId: 1))),
+        ['failed'],
+      );
     });
 
     test('LOAD_FAILED on the queued next is not a failure', () {
@@ -340,12 +364,12 @@ void main() {
       );
     });
 
-    test('LOAD_FAILED on an item we cannot place asks, never fails', () {
+    test('LOAD_FAILED on an item we cannot place waits for its status', () {
       final r = _loaded();
       r.onStatus(_status('PLAYING', current: 10));
       expect(
-        _shown(r.onError(const CastError(type: 'LOAD_FAILED', itemId: 77))),
-        ['items:[77]'],
+        r.onError(const CastError(type: 'LOAD_FAILED', itemId: 77)),
+        isEmpty,
       );
     });
 
@@ -561,5 +585,472 @@ void main() {
         ['takeover'],
       );
     });
+  });
+
+  group('superseding load (A-1)', () {
+    test('pre-load session: every status is dropped, idle or not', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      r.loaded(_entry(5), null, requestId: 9);
+      expect(r.onStatus(_status('PLAYING', current: 10, time: 99)), isEmpty);
+      expect(r.onStatus(_status('IDLE', idle: 'FINISHED')), isEmpty);
+      expect(r.onStatus(_status('IDLE', current: 10, idle: 'ERROR')), isEmpty);
+      expect(
+        r.onStatus(_status('IDLE', current: 10, idle: 'CANCELLED')),
+        isEmpty,
+      );
+      expect(_shown(r.onStatus(_ack(2, 30, 5))), ['state:transitioning']);
+      expect(_shown(r.onStatus(_status('PLAYING', session: 2, current: 30))), [
+        'state:playing',
+        'pos:0',
+      ]);
+    });
+
+    for (final fed in [true, false]) {
+      test('first load over foreign media never takes over (fed: $fed)', () {
+        final r = CastQueueReducer(nonce: _nonce);
+        MediaStatusInfo foreign(String state, {String? idle}) => _status(
+          state,
+          session: 5,
+          current: 3,
+          idle: idle,
+          contentId: 'http://other/x',
+        );
+        if (fed) r.onStatus(foreign('PLAYING'));
+        r.loaded(_entry(1), null, requestId: 1);
+        expect(r.onStatus(foreign('IDLE', idle: 'INTERRUPTED')), isEmpty);
+        expect(_reply(r, [foreign('PLAYING')]), isEmpty);
+        expect(_shown(r.onStatus(_ack(6, 10, 1, strip: true))), [
+          'state:transitioning',
+        ]);
+        expect(
+          _shown(
+            r.onStatus(
+              _status(
+                'PLAYING',
+                session: 6,
+                current: 20,
+                items: [_foreign(20)],
+              ),
+            ),
+          ),
+          ['takeover'],
+        );
+      });
+    }
+
+    test("superseding ends only on this load's status", () {
+      final r = _loaded();
+      r.loaded(_entry(5), null, requestId: 9);
+      // The old queue churned: session 2 plays old t2, not this load's t5.
+      expect(
+        r.onStatus(
+          _status(
+            'PLAYING',
+            session: 2,
+            current: 11,
+            contentId: 'http://lan/t2',
+          ),
+        ),
+        isEmpty,
+      );
+      expect(r.loadAcknowledged, isFalse);
+      // Same with the old item's customData: ours, but not this load's token.
+      expect(
+        r.onStatus(
+          _status('PLAYING', session: 3, current: 11, items: [_item(11, 2)]),
+        ),
+        isEmpty,
+      );
+      expect(r.loadAcknowledged, isFalse);
+      expect(
+        _shown(
+          r.onError(
+            const CastError(type: 'LOAD_FAILED', requestId: 9, itemId: 30),
+          ),
+        ),
+        ['failed'],
+      );
+    });
+
+    test('an item-less status asks nothing; an unknown item asks items', () {
+      final r = _loaded();
+      r.loaded(_entry(5), null, requestId: 9);
+      expect(
+        r.onStatus(_status('IDLE', session: 3, idle: 'INTERRUPTED')),
+        isEmpty,
+      );
+      expect(
+        _shown(r.onStatus(_status('BUFFERING', session: 4, current: 30))),
+        ['items:[30]'],
+      );
+      expect(_shown(r.onItems([_item(30, 5)])), ['state:transitioning']);
+    });
+  });
+
+  group('loaded() resets', () {
+    CastQueueReducer b(CastQueueReducer r, {CastQueueEntry? next}) =>
+        r..loaded(_entry(5), next, requestId: 9);
+
+    test('_replaced', () {
+      final r = _loaded()..nextInserted(_entry(3));
+      b(r).onStatus(_ack(2, 30, 5));
+      expect(
+        _shown(
+          r.onStatus(
+            _status(
+              'PLAYING',
+              session: 2,
+              current: 11,
+              contentId: 'http://lan/t2',
+            ),
+          ),
+        ),
+        isNot(contains('advanced:2')),
+      );
+    });
+
+    test('_itemToken', () {
+      final r = _loaded();
+      b(r).onStatus(_ack(2, 30, 5));
+      expect(_shown(r.onStatus(_status('PLAYING', session: 2, current: 10))), [
+        'items:[10]',
+      ]);
+    });
+
+    test('_foreignItems', () {
+      final r = _loaded();
+      r.onStatus(
+        _status('PLAYING', current: 10, items: [_item(10, 1), _foreign(20)]),
+      );
+      b(r).onStatus(_ack(2, 30, 5));
+      expect(_shown(r.onStatus(_status('PLAYING', session: 2, current: 20))), [
+        'items:[20]',
+      ]);
+    });
+
+    test('_requested', () {
+      final r = _loaded();
+      expect(_shown(r.onStatus(_status('PLAYING', current: 40))), [
+        'items:[40]',
+      ]);
+      b(r).onStatus(_ack(2, 30, 5));
+      expect(_shown(r.onStatus(_status('PLAYING', session: 2, current: 40))), [
+        'items:[40]',
+      ]);
+    });
+
+    test('_lastState', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      b(r);
+      expect(
+        _shown(
+          r.onStatus(
+            _status(
+              'PLAYING',
+              session: 2,
+              current: 30,
+              contentId: 'http://lan/t5',
+            ),
+          ),
+        ),
+        ['state:playing', 'pos:0'],
+      );
+    });
+
+    test('_currentItemId: loop-one after an advance is not an advance', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      expect(_shown(r.onStatus(_status('PLAYING', current: 11))), [
+        'advanced:2',
+        'pos:0',
+      ]);
+      r.loaded(_entry(2), _entry(2), requestId: 9);
+      expect(_shown(r.onStatus(_ack(2, 30, 2))), ['state:transitioning']);
+    });
+
+    test('_idleHandled', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      expect(
+        _shown(r.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'))),
+        ['ignored'],
+      );
+      r.loaded(_entry(7), null, requestId: 9);
+      expect(
+        _shown(
+          r.onStatus(
+            _status(
+              'IDLE',
+              session: 2,
+              current: 30,
+              idle: 'FINISHED',
+              items: [_item(30, 7)],
+            ),
+          ),
+        ),
+        ['ended'],
+      );
+    });
+
+    test('_takenOver', () {
+      final r = _loaded();
+      r.onStatus(_status('IDLE', idle: 'CANCELLED'));
+      expect(r.stillOurs, isFalse);
+      r.loaded(_entry(7), null, requestId: 9);
+      expect(r.stillOurs, isTrue);
+    });
+  });
+
+  group('ownership (A-2)', () {
+    for (final acked in [true, false]) {
+      test(
+        'current, next and replaced stay ours past the FIFO (ack $acked)',
+        () {
+          final r = _loaded(ack: false);
+          if (acked) r.onStatus(_ack(1, 10, 1, strip: true));
+          for (var i = 0; i < 40; i++) {
+            r.nextInserted(_entry(3 + i));
+          }
+          expect(
+            _shown(
+              r.onStatus(
+                _status(
+                  'PLAYING',
+                  current: 10,
+                  items: [_item(10, 1, strip: true)],
+                ),
+              ),
+            ),
+            acked ? ['state:playing', 'pos:0'] : ['state:playing', 'pos:0'],
+          );
+        },
+      );
+    }
+
+    test('a mapped item stays ours when its contentId aged out', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      for (var i = 0; i < 40; i++) {
+        r.nextInserted(_entry(3 + i));
+      }
+      expect(
+        r.onStatus(
+          _status('PLAYING', current: 11, items: [_item(11, 2, strip: true)]),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a stripped contentId older than the window is foreign', () {
+      final r = _loaded();
+      for (var i = 0; i < 34; i++) {
+        r.nextInserted(_entry(3 + i));
+      }
+      const old = CastQueueItemInfo(itemId: 50, contentId: 'http://lan/t3');
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 50, items: [old]))),
+        ['takeover'],
+      );
+    });
+
+    test('the nonce outranks contentId', () {
+      final r = _loaded();
+      const other = CastQueueItemInfo(
+        itemId: 10,
+        customData: {'navis': 1, 's': 'other'},
+        contentId: 'http://lan/t1',
+      );
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 10, items: [other]))),
+        ['takeover'],
+      );
+    });
+
+    test('customData token outranks contentId', () {
+      final r = _loaded(ack: false);
+      r.onStatus(_status('PLAYING', current: 10, items: [_item(10, 1)]));
+      const two = CastQueueItemInfo(
+        itemId: 11,
+        customData: {'navis': 2, 's': _nonce},
+        contentId: 'http://lan/t1',
+      );
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 11, items: [two]))),
+        contains('advanced:2'),
+      );
+    });
+
+    CastQueueReducer withIds() =>
+        CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1, itemId: 10), _entry(2, itemId: 11), requestId: 0);
+
+    test('intent itemIds map without items', () {
+      final r = withIds();
+      expect(_shown(r.onStatus(_status('PLAYING', current: 10))), [
+        'state:playing',
+        'pos:0',
+      ]);
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 11))),
+        contains('advanced:2'),
+      );
+    });
+
+    test('an item listed with a foreign nonce stays foreign', () {
+      final r = withIds();
+      r.onStatus(
+        _status('PLAYING', current: 10, items: [_item(10, 1), _foreign(11)]),
+      );
+      expect(_shown(r.onStatus(_status('PLAYING', current: 11))), ['takeover']);
+    });
+
+    test('items without currentItemId judge the session', () {
+      final r = _loaded();
+      expect(
+        _shown(
+          r.onStatus(_status('PAUSED', session: 2, items: [_item(10, 1)])),
+        ),
+        ['state:paused'],
+      );
+      expect(r.mediaSessionId, 2);
+      final f = _loaded();
+      expect(
+        _shown(
+          f.onStatus(_status('PAUSED', session: 2, items: [_foreign(20)])),
+        ),
+        ['takeover'],
+      );
+    });
+  });
+
+  group('LOAD_FAILED (A-3)', () {
+    test('stale LOAD_FAILED by requestId', () {
+      final r = CastQueueReducer(nonce: _nonce)
+        ..loaded(_entry(1), _entry(2), requestId: 7);
+      expect(
+        r.onError(
+          const CastError(type: 'LOAD_FAILED', requestId: 3, itemId: 5),
+        ),
+        isEmpty,
+      );
+      expect(
+        _shown(
+          r.onError(
+            const CastError(type: 'LOAD_FAILED', requestId: 7, itemId: 10),
+          ),
+        ),
+        ['failed'],
+      );
+    });
+
+    test('LOAD_FAILED of the old queue after a new load', () {
+      final r = _loaded();
+      r.loaded(_entry(5), null, requestId: 9);
+      expect(
+        r.onError(
+          const CastError(type: 'LOAD_FAILED', requestId: 0, itemId: 10),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('LOAD_FAILED on the queued next waits for the status', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      expect(
+        r.onError(
+          const CastError(type: 'LOAD_FAILED', requestId: 0, itemId: 11),
+        ),
+        isEmpty,
+      );
+      expect(_shown(r.onStatus(_status('IDLE', current: 11, idle: 'ERROR'))), [
+        'advanced:2',
+        'failed',
+      ]);
+    });
+
+    test('unexplained LOAD_CANCELLED after adoption asks a status', () {
+      final r = _loaded();
+      expect(_shown(r.onError(const CastError(type: 'LOAD_CANCELLED'))), [
+        'status',
+      ]);
+    });
+  });
+
+  group('positions (A-4)', () {
+    test('no position from a non-current token', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      r.onStatus(_status('PLAYING', current: 11));
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 10, time: 99))),
+        isNot(contains('pos:99000')),
+      );
+    });
+
+    test('the advanced entry is current', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      r.onStatus(_status('PLAYING', current: 11));
+      expect(
+        _shown(r.onStatus(_status('PLAYING', current: 11, time: 5))),
+        contains('pos:5000'),
+      );
+    });
+
+    test('non-finite or absurd currentTime gives no position', () {
+      final r = _loaded();
+      r.onStatus(_status('PLAYING', current: 10));
+      for (final bad in [double.nan, double.infinity, 1e300, -1.0]) {
+        expect(
+          _shown(r.onStatus(_status('PLAYING', current: 10, time: bad)))
+              .where((e) => e.startsWith('pos')),
+          isEmpty,
+          reason: '$bad',
+        );
+      }
+    });
+
+    test('LOADING is transitioning', () {
+      final r = _loaded(ack: false);
+      expect(
+        _shown(
+          r.onStatus(_status('LOADING', current: 10, items: [_item(10, 1)])),
+        ),
+        ['state:transitioning'],
+      );
+    });
+  });
+
+  test('getters for C4b', () {
+    final r = CastQueueReducer(nonce: _nonce)
+      ..loaded(_entry(1), _entry(2), requestId: 0);
+    expect(r.loadAcknowledged, isFalse);
+    expect(r.mediaSessionId, isNull);
+    expect(
+      _shown(
+        r.onStatus(
+          _status(
+            'PLAYING',
+            session: 2,
+            current: 11,
+            items: [_item(10, 1), _item(11, 2)],
+          ),
+        ),
+      ),
+      contains('advanced:2'),
+    );
+    expect(r.mediaSessionId, 2);
+    expect(r.itemIdOf(2), 11);
+    expect(r.itemIdOf(1), 10);
+    expect(r.loadAcknowledged, isTrue);
+    expect(r.stillOurs, isTrue);
+    r.onStatus(_status('IDLE', session: 2, current: 11, idle: 'CANCELLED'));
+    expect(r.stillOurs, isFalse);
+    final e = _loaded(next: false)..onStatus(_status('PLAYING', current: 10));
+    e.onStatus(_status('IDLE', current: 10, idle: 'FINISHED'));
+    expect(e.stillOurs, isTrue);
   });
 }

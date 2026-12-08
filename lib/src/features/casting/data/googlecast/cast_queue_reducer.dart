@@ -54,6 +54,9 @@ enum _Owner { ours, foreign, unknown }
 /// matched by them); a session plays far fewer tracks than this at a time.
 const _sentCap = 32;
 
+/// A currentTime above this (about 115 days) is garbage, not a position.
+const _maxPositionSeconds = 1e7;
+
 /// The queue-advance state machine for one Google Cast session: decides from
 /// MEDIA_STATUS messages and errors when the receiver moved on to the queued
 /// next entry, finished, failed or was taken over. Pure and synchronous (no
@@ -96,6 +99,13 @@ class CastQueueReducer {
   final _foreignItems = <int>{};
   final _requested = <int>{};
   int? _sessionId;
+
+  /// The highest `mediaSessionId` ever fed to [onStatus] or [onStatusReply],
+  /// even before the first [loaded]; the ids at or below the value seen when a
+  /// load was sent belong to media from before that load.
+  int? _seenMax;
+  int? _preload;
+  int? _loadRequestId;
   int? _currentItemId;
   int? _statusRequestedFor;
   RemotePlayState? _lastState;
@@ -103,13 +113,27 @@ class CastQueueReducer {
   bool _superseding = false;
   bool _idleHandled = false;
   bool _done = false;
+  bool _takenOver = false;
 
   // ---- intents ----
 
   /// We sent `QUEUE_LOAD`/`LOAD` for [current] (and [next]): the new queue
   /// replaces everything, and the old item's INTERRUPTED or LOAD_CANCELLED is
   /// expected until the first status of ours arrives.
-  void loaded(CastQueueEntry current, CastQueueEntry? next) {
+  ///
+  /// [requestId] is the id of that command (`CastMediaChannel.ids.last` once it
+  /// is built): only its LOAD_FAILED fails the load. Every status of a session
+  /// at or below the highest one seen so far is the old media's and is
+  /// dropped; nothing counts until a status of this load's items adopts it.
+  void loaded(
+    CastQueueEntry current,
+    CastQueueEntry? next, {
+    required int requestId,
+  }) {
+    _preload = _seenMax;
+    _loadRequestId = requestId;
+    _sessionId = null;
+    _takenOver = false;
     _current = current;
     _next = next;
     _replaced.clear();
@@ -152,6 +176,27 @@ class CastQueueReducer {
   /// nothing more.
   void stopped() => _done = true;
 
+  // ---- state for the transport ----
+
+  /// The adopted media session id, or null before this load's first status.
+  int? get mediaSessionId => _sessionId;
+
+  /// The newest receiver itemId mapped to [token] (for QUEUE_REMOVE and
+  /// `insertBefore`), or null.
+  int? itemIdOf(int token) {
+    int? best;
+    for (final MapEntry(:key, :value) in _itemToken.entries) {
+      if (value == token && (best == null || key > best)) best = key;
+    }
+    return best;
+  }
+
+  /// A status of this load's items arrived (the load is on the receiver).
+  bool get loadAcknowledged => _current != null && !_superseding;
+
+  /// False after a [RemoteExternalTakeover] until the next [loaded].
+  bool get stillOurs => !_takenOver;
+
   // ---- inputs ----
 
   /// The answer to a [CastRequestItems]: the items the receiver listed.
@@ -164,22 +209,29 @@ class CastQueueReducer {
     return held == null ? const [] : onStatus(held);
   }
 
+  /// The statuses of a GET_STATUS reply, judged one by one.
+  List<CastQueueOutput> onStatusReply(List<MediaStatusInfo> statuses) {
+    for (final status in statuses) {
+      _see(status.mediaSessionId);
+    }
+    return [for (final status in statuses) ..._judge(status)];
+  }
+
   List<CastQueueOutput> onError(CastError error) {
     if (_done || _current == null) return const [];
     switch (error.type) {
       case 'LOAD_FAILED':
-        final id = error.itemId;
-        // Only the item that plays (or the load in flight) fails the session.
-        // Another known item (the queued next) is the transport's fallback to
-        // handle; an item we cannot place is asked about, never guessed.
-        if (id == null || _currentItemId == null || id == _currentItemId) {
+        // The load in flight fails by its request id. Afterwards only the item
+        // that plays fails the session; the queued next (or any other item)
+        // reports IDLE ERROR once it is current and the status path fails it.
+        if (error.requestId == _loadRequestId) {
           return _finish(const RemoteFailed());
         }
-        return _itemToken.containsKey(id) || !_requested.add(id)
-            ? const []
-            : [
-                CastRequestItems([id]),
-              ];
+        if (_superseding) return const [];
+        final id = error.itemId;
+        return id == null || id == _currentItemId
+            ? _finish(const RemoteFailed())
+            : const [];
       case 'LOAD_CANCELLED':
         return _superseding ? const [] : _requestStatus(_sessionId);
       default: // INVALID_REQUEST, LAUNCH_ERROR: the wire/session layers own them
@@ -188,11 +240,26 @@ class CastQueueReducer {
   }
 
   List<CastQueueOutput> onStatus(MediaStatusInfo status) {
+    _see(status.mediaSessionId);
+    return _judge(status);
+  }
+
+  void _see(int id) {
+    final seen = _seenMax;
+    if (seen == null || id > seen) _seenMax = id;
+  }
+
+  List<CastQueueOutput> _judge(MediaStatusInfo status) {
     final current = _current;
     if (_done || current == null) return const [];
-    final adopted = _sessionId;
-    // An older session (the superseded load's INTERRUPTED, a late poll).
-    if (adopted != null && status.mediaSessionId < adopted) return const [];
+    if (_superseding) {
+      final out = _supersede(status, current);
+      if (out != null) return out;
+    } else {
+      final adopted = _sessionId;
+      // An older session (a late poll of a session we left).
+      if (adopted != null && status.mediaSessionId < adopted) return const [];
+    }
 
     _learn(status.items);
     final owner = _owner(status);
@@ -200,7 +267,7 @@ class CastQueueReducer {
 
     final idle = status.playerState == 'IDLE';
     if (owner == _Owner.unknown &&
-        !(idle && status.mediaSessionId == adopted)) {
+        !(idle && status.mediaSessionId == _sessionId)) {
       // A session that has been ours and ends with nothing to judge is ours
       // (a foreign load would have shown a foreign item); anything else asks.
       _held = status;
@@ -214,10 +281,7 @@ class CastQueueReducer {
     }
 
     _sessionId = status.mediaSessionId;
-    if (!idle) {
-      _superseding = false;
-      _idleHandled = false;
-    }
+    if (!idle) _idleHandled = false;
     final out = <CastQueueOutput>[];
     final id = status.currentItemId;
     final token = _tokenOf(status);
@@ -246,18 +310,48 @@ class CastQueueReducer {
       _lastState = state;
       out.add(CastQueueEvent(RemoteStateChanged(state)));
     }
-    // Only a track we can map to our entry has a position of ours.
+    // Only the current entry's track has a position of ours, and only a sane
+    // one (a receiver can send NaN, infinity or garbage).
+    final time = status.currentTime;
     if ((state == RemotePlayState.playing || state == RemotePlayState.paused) &&
-        token != null) {
+        token == _current!.token &&
+        time.isFinite &&
+        time >= 0 &&
+        time <= _maxPositionSeconds) {
       out.add(
         CastQueueEvent(
-          RemotePositionChanged(
-            Duration(milliseconds: (status.currentTime * 1000).round()),
-          ),
+          RemotePositionChanged(Duration(milliseconds: (time * 1000).round())),
         ),
       );
     }
     return out;
+  }
+
+  /// While a load supersedes the old media, returns the outputs for a status
+  /// that is not this load's (no takeover, end, failure, state or position
+  /// comes from it), or null once the status is adopted.
+  List<CastQueueOutput>? _supersede(
+    MediaStatusInfo status,
+    CastQueueEntry current,
+  ) {
+    final pre = _preload;
+    if (pre != null && status.mediaSessionId <= pre) return const [];
+    _learn(status.items);
+    final owner = _owner(status);
+    // Map the item only once it is judged ours.
+    final token = owner == _Owner.ours ? _tokenOf(status) : null;
+    if (token != null && (token == current.token || _queued(token) != null)) {
+      _superseding = false;
+      return null;
+    }
+    final id = status.currentItemId;
+    if (id == null || owner != _Owner.unknown) return const [];
+    _held = status;
+    return _requested.add(id)
+        ? [
+            CastRequestItems([id]),
+          ]
+        : const [];
   }
 
   // ---- internals ----
@@ -275,7 +369,6 @@ class CastQueueReducer {
       case 'ERROR':
         return _finish(const RemoteFailed());
       case 'INTERRUPTED':
-        if (_superseding) return const [];
         _idleHandled = true;
         return _requestStatus(status.mediaSessionId);
       default:
@@ -285,6 +378,7 @@ class CastQueueReducer {
 
   List<CastQueueOutput> _finish(RemoteTransportEvent event) {
     _done = true;
+    if (event is RemoteExternalTakeover) _takenOver = true;
     return [CastQueueEvent(event)];
   }
 
@@ -332,10 +426,19 @@ class CastQueueReducer {
   _Owner _itemOwner(CastQueueItemInfo item) {
     final s = item.customData?['s'];
     if (s != null) return s == nonce ? _Owner.ours : _Owner.foreign;
+    if (_itemToken.containsKey(item.itemId)) return _Owner.ours;
     final c = item.contentId;
     if (c == null) return _Owner.unknown;
-    return _sent.contains(c) ? _Owner.ours : _Owner.foreign;
+    return _sentContent(c) ? _Owner.ours : _Owner.foreign;
   }
+
+  /// Whether [contentId] is one we sent: always the current, next and replaced
+  /// entries (whatever the FIFO forgot), else the [_sent] window.
+  bool _sentContent(String contentId) =>
+      _current?.contentId == contentId ||
+      _next?.contentId == contentId ||
+      _replaced.any((e) => e.contentId == contentId) ||
+      _sent.contains(contentId);
 
   /// The token of one of our items: `customData.navis`, else its contentId.
   int? _itemTokenOf(CastQueueItemInfo item) {
@@ -348,7 +451,9 @@ class CastQueueReducer {
   }
 
   /// A contentId names the queued next first (a flip is what we look for),
-  /// then a replaced next, then the current entry.
+  /// then a replaced next, then the current entry. contentIds are unique per
+  /// occurrence (`remote_transport.dart:33-36`), so the order only matters for
+  /// a broken mapper.
   int? _tokenByContent(String? contentId) {
     if (contentId == null) return null;
     for (final entry in [?_next, ..._replaced.reversed, ?_current]) {
@@ -375,7 +480,7 @@ class CastQueueReducer {
     }
     final contentId = status.contentId;
     if (contentId != null) {
-      return _sent.contains(contentId) ? _Owner.ours : _Owner.foreign;
+      return _sentContent(contentId) ? _Owner.ours : _Owner.foreign;
     }
     if (id != null) {
       if (_itemToken.containsKey(id)) return _Owner.ours;
