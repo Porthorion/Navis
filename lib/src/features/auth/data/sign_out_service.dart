@@ -2,7 +2,6 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:navis/src/features/casting/casting_providers.dart';
-import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
 import 'package:path/path.dart' as p;
@@ -122,12 +121,23 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
           server.username,
         );
         final keys = ref.read(castApiKeyControllerProvider);
-        await keys.revokeKey(castKeyServerId!);
-        // Every recorded session key, a live one included, while the
-        // password still exists.
-        if (keys is NavisCastApiKeyController) {
-          await keys.sweepSessionKeys(castKeyServerId!);
+        // Independent: one failing never skips the other, and the first
+        // failure is still reported. The sweep takes every recorded session
+        // key, a live one included, while the password still exists.
+        Object? failure;
+        StackTrace? trace;
+        for (final step in <Future<Object?> Function()>[
+          () => keys.revokeKey(castKeyServerId!),
+          () => keys.sweepSessionKeys(castKeyServerId!),
+        ]) {
+          try {
+            await step();
+          } on Object catch (error, stackTrace) {
+            failure ??= error;
+            trace ??= stackTrace;
+          }
         }
+        if (failure != null) Error.throwWithStackTrace(failure, trace!);
       }
     },
     deleteCastApiKeys: () {

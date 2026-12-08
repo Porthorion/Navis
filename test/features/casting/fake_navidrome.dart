@@ -31,6 +31,10 @@ class FakeNavidrome {
         ({String method, String path, Map<String, String> headers, String body})
       >[];
   final players = <String, ({String name, String key})>{};
+
+  /// Player id to the owning user; a missing id is [username]'s. The list
+  /// answers every user's players, as it does for an admin.
+  final playerOwners = <String, String>{};
   int? loginStatus; // forces a login answer (404, 302, 500)
   int? listStatus; // forces the player list answer
   int? createStatus; // forces the player create answer, nothing stored
@@ -142,19 +146,19 @@ class FakeNavidrome {
         // The recorded list shape: an array of rows, never carrying the key.
         final forced = listStatus;
         if (forced != null) return reply(forced, '{}');
-        final filter = request.uri.queryParameters['name'];
+        // The server-side `name` filter is unverified: it is ignored here
+        // and Navis must filter by prefix itself.
         return reply(
           200,
           jsonEncode([
             for (final e in players.entries)
-              if (filter == null || e.value.name.contains(filter))
-                {
-                  'id': e.key,
-                  'name': e.value.name,
-                  'userName': username,
-                  'client': 'Navis',
-                  'hasApiKey': true,
-                },
+              {
+                'id': e.key,
+                'name': e.value.name,
+                'userName': playerOwners[e.key] ?? username,
+                'client': 'Navis',
+                'hasApiKey': true,
+              },
           ]),
         );
       }

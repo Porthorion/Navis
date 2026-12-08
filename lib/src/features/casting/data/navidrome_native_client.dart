@@ -23,6 +23,7 @@ class CastApiKeyException implements Exception {
 }
 
 const _insecureHost = 'insecure host';
+const _maxBody = 65536;
 
 /// Names a Cast session's player: `navis-cast-<8 hex>`. Distinct from the
 /// stored key's `Navis cast <installId>`.
@@ -83,21 +84,17 @@ class NavidromeNativeClient {
     return id;
   }
 
-  /// The players named [castSessionPlayerPrefix]… (a non-admin gets their
-  /// own): `GET /api/player` answers an array of rows with `id` and `name`
-  /// (never the key). The server filter is "contains", so the prefix is
-  /// enforced here.
-  Future<List<({String id, String name})>> listPlayers(
+  /// The players named [castSessionPlayerPrefix]…, with their owner: `GET
+  /// /api/player` answers an array of rows with `id`, `name` and `userName`
+  /// (never the key). An admin gets every user's rows, so callers must check
+  /// `userName`. No server-side `name` filter is sent (its semantics are
+  /// unverified): the prefix is enforced here, and a list cut off at the read
+  /// cap fails to parse and throws rather than reading as shorter.
+  Future<List<({String id, String name, String userName})>> listPlayers(
     Uri base,
     String jwt,
   ) async {
-    final reply = await _send(
-      'GET',
-      base,
-      '/api/player',
-      jwt: jwt,
-      query: {'name': castSessionPlayerPrefix},
-    );
+    final reply = await _send('GET', base, '/api/player', jwt: jwt);
     final rows = _decode(reply.body);
     if (reply.status != 200 || rows is! List) {
       throw CastApiKeyException('player list failed', status: reply.status);
@@ -108,7 +105,14 @@ class NavidromeNativeClient {
             row['id'] is String &&
             row['name'] is String &&
             (row['name'] as String).startsWith(castSessionPlayerPrefix))
-          (id: row['id'] as String, name: row['name'] as String),
+          (
+            id: row['id'] as String,
+            name: row['name'] as String,
+            // A row without an owner is never ours to delete.
+            userName: row['userName'] is String
+                ? row['userName'] as String
+                : '',
+          ),
     ];
   }
 
@@ -239,7 +243,12 @@ class NavidromeNativeClient {
     final bytes = <int>[];
     await for (final chunk in response) {
       bytes.addAll(chunk);
-      if (bytes.length > 65536) break;
+      if (bytes.length > _maxBody) break;
+    }
+    // Never hand back a cut-off or oversized body as if it were the answer:
+    // a list that looks shorter would make the sweep drop live names.
+    if (bytes.length > _maxBody) {
+      throw const CastApiKeyException('response too large');
     }
     return (
       status: response.statusCode,

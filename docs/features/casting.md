@@ -24,8 +24,10 @@ The only user-visible events are the `CastNotice` types (`HandedBackAfterFailure
 `CastKeepAppOpen` (iOS proxy session) and `FirstCastKeyDirect` (once per install)). UX copy for
 the trio is pending. `CastApiKeyController.revokeCastKeys(serverId)` backs the settings "Revoke cast
 keys now" action: it first hands a live Cast session back (the controller's `beforeRevokeAll`, wired
-by the session phase), then deletes every `navis-cast-` player on the account, other devices' included, and returns how
-many it deleted. It never touches the stored `Navis cast <installId>` key.
+by the session phase), then deletes every `navis-cast-` player of the account's own user, other devices' included (an admin's list
+holds every user's players; rows are matched on `userName`, case-insensitively, and
+another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
+recorded. It never touches the stored `Navis cast <installId>` key.
 
 Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
 (`CastGroupInfo`, a standalone room is a group of one) and `CastDevice.issue`
@@ -149,14 +151,16 @@ receiver load failure) and returns null on any failure; the recorded name stays,
 a player whose create answer was lost is still found. `revokeSessionKey` deletes by
 id and drops the name; offline, or when another account is active, the name stays
 under its own account. `sweepSessionKeys(serverId)` logs in once, lists
-`GET /api/player` (a non-admin gets their own players; rows carry `id`, `name`,
-`hasApiKey`, never the key), deletes every player whose name is recorded and
+`GET /api/player` (no server-side `name` filter is sent: the prefix is checked client-side, and a
+body over 64 KB throws rather than reading as a shorter list; rows carry `id`, `name`, `userName`,
+`hasApiKey`, never the key), deletes every own player whose name is recorded and
 rewrites the record with the names that failed. It is false when it could not run
 (signed out, another account active, offline, unreadable record) so the caller can
 retry, and true with no request for an empty record. There is no in-memory live
 set: the controller is rebuilt at sign-out and account change, so the session
-phase must run the sweep once per run before its first mint. Sign-out runs the
-sweep right after `revokeKey` while the password exists (same 10 s cap), then the
+phase must run the sweep once per run before its first mint. Sign-out runs
+`revokeKey` and the sweep (each in its own try, through `CastApiKeyController`) while the password exists
+(same 10 s cap); the actions of every controller over one store share one queue; then the
 record is wiped with the other cast keys. A signed-in account is never switched in
 place: changing account is a sign-out first, so a session key is revoked under its
 own account or, when that fails, lost with the record and left on the server.

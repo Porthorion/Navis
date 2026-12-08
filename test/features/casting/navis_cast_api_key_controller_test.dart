@@ -19,6 +19,23 @@ class _Store extends CloneDiagnosticsCastApiKeyStore {
   /// The next read returns its (stale) entry only once this completes.
   Completer<void>? holdNextRead;
 
+  /// The next session-record read returns its (stale) names only once
+  /// [holdNextSessionRead] completes; [sessionReadReached] says it got there.
+  Completer<void>? holdNextSessionRead;
+  Completer<void>? sessionReadReached;
+
+  @override
+  Future<List<String>> readSessionPlayers(String serverId) async {
+    final names = await super.readSessionPlayers(serverId);
+    final gate = holdNextSessionRead;
+    holdNextSessionRead = null;
+    if (gate != null) {
+      sessionReadReached?.complete();
+      await gate.future;
+    }
+    return names;
+  }
+
   @override
   Future<CastApiKeyEntry?> read(String serverId) async {
     if (failRead) throw const CredentialReadException();
@@ -812,6 +829,145 @@ void main() {
         );
         expect(server.players, hasLength(1));
       });
+    });
+
+    group('C6b-E fix round', () {
+      test("S1: another user's navis-cast player is never touched", () async {
+        final mine = (await controller.mintSessionKey(id))!;
+        server.players['bobs'] = (name: 'navis-cast-b0b00001', key: 'k');
+        server.playerOwners['bobs'] = 'bob';
+        server.players['ALICE'] = (name: 'navis-cast-a11ce001', key: 'k');
+        server.playerOwners['ALICE'] = 'ALICE'; // case-insensitive match
+        expect(await controller.revokeCastKeys(id), 2);
+        expect(server.players.keys, ['bobs']);
+        // The sweep ignores a recorded name that only another user holds.
+        await store.writeSessionPlayers(id, ['navis-cast-b0b00001']);
+        expect(await controller.sweepSessionKeys(id), isTrue);
+        expect(server.players.keys, ['bobs']);
+        expect(await store.readSessionPlayers(id), isEmpty);
+        expect(mine.name, isNotEmpty);
+      });
+
+      test(
+        'S8: no server-side name filter; only an exact prefix is deleted',
+        () async {
+          server.players['x'] = (name: 'x-navis-cast-1', key: 'k');
+          server.players['y'] = (name: 'my-navis-cast-keep', key: 'k');
+          server.players['z'] = (name: 'navis-cast-0badcafe', key: 'k');
+          await controller.mintSessionKey(id);
+          expect(await controller.revokeCastKeys(id), 2);
+          expect(server.players.keys, ['x', 'y']);
+          expect(server.requests.map((r) => r.path), contains('/api/player'));
+          expect(
+            server.requests.map((r) => r.path),
+            isNot(contains('/api/player?name=navis-cast-')),
+          );
+          await store.writeSessionPlayers(id, ['x-navis-cast-1']);
+          expect(await controller.sweepSessionKeys(id), isTrue);
+          expect(server.players.keys, ['x', 'y']);
+        },
+      );
+
+      test('S8: a truncated player list makes the sweep false and keeps the record', () async {
+        await store.writeSessionPlayers(id, ['navis-cast-aaaaaaaa']);
+        server.players['p0'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
+        for (var i = 1; i < 1500; i++) {
+          server.players['p$i'] = (name: 'other-player-number-$i', key: 'k');
+        }
+        expect(await controller.sweepSessionKeys(id), isFalse);
+        expect(await store.readSessionPlayers(id), ['navis-cast-aaaaaaaa']);
+        expect(server.players, hasLength(1500));
+      });
+
+      test(
+        "S4: an old instance's revoke cannot drop a name a new one recorded",
+        () async {
+          final a = (await controller.mintSessionKey(id))!;
+          final next = build();
+          addTearDown(next.dispose);
+          final gate = Completer<void>();
+          store
+            ..holdNextSessionRead = gate
+            ..sessionReadReached = Completer<void>();
+          final revoking = controller.revokeSessionKey(a);
+          await store.sessionReadReached!.future; // its read of [a] is stale
+          final minting = next.mintSessionKey(id);
+          await Future<void>.delayed(const Duration(milliseconds: 150));
+          gate.complete();
+          await revoking;
+          final b = (await minting)!;
+          expect(await store.readSessionPlayers(id), [b.name]);
+          expect(sessionPlayers(), [b.name]);
+        },
+      );
+
+      test(
+        'S6: the count is players actually deleted; failures stay recorded',
+        () async {
+          final a = (await controller.mintSessionKey(id))!;
+          server.players['dup'] = (name: a.name, key: 'k2'); // same name twice
+          expect(await controller.revokeCastKeys(id), 2);
+          final b = (await controller.mintSessionKey(id))!;
+          server.deleteStatus = 500;
+          expect(await controller.revokeCastKeys(id), 0);
+          expect(await store.readSessionPlayers(id), [b.name]);
+          expect(sessionPlayers(), [b.name]);
+          server.deleteStatus = null;
+          expect(await controller.revokeCastKeys(id), 1);
+          expect(await store.readSessionPlayers(id), isEmpty);
+        },
+      );
+
+      test('N1: a session key never prints its key', () async {
+        final minted = (await controller.mintSessionKey(id))!;
+        expect('$minted', isNot(contains(minted.key)));
+        expect('$minted', contains(minted.name));
+      });
+
+      test(
+        'N2: a sweep that ends after dispose never writes the record',
+        () async {
+          await store.writeSessionPlayers(id, ['navis-cast-aaaaaaaa']);
+          server.players['p'] = (name: 'navis-cast-aaaaaaaa', key: 'k');
+          server.latency = const Duration(milliseconds: 40);
+          final sweeping = controller.sweepSessionKeys(id);
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          controller.dispose();
+          await store.deleteAll(activeServerId: id); // the sign-out wipe
+          await sweeping;
+          expect(await store.readSessionPlayers(id), isEmpty);
+        },
+      );
+
+      test(
+        'N2: a revoke that ends after dispose never writes the record',
+        () async {
+          final minted = (await controller.mintSessionKey(id))!;
+          server.latency = const Duration(milliseconds: 40);
+          final revoking = controller.revokeSessionKey(minted);
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          controller.dispose();
+          await store.deleteAll(activeServerId: id);
+          await revoking;
+          expect(await store.readSessionPlayers(id), isEmpty);
+        },
+      );
+
+      test(
+        'N5: a hung beforeRevokeAll is capped and the revoke goes on',
+        () async {
+          await controller.mintSessionKey(id);
+          final c = NavisCastApiKeyController(
+            readServer: () async => config,
+            store: store,
+            beforeRevokeAll: () => Completer<void>().future,
+            beforeRevokeTimeout: const Duration(milliseconds: 50),
+          );
+          addTearDown(c.dispose);
+          expect(await c.revokeCastKeys(id), 1);
+          expect(server.players, isEmpty);
+        },
+      );
     });
 
     test('no key, token or password reaches a log or an error', () async {

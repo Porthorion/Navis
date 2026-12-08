@@ -75,4 +75,9 @@ abstract interface class CastApiKeyController {
   /// back, then deletes every Navis Cast session key on [serverId]'s account
   /// and returns how many were deleted.
   Future<int> revokeCastKeys(String serverId);
+
+  /// Deletes every recorded Cast session key of [serverId]'s account (sign-out
+  /// runs it while the password still exists); false when nothing could be
+  /// swept, so the caller may try again.
+  Future<bool> sweepSessionKeys(String serverId);
 }
