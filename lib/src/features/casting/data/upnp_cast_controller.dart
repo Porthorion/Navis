@@ -312,7 +312,7 @@ extension on UpnpSourceBridge {
 /// touches the network before [startDiscovery] or [connect].
 ///
 /// Hand-back (`_handBack`) is the only way a session ends: the deck goes back
-/// to this device, then the controller alone stops the renderer (1 s cap) and
+/// to this device, then the controller alone stops the renderer (1 s cap, never after a takeover) and
 /// disposes the transport without waiting (its GENA stop can take seconds).
 class UpnpCastController implements CastController {
   new({
@@ -1526,9 +1526,10 @@ class UpnpCastController implements CastController {
     final sonos = _sonos;
     final attempted = _switchAttempted;
     _release();
-    // The group now plays someone else's content: stopping it would kill
-    // their session.
-    final skipStop = takeover && sonos != null;
+    // After a takeover the renderer plays someone else's content: a UPnP
+    // renderer, a Sonos group or a Cast app (whose sessionId every sender
+    // shares) would have their playback killed by our STOP.
+    final skipStop = takeover;
     // Sign-out: the renderer stops pulling media and the server session goes
     // first (the local reload may take seconds); then the paused hand-back.
     var stopped = false;

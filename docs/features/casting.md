@@ -183,7 +183,7 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
 - **Hand-back**: a failure, a lost media-server session or a takeover by
   another controller returns playback to the local deck at the last known
   position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
-  renderer and closes the server first. The app returning to the foreground
+  renderer (never after a takeover) and closes the server first. The app returning to the foreground
   calls `RemoteTransport.resume` (poll now, renew GENA, never a blind advance).
 - **Tunables** (decision 10; measured against gmrender-resurrect, re-tuned on
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,

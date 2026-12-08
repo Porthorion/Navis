@@ -652,6 +652,38 @@ void main() {
   );
 
   test(
+    'a takeover never stops the renderer: it plays another sender',
+    () async {
+      final r = await make();
+      await r.connect();
+      r.transport.eventsC.add(const RemoteExternalTakeover());
+      await r.settle();
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, isEmpty);
+      expect(r.transport.stops, 0);
+      expect(r.transport.disposed, isTrue);
+    },
+  );
+
+  test('sign-out right after a takeover hands back cleanly, no stop', () async {
+    final r = await make();
+    await r.connect();
+    r.backGate = Completer<void>();
+    r.transport.eventsC.add(const RemoteExternalTakeover());
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.handingBack);
+    final out = r.controller.disconnect(signOut: true);
+    r.backGate!.complete();
+    await out;
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices, isEmpty);
+    expect(r.transport.stops, 0);
+    expect(r.transport.disposed, isTrue);
+  });
+
+  test(
     'a refused server (public renderer) is an ordinary connect failure',
     () async {
       final r = await make(
