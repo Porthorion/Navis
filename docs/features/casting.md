@@ -19,8 +19,11 @@ script directly; a real implementation overrides `castControllerProvider` and
 not part of that pair: its default is the standalone `NavisCastApiKeyController`
 (keys follow the signed-in account and work in settings with no cast session).
 The only user-visible events are the `CastNotice` types (`HandedBackAfterFailure`,
-`ApiKeyNeeded`, `FirstDirectTokenCast`, plus the Sonos pair `SonosUpnpDisabled` and
-`SonosDirectTokenRefused`).
+`ApiKeyNeeded`, `FirstDirectTokenCast`, the Sonos pair `SonosUpnpDisabled` and
+`SonosDirectTokenRefused`, and the Google Cast trio `DirectTokenRefused(deviceName, kind)`,
+`CastKeepAppOpen` (iOS proxy session) and `FirstCastKeyDirect` (once per install)). UX copy for
+the trio is pending. `CastApiKeyController.revokeCastKeys(serverId)` backs the settings "Revoke cast
+keys now" action and returns the number of Navis cast keys revoked (a placeholder `0` until the C6b sweep).
 
 Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
 (`CastGroupInfo`, a standalone room is a group of one) and `CastDevice.issue`

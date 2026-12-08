@@ -88,5 +88,11 @@ void showCastNotice({
         actionLabel: ios ? l10n.navSettings : null,
         onAction: ios ? openDeviceSettings : null,
       );
+    case DirectTokenRefused():
+    // UX: copy pending (C1 contract)
+    case CastKeepAppOpen():
+    // UX: copy pending (C1 contract)
+    case FirstCastKeyDirect():
+    // UX: copy pending (C1 contract)
   }
 }

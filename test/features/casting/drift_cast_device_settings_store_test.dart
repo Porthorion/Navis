@@ -242,6 +242,23 @@ void main() {
       expect(known.first.lastSeen, DateTime.fromMillisecondsSinceEpoch(9));
     });
 
+    test('CastDeviceKind.cast round-trips remember, watch and read', () async {
+      await store.remember(
+        CastDevice(
+          id: 'cast:abc',
+          name: 'Living Room TV',
+          kind: CastDeviceKind.cast,
+          lastSeen: DateTime.fromMillisecondsSinceEpoch(1),
+        ),
+      );
+      final known = await store.watchKnownDevices().first;
+      expect(known.single.kind, CastDeviceKind.cast);
+      expect(known.single.name, 'Living Room TV');
+      final s = await store.read('cast:abc', kind: CastDeviceKind.cast);
+      expect(s.deviceId, 'cast:abc');
+      expect(s.enabledFlagIds, isEmpty);
+    });
+
     test(
       'CastDeviceKind.sonos round-trips and gets the Sonos flag list',
       () async {

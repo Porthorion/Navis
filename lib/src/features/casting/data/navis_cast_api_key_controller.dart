@@ -209,6 +209,11 @@ class NavisCastApiKeyController implements CastApiKeyController {
         }
       });
 
+  @override
+  Future<int> revokeCastKeys(String serverId) =>
+      // ponytail: C6b sweeps keys by the navis-cast name prefix.
+      Future.value(0);
+
   /// Deletes the server-side player of a Navis-created key (best effort, so an
   /// offline revoke still works), then the local key. A pasted key is only
   /// forgotten locally.

@@ -344,6 +344,9 @@ class UpnpCastController implements CastController {
         FirstDirectTokenCast() => 'FirstDirectTokenCast',
         SonosUpnpDisabled() => 'SonosUpnpDisabled',
         SonosDirectTokenRefused() => 'SonosDirectTokenRefused',
+        DirectTokenRefused() => 'DirectTokenRefused',
+        CastKeepAppOpen() => 'CastKeepAppOpen',
+        FirstCastKeyDirect() => 'FirstCastKeyDirect',
       });
       if (debugNotices.length > 50) debugNotices.removeAt(0);
     });
