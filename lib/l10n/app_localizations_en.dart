@@ -522,6 +522,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSearchKeywordsArtworkSize => 'grid covers density';
 
   @override
+  String get settingsSearchKeywordsNowPlayingLayout =>
+      'layout, cover, full screen, player, now playing';
+
+  @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
       'dock floating docked compact mini player';
 
@@ -5313,6 +5317,27 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNpArtShapeLabel => 'Cover Shape';
+
+  @override
+  String get appearanceNowPlayingLayoutLabel => 'Now Playing Layout';
+
+  @override
+  String get appearanceNowPlayingLayoutSub =>
+      'How the full player arranges the cover and controls.';
+
+  @override
+  String get appearanceNowPlayingLayoutClassic => 'Classic';
+
+  @override
+  String get appearanceNowPlayingLayoutClassicSub =>
+      'Framed cover above the controls.';
+
+  @override
+  String get appearanceNowPlayingLayoutCoverFirst => 'Cover First';
+
+  @override
+  String get appearanceNowPlayingLayoutCoverFirstSub =>
+      'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.';
 
   @override
   String get appearanceMiniPlayerStyleLabel => 'Mini Player Style';

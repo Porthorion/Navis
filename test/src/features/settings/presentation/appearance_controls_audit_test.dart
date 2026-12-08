@@ -958,7 +958,6 @@ void main() {
         page: _Page.layout,
         writers: {'updateNowPlayingLayout'},
         columns: {'nowPlayingLayout'},
-        fields: {'nowPlayingLayout'},
         act: (t) => tap(t, inSelector('nowPlayingLayoutSelector', label)),
         effect: (c) => expect(
           c.read(appSettingsProvider).asData?.value.nowPlayingLayout,

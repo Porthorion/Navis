@@ -2682,6 +2682,30 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   system inset read from the view, which the shell scope removes from
   `MediaQuery`, plus the system gesture inset).
 
+### Now Playing layouts
+
+`AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
+Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
+in `now_playing_screen.dart` maps `coverFirst` to Cover First and every other
+value (`classic`, the not-yet-built `upNext` and `justTheMusic`, garbage) to
+Classic. The desktop runtime and the compact-wide landscape strip always render
+Classic, and the settings row is hidden on desktop
+(`showsNowPlayingLayoutRow`). Looks do not capture the setting.
+
+Cover First (phone, and touch tablets from 760 dp) draws the cover edge to edge
+under the status bar, ignoring the artwork shape (`NowPlayingCover.ignoreArtShape`).
+The top bar floats over the art with a white handle on a top scrim. The pure
+`nowPlayingCoverFirstGeometry` picks the side form (`w >= 1.25 h` and half the
+width minus 64 >= 400: cover on the left half full height, controls column of
+at most 480 on the right) or the stack form (column `min(w - 64, 560)`).
+`nowPlayingCoverFirstBand` sizes the stack band as
+`clamp(h - pad - controls + overlap, overlap + 120, w * cap)`: controls are
+laid out first and the band takes what is left, fading into the backdrop over
+the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
+body size and shared by the top bar and the body. Cast sits in the action row
+(five buttons on slots 0, 2, 3, 4, 6 of the slot grid) with the device name under
+it while casting; radio has no action row, so cast stays in the top bar.
+
 ### Now Playing phone layout
 
 Portrait phones (compact width, not wide-embedded) size the Now Playing body

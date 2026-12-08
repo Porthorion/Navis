@@ -3510,6 +3510,77 @@ void main() {
       await pump(tester, const Size(390, 844), layout: 'classic');
       expect(band, findsNothing);
     }, skip: !sqliteAvailable);
+
+    Future<void> coverFirstGolden(
+      WidgetTester tester,
+      String name,
+      Size size, {
+      PlaybackSnapshot? playback,
+      bool wide = false,
+      bool cast = false,
+      bool casting = false,
+    }) async {
+      await pump(
+        tester,
+        size,
+        playback: playback,
+        wide: wide,
+        cast: cast,
+        casting: casting,
+      );
+      await expectLater(
+        find.byType(NowPlayingScreen),
+        matchesGoldenFile('goldens/$name.png'),
+      );
+    }
+
+    testWidgets('golden phone 390x844', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_phone_390x844',
+        const Size(390, 844),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden phone 390x844 casting', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_phone_390x844_casting',
+        const Size(390, 844),
+        cast: true,
+        casting: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden phone 390x844 radio', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_phone_390x844_radio',
+        const Size(390, 844),
+        playback: radio,
+        cast: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden tablet 1280x800', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_1280x800',
+        const Size(1280, 800),
+        wide: true,
+        cast: true,
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('golden tablet 834x1100', (tester) async {
+      await coverFirstGolden(
+        tester,
+        'now_playing_cover_first_834x1100',
+        const Size(834, 1100),
+        wide: true,
+        cast: true,
+      );
+    }, skip: !sqliteAvailable);
   });
 
   group('A3 desktop split gate', () {

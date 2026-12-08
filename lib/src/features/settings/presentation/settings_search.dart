@@ -35,6 +35,7 @@ enum SettingsSearchItem {
   colorScheme(SettingsPage.appearance, AppearancePage.colors),
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
+  nowPlayingLayout(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
   libraryPages(SettingsPage.interface),
@@ -186,6 +187,11 @@ enum SettingsSearchItem {
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: null,
       ),
+      nowPlayingLayout => (
+        title: l.appearanceNowPlayingLayoutLabel,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsNowPlayingLayout,
+      ),
       miniPlayerStyle => (
         title: l.appearanceMiniPlayerStyleLabel,
         path: p(appearance, l.appearanceLayoutTitle),
@@ -332,17 +338,20 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
 /// [touchDock] is whether the Mini Player Style and Progress rows exist
-/// (touch shells except compact-wide landscape).
+/// (touch shells except compact-wide landscape); [touchNowPlaying] is whether
+/// the Now Playing Layout row exists (every shell except desktop).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
   bool touchDock = true,
+  bool touchNowPlaying = true,
 }) => <SettingsSearchEntry>[
   ...categories,
   for (final item in SettingsSearchItem.values)
-    if (touchDock ||
-        (item != SettingsSearchItem.miniPlayerStyle &&
-            item != SettingsSearchItem.miniPlayerProgress))
+    if ((touchDock ||
+            (item != SettingsSearchItem.miniPlayerStyle &&
+                item != SettingsSearchItem.miniPlayerProgress)) &&
+        (touchNowPlaying || item != SettingsSearchItem.nowPlayingLayout))
       if (categories.where((c) => c.page == item.category).firstOrNull
           case final category?)
         SettingsSearchEntry(
@@ -361,6 +370,12 @@ bool showsMiniPlayerStyleRow(BuildContext context) {
   final adaptive = resolveAdaptiveContextFor(context);
   return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
 }
+
+/// Whether the Now Playing Layout row exists: every shell but the desktop
+/// runtime, which always renders Classic. Compact-wide shows it because the
+/// phone sheet reads the setting.
+bool showsNowPlayingLayoutRow(BuildContext context) =>
+    !resolveAdaptiveContextFor(context).desktopRuntime;
 
 /// A candidate result: a category ([item] null) or one row.
 class SettingsSearchEntry {

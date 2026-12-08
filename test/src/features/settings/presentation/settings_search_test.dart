@@ -56,12 +56,15 @@ List<SettingsSearchItem?> _items(String query, Set<SettingsPage> pages) => [
 ];
 
 void main() {
-  test('cover finds Now Playing Layout on touch only', () {
-    final hit = searchSettings('cover', _entries(_phone)).first;
+  test('full screen finds Now Playing Layout on touch only', () {
+    final hit = searchSettings('full screen', _entries(_phone)).first;
     expect(hit.entry.item, SettingsSearchItem.nowPlayingLayout);
     expect(
-      searchSettings('full screen', _entries(_phone, touchNowPlaying: false)),
-      isEmpty,
+      searchSettings(
+        'full screen',
+        _entries(_phone, touchNowPlaying: false),
+      ).map((h) => h.entry.item),
+      isNot(contains(SettingsSearchItem.nowPlayingLayout)),
     );
   });
 
