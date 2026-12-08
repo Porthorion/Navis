@@ -207,6 +207,19 @@ throwing. The channel files are vendored from dart_cast 0.8.1 (MIT, (c) Abdelazi
 authentication, so anyone on the LAN can impersonate a receiver, the same trust as UPnP. Golden frames in
 `test/fixtures/casting/googlecast/` come from pychromecast's protoc output, not from Dart code.
 
+## Google Cast receiver session
+
+`cast_receiver_session.dart` (phase 4 C3) owns one connection to one receiver and its app session; media commands and the
+queue sit above it. `open()` dials, sends CONNECT to `receiver-0`, the first PING (before LAUNCH), then GET_STATUS, and
+either joins the remembered session (Default Media Receiver `CC1AD845` still running: no LAUNCH) or LAUNCHes with a 10 s
+timeout (`CastLaunchTimeout` / `CastLaunchFailed`), then CONNECTs to the app's `transportId`. PING goes out every 5 s, a
+PING is answered with PONG and any inbound frame counts as life; 15 s of silence, a closed or broken socket, or a send
+that returns false start the one shared `reconnect()`: a silent re-dial at 0.5/1/2 s within a 10 s budget that rejoins
+**our sessionId only** (`rejoined`) and never sends LAUNCH, which would wake a sleeping TV. A re-dial that finds no app
+reports `appClosed`, another app `takenOver`, a spent budget `lost` (once); pending requests fail with
+`CastConnectionLost`. `events` also carries `volume` changes (`controlType` `fixed` is kept on the value). `stopApp()` sends
+receiver STOP only while the running app is ours. `dispose()` leaves no timer, event or open socket.
+
 ## Sonos
 
 Beta, help us test: Sonos is built against Sonos's public UPnP documentation, SoCo's
