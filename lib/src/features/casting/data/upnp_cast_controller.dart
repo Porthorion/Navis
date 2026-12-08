@@ -634,32 +634,10 @@ class UpnpCastController implements CastController {
       }
       if (overtaken()) return;
       final direct = _direct;
-      var mode = _isIOS && streamMode == CastStreamMode.proxy
-          ? CastStreamMode.directApiKey
-          : streamMode;
-      String? apiKey;
-      if (direct == null) {
-        mode = CastStreamMode.proxy;
-      } else if (mode == CastStreamMode.directApiKey) {
-        final serverId = direct.serverId();
-        final key = await direct.apiKey();
-        if (overtaken()) return;
-        final check = key == null
-            ? ApiKeyCheck.rejected
-            : await direct.verifyKey(key);
-        if (overtaken()) return;
-        if (check == ApiKeyCheck.rejected) {
-          if (serverId != null) {
-            if (key != null) direct.markRejected(serverId);
-            _notices.add(ApiKeyNeeded(serverId));
-          }
-          // iOS has no proxy: the cast is abandoned, the notice says why.
-          if (_isIOS) throw _DirectAborted(noticed: serverId != null);
-          mode = CastStreamMode.proxy;
-        } else {
-          apiKey = key;
-        }
-      }
+      final resolved = await _resolveMode(streamMode, direct, overtaken);
+      if (resolved == null) return;
+      final mode = resolved.mode;
+      final apiKey = resolved.apiKey;
       final isDirect = mode != CastStreamMode.proxy;
       // Direct mode has no relay: a playing station stays local and the
       // cast is not started (nothing was switched yet).
@@ -667,22 +645,15 @@ class UpnpCastController implements CastController {
         throw const StationNotCastable('direct mode');
       }
       final icy = _icy = StreamController<String>.broadcast();
-      CastMediaSession? hostSession;
-      if (!isDirect) {
-        final address = InternetAddress.tryParse(hostAt.host);
-        if (address == null) {
-          throw StateError('Renderer host is not an address');
-        }
-        hostSession = await _host.open(
-          renderer: address,
-          rendererPort: hostAt.hasPort ? hostAt.port : 80,
-          advertiseHost: advertiseHost,
-        );
-        if (overtaken()) return;
-        // Any verified room of the household may fetch (a handover moves the
-        // coordinator without a request from us).
-        if (link != null) hostSession.setPeers(link.peers);
-      }
+      final opened = await _openHost(
+        isDirect: isDirect,
+        hostAt: hostAt,
+        advertiseHost: advertiseHost,
+        peers: link?.peers,
+        overtaken: overtaken,
+      );
+      if (opened.overtaken) return;
+      final hostSession = opened.session;
       // Sonos is polled and takes plain protocolInfo whatever the user set.
       final flags = isSonos
           ? {...settings.enabledFlagIds, 'poll_only', 'plain_protocol_info'}
@@ -759,77 +730,24 @@ class UpnpCastController implements CastController {
         gapless: settings.gapless && settings.supportsSetNext != false,
         volume: hasVolume,
       );
-      _switchAttempted = true;
-      RemoteNavisPlayer? deck;
-      await _switchOutput(
-        () => deck = RemoteNavisPlayer(
-          transport,
-          bridge.map,
-          capabilities: capabilities,
-          icyTitles: icy.stream,
-        ),
+      final live = await _goLive(
+        transport: transport,
+        map: bridge.map,
+        capabilities: capabilities,
+        icyTitles: icy.stream,
+        device: device,
+        location: location,
+        liveDevice: link?.deviceOf(device) ?? device,
+        readSeek: () => _canSeek(client),
+        volume: volume,
+        volumeStep: settings.volumeStep,
+        mode: mode,
+        members: members,
+        groups: link?.group != null,
+        hasHost: hostSession != null,
+        overtaken: overtaken,
       );
-      if (overtaken()) return;
-      if (_lostWhileConnecting) {
-        throw StateError('The renderer was lost while connecting');
-      }
-      // A failed write must not end a cast that is already playing.
-      try {
-        await _store.remember(
-          CastDevice(
-            id: device.id,
-            name: device.name,
-            kind: device.kind,
-            manual: device.manual,
-            lastSeen: _now(),
-          ),
-          location: location.toString(),
-        );
-      } on Object catch (e) {
-        AppLogger.warning('Cast remember failed: $e');
-      }
-      if (overtaken()) return;
-      // The transport lists what it can do only once something is loaded.
-      final seek = await _canSeek(client);
-      if (overtaken()) return;
-      // The renderer may have failed or the host closed during the reads.
-      if (_lostWhileConnecting) {
-        throw StateError('The renderer was lost while connecting');
-      }
-      _deviceSeek = seek;
-      // The subscription's first value is async: the first casting emit
-      // must already know a station is playing (no one-tick seek:true).
-      _station = _radioNow?.call() ?? false;
-      _radioSub = _radioMode?.call().listen((isRadio) {
-        _station = isRadio;
-        _syncSeek();
-      });
-      // A transcode is not ranged: the deck refuses seeks in it, so the UI
-      // must not offer them (its seek is `_deviceSeek && ranged`).
-      _trackSub = deck?.playbackEventStream.listen((_) => _syncSeek());
-      _deck = deck;
-      // Direct mode has no host session and never touches the Wi-Fi lock.
-      if (hostSession != null) {
-        _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
-      }
-      _emit(
-        CastSessionState(
-          status: CastStatus.casting,
-          device: link?.deviceOf(device) ?? device,
-          capabilities: CastCapabilities(
-            seek: seek && !_station && _deckRanged,
-            gapless: capabilities.gapless,
-            volume: hasVolume,
-            groups: link?.group != null,
-            memberVolume: link?.group != null,
-          ),
-          volume: volume ?? 1,
-          volumeStep: settings.volumeStep,
-          streamMode: mode,
-          queueOnReceiver: false,
-          members: members,
-        ),
-      );
+      if (!live) return;
       if (link != null && link.group != null) {
         _link = link;
         _sonosTimer = Timer.periodic(_sonosPoll, (_) => _pollSonos());
@@ -860,6 +778,164 @@ class UpnpCastController implements CastController {
       AppLogger.warning('Cast connect to ${device.name} failed: $e');
       await _handBack(notify: true, play: false);
     }
+  }
+
+  /// The stream mode and API key for a cast, null when overtaken; also for
+  /// `_connectCast`.
+  Future<({CastStreamMode mode, String? apiKey})?> _resolveMode(
+    CastStreamMode streamMode,
+    CastDirectAccess? direct,
+    bool Function() overtaken,
+  ) async {
+    var mode = _isIOS && streamMode == CastStreamMode.proxy
+        ? CastStreamMode.directApiKey
+        : streamMode;
+    String? apiKey;
+    if (direct == null) {
+      mode = CastStreamMode.proxy;
+    } else if (mode == CastStreamMode.directApiKey) {
+      final serverId = direct.serverId();
+      final key = await direct.apiKey();
+      if (overtaken()) return null;
+      final check = key == null
+          ? ApiKeyCheck.rejected
+          : await direct.verifyKey(key);
+      if (overtaken()) return null;
+      if (check == ApiKeyCheck.rejected) {
+        if (serverId != null) {
+          if (key != null) direct.markRejected(serverId);
+          _notices.add(ApiKeyNeeded(serverId));
+        }
+        // iOS has no proxy: the cast is abandoned, the notice says why.
+        if (_isIOS) throw _DirectAborted(noticed: serverId != null);
+        mode = CastStreamMode.proxy;
+      } else {
+        apiKey = key;
+      }
+    }
+    return (mode: mode, apiKey: apiKey);
+  }
+
+  /// Opens the relay host of a proxied cast (no session when direct); also for
+  /// `_connectCast`.
+  Future<({CastMediaSession? session, bool overtaken})> _openHost({
+    required bool isDirect,
+    required Uri hostAt,
+    required InternetAddress? advertiseHost,
+    required Set<InternetAddress>? peers,
+    required bool Function() overtaken,
+  }) async {
+    CastMediaSession? hostSession;
+    if (!isDirect) {
+      final address = InternetAddress.tryParse(hostAt.host);
+      if (address == null) {
+        throw StateError('Renderer host is not an address');
+      }
+      hostSession = await _host.open(
+        renderer: address,
+        rendererPort: hostAt.hasPort ? hostAt.port : 80,
+        advertiseHost: advertiseHost,
+      );
+      if (overtaken()) return (session: null, overtaken: true);
+      // Any verified room of the household may fetch (a handover moves the
+      // coordinator without a request from us).
+      if (peers != null) hostSession.setPeers(peers);
+    }
+    return (session: hostSession, overtaken: false);
+  }
+
+  /// Switches the output to the remote deck and publishes the casting state;
+  /// false when overtaken. Also for `_connectCast`.
+  Future<bool> _goLive({
+    required RemoteTransport transport,
+    required RemoteSourceMapper map,
+    required CastCapabilities capabilities,
+    required Stream<String> icyTitles,
+    required CastDevice device,
+    required Uri location,
+    required CastDevice liveDevice,
+    required Future<bool> Function() readSeek,
+    required double? volume,
+    required int volumeStep,
+    required CastStreamMode mode,
+    required List<CastGroupMember> members,
+    required bool groups,
+    required bool hasHost,
+    required bool Function() overtaken,
+  }) async {
+    final hasVolume = volume != null;
+    _switchAttempted = true;
+    RemoteNavisPlayer? deck;
+    await _switchOutput(
+      () => deck = RemoteNavisPlayer(
+        transport,
+        map,
+        capabilities: capabilities,
+        icyTitles: icyTitles,
+      ),
+    );
+    if (overtaken()) return false;
+    if (_lostWhileConnecting) {
+      throw StateError('The renderer was lost while connecting');
+    }
+    // A failed write must not end a cast that is already playing.
+    try {
+      await _store.remember(
+        CastDevice(
+          id: device.id,
+          name: device.name,
+          kind: device.kind,
+          manual: device.manual,
+          lastSeen: _now(),
+        ),
+        location: location.toString(),
+      );
+    } on Object catch (e) {
+      AppLogger.warning('Cast remember failed: $e');
+    }
+    if (overtaken()) return false;
+    // The transport lists what it can do only once something is loaded.
+    final seek = await readSeek();
+    if (overtaken()) return false;
+    // The renderer may have failed or the host closed during the reads.
+    if (_lostWhileConnecting) {
+      throw StateError('The renderer was lost while connecting');
+    }
+    _deviceSeek = seek;
+    // The subscription's first value is async: the first casting emit
+    // must already know a station is playing (no one-tick seek:true).
+    _station = _radioNow?.call() ?? false;
+    _radioSub = _radioMode?.call().listen((isRadio) {
+      _station = isRadio;
+      _syncSeek();
+    });
+    // A transcode is not ranged: the deck refuses seeks in it, so the UI
+    // must not offer them (its seek is `_deviceSeek && ranged`).
+    _trackSub = deck?.playbackEventStream.listen((_) => _syncSeek());
+    _deck = deck;
+    // Direct mode has no host session and never touches the Wi-Fi lock.
+    if (hasHost) {
+      _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
+    }
+    _emit(
+      CastSessionState(
+        status: CastStatus.casting,
+        device: liveDevice,
+        capabilities: CastCapabilities(
+          seek: seek && !_station && _deckRanged,
+          gapless: capabilities.gapless,
+          volume: hasVolume,
+          groups: groups,
+          memberVolume: groups,
+        ),
+        volume: volume ?? 1,
+        volumeStep: volumeStep,
+        streamMode: mode,
+        queueOnReceiver: false,
+        members: members,
+      ),
+    );
+    return true;
   }
 
   Future<void> _persistSetNext(String id, bool supported) async {
