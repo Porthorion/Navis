@@ -17,7 +17,8 @@ fi
 
 if [[ -n "${ANDROID_STUDIO_JDK:-}" ]]; then
   export JAVA_HOME="${ANDROID_STUDIO_JDK}"
-elif ! command -v java >/dev/null 2>&1 && [[ -x "${HOME}/android-studio/jbr/bin/java" ]]; then
+elif [[ -x "${HOME}/android-studio/jbr/bin/java" ]]; then
+  # Gradle needs JDK 17-21 (Groovy plugin scripts); PATH java may be newer.
   export JAVA_HOME="${HOME}/android-studio/jbr"
 fi
 export NAVIS_SELF_UPDATE=true
