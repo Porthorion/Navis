@@ -1128,6 +1128,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     final railNowPlayingHost =
         useRailNavigation && !useCompactWideLandscape && showPlayer;
     final railCovered = railNowPlayingHost && isExpanded;
+    // S4: on a wide landscape tablet the queue docks as a Queue . Info panel
+    // beside the full-window Now Playing instead of floating over it.
+    final touchSidePanel = railNowPlayingHost && touchSidePanelFits(mediaSize);
+    final touchPanelOpen = touchSidePanel && isExpanded && showQueueOverlay;
     // The bottom-nav shell with the bar replaced by a pill in a side strip.
     final useSideStripNav =
         adaptiveContext.adaptiveShellMode == AdaptiveShellMode.sideStripNav;
@@ -2620,7 +2624,14 @@ class _AppShellState extends ConsumerState<AppShell> {
                               ),
                             ),
                           if (railNowPlayingHost)
-                            Positioned.fill(
+                            // The same Positioned type either way, so Now
+                            // Playing keeps its state when the panel opens.
+                            Positioned.directional(
+                              textDirection: Directionality.of(context),
+                              start: 0,
+                              top: 0,
+                              bottom: 0,
+                              end: touchPanelOpen ? kTouchSidePanelWidth : 0,
                               // The collapsed player
                               // is slid down by a
                               // paint transform the
@@ -2650,6 +2661,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                         wideEmbeddedMode: true,
                                         compactWideLandscapeMode:
                                             useCompactWideLandscape,
+                                        queueOpensSidePanel: touchSidePanel,
                                         sheetProgress: _playerSheetProgress,
                                         artworkFailedKey:
                                             _nowPlayingArtworkFailedKey,
@@ -2669,7 +2681,38 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 ),
                               ),
                             ),
-                          if (railNowPlayingHost && showQueueOverlay)
+                          if (touchPanelOpen)
+                            Positioned.directional(
+                              textDirection: Directionality.of(context),
+                              top: 0,
+                              bottom: 0,
+                              end: 0,
+                              width: kTouchSidePanelWidth,
+                              child: SafeArea(
+                                top: false,
+                                bottom: false,
+                                // The panel's own Material runs under the top
+                                // and bottom insets; only the hardware edge
+                                // (notch, camera) is kept clear.
+                                left:
+                                    Directionality.of(context) ==
+                                    TextDirection.rtl,
+                                right:
+                                    Directionality.of(context) ==
+                                    TextDirection.ltr,
+                                child: _SidePanel(
+                                  tab: sidePanelTab,
+                                  onTab: (tab) => unawaited(
+                                    ref
+                                        .read(navisDatabaseProvider)
+                                        .appSettingsDao
+                                        .updateDesktopSidePanel(tab: tab),
+                                  ),
+                                  onClose: _hideQueueWithAnimation,
+                                ),
+                              ),
+                            )
+                          else if (railNowPlayingHost && showQueueOverlay)
                             Positioned.fill(
                               // The rail layout is >= 840 px wide: the desktop
                               // floating panel; the strip is faded under Now

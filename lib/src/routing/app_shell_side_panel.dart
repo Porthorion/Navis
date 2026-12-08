@@ -66,67 +66,77 @@ class _SidePanelState extends State<_SidePanel> {
               ),
             ),
           ),
-          child: Column(
-            children: <Widget>[
-              Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
-                child: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: SegmentedButton<String>(
-                        showSelectedIcon: false,
-                        segments: <ButtonSegment<String>>[
-                          ButtonSegment<String>(
-                            value: 'queue',
-                            label: KeyedSubtree(
-                              key: const ValueKey<String>('sidePanelTab-queue'),
-                              child: Text(
-                                l10n.queueTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+          // Touch hosts run the panel under the system bars; desktop has no
+          // insets, so this is a no-op there.
+          child: SafeArea(
+            left: false,
+            right: false,
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(12, 8, 4, 8),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: SegmentedButton<String>(
+                          showSelectedIcon: false,
+                          segments: <ButtonSegment<String>>[
+                            ButtonSegment<String>(
+                              value: 'queue',
+                              label: KeyedSubtree(
+                                key: const ValueKey<String>(
+                                  'sidePanelTab-queue',
+                                ),
+                                child: Text(
+                                  l10n.queueTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          ),
-                          ButtonSegment<String>(
-                            value: 'info',
-                            label: KeyedSubtree(
-                              key: const ValueKey<String>('sidePanelTab-info'),
-                              child: Text(
-                                l10n.sidePanelInfoTab,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            ButtonSegment<String>(
+                              value: 'info',
+                              label: KeyedSubtree(
+                                key: const ValueKey<String>(
+                                  'sidePanelTab-info',
+                                ),
+                                child: Text(
+                                  l10n.sidePanelInfoTab,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                             ),
-                          ),
-                        ],
-                        selected: <String>{if (isQueue) 'queue' else 'info'},
-                        onSelectionChanged: (s) => widget.onTab(s.first),
+                          ],
+                          selected: <String>{if (isQueue) 'queue' else 'info'},
+                          onSelectionChanged: (s) => widget.onTab(s.first),
+                        ),
                       ),
-                    ),
-                    IconButton(
-                      key: const ValueKey<String>('sidePanelClose'),
-                      tooltip: MaterialLocalizations.of(context)
-                          .closeButtonTooltip,
-                      icon: const Icon(Icons.close),
-                      onPressed: widget.onClose,
-                    ),
-                  ],
+                      IconButton(
+                        key: const ValueKey<String>('sidePanelClose'),
+                        tooltip: MaterialLocalizations.of(context)
+                            .closeButtonTooltip,
+                        icon: const Icon(Icons.close),
+                        onPressed: widget.onClose,
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Divider(height: 1),
-              Expanded(
-                child: isQueue
-                    ? QueueSheet(
-                        scrollController: _scrollController,
-                        embeddedMode: true,
-                        showCloseButton: false,
-                        onClose: widget.onClose,
-                      )
-                    : NowPlayingInfoSidePanel(
-                        onOpenQueue: () => widget.onTab('queue'),
-                      ),
-              ),
-            ],
+                const Divider(height: 1),
+                Expanded(
+                  child: isQueue
+                      ? QueueSheet(
+                          scrollController: _scrollController,
+                          embeddedMode: true,
+                          showCloseButton: false,
+                          onClose: widget.onClose,
+                        )
+                      : NowPlayingInfoSidePanel(
+                          onOpenQueue: () => widget.onTab('queue'),
+                        ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
