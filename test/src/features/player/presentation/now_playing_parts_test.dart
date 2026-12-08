@@ -19,6 +19,7 @@ import 'package:navis/src/features/player/presentation/now_playing_info_chip.dar
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_title_block.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -187,8 +188,11 @@ void main() {
 
     Future<List<String>> pumpRow(
       WidgetTester tester,
-      NowPlayingViewModel vm,
-    ) async {
+      NowPlayingViewModel vm, {
+      bool onSlotGrid = false,
+      bool castCaption = false,
+      double width = 400,
+    }) async {
       final calls = <String>[];
       // The cast button also needs the feature flag; the part's own switch is
       // vm.showCastButton.
@@ -202,9 +206,11 @@ void main() {
             notifier: notices,
             child: _app(
               SizedBox(
-                width: 400,
+                width: width,
                 child: NowPlayingActionRow(
                   vm: vm,
+                  onSlotGrid: onSlotGrid,
+                  castCaption: castCaption,
                   showLyrics: false,
                   onQueue: () => calls.add('queue'),
                   onLike: () => calls.add('like'),
@@ -246,6 +252,65 @@ void main() {
     testWidgets('showCastButton true shows the cast button', (tester) async {
       await pumpRow(tester, _vm(showCastButton: true));
       expect(find.byTooltip('Cast to Device'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    // N2b: on the 360 px slot grid, 4 buttons sit on slots 0/2/4/6 (Classic,
+    // pinned) and 5 on 0/2/3/4/6. Slot centres: 24 72 120 180 240 288 336.
+    Future<List<double>> centres(
+      WidgetTester tester,
+      NowPlayingViewModel vm,
+    ) async {
+      await pumpRow(tester, vm, onSlotGrid: true, width: 360);
+      final left = tester.getTopLeft(find.byType(NowPlayingActionRow)).dx;
+      return <double>[
+        for (final f in <Finder>[
+          find.byKey(const ValueKey('nowPlayingQueueAction')),
+          find.byKey(const ValueKey('nowPlayingLikeAction')),
+          find.byKey(const ValueKey('nowPlayingLyricsAction')),
+          find.byKey(const ValueKey('nowPlayingSettingsAction')),
+          if (vm.showCastButton) find.byType(CastButton),
+        ])
+          tester.getCenter(f).dx - left,
+      ];
+    }
+
+    testWidgets('slot grid, 4 buttons: centres on slots 0/2/4/6', (
+      tester,
+    ) async {
+      final xs = await centres(tester, _vm());
+      for (final (i, want) in [24.0, 120.0, 240.0, 336.0].indexed) {
+        expect(xs[i], closeTo(want, 1));
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('slot grid, 5 buttons: centres on slots 0/2/3/4/6', (
+      tester,
+    ) async {
+      final xs = await centres(tester, _vm(showCastButton: true));
+      for (final (i, want) in [24.0, 120.0, 180.0, 240.0, 336.0].indexed) {
+        expect(xs[i], closeTo(want, 1));
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('castCaption shows the device name without moving the row', (
+      tester,
+    ) async {
+      await pumpRow(
+        tester,
+        _vm(showCastButton: true),
+        onSlotGrid: true,
+        width: 360,
+      );
+      final idle = tester.getSize(find.byType(NowPlayingActionRow));
+      await pumpRow(
+        tester,
+        _vm(showCastButton: true, castDeviceName: 'Living Room'),
+        onSlotGrid: true,
+        castCaption: true,
+        width: 360,
+      );
+      expect(find.text('Living Room'), findsOneWidget);
+      expect(tester.getSize(find.byType(NowPlayingActionRow)), idle);
     }, skip: !sqliteAvailable);
   });
 
@@ -466,6 +531,8 @@ void main() {
       String? coverArtId,
       String? artUrl,
       bool isRadio = false,
+      bool ignoreArtShape = false,
+      double maxSize = 300,
       Widget Function(Widget cover)? wrap,
     }) async {
       final container = createNowPlayingContainer(
@@ -482,7 +549,8 @@ void main() {
         isRadio: isRadio,
         isExternal: false,
         semanticLabel: 'Midnight Drive',
-        maxSize: 300,
+        maxSize: maxSize,
+        ignoreArtShape: ignoreArtShape,
       );
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -492,6 +560,36 @@ void main() {
       );
       await tester.pump(const Duration(milliseconds: 100));
     }
+
+    // N2b: Cover First ignores the artwork shape and the radio size clamp.
+    testWidgets('ignoreArtShape: a song cover is square-cornered', (
+      tester,
+    ) async {
+      await pumpCover(tester, coverArtId: 'al-1', ignoreArtShape: true);
+      final image = tester.widget<CoverArtImage>(find.byType(CoverArtImage));
+      expect(image.shape, isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('ignoreArtShape: radio art skips the 180-680 clamp', (
+      tester,
+    ) async {
+      await pumpCover(
+        tester,
+        isRadio: true,
+        ignoreArtShape: true,
+        maxSize: 900,
+        wrap: (c) => Center(child: c),
+      );
+      final box = tester.getSize(
+        find
+            .ancestor(
+              of: find.byIcon(Icons.radio),
+              matching: find.byType(Container),
+            )
+            .first,
+      );
+      expect(box.width, 900);
+    }, skip: !sqliteAvailable);
 
     Finder radioArt() => find.byWidgetPredicate(
       (w) => w.runtimeType.toString() == '_RadioCoverArt',
