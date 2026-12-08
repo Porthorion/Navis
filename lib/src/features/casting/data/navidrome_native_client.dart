@@ -24,6 +24,10 @@ class CastApiKeyException implements Exception {
 
 const _insecureHost = 'insecure host';
 
+/// Names a Cast session's player: `navis-cast-<8 hex>`. Distinct from the
+/// stored key's `Navis cast <installId>`.
+const castSessionPlayerPrefix = 'navis-cast-';
+
 enum ApiKeyCheck { ok, rejected, unreachable }
 
 /// Navidrome's native API (`/auth/login`, `/api/player`) and the bare
@@ -79,6 +83,35 @@ class NavidromeNativeClient {
     return id;
   }
 
+  /// The players named [castSessionPlayerPrefix]… (a non-admin gets their
+  /// own): `GET /api/player` answers an array of rows with `id` and `name`
+  /// (never the key). The server filter is "contains", so the prefix is
+  /// enforced here.
+  Future<List<({String id, String name})>> listPlayers(
+    Uri base,
+    String jwt,
+  ) async {
+    final reply = await _send(
+      'GET',
+      base,
+      '/api/player',
+      jwt: jwt,
+      query: {'name': castSessionPlayerPrefix},
+    );
+    final rows = _decode(reply.body);
+    if (reply.status != 200 || rows is! List) {
+      throw CastApiKeyException('player list failed', status: reply.status);
+    }
+    return [
+      for (final row in rows)
+        if (row is Map<String, dynamic> &&
+            row['id'] is String &&
+            row['name'] is String &&
+            (row['name'] as String).startsWith(castSessionPlayerPrefix))
+          (id: row['id'] as String, name: row['name'] as String),
+    ];
+  }
+
   /// Deletes the player, which revokes its key. Already gone (404) is success.
   Future<void> deletePlayer(Uri base, String jwt, String playerId) async {
     final reply = await _send(
@@ -116,9 +149,13 @@ class NavidromeNativeClient {
   }
 
   Map<String, dynamic>? _object(String body) {
+    final decoded = _decode(body);
+    return decoded is Map<String, dynamic> ? decoded : null;
+  }
+
+  Object? _decode(String body) {
     try {
-      final decoded = jsonDecode(body);
-      return decoded is Map<String, dynamic> ? decoded : null;
+      return jsonDecode(body);
     } on FormatException {
       return null;
     }

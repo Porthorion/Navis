@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 
 import 'package:path/path.dart' as p;
@@ -120,9 +121,13 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
           server.url,
           server.username,
         );
-        await ref
-            .read(castApiKeyControllerProvider)
-            .revokeKey(castKeyServerId!);
+        final keys = ref.read(castApiKeyControllerProvider);
+        await keys.revokeKey(castKeyServerId!);
+        // Every recorded session key, a live one included, while the
+        // password still exists.
+        if (keys is NavisCastApiKeyController) {
+          await keys.sweepSessionKeys(castKeyServerId!);
+        }
       }
     },
     deleteCastApiKeys: () {

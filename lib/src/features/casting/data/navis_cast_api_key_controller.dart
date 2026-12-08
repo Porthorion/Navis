@@ -10,6 +10,15 @@ import 'package:navis/src/features/casting/domain/cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/utils/app_logger.dart';
 
+/// A key minted for one Cast session. `name` is `navis-cast-<8 hex>`, the
+/// recorded handle of its player; `playerId` revokes it.
+typedef CastSessionKey = ({
+  String serverId,
+  String key,
+  String playerId,
+  String name,
+});
+
 /// Provisions, verifies and revokes the OpenSubsonic API key casting uses, for
 /// the active server account. Standalone: it needs no cast session.
 ///
@@ -24,6 +33,7 @@ class NavisCastApiKeyController implements CastApiKeyController {
     NavidromeNativeClient? client,
     Random? random,
     this.retryAfter = const Duration(seconds: 30),
+    this.beforeRevokeAll,
   }) : _client = client ?? NavidromeNativeClient(),
        _random = random ?? Random.secure();
 
@@ -35,6 +45,10 @@ class NavisCastApiKeyController implements CastApiKeyController {
 
   /// How long a failed automatic load waits before the next read retries it.
   final Duration retryAfter;
+
+  /// Runs first in [revokeCastKeys]: hands a live Cast session back, which
+  /// revokes its key. A failure never blocks the revoke.
+  final Future<void> Function()? beforeRevokeAll;
 
   final _states = <String, CastApiKeyState>{};
   final _streams = <String, StreamController<CastApiKeyState>>{};
@@ -209,10 +223,103 @@ class NavisCastApiKeyController implements CastApiKeyController {
         }
       });
 
+  /// Mints the dedicated key of one Cast session, or null (unsupported, signed
+  /// out, any failure). The player's name is recorded BEFORE it is created, so
+  /// a player whose create answer was lost is still found by the next
+  /// [sweepSessionKeys]; there is no in-memory live set, the controller is
+  /// rebuilt at sign-out and account change. The key is not verified here: a
+  /// bad one shows up as a receiver load failure.
+  Future<CastSessionKey?> mintSessionKey(
+    String serverId,
+  ) => _exclusive<CastSessionKey?>(serverId, () async {
+    try {
+      final server = await _activeFor(serverId);
+      if (server == null || _canCreate[serverId] != true) return null;
+      final name = '$castSessionPlayerPrefix${_installId()}';
+      await _store.writeSessionPlayers(serverId, [
+        ...await _store.readSessionPlayers(serverId),
+        name,
+      ]);
+      final base = Uri.parse(server.url);
+      final jwt = await _client.login(base, server.username, server.password);
+      final key = _newKey();
+      final playerId = await _client.createPlayer(
+        base,
+        jwt,
+        name: name,
+        apiKey: key,
+      );
+      if (await _signedOutOrGone(serverId)) {
+        if (await _deleteQuietly(base, jwt, playerId)) {
+          await _forgetSessionNames(serverId, {name});
+        }
+        return null;
+      }
+      return (serverId: serverId, key: key, playerId: playerId, name: name);
+    } on Object catch (error) {
+      AppLogger.warning('Cast session key mint failed: ${error.runtimeType}');
+      return null;
+    }
+  });
+
+  /// Deletes a session key's player (best effort) and drops its recorded name.
+  /// Offline, or the key's account no longer the active one: the
+  /// name stays recorded under that account for [sweepSessionKeys].
+  Future<void> revokeSessionKey(CastSessionKey key) =>
+      _exclusive<void>(key.serverId, () async {
+        final server = await _activeFor(key.serverId);
+        if (server == null || !await _revokePlayer(server, key.playerId)) {
+          return;
+        }
+        await _forgetSessionNames(key.serverId, {key.name});
+      });
+
+  /// Deletes every recorded session player that exists on the server and
+  /// rewrites the record with the names that could not be deleted. False when
+  /// nothing could be swept (signed out, another account active, offline,
+  /// unreadable record), so the caller may try again; an empty record is true
+  /// with no request.
+  Future<bool> sweepSessionKeys(String serverId) =>
+      _exclusive<bool>(serverId, () async {
+        try {
+          final server = await _activeFor(serverId);
+          if (server == null) return false;
+          final recorded = await _store.readSessionPlayers(serverId);
+          if (recorded.isEmpty) return true;
+          final result = await _deletePlayers(server, recorded.contains);
+          await _store.writeSessionPlayers(serverId, [
+            for (final name in recorded)
+              if (result.failed.contains(name)) name,
+          ]);
+          return true;
+        } on Object catch (error) {
+          AppLogger.warning('Cast session sweep failed: ${error.runtimeType}');
+          return false;
+        }
+      });
+
+  /// The settings "Revoke cast keys now": hands a live Cast session back
+  /// (outside the queue, as that revokes its key through it), then deletes
+  /// every `navis-cast-` player on the account, other devices' included.
+  /// Never touches the stored `Navis cast <installId>` key ([revokeKey] owns
+  /// it). Returns how many were deleted; signed out is 0.
   @override
-  Future<int> revokeCastKeys(String serverId) =>
-      // ponytail: C6b sweeps keys by the navis-cast name prefix.
-      Future.value(0);
+  Future<int> revokeCastKeys(String serverId) async {
+    try {
+      await beforeRevokeAll?.call();
+    } on Object catch (error) {
+      AppLogger.warning(
+        'Cast hand-back before revoke failed: ${error.runtimeType}',
+      );
+    }
+    return await _exclusive<int>(serverId, () async {
+      final server = await _activeFor(serverId);
+      if (server == null) return 0;
+      final result = await _deletePlayers(server, (_) => true);
+      await _forgetSessionNames(serverId, result.deleted);
+      return result.deleted.length;
+    });
+  }
 
   /// Deletes the server-side player of a Navis-created key (best effort, so an
   /// offline revoke still works), then the local key. A pasted key is only
@@ -254,6 +361,45 @@ class NavisCastApiKeyController implements CastApiKeyController {
     } on Object catch (error) {
       AppLogger.warning('Cast key server revoke failed: ${error.runtimeType}');
       return false;
+    }
+  }
+
+  /// Logs in once and deletes the account's session players whose name
+  /// `accepts`; the names deleted and the names that failed. Login and list errors propagate.
+  Future<({Set<String> deleted, Set<String> failed})> _deletePlayers(
+    ServerConfigModel server,
+    bool Function(String name) accepts,
+  ) async {
+    final base = Uri.parse(server.url);
+    final jwt = await _client.login(base, server.username, server.password);
+    final deleted = <String>{};
+    final failed = <String>{};
+    for (final player in await _client.listPlayers(base, jwt)) {
+      if (!accepts(player.name)) continue;
+      try {
+        await _client.deletePlayer(base, jwt, player.id);
+        deleted.add(player.name);
+      } on Object catch (error) {
+        AppLogger.warning('Cast player cleanup failed: ${error.runtimeType}');
+        failed.add(player.name);
+      }
+    }
+    return (deleted: deleted, failed: failed);
+  }
+
+  /// Removes [names] from the recorded session players of [serverId].
+  Future<void> _forgetSessionNames(String serverId, Set<String> names) async {
+    try {
+      final recorded = await _store.readSessionPlayers(serverId);
+      await _store.writeSessionPlayers(serverId, [
+        for (final name in recorded)
+          if (!names.contains(name)) name,
+      ]);
+    } on Object catch (error) {
+      // The sweep retries: a recorded name for a deleted player is harmless.
+      AppLogger.warning(
+        'Cast session record update failed: ${error.runtimeType}',
+      );
     }
   }
 
@@ -300,17 +446,20 @@ class NavisCastApiKeyController implements CastApiKeyController {
 
   Future<CastApiKeyEntry?> _entryFor(String serverId) => _store.read(serverId);
 
-  Future<void> _deleteQuietly(Uri base, String jwt, String playerId) async {
+  /// Whether [playerId] is gone; a failure is logged and swallowed.
+  Future<bool> _deleteQuietly(Uri base, String jwt, String playerId) async {
     try {
       await _client.deletePlayer(base, jwt, playerId);
+      return true;
     } on Object catch (error) {
       AppLogger.warning('Cast player cleanup failed: ${error.runtimeType}');
+      return false;
     }
   }
 
   /// Runs [action] after the earlier action for [serverId], so a sign-out
   /// revoke never races a create.
-  Future<void> _exclusive(String serverId, Future<void> Function() action) {
+  Future<T> _exclusive<T>(String serverId, Future<T> Function() action) {
     final run = (_tails[serverId] ?? Future<void>.value()).then(
       (_) => action(),
     );

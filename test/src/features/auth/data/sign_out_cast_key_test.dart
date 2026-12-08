@@ -7,7 +7,10 @@ import 'package:navis/src/features/auth/data/sign_out_service.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/settings/data/external_scrobble_credentials.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/data/cast_api_key_store.dart';
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
 
+import '../../../../features/casting/fake_navidrome.dart';
 import '../../../../helpers/test_database.dart';
 
 class _Credentials implements SecureCredentialStore {
@@ -117,4 +120,41 @@ void main() {
       expect(deleted, isTrue);
     }, skip: !sqliteAvailable);
   }
+
+  test('a recorded session key is deleted on a slow server before the store is '
+      'wiped', () async {
+    final navidrome = await FakeNavidrome.start();
+    addTearDown(navidrome.close);
+    navidrome.latency = const Duration(milliseconds: 40);
+    final config = ServerConfigModel(
+      url: navidrome.base.toString(),
+      username: FakeNavidrome.username,
+      password: FakeNavidrome.password,
+      apiVersion: '1.16.1',
+      capabilitiesJson: FakeNavidrome.capabilitiesJson(),
+    );
+    final id = integrationAccountScopeFor(config.url, config.username);
+    final store = CloneDiagnosticsCastApiKeyStore();
+    final keys = NavisCastApiKeyController(
+      readServer: () async => config,
+      store: store,
+    );
+    addTearDown(keys.dispose);
+    final live = (await keys.mintSessionKey(id))!;
+    navidrome.players['orphan'] = (name: 'navis-cast-feedbeef', key: 'k');
+    await store.writeSessionPlayers(id, [live.name, 'navis-cast-feedbeef']);
+    // The same two calls the sign-out provider's revoke step makes.
+    await SessionLifecycleService(
+      credentials: CloneDiagnosticsExternalScrobbleCredentialStore(),
+      serverConfigRepository: repository,
+      database: database,
+      revokeCastApiKey: () async {
+        await keys.revokeKey(id);
+        await keys.sweepSessionKeys(id);
+      },
+      deleteCastApiKeys: () => store.deleteAll(activeServerId: id),
+    ).signOut(wipeLocalData: false);
+    expect(navidrome.players, isEmpty);
+    expect(await store.readSessionPlayers(id), isEmpty);
+  }, skip: !sqliteAvailable);
 }

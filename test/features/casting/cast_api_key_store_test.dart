@@ -73,6 +73,53 @@ void main() {
     },
   );
 
+  test('the session record is its own entry: read and delete never meet it, '
+      'deleteAll takes it', () async {
+    final storage = _Storage();
+    final saved = <String, String>{};
+    when(
+      () => storage.write(
+        key: any(named: 'key'),
+        value: any(named: 'value'),
+      ),
+    ).thenAnswer(
+      (i) async => saved[i.namedArguments[#key] as String] =
+          i.namedArguments[#value] as String,
+    );
+    when(() => storage.read(key: any(named: 'key')))
+        .thenAnswer((i) async => saved[i.namedArguments[#key] as String]);
+    when(() => storage.readAll()).thenAnswer((_) async => Map.of(saved));
+    final deleted = <String>[];
+    when(() => storage.delete(key: any(named: 'key'))).thenAnswer((i) async {
+      final key = i.namedArguments[#key] as String;
+      deleted.add(key);
+      saved.remove(key);
+    });
+    final store = FlutterCastApiKeyStore(storage: storage);
+    await store.writeSessionPlayers('7', ['navis-cast-aaaaaaaa']);
+    expect(saved.keys.single, 'navis.cast.api_key.7.session');
+    expect(await store.readSessionPlayers('7'), ['navis-cast-aaaaaaaa']);
+    expect(await store.read('7'), isNull);
+    expect(await store.readSessionPlayers('8'), isEmpty);
+    await store.delete('7'); // the stored key's revoke
+    expect(await store.readSessionPlayers('7'), hasLength(1));
+    await store.writeSessionPlayers('7', const []);
+    expect(await store.readSessionPlayers('7'), isEmpty);
+    await store.writeSessionPlayers('7', ['navis-cast-bbbbbbbb']);
+    await store.deleteAll();
+    expect(await store.readSessionPlayers('7'), isEmpty);
+  });
+
+  test('an unreadable session record is CredentialReadException', () async {
+    final storage = _Storage();
+    when(() => storage.read(key: any(named: 'key')))
+        .thenThrow(StateError('boom'));
+    await expectLater(
+      FlutterCastApiKeyStore(storage: storage).readSessionPlayers('1'),
+      throwsA(isA<CredentialReadException>()),
+    );
+  });
+
   test('deleteAll deletes the active entry even when readAll fails', () async {
     final storage = _Storage();
     when(() => storage.readAll()).thenThrow(StateError('boom'));
@@ -103,8 +150,11 @@ void main() {
     expect((await store.read('1'))!.key, 'nds_k');
     await store.delete('1');
     await store.write('2', _entry);
+    await store.writeSessionPlayers('2', ['navis-cast-aaaaaaaa']);
+    expect(await store.readSessionPlayers('2'), hasLength(1));
     await store.deleteAll();
     expect(await store.read('2'), isNull);
+    expect(await store.readSessionPlayers('2'), isEmpty);
     expect(calls, 0);
   });
 }
