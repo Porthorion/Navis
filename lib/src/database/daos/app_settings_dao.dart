@@ -508,6 +508,24 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     return changed > 0;
   }
 
+  /// Marks the one-time "Cast plays with a key on the receiver" note as shown;
+  /// true for the single caller that flipped it (atomic), false ever after.
+  Future<bool> claimCastKeyNote() async {
+    final changed =
+        await (update(appSettingsTable)..where(
+              (t) =>
+                  t.id.equals(primarySettingsId) &
+                  t.castKeyNoteShown.equals(false),
+            ))
+            .write(
+              AppSettingsTableCompanion(
+                castKeyNoteShown: const Value(true),
+                updatedAt: Value(DateTime.now()),
+              ),
+            );
+    return changed > 0;
+  }
+
   // ---------------------------------------------------------------------------
   // Cache budget helpers
   // ---------------------------------------------------------------------------

@@ -6000,6 +6000,12 @@ column (its SQL default lets that build's writes succeed); the next open by
 this build re-runs `from124To125`, whose `_columnExists` guard keeps the
 stored value.
 
+Schema 126 (`from125To126`, guarded by `_columnExists`) adds
+`app_settings.cast_key_note_shown` (false), the once-per-install flag for the
+"Cast plays with a key on the receiver" note, claimed atomically by
+`claimCastKeyNote`. No backfill; it survives sign-out and resets like
+`cast_direct_token_note_shown`.
+
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)
 and album alive (the admin flag loads when the dialog opens), one request per song, cancelled on skip, deferred

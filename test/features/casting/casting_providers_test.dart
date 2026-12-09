@@ -1,5 +1,14 @@
+import 'dart:io';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:navis/src/features/auth/data/secure_credential_store.dart';
+import 'package:navis/src/features/auth/data/server_config_repository.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart';
+import 'package:navis/src/features/auth/domain/server_config.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/casting/data/cast_api_key_store.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/drift_cast_device_settings_store.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
@@ -8,6 +17,17 @@ import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 
 import '../../helpers/test_database.dart';
+import 'fake_navidrome.dart';
+
+class _Credentials implements SecureCredentialStore {
+  String? password;
+  @override
+  Future<void> clearPassword() async => password = null;
+  @override
+  Future<String?> readPassword() async => password;
+  @override
+  Future<void> savePassword(String password) async => this.password = password;
+}
 
 void main() {
   test('castingEnabledProvider defaults to false', () {
@@ -140,5 +160,135 @@ void main() {
     await real.setVolume(0.4);
     expect(container.read(castControllerProvider), same(real));
     expect(container.read(castSessionProvider).volume, 0.4);
+  });
+
+  group('Revoke Cast Keys hands a live Cast session back first', () {
+    Future<(FakeCastController, Future<void> Function())> rig(
+      CastDeviceKind kind,
+    ) async {
+      final fake = FakeCastController()
+        ..addDevice(
+          CastDevice(id: 'd', name: 'D', kind: kind, lastSeen: DateTime(2026)),
+        );
+      addTearDown(fake.dispose);
+      final container = ProviderContainer(
+        overrides: [castControllerProvider.overrideWithValue(fake)],
+      );
+      addTearDown(container.dispose);
+      final keys = container.read(
+        castApiKeyControllerProvider,
+      ) as NavisCastApiKeyController;
+      await fake.connect('d');
+      expect(fake.session.status, CastStatus.casting);
+      return (fake, keys.beforeRevokeAll!);
+    }
+
+    test('a Cast session is disconnected', () async {
+      final (fake, before) = await rig(CastDeviceKind.cast);
+      await before();
+      expect(fake.session.status, CastStatus.idle);
+    });
+
+    test('a UPnP session is left alone', () async {
+      final (fake, before) = await rig(CastDeviceKind.upnp);
+      await before();
+      expect(fake.session.status, CastStatus.casting);
+    });
+  });
+  group('the real controller reaches the real key controller and DAO', () {
+    Future<(ProviderContainer, FakeNavidrome, CastDirectAccess, String)> rig({
+      bool signedIn = true,
+    }) async {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      HttpOverrides.global = null; // the binding would answer 400 to all
+      final navidrome = await FakeNavidrome.start();
+      addTearDown(navidrome.close);
+      final config = ServerConfigModel(
+        url: navidrome.base.toString(),
+        username: FakeNavidrome.username,
+        password: FakeNavidrome.password,
+        apiVersion: '1.16.1',
+        capabilitiesJson: FakeNavidrome.capabilitiesJson(),
+      );
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      final repository = ServerConfigRepository(
+        db,
+        credentials: _Credentials(),
+      );
+      await repository.save(config);
+      final id = integrationAccountScopeFor(config.url, config.username);
+      final container = ProviderContainer(
+        overrides: withTestDatabase(
+          db,
+          overrides: [
+            castingEnabledProvider.overrideWithValue(true),
+            serverConfigRepositoryProvider.overrideWithValue(repository),
+            castApiKeyStoreProvider.overrideWithValue(
+              CloneDiagnosticsCastApiKeyStore(),
+            ),
+            integrationAccountScopeProvider.overrideWithValue(
+              signedIn ? id : null,
+            ),
+          ],
+        ),
+      );
+      addTearDown(container.dispose);
+      if (signedIn) {
+        final keys = container.read(
+          castApiKeyControllerProvider,
+        ) as NavisCastApiKeyController;
+        await keys.createNavisCastKey(id);
+      }
+      final cast = container.read(castControllerProvider) as UpnpCastController;
+      return (container, navidrome, cast.debugDirect!, id);
+    }
+
+    test(
+      'mint, revoke and sweep act on the server through the controller',
+      () async {
+        final (_, navidrome, direct, _) = await rig();
+        final stored = navidrome.players.length; // the account's own key
+        final key = (await direct.mintCastKey!())!;
+        expect(navidrome.players, hasLength(stored + 1));
+        await direct.revokeCastKey!(key);
+        expect(navidrome.players, hasLength(stored));
+        await direct.mintCastKey!();
+        expect(navidrome.players, hasLength(stored + 1));
+        expect(await direct.sweepCastKeys!(), isTrue);
+        expect(navidrome.players, hasLength(stored), reason: 'swept');
+      },
+      skip: !sqliteAvailable,
+    );
+
+    test('signed out: no sweep marks the run, no key is minted', () async {
+      final (_, navidrome, direct, _) = await rig(signedIn: false);
+      expect(await direct.sweepCastKeys!(), isFalse);
+      expect(await direct.mintCastKey!(), isNull);
+      expect(navidrome.requests, isEmpty);
+    }, skip: !sqliteAvailable);
+
+    test('the key note is claimed once in the settings table', () async {
+      final (_, _, direct, _) = await rig();
+      expect(await direct.claimCastKeyNote!(), isTrue);
+      expect(await direct.claimCastKeyNote!(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    test('no key is minted while a sign-out is in progress', () async {
+      final (container, navidrome, direct, _) = await rig();
+      final stored = navidrome.players.length;
+      final transition = container.read(sessionTransitionProvider.notifier);
+      for (final phase in [
+        SessionTransition.stoppingSync,
+        SessionTransition.clearingData,
+        SessionTransition.finishing,
+      ]) {
+        transition.setTransition(phase);
+        expect(await direct.mintCastKey!(), isNull, reason: phase.name);
+      }
+      expect(navidrome.players, hasLength(stored));
+      transition.setTransition(SessionTransition.idle);
+      expect(await direct.mintCastKey!(), isNotNull);
+    }, skip: !sqliteAvailable);
   });
 }

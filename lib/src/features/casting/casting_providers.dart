@@ -4,6 +4,8 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:navis/src/features/auth/data/sign_out_service.dart'
+    show SessionTransition, sessionTransitionProvider;
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
@@ -57,6 +59,11 @@ final castControllerProvider = Provider<CastController>((ref) {
   AppLifecycleListener? lifecycle;
   var currentHandler = ref.read(audioHandlerProvider);
   ref.listen(audioHandlerProvider, (_, next) => currentHandler = next);
+  // A listened copy as well: the dispose hand-back revokes the session key
+  // inside ref.onDispose, where ref.read is not allowed. The key provider
+  // reads this one only lazily (`beforeRevokeAll`), so there is no cycle.
+  var keys = ref.read(castApiKeyControllerProvider);
+  ref.listen(castApiKeyControllerProvider, (_, next) => keys = next);
   late final UpnpCastController controller;
   controller = UpnpCastController(
     onActive: () => lifecycle ??= AppLifecycleListener(
@@ -123,6 +130,31 @@ final castControllerProvider = Provider<CastController>((ref) {
           .read(navisDatabaseProvider)
           .appSettingsDao
           .claimCastDirectTokenNote(),
+      mintCastKey: () async {
+        final id = ref.read(integrationAccountScopeProvider);
+        final k = keys;
+        // During a sign-out the credentials go and the recorded names are
+        // deleted: a key minted now would be neither revoked nor recorded.
+        // The cast falls back (stored key or proxy).
+        return id == null ||
+                k is! NavisCastApiKeyController ||
+                ref.read(sessionTransitionProvider) != SessionTransition.idle
+            ? null
+            : await k.mintSessionKey(id);
+      },
+      revokeCastKey: (key) async {
+        final k = keys;
+        if (k is NavisCastApiKeyController) await k.revokeSessionKey(key);
+      },
+      sweepCastKeys: () async {
+        final id = ref.read(integrationAccountScopeProvider);
+        final k = keys;
+        return id != null &&
+            k is NavisCastApiKeyController &&
+            await k.sweepSessionKeys(id);
+      },
+      claimCastKeyNote: () =>
+          ref.read(navisDatabaseProvider).appSettingsDao.claimCastKeyNote(),
       coverArtUrl: (item, {apiKey}) {
         final art = item.artUri;
         final id = art == null || art.scheme == 'file'
@@ -169,11 +201,22 @@ final castDeviceSettingsStoreProvider = Provider<CastDeviceSettingsStore>(
 
 /// Standalone: keys follow the signed-in account, need no cast session and
 /// are reviewed apart from the controller. Lazy, no I/O until a state is read.
-final castApiKeyControllerProvider = Provider<CastApiKeyController>((ref) {
+// Typed explicitly: `beforeRevokeAll` reads `castControllerProvider`, which
+// reads this one (an inferred type would be circular).
+final Provider<CastApiKeyController>
+castApiKeyControllerProvider = Provider<CastApiKeyController>((ref) {
   final controller = NavisCastApiKeyController(
     readServer: () =>
         ref.read(serverConfigRepositoryProvider).getActiveServer(),
     store: ref.watch(castApiKeyStoreProvider),
+    // Read lazily (no provider cycle): a live Cast session is handed back, and
+    // so revokes its own key, before every key is deleted.
+    beforeRevokeAll: () async {
+      final cast = ref.read(castControllerProvider);
+      if (cast.session.device?.kind == CastDeviceKind.cast) {
+        await cast.disconnect();
+      }
+    },
   );
   ref.onDispose(controller.dispose);
   return controller;

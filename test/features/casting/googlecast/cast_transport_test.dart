@@ -287,6 +287,7 @@ class T {
             'http://lan/t${e.token}.${e.media.live ? 'mp3' : 'flac'}',
           ),
           didl: '',
+          art: art,
         );
       },
       unregister: unregistered.add,
@@ -309,6 +310,9 @@ class T {
 
   /// While set, the presenter waits for it.
   Completer<void>? presentGate;
+
+  /// The cover URL the presenter returns for every entry.
+  Uri? art;
 
   int get extraTimers => async.pendingTimers.length - base;
 
@@ -605,6 +609,41 @@ void main() {
     _t('setVolume goes to the receiver volume', (t) {
       t.run(t.transport.setVolume(0.3));
       expect(t.rig.volume['level'], 0.3);
+    });
+  });
+
+  group('cover art', () {
+    Object? images(Map<String, dynamic> media) =>
+        (media['metadata'] as Map)['images'];
+
+    _t('A1 QUEUE_LOAD items carry the presented cover as metadata images', (t) {
+      t.art = Uri.parse('http://lan/art/1.jpg');
+      t.load(entry(1), entry(2));
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      for (final i in [0, 1]) {
+        expect(images(_item(frame, i)['media'] as Map<String, dynamic>), [
+          {'url': 'http://lan/art/1.jpg'},
+        ]);
+      }
+    });
+
+    _t('A2 no cover: no images key', (t) {
+      t.load(entry(1), entry(2));
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      final media = _item(frame, 0)['media'] as Map<String, dynamic>;
+      expect((media['metadata'] as Map).containsKey('images'), isFalse);
+    });
+
+    _t('A3 the per-track LOAD carries the cover too', (t) {
+      t.art = Uri.parse('http://lan/art/1.jpg');
+      t.fake.refuse['QUEUE_LOAD'] = 2;
+      t.load(entry(1), entry(2));
+      expect(
+        images(t.fake.of('LOAD').single['media'] as Map<String, dynamic>),
+        [
+          {'url': 'http://lan/art/1.jpg'},
+        ],
+      );
     });
   });
 

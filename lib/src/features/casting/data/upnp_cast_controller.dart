@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' show Random;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter/foundation.dart' show listEquals, visibleForTesting;
@@ -8,6 +9,10 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/cast_media_server_host.dart';
 import 'package:navis/src/features/casting/data/googlecast/cast_discovery.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_receiver_session.dart';
+import 'package:navis/src/features/casting/data/googlecast/cast_transport.dart';
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
+    show CastSessionKey;
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
@@ -64,6 +69,10 @@ class CastDirectAccess {
     required this.streamUrl,
     required this.claimTokenNote,
     required this.coverArtUrl,
+    this.mintCastKey,
+    this.revokeCastKey,
+    this.sweepCastKeys,
+    this.claimCastKeyNote,
   });
 
   /// `integrationAccountScopeProvider`'s id, null while signed out.
@@ -85,6 +94,28 @@ class CastDirectAccess {
   /// The signed cover URL of [MediaItem]'s album art for the renderer to
   /// fetch (same credentials as the stream); null when it has no cover.
   final Uri? Function(MediaItem item, {String? apiKey}) coverArtUrl;
+
+  /// Google Cast direct mode: a dedicated key for one session, null when none
+  /// could be minted (null here: Cast uses the stored key only).
+  final Future<CastSessionKey?> Function()? mintCastKey;
+
+  /// Deletes a minted session key (best effort; the name stays recorded for
+  /// the next sweep when it fails).
+  final Future<void> Function(CastSessionKey key)? revokeCastKey;
+
+  /// Deletes the session keys a past run left; true when it ran for the
+  /// active account.
+  final Future<bool> Function()? sweepCastKeys;
+
+  /// True exactly once ever: the first API-key direct Cast note.
+  final Future<bool> Function()? claimCastKeyNote;
+
+  /// The URL builders of a direct cast signed with [apiKey].
+  Uri? Function(MediaItem item, {required bool mp3}) urlFor(String? apiKey) =>
+      (item, {required mp3}) => streamUrl(item, mp3: mp3, apiKey: apiKey);
+
+  Uri? Function(MediaItem item) artFor(String? apiKey) =>
+      (item) => coverArtUrl(item, apiKey: apiKey);
 }
 
 /// Proxy-mode mapper and presenter in one: a source the renderer's sink list
@@ -101,6 +132,7 @@ class UpnpSourceBridge {
     required this.mp3Url,
     this.directUrl,
     this.directArt,
+    this.cast = false,
     this.onIcyTitle,
     this.sonos,
     this.artFile,
@@ -118,6 +150,9 @@ class UpnpSourceBridge {
 
   /// Direct mode: the signed cover URL for the DIDL, null without art.
   final Uri? Function(MediaItem item)? directArt;
+
+  /// A Google Cast receiver: songs it cannot decode are converted to MP3.
+  final bool cast;
 
   /// Station titles from the relay (latest live registration only).
   final void Function(String title)? onIcyTitle;
@@ -160,6 +195,13 @@ class UpnpSourceBridge {
               format: extras?['resolvedFormat'] as String?,
               sampleRate: (extras?['resolvedSampleRate'] as num?)?.toInt(),
               s1: sonos!.s1,
+            )) ||
+        (cast &&
+            castNeedsMp3(
+              mime: base.mime,
+              format: extras?['resolvedFormat'] as String?,
+              sampleRate: (extras?['resolvedSampleRate'] as num?)?.toInt(),
+              bitRate: (extras?['resolvedBitRate'] as num?)?.toInt(),
             ));
     if (!transcode) return base;
     _transcoded.add(source);
@@ -236,6 +278,40 @@ bool sonosNeedsMp3({
   return s1 || rate == null;
 }
 
+/// What a Cast receiver decodes, as the sink list `matchFormat` reads (a
+/// receiver has no ConnectionManager): anything else is served as MP3.
+// ponytail: `final`, not `const`: ProtocolInfo has no const constructor.
+final castSinkProtocols = [
+  for (final m in ['flac', 'mpeg', 'mp4', 'aac', 'wav'])
+    ProtocolInfo.fromString('http-get:*:audio/$m:*'),
+];
+
+/// Whether a Google Cast receiver needs a song as MP3: Opus, Vorbis, ALAC and
+/// anything above 96 kHz. Other unknown formats are caught by `matchFormat`
+/// against the Cast sink list.
+// ponytail: bit depth never reaches the mapper, so > 24-bit cannot be seen
+// (as in sonosNeedsMp3); Subsonic reports ALAC as m4a, so an m4a above
+// 400 kbps (AAC tops out near 320) counts as ALAC, G6 confirms.
+bool castNeedsMp3({
+  required String mime,
+  String? format,
+  int? sampleRate,
+  int? bitRate,
+}) {
+  final f = (format ?? mime.split('/').last).trim().toLowerCase().replaceFirst(
+    'x-',
+    '',
+  );
+  final m = mime.toLowerCase();
+  if (f == 'opus' || f == 'ogg' || f == 'vorbis' || m.contains('opus')) {
+    return true;
+  }
+  if (m.contains('ogg') || m.contains('vorbis')) return true;
+  if (f == 'alac') return true;
+  if ((f == 'm4a' || f == 'mp4') && (bitRate ?? 0) > 400) return true;
+  return (sampleRate ?? 0) > 96000;
+}
+
 /// The direct presentation: the server URL of the song with an occurrence
 /// parameter, so a song queued twice is two URLs (the renderer only reports
 /// URIs).
@@ -266,7 +342,7 @@ extension on UpnpSourceBridge {
       mime: entry.media.mime,
     );
     _latestLive = entry.token;
-    return (url: (await _present!(entry)).url, didl: didl);
+    return (url: (await _present!(entry)).url, didl: didl, art: null);
   }
 
   UpnpPresentation _presentDirect(
@@ -279,6 +355,7 @@ extension on UpnpSourceBridge {
     final transcoded = _transcoded.contains(source);
     final plain = item == null ? null : direct(item, mp3: transcoded);
     final base = transcoded ? _forSonos(plain) : plain;
+    final art = item == null ? null : directArt?.call(item);
     if (item == null || base == null) {
       throw UnsupportedError('No direct URL for this source');
     }
@@ -290,6 +367,7 @@ extension on UpnpSourceBridge {
     );
     return (
       url: url,
+      art: art,
       didl: buildTrackDidl(
         id: item.id,
         uri: url.toString(),
@@ -297,7 +375,7 @@ extension on UpnpSourceBridge {
         artist: item.artist,
         album: item.album ?? '',
         duration: entry.media.duration ?? item.duration ?? Duration.zero,
-        artUri: directArt?.call(item)?.toString(),
+        artUri: art?.toString(),
         format: matchFormat(sink, entry.media.mime),
         ranged: entry.media.ranged,
         plainProtocolInfo: plainProtocolInfo,
@@ -312,8 +390,9 @@ extension on UpnpSourceBridge {
 /// touches the network before [startDiscovery] or [connect].
 ///
 /// Hand-back (`_handBack`) is the only way a session ends: the deck goes back
-/// to this device, then the controller alone stops the renderer (1 s cap) and
-/// disposes the transport without waiting (its GENA stop can take seconds).
+/// to this device, then the controller alone stops the renderer (1 s cap,
+/// never after another sender's takeover) and disposes the transport without
+/// waiting (its GENA stop can take seconds).
 class UpnpCastController implements CastController {
   new({
     required this._discovery,
@@ -360,6 +439,15 @@ class UpnpCastController implements CastController {
   /// Google Cast discovery, merged into the device list beside UPnP; null
   /// (tests, no Cast) lists UPnP devices only.
   final CastDiscovery? _castDiscovery;
+  final _random = Random.secure();
+
+  /// The live Cast receiver session (a Cast connect); released by `_release`,
+  /// stopped and disposed by the hand-back.
+  CastReceiverSession? _castSession;
+
+  /// The dedicated key minted for the live Cast session (null: proxy, or the
+  /// stored key); revoked by the hand-back.
+  CastSessionKey? _castKey;
   final CastDeviceSettingsStore _store;
   final CastMediaServerHost _host;
   final Future<RendererClient> Function(Uri location) _openRenderer;
@@ -426,8 +514,13 @@ class UpnpCastController implements CastController {
   var _groupWrites = 0;
   // Join and leave run one at a time.
   Future<void> _groupOps = Future<void>.value();
-  final _sonosTokenNoticed = <String>{};
+  final _tokenNoticed = <String>{};
   StreamSubscription<RemoteTransportEvent>? _eventSub;
+  // The Cast receiver session's events (volume only; lifecycle comes from the
+  // transport).
+  StreamSubscription<CastSessionEvent>? _castEventSub;
+  // Receiver STOP chains still running, by device id (see `_connectCast`).
+  final _stopping = <String, Future<void>>{};
   StreamSubscription<bool>? _radioSub;
   StreamSubscription<PlaybackEvent>? _trackSub;
   RemoteNavisPlayer? _deck;
@@ -439,7 +532,8 @@ class UpnpCastController implements CastController {
   Timer? _relockTimer;
   CastMediaSession? _hostSession;
   var _switchAttempted = false;
-  var _lostWhileConnecting = false;
+  // The first terminal event while connecting (the connect then fails).
+  RemoteTransportEvent? _lostEvent;
   // Position of the current track as the renderer last reported it, zero
   // right after an advance, null before anything is known.
   Duration? _reported;
@@ -451,9 +545,17 @@ class UpnpCastController implements CastController {
   InternetAddress? debugAdvertiseHost;
 
   /// Transport counters and the media server's peer drops; null when not
-  /// casting over UPnP (read by `GET /v1/cast/state`).
+  /// casting (read by `GET /v1/cast/state`).
   Map<String, Object?>? get diagnostics {
     final t = _transport;
+    if (t is CastTransport) {
+      return {
+        'advances': t.advances,
+        'loads': t.loads,
+        'queueFallback': t.queueFallback,
+        'wrongPeerDrops': _hostSession?.stats.wrongPeerDrops ?? 0,
+      };
+    }
     if (t is! UpnpTransport) return null;
     return {
       'advances': t.advances,
@@ -507,6 +609,11 @@ class UpnpCastController implements CastController {
   /// Test seam: whether discovery accepts loopback Sonos topology members.
   @visibleForTesting
   bool get debugAllowsLoopbackSonos => _discovery.allowLoopbackSonos;
+
+  /// Test seam: the provider's direct-access closures, to reach the real key
+  /// controller and settings DAO behind them.
+  @visibleForTesting
+  CastDirectAccess? get debugDirect => _direct;
   @override
   Stream<CastDiscoveryState> get discoveryChanges {
     final cast = _castDiscovery;
@@ -532,6 +639,51 @@ class UpnpCastController implements CastController {
     if (_activated) return;
     _activated = true;
     _onActive?.call();
+    // Never while a connect or a session holds a minted key: the sweep would
+    // delete that live key. A connect sweeps itself, before its own mint.
+    if (_castKey == null && _session.status == CastStatus.idle) {
+      unawaited(_sweepOnce());
+    }
+  }
+
+  /// The account the last successful sweep ran for.
+  String? _sweptFor;
+
+  /// In-flight sweeps by account: one account's run is never reused for
+  /// another, whose own sweep must finish before its first mint.
+  final _sweeping = <String?, Future<void>>{};
+
+  /// Deletes the session keys an earlier run left, once per account and run:
+  /// the key side has no live-key exclusion, so it must finish before the
+  /// first mint. A sweep that could not run (signed out) is retried by the
+  /// next caller. Never throws.
+  Future<void> _sweepOnce() {
+    final sweep = _direct?.sweepCastKeys;
+    final scope = _direct?.serverId();
+    if (sweep == null || (scope != null && scope == _sweptFor)) {
+      return Future.value();
+    }
+    return _sweeping[scope] ??= () async {
+      try {
+        // Marked only when it ran for a signed-in account.
+        if (await Future.sync(sweep) && scope != null) _sweptFor = scope;
+      } on Object catch (e) {
+        AppLogger.warning('Cast key sweep failed: ${e.runtimeType}');
+      } finally {
+        unawaited(_sweeping.remove(scope));
+      }
+    }();
+  }
+
+  /// Revokes [key] without waiting, errors logged (never the key).
+  void _revokeCastKey(CastSessionKey? key) {
+    final revoke = _direct?.revokeCastKey;
+    if (key == null || revoke == null) return;
+    unawaited(
+      Future.sync(() => revoke(key)).catchError((Object e) {
+        AppLogger.warning('Cast key revoke failed: ${e.runtimeType}');
+      }),
+    );
   }
 
   @override
@@ -654,17 +806,12 @@ class UpnpCastController implements CastController {
     if (device == null || location == null) {
       throw StateError('Unknown cast device $deviceId');
     }
-    // Before any hand-back or state change: the UPnP path on a cast:// URL
-    // would only fail later. C6b adds `_connectCast`.
-    if (device.kind == CastDeviceKind.cast) {
-      throw StateError('Google Cast sessions are not supported yet');
-    }
     final isSonos = device.kind == CastDeviceKind.sonos;
     if (_session.status != CastStatus.idle) {
       await _handBack(notify: false, play: false);
     }
     final gen = ++_gen;
-    _lostWhileConnecting = false;
+    _lostEvent = null;
     _emit(
       CastSessionState(
         status: CastStatus.connecting,
@@ -680,6 +827,16 @@ class UpnpCastController implements CastController {
     try {
       final settings = await _store.read(deviceId);
       if (overtaken()) return;
+      if (device.kind == CastDeviceKind.cast) {
+        await _connectCast(
+          device,
+          location,
+          settings,
+          advertiseHost,
+          overtaken,
+        );
+        return;
+      }
       var streamMode = settings.streamMode;
       if (isSonos && streamMode == CastStreamMode.directToken) {
         // Sonos logs the URLs it plays: never with the account token.
@@ -687,7 +844,7 @@ class UpnpCastController implements CastController {
           _notices.add(SonosDirectTokenRefused(device.name));
           throw const _DirectAborted(noticed: true);
         }
-        if (_sonosTokenNoticed.add(deviceId)) {
+        if (_tokenNoticed.add(deviceId)) {
           _notices.add(SonosDirectTokenRefused(device.name));
         }
         streamMode = CastStreamMode.proxy;
@@ -755,13 +912,8 @@ class UpnpCastController implements CastController {
         alwaysTranscodeMp3: flags.contains('always_transcode_mp3'),
         plainProtocolInfo: flags.contains('plain_protocol_info'),
         mp3Url: _mp3Url,
-        directUrl: isDirect
-            ? (item, {required mp3}) =>
-                  direct!.streamUrl(item, mp3: mp3, apiKey: apiKey)
-            : null,
-        directArt: isDirect
-            ? (item) => direct!.coverArtUrl(item, apiKey: apiKey)
-            : null,
+        directUrl: isDirect ? direct!.urlFor(apiKey) : null,
+        directArt: isDirect ? direct!.artFor(apiKey) : null,
         onIcyTitle: (title) {
           if (!icy.isClosed) icy.add(title);
         },
@@ -779,14 +931,8 @@ class UpnpCastController implements CastController {
         persistSupportsSetNext: ({required supported}) =>
             _persistSetNext(deviceId, supported),
       );
-      _transport = transport;
+      _wire(transport, hostSession);
       final sonos = _sonos = link?.client;
-      _hostSession = hostSession;
-      _eventSub = transport.events.listen(_onTransportEvent);
-      if (hostSession != null) {
-        final session = hostSession;
-        unawaited(session.ended.then((end) => _onHostEnded(session, end)));
-      }
       if (sonos != null) {
         await _sonosSettling;
         if (overtaken()) return;
@@ -856,24 +1002,215 @@ class UpnpCastController implements CastController {
     } on Object catch (e) {
       if (overtaken()) return;
       AppLogger.warning('Cast connect to ${device.name} failed: $e');
-      await _handBack(notify: true, play: false);
+      // Another sender's takeover mid-connect is a silent hand-back like a
+      // live one; any other loss (or failure) is a notice.
+      final lost = e is _LostWhileConnecting ? e.event : null;
+      await _handBack(
+        notify: lost is! RemoteExternalTakeover,
+        play: false,
+        takeover: _isForeign(lost),
+      );
+    }
+  }
+
+  /// Google Cast, proxy mode: the relay host, a receiver session (launch or
+  /// join the Default Media Receiver), a [CastTransport] on it, then the shared
+  /// go-live. Every resource goes into a field right after an overtaken check
+  /// with no await between, so the overtaking hand-back releases it.
+  Future<void> _connectCast(
+    CastDevice device,
+    Uri location,
+    CastDeviceSettings settings,
+    InternetAddress? advertiseHost,
+    bool Function() overtaken,
+  ) async {
+    final discovery =
+        _castDiscovery ?? (throw StateError('Google Cast is not available'));
+    // The old receiver's STOP (capped at 5 s by its chain) must not land on
+    // the app this connect launches: the Default Media Receiver session id is
+    // shared. Other devices never wait.
+    await _stopping[device.id]?.timeout(_stoppingWaitCap, onTimeout: () {});
+    if (overtaken()) return;
+    final direct = _direct;
+    final resolved = await _resolveMode(
+      settings.streamMode,
+      direct,
+      overtaken,
+      cast: true,
+    );
+    if (resolved == null) return;
+    if (overtaken()) {
+      _revokeCastKey(resolved.sessionKey);
+      return;
+    }
+    // Owned from here: the hand-back (also an overtaking one) revokes it.
+    _castKey = resolved.sessionKey;
+    final mode = resolved.mode;
+    final isDirect = mode != CastStreamMode.proxy;
+    // Direct mode has no relay: a playing station stays local.
+    if (isDirect && (_radioNow?.call() ?? false)) {
+      throw const StationNotCastable('direct mode');
+    }
+    final icy = _icy = StreamController<String>.broadcast();
+    // ponytail: a group's peers are a snapshot at connect, not refreshed.
+    final peers = discovery.isGroup(device.id)
+        ? {
+            for (final d in discovery.state.devices)
+              if (discovery.locationOf(d.id) case final l?)
+                ?InternetAddress.tryParse(l.host),
+          }
+        : null;
+    final opened = await _openHost(
+      isDirect: isDirect,
+      hostAt: location,
+      advertiseHost: advertiseHost,
+      peers: peers,
+      overtaken: overtaken,
+    );
+    if (opened.overtaken || overtaken()) return;
+    final hostSession = opened.session;
+    final apiKey = resolved.apiKey;
+    final bridge = UpnpSourceBridge(
+      session: hostSession,
+      sink: castSinkProtocols,
+      alwaysTranscodeMp3: false,
+      plainProtocolInfo: false,
+      mp3Url: _mp3Url,
+      directUrl: isDirect ? direct!.urlFor(apiKey) : null,
+      directArt: isDirect ? direct!.artFor(apiKey) : null,
+      onIcyTitle: (title) {
+        if (!icy.isClosed) icy.add(title);
+      },
+      artFile: _artFile,
+      cast: true,
+    );
+    final cast = CastReceiverSession(dial: () => discovery.dial(location));
+    _castSession = cast;
+    await cast.open();
+    if (overtaken()) return;
+    final v = cast.volume;
+    final volume = v == null || v.controlType == 'fixed' ? null : v.level;
+    _castEventSub = cast.events.listen(_onCastEvent);
+    final transport = CastTransport(
+      session: cast,
+      nonce: _castNonce(),
+      present: bridge.present,
+      unregister: hostSession?.unregister ?? (_) {},
+      supportsSetNext: settings.supportsSetNext,
+      persistSupportsSetNext: ({required supported}) =>
+          _persistSetNext(device.id, supported),
+    );
+    _wire(transport, hostSession);
+    // ponytail: speed stays off until C7. `stepInterval` is ignored: the
+    // store returns 5 when no row exists, so "no step stored" can't be seen.
+    final live = await _goLive(
+      transport: transport,
+      map: bridge.map,
+      capabilities: CastCapabilities(
+        seek: true,
+        gapless: false,
+        volume: volume != null,
+      ),
+      icyTitles: icy.stream,
+      device: device,
+      location: location,
+      liveDevice: device,
+      readSeek: () async => true,
+      volume: volume,
+      volumeStep: settings.volumeStep,
+      mode: mode,
+      members: const [],
+      groups: false,
+      hasHost: hostSession != null,
+      overtaken: overtaken,
+    );
+    if (!live || overtaken()) return;
+    // Only for a cast that is really up; exclusive by mode.
+    if (mode == CastStreamMode.directApiKey) {
+      try {
+        if (await direct!.claimCastKeyNote?.call() == true &&
+            !overtaken() &&
+            !_notices.isClosed) {
+          _notices.add(FirstCastKeyDirect(device.name));
+        }
+      } on Object catch (e) {
+        AppLogger.warning('Cast key note claim failed: ${e.runtimeType}');
+      }
+    } else if (_isIOS) {
+      _notices.add(CastKeepAppOpen(device.name));
+    } else if (settings.streamMode != CastStreamMode.proxy &&
+        _tokenNoticed.add(device.id)) {
+      _notices.add(DirectTokenRefused(device.name, CastDeviceKind.cast));
+    }
+  }
+
+  /// 64 random bits per connect: tells our `customData` from another
+  /// sender's media (`customData.s`).
+  String _castNonce() => [
+    for (var i = 0; i < 8; i++)
+      _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ].join();
+
+  /// Makes [transport] and [hostSession] the live session's: its events drive
+  /// the hand-back, the host ending hands back too.
+  void _wire(RemoteTransport transport, CastMediaSession? hostSession) {
+    _transport = transport;
+    _hostSession = hostSession;
+    _eventSub = transport.events.listen(_onTransportEvent);
+    if (hostSession != null) {
+      unawaited(
+        hostSession.ended.then((end) => _onHostEnded(hostSession, end)),
+      );
     }
   }
 
   /// The stream mode and API key for a cast, null when overtaken; also for
-  /// `_connectCast`.
-  Future<({CastStreamMode mode, String? apiKey})?> _resolveMode(
+  /// `_connectCast`. A [cast] never sends the account token to the device:
+  /// `directToken` is `directApiKey`, which mints a dedicated session key
+  /// first (a rejected stored key then only falls back to the proxy, no
+  /// notice). UPnP never has a session key.
+  Future<({CastStreamMode mode, String? apiKey, CastSessionKey? sessionKey})?>
+  _resolveMode(
     CastStreamMode streamMode,
     CastDirectAccess? direct,
-    bool Function() overtaken,
-  ) async {
+    bool Function() overtaken, {
+    bool cast = false,
+  }) async {
     var mode = _isIOS && streamMode == CastStreamMode.proxy
         ? CastStreamMode.directApiKey
         : streamMode;
+    if (cast && mode == CastStreamMode.directToken) {
+      mode = CastStreamMode.directApiKey;
+    }
     String? apiKey;
     if (direct == null) {
       mode = CastStreamMode.proxy;
     } else if (mode == CastStreamMode.directApiKey) {
+      final mint = cast ? direct.mintCastKey : null;
+      if (mint != null) {
+        // The key side queues the sweep and the mint per server, so a mint
+        // after the cap still runs behind the sweep and is never deleted by it.
+        // The cap only bounds how long this connect waits for the sweep.
+        await _sweepOnce().timeout(_settleCap, onTimeout: () {});
+        if (overtaken()) return null;
+        CastSessionKey? minted;
+        try {
+          minted = await mint();
+        } on Object catch (e) {
+          AppLogger.warning('Cast session key mint failed: ${e.runtimeType}');
+        }
+        if (overtaken()) {
+          _revokeCastKey(minted);
+          return null;
+        }
+        if (minted != null) {
+          return (
+            mode: CastStreamMode.directApiKey,
+            apiKey: minted.key,
+            sessionKey: minted,
+          );
+        }
+      }
       final serverId = direct.serverId();
       final key = await direct.apiKey();
       if (overtaken()) return null;
@@ -884,16 +1221,16 @@ class UpnpCastController implements CastController {
       if (check == ApiKeyCheck.rejected) {
         if (serverId != null) {
           if (key != null) direct.markRejected(serverId);
-          _notices.add(ApiKeyNeeded(serverId));
+          if (!cast) _notices.add(ApiKeyNeeded(serverId));
         }
         // iOS has no proxy: the cast is abandoned, the notice says why.
-        if (_isIOS) throw _DirectAborted(noticed: serverId != null);
+        if (_isIOS && !cast) throw _DirectAborted(noticed: serverId != null);
         mode = CastStreamMode.proxy;
       } else {
         apiKey = key;
       }
     }
-    return (mode: mode, apiKey: apiKey);
+    return (mode: mode, apiKey: apiKey, sessionKey: null);
   }
 
   /// Opens the relay host of a proxied cast (no session when direct); also for
@@ -916,7 +1253,10 @@ class UpnpCastController implements CastController {
         rendererPort: hostAt.hasPort ? hostAt.port : 80,
         advertiseHost: advertiseHost,
       );
-      if (overtaken()) return (session: null, overtaken: true);
+      if (overtaken()) {
+        unawaited(hostSession.close());
+        return (session: null, overtaken: true);
+      }
       // Any verified room of the household may fetch (a handover moves the
       // coordinator without a request from us).
       if (peers != null) hostSession.setPeers(peers);
@@ -955,9 +1295,7 @@ class UpnpCastController implements CastController {
       ),
     );
     if (overtaken()) return false;
-    if (_lostWhileConnecting) {
-      throw StateError('The renderer was lost while connecting');
-    }
+    if (_lostEvent case final lost?) throw _LostWhileConnecting(lost);
     // A failed write must not end a cast that is already playing.
     try {
       await _store.remember(
@@ -978,9 +1316,7 @@ class UpnpCastController implements CastController {
     final seek = await readSeek();
     if (overtaken()) return false;
     // The renderer may have failed or the host closed during the reads.
-    if (_lostWhileConnecting) {
-      throw StateError('The renderer was lost while connecting');
-    }
+    if (_lostEvent case final lost?) throw _LostWhileConnecting(lost);
     _deviceSeek = seek;
     // The subscription's first value is async: the first casting emit
     // must already know a station is playing (no one-tick seek:true).
@@ -1457,7 +1793,7 @@ class UpnpCastController implements CastController {
     };
     if (!handBack) return;
     if (_session.status == CastStatus.connecting) {
-      _lostWhileConnecting = true;
+      _lostEvent ??= event;
     } else if (_session.status == CastStatus.casting) {
       // Resume found the current and the next track both ended: the deck sits
       // at the start of the next one with nothing reported since, and its
@@ -1469,16 +1805,37 @@ class UpnpCastController implements CastController {
           notify: notify,
           play: false,
           position: atStart ? Duration.zero : null,
-          takeover: event is RemoteExternalTakeover,
+          takeover: _isForeign(event),
         ),
       );
     }
   }
 
+  /// An external volume change on the receiver (the TV remote, another
+  /// sender); our own write's echo arrives while `_volumeWrites` is odd.
+  void _onCastEvent(CastSessionEvent event) {
+    if (event is! CastVolumeChanged ||
+        _session.status != CastStatus.casting ||
+        _volumeWrites.isOdd) {
+      return;
+    }
+    final s = _session;
+    _emit(
+      _copy(
+        s,
+        volume: event.volume.level,
+        capabilities: _with(
+          s.capabilities,
+          volume: event.volume.controlType != 'fixed',
+        ),
+      ),
+    );
+  }
+
   void _onHostEnded(CastMediaSession ended, CastMediaSessionEnd end) {
     if (!identical(_hostSession, ended)) return;
     if (_session.status == CastStatus.connecting) {
-      _lostWhileConnecting = true;
+      _lostEvent ??= const RemoteFailed();
     } else if (_session.status == CastStatus.casting) {
       // `closed` without our asking is a server switch or sign-out.
       unawaited(
@@ -1524,20 +1881,38 @@ class UpnpCastController implements CastController {
     _emit(_copy(_session, status: CastStatus.handingBack));
     final transport = _transport;
     final sonos = _sonos;
+    final castSession = _castSession;
+    final castKey = _castKey;
     final attempted = _switchAttempted;
     _release();
-    // The group now plays someone else's content: stopping it would kill
-    // their session.
-    final skipStop = takeover && sonos != null;
+    // After a takeover the renderer plays someone else's content: a UPnP
+    // renderer, a Sonos group or a Cast app (whose sessionId every sender
+    // shares) would have their playback killed by our STOP.
+    final skipStop = takeover;
     // Sign-out: the renderer stops pulling media and the server session goes
     // first (the local reload may take seconds); then the paused hand-back.
+    // The media STOP first, then the receiver app (a Cast session): a
+    // late-starting load or a live pause must not be left on the receiver.
+    Future<void> stopReceiver() async {
+      if (transport != null) await _stopRenderer(transport);
+      // The chain outlives this wait and disposes the session itself.
+      if (castSession != null) {
+        await _stopAppThenDispose(
+          castSession,
+          device?.id,
+          key: castKey,
+        ).timeout(
+          _stopCap,
+          onTimeout: () => AppLogger.debug('Cast app stop still running'),
+        );
+      }
+    }
+
+    final hasReceiver = transport != null || castSession != null;
     var stopped = false;
-    if (signOut && transport != null) {
+    if (signOut && hasReceiver) {
       stopped = true;
-      await Future.wait([
-        if (!skipStop) _stopRenderer(transport),
-        _closeHost(),
-      ]);
+      await Future.wait([if (!skipStop) stopReceiver(), _closeHost()]);
     }
     if (attempted) {
       try {
@@ -1546,8 +1921,8 @@ class UpnpCastController implements CastController {
         AppLogger.warning('Cast hand-back could not switch the output: $e');
       }
     }
+    if (!stopped && !skipStop && hasReceiver) await stopReceiver();
     if (transport != null) {
-      if (!stopped && !skipStop) await _stopRenderer(transport);
       // Its GENA stop can take seconds: never waited for.
       unawaited(
         transport.dispose().catchError(
@@ -1555,6 +1930,12 @@ class UpnpCastController implements CastController {
         ),
       );
     }
+    // A stopped session is disposed by its stop chain.
+    if (castSession != null && skipStop) unawaited(castSession.dispose());
+    // No receiver STOP to wait for (a takeover, or the connect never got a
+    // session): our queue no longer plays, the key goes now. Never awaited:
+    // sign-out revokes every recorded key itself.
+    if (castSession == null || skipStop) _revokeCastKey(castKey);
     if (sonos != null) {
       // ponytail: after a takeover this overwrites the other controller's
       // play mode with ours from before; a "changed since" check needs a
@@ -1581,6 +1962,52 @@ class UpnpCastController implements CastController {
     }
   }
 
+  /// The receiver app's STOP, then the session's dispose: one owned future
+  /// that runs to the end under [_stopChainCap] however long a caller waits
+  /// for it (a disposed session would fail the STOP's pending status check).
+  /// Recorded under [deviceId] until it ends, so a reconnect to that device
+  /// can wait for it.
+  Future<void> _stopAppThenDispose(
+    CastReceiverSession session,
+    String? deviceId, {
+    CastSessionKey? key,
+  }) async {
+    final run = _stopThenDispose(session);
+    // The session key outlives the STOP (settled or the chain's cap), never
+    // awaited by a hand-back.
+    if (key != null) {
+      unawaited(
+        run
+            .then<void>((_) {}, onError: (Object _) {})
+            .then((_) => _revokeCastKey(key)),
+      );
+    }
+    if (deviceId != null) {
+      final done = run.then<void>((_) {}, onError: (Object _) {});
+      _stopping[deviceId] = done;
+      unawaited(
+        done.whenComplete(() {
+          if (identical(_stopping[deviceId], done)) {
+            unawaited(_stopping.remove(deviceId));
+          }
+        }),
+      );
+    }
+    await run;
+  }
+
+  Future<void> _stopThenDispose(CastReceiverSession session) async {
+    try {
+      await session.stopApp().timeout(_stopChainCap);
+    } on Object catch (e) {
+      AppLogger.debug('Cast app stop failed: $e');
+    }
+    await session.dispose().timeout(
+      _disposeCap,
+      onTimeout: () => AppLogger.debug('Cast session close still running'),
+    );
+  }
+
   Future<void> _closeHost() => _host.close().catchError(
     (Object e) => AppLogger.warning('Cast host close: $e'),
   );
@@ -1603,6 +2030,7 @@ class UpnpCastController implements CastController {
   void _release() {
     unawaited(_trackSub?.cancel());
     unawaited(_eventSub?.cancel());
+    unawaited(_castEventSub?.cancel());
     unawaited(_radioSub?.cancel());
     _relockTimer?.cancel();
     _sonosTimer?.cancel();
@@ -1613,14 +2041,16 @@ class UpnpCastController implements CastController {
     _icy = null;
     _station = false;
     _deviceSeek = true;
-    _eventSub = _radioSub = _trackSub = null;
+    _eventSub = _castEventSub = _radioSub = _trackSub = null;
     _deck = null;
     _relockTimer = null;
     _transport = null;
     _sonos = null;
+    _castSession = null;
+    _castKey = null;
     _hostSession = null;
     _switchAttempted = false;
-    _lostWhileConnecting = false;
+    _lostEvent = null;
     _reported = null;
   }
 
@@ -1879,6 +2309,8 @@ class UpnpCastController implements CastController {
     _gen++;
     final transport = _transport;
     final sonos = _sonos;
+    final castSession = _castSession;
+    final castKey = _castKey;
     // The output is not left on a deck nobody controls any more.
     if (_switchAttempted) {
       unawaited(
@@ -1892,6 +2324,13 @@ class UpnpCastController implements CastController {
       unawaited(transport.dispose().catchError((Object _) {}));
     }
     if (sonos != null) unawaited(_restoreSonos(sonos));
+    if (castSession != null) {
+      unawaited(
+        _stopAppThenDispose(castSession, _session.device?.id, key: castKey),
+      );
+    } else {
+      _revokeCastKey(castKey);
+    }
     _discovery.dispose();
     _castDiscovery?.dispose();
     unawaited(_sessions.close());
@@ -1908,6 +2347,30 @@ class _DirectAborted implements Exception {
 }
 
 const _sonosFetchCap = Duration(seconds: 2);
+
+/// How long a hand-back's receiver STOP may take in all before the session is
+/// disposed (the hand-back itself waits only the stop cap).
+const _stopChainCap = Duration(seconds: 5);
+
+/// The session close inside the STOP chain, and how long a reconnect waits
+/// for that whole chain.
+const _disposeCap = Duration(seconds: 2);
+const _stoppingWaitCap = Duration(seconds: 8);
+
+/// A connect that lost its renderer: the event that did it.
+class _LostWhileConnecting implements Exception {
+  const new(this.event);
+
+  final RemoteTransportEvent event;
+
+  @override
+  String toString() => 'The renderer was lost while connecting ($event)';
+}
+
+/// Another sender took the renderer over: whatever plays there is theirs, so
+/// nothing of ours is stopped (our own evicted URIs are still ours).
+bool _isForeign(RemoteTransportEvent? event) =>
+    event is RemoteExternalTakeover && !event.ownContent;
 
 String _bareId(String id) => id.startsWith('uuid:') ? id.substring(5) : id;
 

@@ -46,7 +46,8 @@ List<String> describe(List<AdvanceOutput> outputs) => [
         RemotePositionChanged(:final position) => 'pos:${position.inSeconds}',
         RemoteEnded() => 'ended',
         RemoteFailed() => 'failed',
-        RemoteExternalTakeover() => 'takeover',
+        RemoteExternalTakeover(:final ownContent) =>
+          ownContent ? 'ownContent' : 'takeover',
       },
       IgnoredNext() => 'ignoredNext',
       NextRefused() => 'refused',
@@ -437,7 +438,8 @@ void main() {
       expect(feed(186, track: uri('b.flac'), position: 7), ['pos:7']);
       expect(feed(190, track: uri('a.flac'), position: 5), isEmpty);
       expect(feed(192, track: uri('a.flac'), position: 7), isEmpty);
-      expect(feed(193, track: uri('a.flac'), position: 8), ['takeover']);
+      // Our own URI, not another sender's: the controller still STOPs it.
+      expect(feed(193, track: uri('a.flac'), position: 8), ['ownContent']);
     });
   });
 
@@ -1135,14 +1137,14 @@ void main() {
     });
 
     test('X2: a next evicted by the cap is silent for the window, then '
-        'foreign: takeover after the grace, once', () {
+        'our own URI: ownContent after the grace, once', () {
       playingAt(178);
       for (var i = 0; i <= replacedNextCap; i++) {
         reducer.setNext(entry(10 + i, 'n$i.flac'));
       }
       expect(feed(179, track: uri('b.flac'), position: 1, next: ''), isEmpty);
       expect(feed(250, track: uri('b.flac'), position: 70), isEmpty);
-      expect(feed(360, track: uri('b.flac'), position: 180), ['takeover']);
+      expect(feed(360, track: uri('b.flac'), position: 180), ['ownContent']);
       expect(
         feed(400, state: TransportState.stopped, track: uri('b.flac')),
         isEmpty,

@@ -162,6 +162,8 @@ class CastDiscovery {
   final _changes = StreamController<CastDiscoveryState>.broadcast();
   final _devices = <String, CastDevice>{};
   final _locations = <String, Uri>{};
+  // Ids whose TXT `md` is "Google Cast Group" (a speaker group).
+  final _groups = <String>{};
   // Service name -> device id: one device may announce under several names.
   final _names = <String, String>{};
   // Ids carried over a restart that the new browse has not re-found yet.
@@ -179,6 +181,15 @@ class CastDiscovery {
   Stream<CastDiscoveryState> get changes => _changes.stream;
 
   Uri? locationOf(String id) => _locations[id];
+
+  /// Whether [id] is a Google Cast speaker group (TXT `md`); manual entries
+  /// never are.
+  bool isGroup(String id) => _groups.contains(id);
+
+  /// Opens a channel to the receiver at [location] (`cast://ip:port`): the
+  /// same seam as the manual probe, so a session and tests share one dial.
+  Future<CastChannel> dial(Uri location) =>
+      _dial(location.host, location.hasPort ? location.port : _defaultPort);
 
   void _emit() {
     if (!_disposed) _changes.add(state);
@@ -255,6 +266,7 @@ class CastDiscovery {
   void _remove(String id) {
     _devices.remove(id);
     _locations.remove(id);
+    _groups.remove(id);
     _stale.remove(id);
     _names.removeWhere((_, v) => v == id);
   }
@@ -306,6 +318,11 @@ class CastDiscovery {
     }
     _stale.remove(id);
     final fn = f.txt['fn'];
+    if (f.txt['md'] == 'Google Cast Group') {
+      _groups.add(id);
+    } else {
+      _groups.remove(id);
+    }
     _put(id, fn == null || fn.isEmpty ? f.name : fn, location, manual: manual);
     _emit();
   }

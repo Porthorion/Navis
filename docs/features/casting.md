@@ -23,7 +23,11 @@ The only user-visible events are the `CastNotice` types (`HandedBackAfterFailure
 `SonosDirectTokenRefused`, and the Google Cast trio `DirectTokenRefused(deviceName, kind)`,
 `CastKeepAppOpen` (iOS proxy session) and `FirstCastKeyDirect` (once per install)). UX copy for
 the trio is pending. `CastApiKeyController.revokeCastKeys(serverId)` backs the settings "Revoke cast
-keys now" action and returns the number of Navis cast keys revoked (a placeholder `0` until the C6b sweep).
+keys now" action: it first hands a live Cast session back (the controller's `beforeRevokeAll`, wired
+by the session phase; the session's STOP and its own key revoke start before the delete-all), then deletes every `navis-cast-` player of the account's own user, other devices' included (an admin's list
+holds every user's players; rows are matched on `userName`, case-insensitively, and
+another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
+recorded. It never touches the stored `Navis cast <installId>` key.
 
 Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
 (`CastGroupInfo`, a standalone room is a group of one) and `CastDevice.issue`
@@ -138,6 +142,29 @@ disposed or the account gone, deletes the player it made and stores nothing.
 `hydrate` runs on the same per-account queue as create, paste and revoke, and
 the automatic load happens once per account.
 
+**Session keys.** A Cast session gets its own key: `mintSessionKey` names the
+player `navis-cast-<8 hex>`, appends that NAME to a per-account record
+(`navis.cast.api_key.<serverId>.session` in secure storage, a JSON list; the clone
+store keeps it in memory) BEFORE creating the player, then logs in and creates it
+with a fresh `nds_` key. It does not verify the key (a bad one shows up as a
+receiver load failure) and returns null on any failure; the recorded name stays, so
+a player whose create answer was lost is still found. `revokeSessionKey` deletes by
+id and drops the name; offline, or when another account is active, the name stays
+under its own account. `sweepSessionKeys(serverId)` logs in once, lists
+`GET /api/player` (no server-side `name` filter is sent: the prefix is checked client-side, and a
+body over 64 KB throws rather than reading as a shorter list; rows carry `id`, `name`, `userName`,
+`hasApiKey`, never the key), deletes every own player whose name is recorded and
+rewrites the record with the names that failed. It is false when it could not run
+(signed out, another account active, offline, unreadable record) so the caller can
+retry, and true with no request for an empty record. There is no in-memory live
+set: the controller is rebuilt at sign-out and account change, so the session
+phase must run the sweep once per run before its first mint. Sign-out runs
+`revokeKey` and the sweep (each in its own try, through `CastApiKeyController`) while the password exists
+(same 10 s cap); the actions of every controller over one store share one queue; then the
+record is wiped with the other cast keys. A signed-in account is never switched in
+place: changing account is a sign-out first, so a session key is revoked under its
+own account or, when that fails, lost with the record and left on the server.
+
 **Security.** The password and JWT exist only inside one call and are never
 logged or stored; exceptions carry a reason and status, never a URI. Plain-http
 logins check the connected socket's remote address (loopback, RFC 1918,
@@ -183,7 +210,7 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
 - **Hand-back**: a failure, a lost media-server session or a takeover by
   another controller returns playback to the local deck at the last known
   position, paused, with one `HandedBackAfterFailure` notice. Sign-out stops the
-  renderer and closes the server first. The app returning to the foreground
+  renderer (never after a takeover) and closes the server first. The app returning to the foreground
   calls `RemoteTransport.resume` (poll now, renew GENA, never a blind advance).
 - **Tunables** (decision 10; measured against gmrender-resurrect, re-tuned on
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
@@ -247,7 +274,7 @@ request/reply helper for the media layer (C4b): it adds the `requestId`, default
 the same pending map as the session's own requests; `sendMedia` stays fire-and-forget. `events` also carries `volume` changes (`controlType` `fixed` is kept on the value). `setVolume()` returns false
 on INVALID_REQUEST or no answer. `stopApp()` returns true only when it sent receiver STOP: it waits for a running
 reconnect, checks that the GET_STATUS reply lists our session, then ends the session quietly (no `appClosed`, watchdogs
-stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running. `dispose()` leaves no timer, event or open socket.
+stopped). A failed open sends no CLOSE and an app that starts after the launch timeout is left running; so is one that starts after a hand-back overtook the LAUNCH (`stopApp` is a no-op before a session id exists), which may leave an idle receiver app. `dispose()` leaves no timer, event or open socket.
 
 ## Google Cast queue reducer
 
@@ -307,6 +334,35 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
   (`RemoteFailed` or a takeover) the transport is silent. Live pause is a media STOP (only its own IDLE CANCELLED is
   ignored, a foreign load still hands back) and play reloads the entry; polling is a GET_STATUS every 5 s while playing or
   transitioning.
+
+## Google Cast sessions
+
+`UpnpCastController.connect` dispatches a `CastDeviceKind.cast` device to `_connectCast` right after the settings read,
+inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost` (the relay host, `cast://ip:port`
+parses as the renderer address), `UpnpSourceBridge(cast: true, sink: castSinkProtocols)`, a `CastReceiverSession` dialled
+through `CastDiscovery.dial(location)` (the manual probe's seam), a `CastTransport` and `_goLive` (seek on, gapless,
+speed and volume off for now). `_resolveMode(cast: true)` picks the mode: `directToken` is `directApiKey` (the account token never
+goes to a Cast device), which first mints a dedicated session key (after the launch sweep, once per account and run, and never while a
+connect or session holds its key; a sweep that is still pending after 2 s no longer holds the mint: the key side queues both per server), else uses the stored
+key if it still verifies, else falls back to the proxy (no `ApiKeyNeeded`, no abort). A proxy item is never a credential;
+notices (`FirstCastKeyDirect`, `CastKeepAppOpen` on iOS, `DirectTokenRefused` once per device per run) follow go-live.
+The hand-back revokes the session key after the receiver STOP (never awaited, not even at sign-out). No key is minted
+while a sign-out is in progress (`sessionTransitionProvider` not idle): the cast falls back to the stored key or the proxy.
+The session close inside the STOP chain is capped at 2 s and a reconnect waits at most 8 s for the old chain. A station
+is checked after the mint: in direct mode a playing station mints a key, then refuses (`StationNotCastable`) and revokes
+it (accepted: one extra create and delete).
+
+- **One teardown path:** the session goes into `_castSession` right after an overtaken check with no await between, so
+  an overtaking hand-back or `dispose` always releases it; `_release` clears the field.
+- **Hand-back:** after the media STOP, one owned chain `stopApp()` then `dispose()` (`_stopAppThenDispose`): the hand-back
+  waits for it at most `_stopCap`, but the chain runs on up to 5 s, so a slow status check or a rejoin in flight still
+  gets its STOP before the session is disposed. `stopApp` checks the receiver still shows our app, which does not
+  protect a foreign LOAD into the shared Default Media Receiver session: that case is caught by the takeover event, and
+  a takeover (another sender's, also while the connect is still going) skips both STOPs, silently. The UPnP reducer's
+  `ownContent` takeover (the renderer plays one of our own evicted or already-played URIs) is not another sender's:
+  its STOP still goes out. Sign-out runs both STOPs before the
+  paused switch back to the local deck. `RemoteFailed` (ack timeout) goes silent in the transport, so the app STOP is
+  what ends a late-starting load.
 
 ## Sonos
 

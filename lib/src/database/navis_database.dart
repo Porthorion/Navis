@@ -241,7 +241,7 @@ class NavisDatabase extends _$NavisDatabase {
   /// How long a write waits for another connection's writer lock.
   static const defaultBusyLimit = Duration(seconds: 5);
 
-  static const currentSchemaVersion = 125;
+  static const currentSchemaVersion = 126;
 
   @override
   int get schemaVersion => currentSchemaVersion;
@@ -427,6 +427,7 @@ class NavisDatabase extends _$NavisDatabase {
       from122To123,
       from123To124,
       from124To125,
+      from125To126,
     ];
     for (var version = from; version < to; version++) {
       await steps[version - firstStepFrom](migrator);
@@ -677,6 +678,17 @@ class NavisDatabase extends _$NavisDatabase {
       await migrator.addColumn(
         appSettingsTable,
         appSettingsTable.desktopSidePanelStyle,
+      );
+    }
+  }
+
+  /// Cast key note: one `app_settings` column. No backfill: the column
+  /// default (unset) is the upgrade value.
+  Future<void> from125To126(Migrator migrator) async {
+    if (!await _columnExists('app_settings', 'cast_key_note_shown')) {
+      await migrator.addColumn(
+        appSettingsTable,
+        appSettingsTable.castKeyNoteShown,
       );
     }
   }

@@ -20,6 +20,8 @@ import 'package:navis/src/features/casting/data/googlecast/castv2_channel.dart'
     show CastChannel;
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
+    show CastSessionKey;
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
@@ -90,6 +92,9 @@ class FakeSession extends Fake implements CastMediaSession {
   final endedC = Completer<CastMediaSessionEnd>();
   final unregistered = <Uri>[];
   final registered = <IndexedAudioSource>[];
+
+  /// The URL each registered song gets (default: [registerUrl] for all).
+  Uri Function(IndexedAudioSource source)? urlFor;
   var closes = 0;
   var registerUrl = Uri.parse('http://192.168.1.2:9/s/tok/a.mp3');
   @override
@@ -146,7 +151,7 @@ class FakeSession extends Fake implements CastMediaSession {
     MediaItem? tag,
   }) async {
     registered.add(source);
-    return CastSourceRegistered(registerUrl);
+    return CastSourceRegistered(urlFor?.call(source) ?? registerUrl);
   }
 }
 
@@ -204,6 +209,19 @@ class _LocationStore extends FakeCastController {
   }
 }
 
+/// Holds the connect inside `_goLive` (the state is still `connecting`) until
+/// [gate] completes; [reached] says it got there.
+class GatedStore extends FakeCastController {
+  final gate = Completer<void>();
+  final reached = Completer<void>();
+  @override
+  Future<void> remember(CastDevice device, {String? location}) async {
+    if (!reached.isCompleted) reached.complete();
+    await gate.future;
+    return super.remember(device, location: location);
+  }
+}
+
 class _FailingStore extends FakeCastController {
   @override
   Future<void> remember(CastDevice device, {String? location}) =>
@@ -236,7 +254,9 @@ class Rig {
       open: ({required renderer, required rendererPort, advertiseHost}) async {
         opens++;
         advertised.add(advertiseHost);
+        await openGate?.future;
         if (session.closes > 0) session = FakeSession();
+        session.urlFor ??= urlFor;
         if (openError != null) throw openError!;
         return session;
       },
@@ -263,6 +283,7 @@ class Rig {
         return _switch(remote, position, play);
       },
       mp3Url: (item) =>
+          mp3Of?.call(item) ??
           Uri.parse('https://srv/stream?id=${item.id}&format=mp3'),
       reacquireLocks: () => relocks++,
       // Like the provider: the current value first, then the changes.
@@ -270,12 +291,15 @@ class Rig {
         yield stationNow;
         yield* radio.stream;
       },
-      radioNow: () => stationNow,
+      radioNow: () {
+        onRadioNow?.call();
+        return stationNow;
+      },
       artFile: (_) async => cover,
       isIOS: isIOS,
       onActive: () => actives++,
       direct: CastDirectAccess(
-        serverId: () => signedIn ? 'acct' : null,
+        serverId: () => account ?? (signedIn ? 'acct' : null),
         apiKey: () async => 'nds_key',
         verifyKey: (_) async => keyCheck,
         markRejected: rejected.add,
@@ -288,6 +312,18 @@ class Rig {
         },
         coverArtUrl: (item, {apiKey}) =>
             Uri.parse('https://srv/art?id=art-${item.id}&apiKey=$apiKey'),
+        // Cast session keys (default: none minted, nothing to sweep).
+        mintCastKey: () async => mint?.call(),
+        revokeCastKey: (key) async {
+          revoked.add(key);
+          await onRevoke?.call(key);
+        },
+        sweepCastKeys: () async {
+          sweeps++;
+          return await sweep?.call() ?? true;
+        },
+        claimCastKeyNote: () async =>
+            await claimNote?.call() ?? castKeyNoteClaimed.add(true),
       ),
       transportFactory:
           ({
@@ -325,11 +361,14 @@ class Rig {
   ) async {
     switches.add((remote: remote != null, position: position, play: play));
     if (remote == null) await backGate?.future;
+    if (remote != null) await switchGate?.future;
     if (remote != null) {
       if (directSwitchError != null) throw directSwitchError!;
       final deck = remote();
       decks.add(deck);
-      if (preload != null) await deck.setAudioSources(preload!, preload: false);
+      if (preload != null) {
+        await deck.setAudioSources(preload!, preload: preloadLoad);
+      }
     }
   }
 
@@ -346,6 +385,24 @@ class Rig {
   /// it models a restart.
   final Set<bool> noteClaimed;
   final rejected = <String>[];
+
+  /// Cast session-key hooks: what a mint / sweep answers, what a revoke does.
+  Future<CastSessionKey?> Function()? mint;
+  Future<bool> Function()? sweep;
+  Future<void> Function(CastSessionKey key)? onRevoke;
+  final revoked = <CastSessionKey>[];
+  var sweeps = 0;
+
+  /// The signed-in account when set (an account switch inside one run).
+  String? account;
+
+  /// Runs inside the controller's synchronous station check (a precise point
+  /// to dispose it at).
+  void Function()? onRadioNow;
+
+  /// What the once-per-install key-note claim answers (default: first wins).
+  Future<bool> Function()? claimNote;
+  final castKeyNoteClaimed = <bool>{};
   final io = FakeSsdpIo();
   var session = FakeSession();
   final renderer = FakeRenderer();
@@ -364,8 +421,20 @@ class Rig {
   final statuses = <CastStatus>[];
   final castingSeeks = <bool>[];
   Completer<void>? backGate;
+
+  /// While set, the host open / the switch to the remote deck waits for it.
+  Completer<void>? openGate;
+  Completer<void>? switchGate;
+
+  /// Overrides the MP3 transcode URL and the URL each song is registered at.
+  Uri Function(MediaItem item)? mp3Of;
+  Uri Function(IndexedAudioSource source)? urlFor;
   File? cover;
   List<AudioSource>? preload;
+
+  /// True: the preloaded queue is sent to the renderer at once (a playing
+  /// queue handed over), not only on the first play.
+  var preloadLoad = false;
   UpnpPresenter? lastPresent;
   var opens = 0;
   final advertised = <InternetAddress?>[];
@@ -650,6 +719,91 @@ void main() {
       expect(w.controller.session.status, CastStatus.casting);
     },
   );
+
+  test(
+    'a takeover never stops the renderer: it plays another sender',
+    () async {
+      final r = await make();
+      await r.connect();
+      r.transport.eventsC.add(const RemoteExternalTakeover());
+      await r.settle();
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, isEmpty);
+      expect(r.transport.stops, 0);
+      expect(r.transport.disposed, isTrue);
+    },
+  );
+
+  test('our own evicted or already-played URI is not a takeover: the renderer '
+      'is still stopped, silently', () async {
+    final r = await make();
+    await r.connect();
+    r.transport.eventsC.add(const RemoteExternalTakeover(ownContent: true));
+    await r.settle();
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices, isEmpty);
+    expect(r.transport.stops, 1);
+    expect(r.transport.disposed, isTrue);
+  });
+
+  test(
+    'a takeover while connecting is silent and never stops the renderer',
+    () async {
+      final store = GatedStore();
+      final r = Rig(castStore: store);
+      addTearDown(r.controller.dispose);
+      await r.controller.startDiscovery();
+      final connecting = r.controller.connect(_tv.udn);
+      await store.reached.future;
+      expect(r.controller.session.status, CastStatus.connecting);
+      r.transport.eventsC.add(const RemoteExternalTakeover());
+      await r.settle();
+      store.gate.complete();
+      await connecting;
+      await r.settle();
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices, isEmpty);
+      expect(r.transport.stops, 0);
+      expect(r.switches.last.remote, isFalse, reason: 'deck back to local');
+    },
+  );
+
+  test('a failure while connecting still notifies and stops', () async {
+    final store = GatedStore();
+    final r = Rig(castStore: store);
+    addTearDown(r.controller.dispose);
+    await r.controller.startDiscovery();
+    final connecting = r.controller.connect(_tv.udn);
+    await store.reached.future;
+    r.transport.eventsC.add(const RemoteFailed());
+    await r.settle();
+    store.gate.complete();
+    await connecting;
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices.single, isA<HandedBackAfterFailure>());
+    expect(r.transport.stops, 1);
+  });
+
+  test('a disconnect that joins a takeover hand-back in flight stays one, no '
+      'stop', () async {
+    final r = await make();
+    await r.connect();
+    r.backGate = Completer<void>();
+    r.transport.eventsC.add(const RemoteExternalTakeover());
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.handingBack);
+    final out = r.controller.disconnect(signOut: true);
+    r.backGate!.complete();
+    await out;
+    await r.settle();
+    expect(r.controller.session.status, CastStatus.idle);
+    expect(r.notices, isEmpty);
+    expect(r.transport.stops, 0);
+    expect(r.transport.disposed, isTrue);
+  });
 
   test(
     'a refused server (public renderer) is an ordinary connect failure',
@@ -1437,18 +1591,20 @@ void main() {
       expect(offline.controller.discovery.block, CastDiscoveryBlock.noWifi);
     });
 
-    test('connect to a Cast device during a UPnP session throws and leaves '
-        'the session alone', () async {
+    test('connect to a Cast device during a UPnP session hands that session '
+        'back first', () async {
       final io = FakeCastMdns();
       final r = withCast(io);
       await r.connect();
       found(io);
       await r.settle();
-      final switches = r.switches.length;
-      await expectLater(r.controller.connect('cast-1'), throwsStateError);
-      expect(r.controller.session.status, CastStatus.casting);
-      expect(r.controller.session.device?.id, 'uuid:tv');
-      expect(r.switches, hasLength(switches));
+      await r.controller.connect('cast-1');
+      // The UPnP deck went back (paused) and its renderer was stopped; the
+      // refused Cast dial then handed the Cast attempt back too.
+      expect(r.switches.map((s) => s.remote), [true, false]);
+      expect(r.transport.stops, 1);
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
     });
 
     test('manual add: a receiver answering both on one host stays one UPnP '
@@ -1498,16 +1654,22 @@ void main() {
       );
     });
 
-    test('connect to a Cast device throws before any state change', () async {
+    test('a refused Cast dial hands back with exactly one notice', () async {
       final io = FakeCastMdns();
       final r = withCast(io);
       await r.controller.startDiscovery();
       found(io);
       await r.settle();
-      await expectLater(r.controller.connect('cast-1'), throwsStateError);
+      await r.controller.connect('cast-1');
       expect(r.controller.session.status, CastStatus.idle);
-      expect(r.statuses, isEmpty);
-      expect([r.switches, r.opened, r.opens], [isEmpty, isEmpty, 0]);
+      expect(r.statuses, [
+        CastStatus.connecting,
+        CastStatus.handingBack,
+        CastStatus.idle,
+      ]);
+      expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
+      expect(r.switches, isEmpty, reason: 'nothing was switched yet');
+      expect(r.session.closes, greaterThan(0));
     });
 
     test('a failing Cast browse leaves UPnP listed and unblocked', () async {

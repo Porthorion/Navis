@@ -120,9 +120,24 @@ final signOutServiceProvider = Provider<SignOutService>((ref) {
           server.url,
           server.username,
         );
-        await ref
-            .read(castApiKeyControllerProvider)
-            .revokeKey(castKeyServerId!);
+        final keys = ref.read(castApiKeyControllerProvider);
+        // Independent: one failing never skips the other, and the first
+        // failure is still reported. The sweep takes every recorded session
+        // key, a live one included, while the password still exists.
+        Object? failure;
+        StackTrace? trace;
+        for (final step in <Future<Object?> Function()>[
+          () => keys.revokeKey(castKeyServerId!),
+          () => keys.sweepSessionKeys(castKeyServerId!),
+        ]) {
+          try {
+            await step();
+          } on Object catch (error, stackTrace) {
+            failure ??= error;
+            trace ??= stackTrace;
+          }
+        }
+        if (failure != null) Error.throwWithStackTrace(failure, trace!);
       }
     },
     deleteCastApiKeys: () {
