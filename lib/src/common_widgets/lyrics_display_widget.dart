@@ -144,6 +144,21 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
         widget.lyrics != oldWidget.lyrics) {
       _updateCurrentLine(animate: true);
     }
+    if (widget.stageStyle?.followAlignment !=
+        oldWidget.stageStyle?.followAlignment) {
+      _refollowAfterLayout();
+    }
+  }
+
+  /// Puts the current line back at its resting spot once the new padding or
+  /// pane height has laid out (a resize or style change moves it otherwise).
+  void _refollowAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final line = _currentLineIndex;
+      if (mounted && _autoScroll && line != null) {
+        _scrollToLine(line, animate: false);
+      }
+    });
   }
 
   @override
@@ -310,6 +325,9 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
         );
         final verticalPadding = (inactiveFontSize * 0.65).clamp(10.0, 20.0);
         final followAlignment = _followAlignment;
+        if (_paneHeight > 0 && _paneHeight != constraints.maxHeight) {
+          _refollowAfterLayout();
+        }
         _paneHeight = constraints.maxHeight;
 
         return NotificationListener<ScrollNotification>(

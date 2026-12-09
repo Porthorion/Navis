@@ -57,6 +57,7 @@ import 'package:navis/src/features/integrations/domain/integration_feature.dart'
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/features/casting/presentation/cast_aware_volume_slider.dart';
+import 'package:navis/src/features/player/presentation/desktop_volume_slider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/normal_playback_metadata_navigation.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
@@ -689,7 +690,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             showCast:
                                 showCast &&
                                 (layout != _NpLayout.justTheMusic ||
-                                    _stageLyricsOn),
+                                    (widget.desktopStage && _stageLyricsOn)),
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
@@ -1149,12 +1150,41 @@ class _ReducedMotionPageRoute<T> extends MaterialPageRoute<T> {
 }
 
 class _NowPlayingEmbeddedVolumeControl extends ConsumerWidget {
-  const new();
+  const new({this.iconOnly = false});
+
+  /// Just the mute button (a 40 px target), for the narrow lyrics strip.
+  final bool iconOnly;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final volume = ref.watch(playbackVolumeProvider);
+    final notifier = ref.read(playbackVolumeProvider.notifier);
+    void onMuteToggle() => unawaited(notifier.toggleMute());
+    void onChanged(double value) => unawaited(notifier.setVolume(value));
+    void onChangeEnd(double value) =>
+        unawaited(notifier.setVolume(value, persistImmediately: true));
+    if (iconOnly) {
+      return CastVolumeBuilder(
+        volume: volume,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
+        onMuteToggle: onMuteToggle,
+        builder: (context, view) => IconButton(
+          key: const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
+          tooltip: !view.enabled && view.disabledReason != null
+              ? view.disabledReason
+              : view.volume <= 0.001
+              ? l10n.playbackUnmuteTooltip
+              : l10n.playbackMuteTooltip,
+          onPressed: view.enabled ? view.onMuteToggle : null,
+          icon: Icon(
+            DesktopVolumeSlider.iconFor(view.volume),
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      );
+    }
     return SizedBox(
       key: const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
       height: 44,
@@ -1165,16 +1195,9 @@ class _NowPlayingEmbeddedVolumeControl extends ConsumerWidget {
         semanticLabel: l10n.playbackVolumeSemanticLabel,
         muteTooltip: l10n.playbackMuteTooltip,
         unmuteTooltip: l10n.playbackUnmuteTooltip,
-        onMuteToggle: () =>
-            unawaited(ref.read(playbackVolumeProvider.notifier).toggleMute()),
-        onChanged: (value) => unawaited(
-          ref.read(playbackVolumeProvider.notifier).setVolume(value),
-        ),
-        onChangeEnd: (value) => unawaited(
-          ref
-              .read(playbackVolumeProvider.notifier)
-              .setVolume(value, persistImmediately: true),
-        ),
+        onMuteToggle: onMuteToggle,
+        onChanged: onChanged,
+        onChangeEnd: onChangeEnd,
       ),
     );
   }
@@ -1270,7 +1293,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       _dismissCompactWidePanel();
       return true;
     }
-    if (_showLyrics) {
+    // Stage lyrics mode only counts while it is on screen (not after the
+    // playback ended or for a radio).
+    if (_showLyrics && (!widget.desktopStage || _stageLyricsReported)) {
       // Inline lyrics replace the artwork; back returns to it before the
       // player collapses.
       setState(() => _showLyrics = false);
@@ -1358,6 +1383,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     if (widget.playback.isRadioMode && !oldWidget.playback.isRadioMode) {
       _showLyrics = false;
     }
+    // Nor after the playback ends: the next song starts at rest.
+    if (widget.playback.currentSongId == null &&
+        oldWidget.playback.currentSongId != null) {
+      _showLyrics = false;
+    }
     final cue = widget.diagnosticsTransportCue;
     if (cue != null && cue.token != oldWidget.diagnosticsTransportCue?.token) {
       _handleTransportVisualCue(cue);
@@ -1366,6 +1396,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
   @override
   void dispose() {
+    final onStageLyricsChanged = widget.onStageLyricsChanged;
+    if (_stageLyricsReported && onStageLyricsChanged != null) {
+      // The owner's flag must not outlive the body that set it.
+      WidgetsBinding.instance.addPostFrameCallback(
+        (_) => onStageLyricsChanged(false),
+      );
+    }
     _trackNavigationFeedbackResetTimer?.cancel();
     _artSwipeController.dispose();
     _trackNavigationFeedbackController.dispose();
@@ -2951,9 +2988,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           if (!stageLyrics) {
             return _StageLyricsSwitcher(rest: rest, lyrics: null);
           }
-          final stripHeight =
-              DesktopPlaybackProgress.playerHeight(context) +
-              (stageImmersive ? 8 : 0);
+          final stripHeight = _desktopLyricsStripHeight(
+            DesktopPlaybackProgress.playerHeight(context) +
+                (stageImmersive ? 8 : 0),
+            constraints.maxWidth,
+          );
           void skipPrevious() => _handleManualPreviousButton();
           void skipNext() => _handleManualNextButton();
           final strip = _DesktopLyricsStrip(
@@ -2978,6 +3017,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               onOpenQueuePanel: widget.onShowQueue,
             ),
             volume: const _NowPlayingEmbeddedVolumeControl(),
+            volumeIcon: const _NowPlayingEmbeddedVolumeControl(iconOnly: true),
             thumb: stageImmersive ? buildCurrentArt(48) : null,
             title: title,
             artist: artist,

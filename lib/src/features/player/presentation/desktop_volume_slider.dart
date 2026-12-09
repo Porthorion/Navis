@@ -55,6 +55,11 @@ class DesktopVolumeSlider extends StatefulWidget {
   final bool enabled;
   final String? disabledTooltip;
 
+  /// The mute button's glyph for [volume].
+  static IconData iconFor(double volume) => volume <= 0.01
+      ? Icons.volume_off_rounded
+      : (volume < 0.5 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
+
   @override
   State<DesktopVolumeSlider> createState() => _DesktopVolumeSliderState();
 }
@@ -148,11 +153,7 @@ class _DesktopVolumeSliderState extends State<DesktopVolumeSlider>
               : widget.muteTooltip,
           onPressed: widget.enabled ? widget.onMuteToggle : null,
           icon: Icon(
-            widget.volume <= 0.01
-                ? Icons.volume_off_rounded
-                : (widget.volume < 0.5
-                      ? Icons.volume_down_rounded
-                      : Icons.volume_up_rounded),
+            DesktopVolumeSlider.iconFor(widget.volume),
             color: colors.onSurfaceVariant,
           ),
         ),

@@ -788,6 +788,61 @@ void main() {
     expect(topOf(12), closeTo(0.45 * paneH, 4));
   });
 
+  testWidgets('N5c stage style: a new pane height or follow alignment '
+      'puts the current line back at its resting spot', (tester) async {
+    final height = ValueNotifier<double>(paneH);
+    final align = ValueNotifier<double>(0.45);
+    setAdaptiveTestViewport(tester, const Size(1040, 900));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[height, align]),
+              builder: (context, _) => SizedBox(
+                width: 520,
+                height: height.value,
+                child: LyricsDisplayWidget(
+                  lyrics: syncedLines(70),
+                  currentPosition: const Duration(seconds: 10),
+                  stageStyle: LyricsStageStyle(
+                    currentSize: stage.currentSize,
+                    currentHeight: stage.currentHeight,
+                    lineSize: stage.lineSize,
+                    lineHeight: stage.lineHeight,
+                    gap: stage.gap,
+                    maxWidth: stage.maxWidth,
+                    followAlignment: align.value,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double topOf(int i) => tester
+        .getTopLeft(
+          find
+              .ancestor(
+                of: find.text('Line $i'),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        )
+        .dy;
+    expect(topOf(10), closeTo(0.45 * paneH, 4));
+    height.value = 420;
+    await tester.pumpAndSettle();
+    expect(topOf(10), closeTo(0.45 * 420, 4), reason: 'pane height');
+    align.value = 0.3;
+    await tester.pumpAndSettle();
+    expect(topOf(10), closeTo(0.3 * 420, 4), reason: 'follow alignment');
+  });
+
   testWidgets('N5c stage style: reduced motion has no ink animation', (
     tester,
   ) async {

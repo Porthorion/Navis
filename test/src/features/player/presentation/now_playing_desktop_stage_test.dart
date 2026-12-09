@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
@@ -17,6 +18,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 
 import '../../../../helpers/desktop_stage_harness.dart';
+import '../../../../helpers/now_playing_harness.dart';
 import '../../../../helpers/test_database.dart';
 
 // N5a phase 1 (T3): the desktop Now Playing stage = `NowPlayingScreen` with
@@ -514,6 +516,149 @@ void main() {
         await toggleLyrics(tester);
         expect(tester.takeException(), isNull);
       }, skip: _skipN5c);
+    }
+
+    // Review fix 2 and 3: playback state changes while lyrics mode is on.
+    void setPlayback(ProviderContainer c, PlaybackSnapshot p) =>
+        c.read(nowPlayingTestPlaybackProvider.notifier).state = p;
+
+    testWidgets('(l14) playback ends: lyrics mode drops to rest, the next '
+        'song starts at rest, and Esc is not swallowed', (tester) async {
+      final c = await pump(tester, const Size(1040, 800));
+      await toggleLyrics(tester);
+      expect(pane, findsOneWidget);
+      setPlayback(c, const PlaybackSnapshot.idle());
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(interceptor!(), isFalse);
+      setPlayback(c, _playback);
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+    }, skip: _skipN5c);
+
+    testWidgets('(l15) lyrics, then a radio, then a song again: rest, '
+        'artwork not forced', (tester) async {
+      final c = await pump(
+        tester,
+        const Size(1040, 800),
+        lyricsStyle: 'immersive',
+      );
+      await toggleLyrics(tester);
+      await tester.pump();
+      expect(forceArtwork(tester), isTrue);
+      setPlayback(c, _playback.copyWith(radioStation: _radioStation));
+      await settle(tester);
+      await tester.pump();
+      expect(forceArtwork(tester), isFalse);
+      setPlayback(c, _playback);
+      await settle(tester);
+      await tester.pump();
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+      expect(forceArtwork(tester), isFalse);
+    }, skip: _skipN5c);
+
+    testWidgets('(l16) a song without lyrics: the message shows in the pane '
+        'with the cover present', (tester) async {
+      await pump(tester, const Size(1040, 800), lyrics: LyricsList());
+      await toggleLyrics(tester);
+      expect(pane, findsOneWidget);
+      expect(cover, findsOneWidget);
+      expect(
+        find.descendant(
+          of: pane,
+          matching: find.text(
+            AppLocalizations.of(tester.element(pane))!.lyricsNoneAvailable,
+          ),
+        ),
+        findsOneWidget,
+      );
+    }, skip: _skipN5c);
+
+    testWidgets('(l17) a song change keeps lyrics mode and the pane follows '
+        'the new song', (tester) async {
+      final c = await pump(tester, const Size(1040, 800));
+      await toggleLyrics(tester);
+      expect(_key('stage-lyrics-song:song-1'), findsOneWidget);
+      setPlayback(
+        c,
+        _playback.copyWith(
+          queueSongIds: const <String>['song-1', 'song-2'],
+          currentSongId: 'song-2',
+          currentIndex: 1,
+        ),
+      );
+      await settle(tester);
+      expect(pane, findsOneWidget);
+      expect(_key('stage-lyrics-song:song-2'), findsOneWidget);
+      expect(_key('stage-lyrics-song:song-1'), findsNothing);
+    }, skip: _skipN5c);
+
+    // Review fix 1: the strip never scales its buttons below a 40 px target;
+    // narrow stages drop the volume slider to its icon and re-flow instead.
+    for (final style in const <String>['coverStays', 'immersive']) {
+      for (final w in const <double>[520, 680, 887, 1039]) {
+        testWidgets(
+          '(l13) $style stage $w: strip buttons keep their size (40 px, transport 32)',
+          (tester) async {
+            await pump(tester, Size(w, 800), lyricsStyle: style);
+            await toggleLyrics(tester);
+            expect(tester.takeException(), isNull);
+            // The full volume slider keeps its 34 px mute (the player bar's);
+            // the icon-only volume is a real 40 px target.
+            final volume = _key('desktopMiniPlayerVolumeSlider');
+            final sliderShown = tester.getSize(volume).width > 60;
+            final small = <String>[];
+            for (final b
+                in find
+                    .descendant(of: strip, matching: find.byType(IconButton))
+                    .evaluate()) {
+              final f = find.byWidget(b.widget);
+              // The EQ and Speed quick buttons are the shared transport's own
+              // 36 px ones (unscaled); not this strip's to resize.
+              final shared = <Finder>[
+                if (sliderShown) volume,
+                _key('nowPlayingEqualizerButton'),
+                _key('nowPlayingSpeedButton'),
+              ];
+              if (shared.any(
+                (k) =>
+                    find.descendant(of: k, matching: f).evaluate().isNotEmpty,
+              )) {
+                continue;
+              }
+              final r = tester.getRect(f);
+              // The transport's own buttons keep their density-driven sizes
+              // (down to 32 px high on a narrow row), but unscaled.
+              final inTransport = find
+                  .descendant(of: find.byType(NowPlayingTransport), matching: f)
+                  .evaluate()
+                  .isNotEmpty;
+              final min = inTransport ? 32.0 : 40.0;
+              // Wide strips keep their original 71/72 fit (goldens), 1.4%.
+              final slack = w >= 916 ? 1.0 : 0.01;
+              if (r.width < min - slack || r.height < min - slack) {
+                small.add('$r');
+              }
+            }
+            expect(small, isEmpty);
+            final bounds = tester.getRect(strip);
+            expect(bounds.width, w);
+            for (final key in const <String>[
+              'nowPlayingLyricsAction',
+              'nowPlayingQueueAction',
+              'nowPlayingSettingsAction',
+            ]) {
+              final r = tester.getRect(
+                find.descendant(of: strip, matching: _key(key)),
+              );
+              expect(bounds.contains(r.center), isTrue, reason: key);
+            }
+          },
+          skip: _skipN5c,
+        );
+      }
     }
 
     testWidgets('(l9) RTL 1039x744: the Cover Stays cover sits on the right', (

@@ -3690,7 +3690,10 @@ by the body after the frame; the stored Background is never written) and an 80
 px strip with a 48 px cover, title, a centred quiet transport over the seek bar
 and the actions, so Settings opens with the quick toggles. Cast stays in the
 top bar in both styles (stored Just the Music shows it there while in lyrics
-mode). While it is open the bar slides down
+mode). The strip never scales its buttons: below 916 px (Immersive 948) the
+volume becomes a 40 px mute button, narrow Immersive drops the title text, and
+under 656 px the seek bar moves to its own 40 px row above the controls. The
+mode ends with the playback (the next song starts at rest). While it is open the bar slides down
 and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
 Motion; `ExcludeFocus` while it moves). Esc priority: a modal over the stage,
 quick search or the queue (it dismisses itself and nothing beneath it closes),

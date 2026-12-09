@@ -248,6 +248,16 @@ Widget _desktopLyricsBody({
   );
 }
 
+/// Strips narrower than this stack the seek bar over the controls, which makes
+/// them [_desktopLyricsStackedExtra] taller than the bar's own height.
+const double _desktopLyricsStackedBelow = 656;
+const double _desktopLyricsStackedExtra = 40;
+
+double _desktopLyricsStripHeight(double base, double width) =>
+    width < _desktopLyricsStackedBelow
+    ? base + _desktopLyricsStackedExtra
+    : base;
+
 /// The bottom strip of lyrics mode: the surface and top hairline of the
 /// desktop player bar, [stripHeight] tall. Cover Stays (72): transport, a
 /// seek bar with the times, the actions and the volume. Immersive (80): a 48 px
@@ -261,6 +271,7 @@ class _DesktopLyricsStrip extends StatelessWidget {
     required this.seek,
     required this.actions,
     required this.volume,
+    required this.volumeIcon,
     this.thumb,
     this.title,
     this.artist,
@@ -272,11 +283,20 @@ class _DesktopLyricsStrip extends StatelessWidget {
   final Widget seek;
   final Widget actions;
   final Widget volume;
+
+  /// The volume as a 40 px mute button, for strips too narrow for the slider.
+  final Widget volumeIcon;
   final Widget? thumb;
   final String? title;
   final String? artist;
 
   static const _actionsWidth = 228.0;
+  // Below these widths the strip drops the volume slider to its icon (and
+  // keeps every button at its own 40+ px size instead of scaling the row).
+  static const _fullFrom = 916.0;
+  static const _immersiveFullFrom = 948.0;
+  static const _narrowActionsWidth = 192.0;
+  static const _narrowTransportWidth = 248.0;
 
   @override
   Widget build(BuildContext context) {
@@ -301,43 +321,83 @@ class _DesktopLyricsStrip extends StatelessWidget {
         builder: (context, box) {
           final w = box.maxWidth;
           final big = w >= 1400;
-          final volumeWidth = w >= 1300 ? 160.0 : 112.0;
+          final narrow = w < (immersive ? _immersiveFullFrom : _fullFrom);
+          final volumeWidth = narrow ? 40.0 : (w >= 1300 ? 160.0 : 112.0);
+          final actionsWidth = narrow ? _narrowActionsWidth : _actionsWidth;
+          final endGap = narrow ? 8.0 : 16.0;
           final end = Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              SizedBox(width: _actionsWidth, child: actions),
-              const SizedBox(width: 16),
-              SizedBox(width: volumeWidth, child: volume),
+              SizedBox(width: actionsWidth, child: actions),
+              SizedBox(width: endGap),
+              SizedBox(width: volumeWidth, child: narrow ? volumeIcon : volume),
             ],
           );
-          final endWidth = _actionsWidth + 16 + volumeWidth;
+          final endWidth = actionsWidth + endGap + volumeWidth;
+          if (w < _desktopLyricsStackedBelow) {
+            // Two rows: the seek bar on top, the controls under it.
+            return Column(
+              children: <Widget>[
+                SizedBox(
+                  height: _desktopLyricsStackedExtra,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: seek,
+                  ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: Row(
+                      children: <Widget>[
+                        SizedBox(
+                          width: _narrowTransportWidth,
+                          child: transport,
+                        ),
+                        const Spacer(),
+                        end,
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }
           if (!immersive) {
-            const transportWidth = 344.0;
-            const seekMin = 120.0;
-            const needed = 24 + transportWidth + 24 + seekMin + 24 + 0 + 24;
-            final width = math.max(w, needed + endWidth);
+            final margin = narrow ? 16.0 : 24.0;
+            final transportWidth = narrow && w < 780
+                ? _narrowTransportWidth
+                : 344.0;
+            final seekMin = narrow ? 96.0 : 120.0;
+            final needed = margin * 4 + transportWidth + seekMin + endWidth;
+            final width = math.max(w, needed);
             return FittedBox(
               fit: BoxFit.scaleDown,
               child: SizedBox(
                 width: width,
-                height: height,
+                // Narrow: the box's own height (the top hairline takes 1 px),
+                // so nothing scales; wide keeps the original, byte-equal fit.
+                height: narrow ? box.maxHeight : height,
                 child: Row(
                   children: <Widget>[
-                    const SizedBox(width: 24),
+                    SizedBox(width: margin),
                     SizedBox(width: transportWidth, child: transport),
-                    const SizedBox(width: 24),
+                    SizedBox(width: margin),
                     Expanded(child: seek),
-                    const SizedBox(width: 24),
+                    SizedBox(width: margin),
                     end,
-                    const SizedBox(width: 24),
+                    SizedBox(width: margin),
                   ],
                 ),
               ),
             );
           }
-          final edge = big ? 96.0 : 48.0;
-          final endMargin = big ? 48.0 : 32.0;
-          final startZone = big ? 240.0 : 224.0;
+          final edge = narrow ? 24.0 : (big ? 96.0 : 48.0);
+          final endMargin = narrow ? 24.0 : (big ? 48.0 : 32.0);
+          // Narrow strips keep the thumb and drop the title text.
+          final startZone = narrow
+              ? (w < 784 ? 48.0 : 224.0)
+              : (big ? 240.0 : 224.0);
           final left = edge + startZone + 24;
           final right = endMargin + endWidth + 24;
           final room = w - left - right;
@@ -357,33 +417,35 @@ class _DesktopLyricsStrip extends StatelessWidget {
                 child: Row(
                   children: <Widget>[
                     SizedBox.square(dimension: 48, child: thumb),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            title ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.titleMedium?.copyWith(
-                              height: 22 / 16,
-                              fontWeight: FontWeight.w700,
+                    if (startZone > 48) ...<Widget>[
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              title ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.titleMedium?.copyWith(
+                                height: 22 / 16,
+                                fontWeight: FontWeight.w700,
+                              ),
                             ),
-                          ),
-                          Text(
-                            artist ?? '',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: text.bodyMedium?.copyWith(
-                              height: 20 / 14,
-                              color: colors.onSurfaceVariant,
+                            Text(
+                              artist ?? '',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: text.bodyMedium?.copyWith(
+                                height: 20 / 14,
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 ),
               ),
