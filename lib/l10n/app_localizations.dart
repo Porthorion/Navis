@@ -8382,8 +8382,14 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingLayoutCoverFirstSub.
   ///
   /// In en, this message translates to:
-  /// **'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.'**
+  /// **'The cover fills the top of the screen. Artwork shape does not apply.'**
   String get appearanceNowPlayingLayoutCoverFirstSub;
+
+  /// No description provided for @appearanceNowPlayingLayoutCoverFirstHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Looks best with Background set to Artwork.'**
+  String get appearanceNowPlayingLayoutCoverFirstHint;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNext.
   ///
@@ -8406,7 +8412,7 @@ abstract class AppLocalizations {
   /// No description provided for @appearanceNowPlayingLayoutCoverFirstSubDesktop.
   ///
   /// In en, this message translates to:
-  /// **'A big centred cover with the controls beneath. Looks best with Background set to Artwork.'**
+  /// **'A big centred cover with the controls beneath.'**
   String get appearanceNowPlayingLayoutCoverFirstSubDesktop;
 
   /// No description provided for @appearanceNowPlayingLayoutUpNextSubDesktop.
@@ -9674,6 +9680,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No local references to carry over.'**
   String get unavailableReviewRefNone;
+
+  /// No description provided for @appearanceSectionArtwork.
+  ///
+  /// In en, this message translates to:
+  /// **'Artwork'**
+  String get appearanceSectionArtwork;
 
   /// No description provided for @appearanceArtworkSizeLabel.
   ///

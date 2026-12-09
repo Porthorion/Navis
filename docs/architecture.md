@@ -1846,7 +1846,16 @@ target-selection rules.
     only), Color (Color Style, Accent Color, Dynamic Album Color directly under
     the accent grid, whose note names the switch, Fine-Tune Colors, Night
     Schedule, then Album Art Shade with its Use Cover Color sub-switch).
-    **Layout**: Now Playing Background, Density, Artwork Size, Artist View Mode.
+    **Layout**: four sections on the same preview frame (three on desktop,
+    which has no mini player rows): Now Playing (Now Playing Layout, Lyrics
+    Style on desktop, Now Playing Background; `NowPlayingLayoutPreviewStage`
+    draws a phone schematic of the selected layout over the selected
+    background), Mini Player (style and progress; `MiniPlayerPreviewStage`
+    reuses the dock's own progress painters from `mini_dock_card.dart`),
+    Density (`DensityRowsPreviewStage`, rows at `NavisDensityData`) and
+    Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
+    result into the page scrolls its row below the pinned band
+    (`SectionPreviewBand`) and builds every section (`scrollCacheExtent`).
     **Shape**: five sections, each with a preview stage: Corner Style, Now
     Playing Art, Library & Carousel Art, Artist Card Art and Flat Surfaces with
     its three area switches revealed while Flat is on. The page is a
@@ -1861,8 +1870,8 @@ target-selection rules.
     the edge rule's); otherwise the last heading at the frame's edge. `held`
     is set by an indicator tap or Enter, by a pointer-down or focus in a
     section only on a non-scrolling page or in the active section, and cleared
-    by any scroll that is not its own jump. The indicator is five dashes plus
-    an "n / 5" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
+    by any scroll that is not its own jump. The indicator is one dash per section
+    plus an "n / count" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
     `TabBar` tabs in every other band and a list under the column; tapping
     animates the heading to the edge (`MotionPolicy.navigationForward`, a jump
     under Reduce Motion), clamped at the end. Headings are read from layout, so text

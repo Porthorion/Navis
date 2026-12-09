@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/desktop_shortcuts_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_commands.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/utils/search_text.dart';
 
 /// One searchable Settings row. Each value names a widget wrapped in a
@@ -579,9 +581,14 @@ class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      // Under a pinned preview band the row lands just below it.
+      final band = SectionPreviewBand.insetOf(context);
+      final viewport = Scrollable.maybeOf(context)?.position.viewportDimension;
       Scrollable.ensureVisible(
         context,
-        alignment: 0.02,
+        alignment: band > 0 && viewport != null && viewport > 0
+            ? (band + NavisSpace.sm) / viewport
+            : 0.02,
         duration: MotionPolicy.of(context).surface,
         curve: Curves.easeOutCubic,
       );

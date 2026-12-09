@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Appearance › Layout now previews each section as you scroll: the Now '
+        'Playing layout and background, the mini player and its progress, '
+        'Density, and the artwork grid and artists.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'On phones, Now Playing has one row of five actions (Queue, Like, '
         'Lyrics, Cast and Settings) that sits on the bottom edge in every '
         'layout; Just the Music keeps its title centred with Like in the row.',

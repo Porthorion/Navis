@@ -21,6 +21,9 @@ import 'package:navis/src/features/settings/presentation/appearance_layout.dart'
 import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
+import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
 import 'package:navis/src/routing/app_routes.dart';
@@ -53,17 +56,18 @@ final _livePendingProvider =
       () => _LivePending(const <SetupHighlight>{}),
     );
 
-/// A [Text] with [data] that is not a tab of the section strip (which
-/// repeats the section headings in the wider bands).
+/// A [Text] with [data] that is neither a tab of the section strip (which
+/// repeats the section headings in the wider bands) nor part of the preview
+/// stage (which captions itself with the same names).
 Finder pageText(String data) => find.byElementPredicate((element) {
   final widget = element.widget;
   if (widget is! Text || widget.data != data) return false;
-  var inTabs = false;
+  var inBand = false;
   element.visitAncestorElements((ancestor) {
-    inTabs = ancestor.widget is TabBar;
-    return !inTabs;
+    inBand = ancestor.widget is TabBar || ancestor.widget is ExcludeFocus;
+    return !inBand;
   });
-  return !inTabs;
+  return !inBand;
 });
 
 void main() {
@@ -75,6 +79,22 @@ void main() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     seenOptions.clear();
   });
+
+  // Two-pane Settings with room hands the page a preview column.
+  Widget screen(
+    AppearancePage? page,
+    SettingsSearchItem? focus,
+    double? column,
+  ) {
+    final child = AppearanceSettingsScreen(page: page, focus: focus);
+    return column == null
+        ? child
+        : SettingsPaneScope(
+            pageColumn: 900,
+            previewColumn: column,
+            child: child,
+          );
+  }
 
   Future<ProviderContainer> pumpAppearance(
     WidgetTester tester, {
@@ -109,7 +129,9 @@ void main() {
     bool albumArtShade = false,
     bool albumArtColoredShade = false,
     AppearancePage? page = AppearancePage.colors,
+    SettingsSearchItem? focus,
     ThemeData? theme,
+    double? previewColumn,
   }) async {
     if (adaptiveContext == null &&
         tester.view.physicalSize / tester.view.devicePixelRatio ==
@@ -201,10 +223,10 @@ void main() {
             ),
           ),
           home: adaptiveContext == null
-              ? AppearanceSettingsScreen(page: page)
+              ? screen(page, focus, previewColumn)
               : AdaptiveContextScope(
                   adaptiveContext: adaptiveContext,
-                  child: AppearanceSettingsScreen(page: page),
+                  child: screen(page, focus, previewColumn),
                 ),
         ),
       ),
@@ -746,8 +768,13 @@ void main() {
                 );
                 final label = paragraph.text.toPlainText();
                 // The unkeyed selectors are the ones G3-fix2 owns; Corner Style
-                // and Mini Player keep their older ellipsis at 360 dp.
-                if (scale == 1 && selector.widget.key == null) {
+                // keeps its older ellipsis at 360 dp (Mini Player Style joined them).
+                if (scale == 1 &&
+                    (selector.widget.key == null ||
+                        selector.widget.key ==
+                            const ValueKey<String>(
+                              'miniPlayerStyleSelector',
+                            ))) {
                   expect(paragraph.didExceedMaxLines, isFalse, reason: label);
                 }
                 final oneLine = TextPainter(
@@ -2132,7 +2159,7 @@ void main() {
       );
       final selector = find.byKey(const ValueKey<String>('densitySelector'));
       await scrollTo(tester, selector);
-      expect(find.text(l10n.appearanceDensityLabel), findsOneWidget);
+      expect(pageText(l10n.appearanceDensityLabel), findsOneWidget);
       expect(find.text(l10n.appearanceDensitySub), findsOneWidget);
       expect(find.text('Home Density'), findsNothing);
       // The 800x600 view is a tablet: the Mini Player Style row also has a
@@ -2506,10 +2533,11 @@ void main() {
         expect(selector, findsOneWidget);
         expect(find.text('Cover beside the controls.'), findsOneWidget);
         expect(
-          find.text(
-            'A big centred cover with the controls beneath. Looks best with '
-            'Background set to Artwork.',
-          ),
+          find.text('A big centred cover with the controls beneath.'),
+          findsOneWidget,
+        );
+        expect(
+          find.text('Looks best with Background set to Artwork.'),
           findsOneWidget,
         );
         expect(
@@ -2785,6 +2813,377 @@ void main() {
       await pumpAppearance(tester, page: AppearancePage.shape);
       expect(find.text('Cover Shape'), findsOneWidget);
       expect(find.text(l10n.appearanceNpArtShapeSub), findsOneWidget);
+    });
+  });
+
+  group('Layout page bands', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final miniStyle = find.byKey(
+      const ValueKey<String>('miniPlayerStyleSelector'),
+    );
+    final coverFirst = find.byKey(
+      const ValueKey<String>('nowPlayingLayout-coverFirst'),
+    );
+
+    List<String> sectionLabels(WidgetTester tester) => <String>[
+      for (final section
+          in tester
+              .widget<SectionPreviewScrollView>(
+                find.byType(SectionPreviewScrollView),
+              )
+              .sections)
+        section.label,
+    ];
+
+    testWidgets('a phone has four sections in order', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(sectionLabels(tester), <String>[
+        l10n.appearanceSectionNowPlaying,
+        l10n.appearanceMiniPlayerCaption,
+        l10n.appearanceDensityLabel,
+        l10n.appearanceSectionArtwork,
+      ]);
+      expect(sectionLabels(tester), <String>[
+        'Now Playing',
+        'Mini Player',
+        'Density',
+        'Artwork',
+      ]);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('desktop has three sections and the Lyrics Style row', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(sectionLabels(tester), <String>[
+        l10n.appearanceSectionNowPlaying,
+        l10n.appearanceDensityLabel,
+        l10n.appearanceSectionArtwork,
+      ]);
+      expect(miniStyle, findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('lyricsModeStyleSelector')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a short window is a plain list', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 520));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(find.byType(SectionPreviewScrollView), findsOneWidget);
+      expect(find.text(l10n.appearancePreviewCounter(1, 4)), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('nowPlayingLayout-classic')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Cover First shows its hint and never writes the Background', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      expect(
+        find.descendant(
+          of: coverFirst,
+          matching: find.text(l10n.appearanceNowPlayingLayoutCoverFirstHint),
+        ),
+        findsOneWidget,
+      );
+      // The hint is the tile's second line, not repeated in the first.
+      expect(
+        find.text(l10n.appearanceNowPlayingLayoutCoverFirstSub),
+        findsOneWidget,
+      );
+      final dao = container.read(navisDatabaseProvider).appSettingsDao;
+      final before = await tester.runAsync(dao.getSettings);
+      await tester.ensureVisible(coverFirst);
+      await tester.tap(coverFirst);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final after = await tester.runAsync(dao.getSettings);
+      expect(after!.nowPlayingLayout, 'coverFirst');
+      expect(after.nowPlayingBackground, before!.nowPlayingBackground);
+    });
+
+    for (final width in <double>[360, 320]) {
+      testWidgets('Mini Player Style is one line at $width dp', (tester) async {
+        setAdaptiveTestViewport(tester, Size(width, 1800));
+        await tester.runAsync(
+          (FontLoader(
+            'TestInter',
+          )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load,
+        );
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          theme: ThemeData(fontFamily: 'TestInter'),
+        );
+        final texts = find.descendant(
+          of: miniStyle,
+          matching: find.byType(Text),
+        );
+        expect(texts, findsNWidgets(3));
+        for (final text in texts.evaluate()) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.byWidget(text.widget),
+          );
+          final label = paragraph.text.toPlainText();
+          expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+          final oneLine = TextPainter(
+            text: paragraph.text,
+            textDirection: TextDirection.ltr,
+            textScaler: paragraph.textScaler,
+          )..layout();
+          expect(
+            paragraph.size.height,
+            moreOrLessEquals(oneLine.height, epsilon: 0.5),
+            reason: '$label wrapped',
+          );
+          expect(paragraph.size.width, greaterThanOrEqualTo(oneLine.width));
+        }
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    // Search results open the page at one row: it is built, scrolled below
+    // the band and lit.
+    for (final item in <SettingsSearchItem>[
+      SettingsSearchItem.nowPlayingLayout,
+      SettingsSearchItem.miniPlayerProgress,
+      SettingsSearchItem.artistView,
+    ]) {
+      testWidgets('search focus on ${item.name} shows and lights its row', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(390, 844));
+        await pumpAppearance(tester, page: AppearancePage.layout, focus: item);
+        final target = find.byWidgetPredicate(
+          (w) => w is SettingsSearchTarget && w.item == item,
+        );
+        expect(target, findsOneWidget);
+        final rect = tester.getRect(target);
+        expect(
+          rect.top,
+          greaterThanOrEqualTo(kSectionPreviewBandHeight + kSectionDashZone),
+          reason: 'below the pinned band',
+        );
+        expect(rect.top, lessThan(844));
+        final lit = tester.widget<AnimatedContainer>(
+          find
+              .descendant(of: target, matching: find.byType(AnimatedContainer))
+              .first,
+        );
+        final border =
+            (lit.foregroundDecoration! as BoxDecoration).border!
+                as BorderDirectional;
+        expect(border.start.color, isNot(Colors.transparent));
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
+
+    testWidgets('section headings are headers, stages are excluded', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final handle = tester.ensureSemantics();
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      final heading = find.byWidgetPredicate(
+        (w) =>
+            w is AppearanceHeading && w.level == AppearanceHeadingLevel.section,
+      );
+      expect(heading, findsOneWidget);
+      expect(tester.getSemantics(heading).flagsCollection.isHeader, isTrue);
+      expect(
+        find.ancestor(
+          of: find.byType(NowPlayingLayoutPreviewStage),
+          matching: find.byWidgetPredicate(
+            (w) => w is ExcludeSemantics && w.excluding,
+          ),
+        ),
+        findsWidgets,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('the layout radio list stays one group in order', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      final tops = <double>[
+        for (final key in <String>[
+          'classic',
+          'coverFirst',
+          'upNext',
+          'justTheMusic',
+        ])
+          tester
+              .getTopLeft(find.byKey(ValueKey<String>('nowPlayingLayout-$key')))
+              .dy,
+      ];
+      expect(tops, orderedEquals(<double>[...tops]..sort()));
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
+          matching: find.byType(RadioListTile<String>),
+        ),
+        findsNWidgets(4),
+        reason: 'one group holds the four layouts',
+      );
+    });
+
+    // Two-pane Settings with the preview as a column (body >= 1100): a result
+    // into a Layout row must still end up on screen.
+    for (final (name, desktop) in <(String, bool)>[
+      ('tablet', false),
+      ('desktop', true),
+    ]) {
+      for (final item in <SettingsSearchItem>[
+        SettingsSearchItem.miniPlayerProgress,
+        SettingsSearchItem.artistView,
+        SettingsSearchItem.nowPlayingLayout,
+      ]) {
+        if (desktop && item == SettingsSearchItem.miniPlayerProgress) {
+          continue; // desktop has no mini player rows
+        }
+        testWidgets('1280x800 $name column: search focus on ${item.name} '
+            'is on screen and lit', (tester) async {
+          setAdaptiveTestViewport(tester, const Size(1280, 800));
+          await pumpAppearance(
+            tester,
+            page: AppearancePage.layout,
+            focus: item,
+            previewColumn: 300,
+            adaptiveContext: resolveAdaptiveContext(
+              desktopRuntime: desktop,
+              viewportSize: const Size(1280, 800),
+              safePadding: EdgeInsets.zero,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(find.byType(SliverPersistentHeader), findsNothing);
+          expect(
+            find.byKey(const ValueKey<String>('sectionPreviewFrame')),
+            findsOneWidget,
+          );
+          final target = find.byWidgetPredicate(
+            (w) => w is SettingsSearchTarget && w.item == item,
+          );
+          expect(target, findsOneWidget);
+          final rect = tester.getRect(target);
+          expect(rect.top, greaterThanOrEqualTo(0));
+          expect(rect.top, lessThan(800));
+          final lit = tester.widget<AnimatedContainer>(
+            find
+                .descendant(
+                  of: target,
+                  matching: find.byType(AnimatedContainer),
+                )
+                .first,
+          );
+          final border =
+              (lit.foregroundDecoration! as BoxDecoration).border!
+                  as BorderDirectional;
+          expect(border.start.color, isNot(Colors.transparent));
+          await tester.pump(const Duration(seconds: 3));
+        });
+      }
+    }
+
+    // Test 7: nothing overflows, at the top or scrolled to the last section.
+    final configs = <(Size, bool, double?)>[
+      // (size, desktop runtime, preview column width)
+      (const Size(320, 640), false, null),
+      (const Size(390, 844), false, null),
+      (const Size(800, 1280), false, null),
+      (const Size(1280, 800), false, 300),
+      (const Size(1280, 800), true, 300),
+      (const Size(1920, 1080), true, 360),
+    ];
+    for (final (size, desktop, column) in configs) {
+      for (final scale in <double>[1, 2]) {
+        for (final dark in <bool>[false, true]) {
+          testWidgets(
+            'no overflow at ${size.width.toInt()}x${size.height.toInt()}'
+            '${desktop ? ' desktop' : ''} text x$scale '
+            '${dark ? 'dark' : 'light'}',
+            (tester) async {
+              setAdaptiveTestViewport(tester, size);
+              await pumpAppearance(
+                tester,
+                page: AppearancePage.layout,
+                textScaler: TextScaler.linear(scale),
+                theme: dark
+                    ? buildDarkTheme(defaultColorSchemeSeedColor)
+                    : null,
+                previewColumn: column,
+                adaptiveContext: size.width >= 800
+                    ? resolveAdaptiveContext(
+                        desktopRuntime: desktop,
+                        viewportSize: size,
+                        safePadding: EdgeInsets.zero,
+                      )
+                    : null,
+              );
+              expect(tester.takeException(), isNull);
+              for (final state in tester.stateList<ScrollableState>(
+                find.byType(Scrollable),
+              )) {
+                final scrollable = state.position;
+                scrollable.jumpTo(scrollable.maxScrollExtent);
+                await tester.pump();
+                await tester.pump();
+              }
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    }
+
+    testWidgets('golden: phone band, light', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_layout_phone_band.png'),
+      );
+    });
+
+    testWidgets('golden: desktop preview column, dark', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        theme: buildDarkTheme(defaultColorSchemeSeedColor),
+        previewColumn: 300,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 800),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_layout_desktop_column.png'),
+      );
     });
   });
 }

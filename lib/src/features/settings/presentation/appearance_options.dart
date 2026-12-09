@@ -864,12 +864,17 @@ class AppearanceChoiceSection extends StatelessWidget {
     this.adornment,
     this.topPadding = NavisSpace.xs,
     this.note,
+    this.insetSelector = true,
     super.key,
   });
 
   final String title;
   final String? description;
   final Widget selector;
+
+  /// Whether the selector gets the gutter and a step of space around it; false
+  /// for one that insets itself, such as a full-width segmented selector.
+  final bool insetSelector;
   final Widget? adornment;
 
   /// Space above the title; Corner Style sits below a switch and needs more.
@@ -903,10 +908,12 @@ class AppearanceChoiceSection extends StatelessWidget {
             ),
           ),
         Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: gutter,
-            vertical: NavisSpace.xs,
-          ),
+          padding: insetSelector
+              ? EdgeInsets.symmetric(
+                  horizontal: gutter,
+                  vertical: NavisSpace.xs,
+                )
+              : EdgeInsets.zero,
           child: SizedBox(width: double.infinity, child: selector),
         ),
         if (note != null)

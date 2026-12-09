@@ -5316,7 +5316,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNowPlayingLayoutCoverFirstSub =>
-      'The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.';
+      'The cover fills the top of the screen. Artwork shape does not apply.';
+
+  @override
+  String get appearanceNowPlayingLayoutCoverFirstHint =>
+      'Looks best with Background set to Artwork.';
 
   @override
   String get appearanceNowPlayingLayoutUpNext => 'Cover with What\'s Next';
@@ -5331,7 +5335,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceNowPlayingLayoutCoverFirstSubDesktop =>
-      'A big centred cover with the controls beneath. Looks best with Background set to Artwork.';
+      'A big centred cover with the controls beneath.';
 
   @override
   String get appearanceNowPlayingLayoutUpNextSubDesktop =>
@@ -6105,6 +6109,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get unavailableReviewRefNone => 'No local references to carry over.';
+
+  @override
+  String get appearanceSectionArtwork => 'Artwork';
 
   @override
   String get appearanceArtworkSizeLabel => 'Artwork Size';
