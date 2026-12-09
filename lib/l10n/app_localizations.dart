@@ -4983,6 +4983,12 @@ abstract class AppLocalizations {
   /// **'Clear Queue'**
   String get queueClearAction;
 
+  /// No description provided for @queueClearShortAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get queueClearShortAction;
+
   /// No description provided for @queueClearConfirmTitle.
   ///
   /// In en, this message translates to:
@@ -5852,6 +5858,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{owner} · {count, plural, =0{No songs} =1{1 song} other{{count} songs}}'**
   String playlistDetailMeta(String owner, int count);
+
+  /// Tooltip and screen-reader label for the delete button on a playlist filter pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {filter} Filter'**
+  String playlistDetailRemoveFilter(String filter);
+
+  /// Playlist header while a filter hides songs: how many of the playlist's songs show
+  ///
+  /// In en, this message translates to:
+  /// **'{owner} · {count} of {total, plural, =1{1 song} other{{total} songs}}'**
+  String playlistDetailMetaFiltered(String owner, int count, int total);
 
   /// No description provided for @playlistDetailNotFound.
   ///

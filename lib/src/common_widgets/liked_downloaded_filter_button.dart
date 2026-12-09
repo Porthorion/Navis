@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/common_widgets/empty_state.dart';
+import 'package:navis/src/theme/navis_color_style_data.dart';
 
 /// Filters a song list to liked and/or downloaded songs.
 ///
@@ -74,6 +76,47 @@ class LikedDownloadedFilterButton extends StatelessWidget {
                 icon: icon,
               );
       },
+    );
+  }
+}
+
+/// What a song list shows when the Liked and/or Downloaded filters hide every
+/// song: names the active filters and offers to clear them.
+class LikedDownloadedEmptyState extends StatelessWidget {
+  const new({
+    required this.likedOnly,
+    required this.downloadedOnly,
+    required this.onShowAll,
+    super.key,
+  });
+
+  final bool likedOnly;
+  final bool downloadedOnly;
+  final VoidCallback onShowAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final both = likedOnly && downloadedOnly;
+    return EmptyState(
+      title: both
+          ? l10n.albumDetailFiltersEmptyTitle
+          : downloadedOnly
+          ? l10n.libraryDownloadedOnlyEmpty
+          : l10n.albumDetailLikedTracksEmptyTitle,
+      subtitle: both
+          ? null
+          : downloadedOnly
+          ? l10n.libraryDownloadedOnlyEmptySubtitle
+          : l10n.albumDetailLikedTracksEmptySubtitle,
+      icon: likedOnly
+          ? Icons.favorite_border_outlined
+          : Icons.download_done_outlined,
+      action: FilledButton.tonal(
+        style: NavisColorStyleData.tonalStyleOf(context),
+        onPressed: onShowAll,
+        child: Text(l10n.albumDetailShowAllTracksAction),
+      ),
     );
   }
 }

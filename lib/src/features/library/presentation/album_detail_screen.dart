@@ -490,33 +490,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                   onClear: _clearFilter,
                                 )
                               : _showDownloadedOnly || _showLikedOnly
-                              ? EmptyState(
-                                  title: _showDownloadedOnly && _showLikedOnly
-                                      ? l10n.albumDetailFiltersEmptyTitle
-                                      : _showDownloadedOnly
-                                      ? l10n.libraryDownloadedOnlyEmpty
-                                      : l10n.albumDetailLikedTracksEmptyTitle,
-                                  subtitle:
-                                      _showDownloadedOnly && _showLikedOnly
-                                      ? null
-                                      : _showDownloadedOnly
-                                      ? l10n.libraryDownloadedOnlyEmptySubtitle
-                                      : l10n.albumDetailLikedTracksEmptySubtitle,
-                                  icon: _showLikedOnly
-                                      ? Icons.favorite_border_outlined
-                                      : Icons.download_done_outlined,
-                                  action: FilledButton.tonal(
-                                    style: NavisColorStyleData.tonalStyleOf(
-                                      context,
-                                    ),
-                                    onPressed: () => setState(() {
-                                      _showLikedOnly = false;
-                                      _showDownloadedOnly = false;
-                                    }),
-                                    child: Text(
-                                      l10n.albumDetailShowAllTracksAction,
-                                    ),
-                                  ),
+                              ? LikedDownloadedEmptyState(
+                                  likedOnly: _showLikedOnly,
+                                  downloadedOnly: _showDownloadedOnly,
+                                  onShowAll: () => setState(() {
+                                    _showLikedOnly = false;
+                                    _showDownloadedOnly = false;
+                                  }),
                                 )
                               : EmptyState(
                                   title: l10n.albumDetailTracksEmptyTitle,

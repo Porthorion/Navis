@@ -1,3 +1,8 @@
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/features/casting/presentation/cast_status_line.dart';
@@ -57,6 +62,25 @@ class QueueSheet extends ConsumerWidget {
     final actionsDisabled = queueActionsDisabled(playerSnapshot);
     final close = onClose ?? () => Navigator.of(context).pop();
     final isRadio = playerSnapshot.isRadioMode;
+    final adaptive = resolveAdaptiveContextFor(context);
+    // The portrait phone sheet is the only host whose bottom edge is the
+    // window edge and that has room for a labelled bar; the other hosts keep
+    // the header actions.
+    final phoneBar =
+        adaptive.isPhoneFormFactor &&
+        !adaptive.useCompactWideLandscape &&
+        !adaptive.desktopRuntime &&
+        !embeddedMode;
+    final inset = adaptive.desktopRuntime ? 0.0 : _queueBottomInset(context);
+    // Embedded panels (floating window, compact wide sheet, side panel) and
+    // desktop keep 80. ponytail: the tablet Now Playing right pane is not
+    // `embeddedMode` and floats, so it also gets the inset (a few dp of extra
+    // end padding); telling it apart needs a host change.
+    final listBottomPadding = phoneBar
+        ? 8.0
+        : embeddedMode
+        ? 80.0
+        : 80.0 + inset;
 
     final body = Column(
       children: <Widget>[
@@ -65,6 +89,7 @@ class QueueSheet extends ConsumerWidget {
           actionsDisabled: actionsDisabled,
           isRadio: isRadio,
           showCloseButton: showCloseButton,
+          showActions: !phoneBar,
           onClose: close,
           // The _CompactWideOverlaySheet already draws a drag pill at the
           // top of the panel, so suppress the header's own pill in embedded
@@ -91,7 +116,7 @@ class QueueSheet extends ConsumerWidget {
                     physics: sheetDragActive
                         ? const NeverScrollableScrollPhysics()
                         : const ClampingScrollPhysics(),
-                    padding: const EdgeInsets.only(bottom: 80),
+                    padding: EdgeInsets.only(bottom: listBottomPadding),
                     itemCount: queueIds.length,
                     // The row draws its own handle on desktop; phones keep long-press drag.
                     buildDefaultDragHandles: !resolveAdaptiveContextFor(context)
@@ -142,6 +167,13 @@ class QueueSheet extends ConsumerWidget {
                   ),
                 ),
         ),
+        if (phoneBar)
+          _QueueBottomBar(
+            queueIds: queueIds,
+            actionsDisabled: actionsDisabled,
+            isRadio: isRadio,
+            bottomInset: inset,
+          ),
       ],
     );
 
@@ -178,6 +210,7 @@ class _QueueSheetHeader extends ConsumerWidget {
     required this.actionsDisabled,
     required this.isRadio,
     required this.showCloseButton,
+    required this.showActions,
     required this.onClose,
     this.showDragPill = true,
   });
@@ -186,6 +219,9 @@ class _QueueSheetHeader extends ConsumerWidget {
   final bool actionsDisabled;
   final bool isRadio;
   final bool showCloseButton;
+
+  /// False when the phone bottom bar carries Shuffle, Save and Clear.
+  final bool showActions;
   final VoidCallback onClose;
   final bool showDragPill;
 
@@ -234,30 +270,229 @@ class _QueueSheetHeader extends ConsumerWidget {
                   titleStyle: Theme.of(context).textTheme.titleMedium,
                 ),
               ),
-              if (queueIds.isNotEmpty && !isRadio) const QueueShuffleToggle(),
-              IconButton(
-                icon: const Icon(Icons.playlist_add),
-                tooltip: l10n.queueSaveAsPlaylist,
-                onPressed: queueIds.isEmpty || isRadio
-                    ? null
-                    : () => showCreatePlaylistDialog(
-                        context,
-                        ref,
-                        songIds: queueIds,
-                      ),
-              ),
-              IconButton(
-                icon: const Icon(Icons.clear_all),
-                tooltip: l10n.queueClearAction,
-                onPressed: queueIds.isEmpty || isRadio || actionsDisabled
-                    ? null
-                    : () => confirmAndClearQueue(context, ref),
-              ),
+              if (showActions) ...<Widget>[
+                if (queueIds.isNotEmpty && !isRadio) const QueueShuffleToggle(),
+                IconButton(
+                  icon: const Icon(Icons.playlist_add),
+                  tooltip: l10n.queueSaveAsPlaylist,
+                  onPressed: _saveAction(context, ref, queueIds, isRadio),
+                ),
+                IconButton(
+                  icon: const Icon(Icons.clear_all),
+                  tooltip: l10n.queueClearAction,
+                  onPressed: _clearAction(
+                    context,
+                    ref,
+                    queueIds,
+                    isRadio,
+                    actionsDisabled,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         const Divider(height: 1),
       ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Phone bottom bar
+// ---------------------------------------------------------------------------
+
+/// The system area under the sheet that its controls must clear: the larger
+/// of the view padding (3-button navigation bar, home indicator) and the
+/// gesture inset, with the shell's 24 dp Android floor for devices that report
+/// none.
+///
+/// Read from the view, not `MediaQuery`: the shell overlay strips
+/// `MediaQuery.viewPadding` and `padding` above the sheet (verified through
+/// the real overlay in app_shell_navigation_test 'phone queue bar (Q1)', where
+/// MediaQuery reads 0 while the view reports 24 / 48), as
+/// `ExpandablePlayerSheet` also notes. `viewPadding`, not `padding`, so an
+/// open keyboard cannot move the bar.
+double _queueBottomInset(BuildContext context) {
+  final view = View.of(context);
+  final ratio = view.devicePixelRatio;
+  return math.max(
+    math.max(
+      view.viewPadding.bottom / ratio,
+      view.systemGestureInsets.bottom / ratio,
+    ),
+    defaultTargetPlatform == TargetPlatform.android ? 24 : 0,
+  );
+}
+
+VoidCallback? _saveAction(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> queueIds,
+  bool isRadio,
+) => queueIds.isEmpty || isRadio
+    ? null
+    : () => showCreatePlaylistDialog(context, ref, songIds: queueIds);
+
+VoidCallback? _clearAction(
+  BuildContext context,
+  WidgetRef ref,
+  List<String> queueIds,
+  bool isRadio,
+  bool actionsDisabled,
+) => queueIds.isEmpty || isRadio || actionsDisabled
+    ? null
+    : () => confirmAndClearQueue(context, ref);
+
+/// Shuffle, Save as Playlist and Clear as a labelled bar under the list. The
+/// bar's background runs under the gesture area; its buttons clear it.
+class _QueueBottomBar extends ConsumerWidget {
+  const new({
+    required this.queueIds,
+    required this.actionsDisabled,
+    required this.isRadio,
+    required this.bottomInset,
+  });
+
+  final List<String> queueIds;
+  final bool actionsDisabled;
+  final bool isRadio;
+  final double bottomInset;
+
+  static const double _minHeight = 56;
+  static const double _gap = 12;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final canShuffle = queueIds.isNotEmpty && !isRadio;
+    final saveAction = _saveAction(context, ref, queueIds, isRadio);
+    final clearAction = _clearAction(
+      context,
+      ref,
+      queueIds,
+      isRadio,
+      actionsDisabled,
+    );
+    final labelStyle = Theme.of(context).textTheme.labelLarge;
+    final scaler = MediaQuery.textScalerOf(context);
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        const Divider(height: 1),
+        Material(
+          key: const ValueKey<String>('queueBottomBar'),
+          color: Theme.of(context).colorScheme.surface,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(8, 0, 8, _gap + bottomInset),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: _minHeight),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final labelled = _labelsFit(
+                    constraints.maxWidth,
+                    <String>[
+                      if (canShuffle) l10n.nowPlayingShuffle,
+                      l10n.queueSaveAsPlaylist,
+                      l10n.queueClearShortAction,
+                    ],
+                    labelStyle,
+                    scaler,
+                    Directionality.of(context),
+                  );
+                  return Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: <Widget>[
+                      if (canShuffle) QueueShuffleToggle(labelled: labelled),
+                      _BarButton(
+                        buttonKey: const ValueKey<String>('queueBarSave'),
+                        icon: Icons.playlist_add,
+                        label: l10n.queueSaveAsPlaylist,
+                        tooltip: l10n.queueSaveAsPlaylist,
+                        labelled: labelled,
+                        onPressed: saveAction,
+                      ),
+                      _BarButton(
+                        buttonKey: const ValueKey<String>('queueBarClear'),
+                        icon: Icons.clear_all,
+                        label: l10n.queueClearShortAction,
+                        tooltip: l10n.queueClearAction,
+                        labelled: labelled,
+                        onPressed: clearAction,
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Whether every label fits in one row beside its icon and padding at the
+  /// current text scale; if not the bar falls back to 48 dp icon buttons.
+  static bool _labelsFit(
+    double maxWidth,
+    List<String> labels,
+    TextStyle? style,
+    TextScaler scaler,
+    TextDirection direction,
+  ) {
+    // 24 dp icon + 8 dp gap + 2 x 12 dp button padding around each label.
+    var needed = 0.0;
+    for (final label in labels) {
+      final painter = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: direction,
+        textScaler: scaler,
+        maxLines: 1,
+      )..layout();
+      needed += painter.width + 24 + 8 + 24;
+      painter.dispose();
+    }
+    return needed <= maxWidth;
+  }
+}
+
+class _BarButton extends StatelessWidget {
+  const new({
+    required this.buttonKey,
+    required this.icon,
+    required this.label,
+    required this.tooltip,
+    required this.labelled,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final IconData icon;
+  final String label;
+  final String tooltip;
+  final bool labelled;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!labelled) {
+      return IconButton(
+        key: buttonKey,
+        icon: Icon(icon),
+        tooltip: tooltip,
+        onPressed: onPressed,
+      );
+    }
+    return Tooltip(
+      message: tooltip,
+      child: TextButton.icon(
+        key: buttonKey,
+        icon: Icon(icon),
+        label: Text(label, maxLines: 1),
+        style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+        onPressed: onPressed,
+      ),
     );
   }
 }

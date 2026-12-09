@@ -218,6 +218,12 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Playlist page: a small Liked/Downloaded filter with removable pills. '
+        'Queue on phones: Shuffle, Save as Playlist and Clear move to a bottom '
+        'bar clear of the gesture area.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Now Playing settings open as a popover beside their button on tablets '
         'and desktop, and song menus do on tablets, instead of a sheet.',
         type: ChangelogEntryType.improvement,

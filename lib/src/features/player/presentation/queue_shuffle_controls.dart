@@ -21,8 +21,13 @@ final queueShuffleEnabledProvider = Provider<bool>(
 ///
 /// Shuffle reorders the queue, so it lives in the queue header rather than
 /// the transport; the transport keeps Instant Mix in that slot.
+///
+/// [labelled] draws the word "Shuffle" beside the icon (the phone bottom bar);
+/// the state, haptic and key are the same either way.
 class QueueShuffleToggle extends ConsumerWidget {
-  const new({super.key});
+  const new({this.labelled = false, super.key});
+
+  final bool labelled;
 
   static const Key toggleKey = ValueKey<String>('queueShuffleToggle');
 
@@ -30,27 +35,50 @@ class QueueShuffleToggle extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
     final enabled = ref.watch(queueShuffleEnabledProvider);
+    final tooltip = enabled
+        ? l10n.nowPlayingShuffle
+        : l10n.nowPlayingShuffleOff;
+    void toggle() {
+      NavisHaptics.toggle(HapticCategory.playbackButtons, !enabled);
+      unawaited(
+        ref
+            .read(audioHandlerProvider)
+            ?.setShuffleMode(
+              enabled
+                  ? AudioServiceShuffleMode.none
+                  : AudioServiceShuffleMode.all,
+            ),
+      );
+    }
+
+    final primary = Theme.of(context).colorScheme.primary;
+    if (labelled) {
+      return Tooltip(
+        message: tooltip,
+        child: Semantics(
+          toggled: enabled,
+          child: TextButton.icon(
+            key: toggleKey,
+            icon: Icon(
+              enabled ? Icons.shuffle_on_rounded : Icons.shuffle_rounded,
+            ),
+            label: Text(l10n.nowPlayingShuffle, maxLines: 1),
+            style: TextButton.styleFrom(
+              minimumSize: const Size(48, 48),
+              foregroundColor: enabled ? primary : null,
+            ),
+            onPressed: toggle,
+          ),
+        ),
+      );
+    }
     return IconButton(
       key: toggleKey,
       isSelected: enabled,
-      tooltip: enabled ? l10n.nowPlayingShuffle : l10n.nowPlayingShuffleOff,
+      tooltip: tooltip,
       icon: const Icon(Icons.shuffle_rounded),
-      selectedIcon: Icon(
-        Icons.shuffle_on_rounded,
-        color: Theme.of(context).colorScheme.primary,
-      ),
-      onPressed: () {
-        NavisHaptics.toggle(HapticCategory.playbackButtons, !enabled);
-        unawaited(
-          ref
-              .read(audioHandlerProvider)
-              ?.setShuffleMode(
-                enabled
-                    ? AudioServiceShuffleMode.none
-                    : AudioServiceShuffleMode.all,
-              ),
-        );
-      },
+      selectedIcon: Icon(Icons.shuffle_on_rounded, color: primary),
+      onPressed: toggle,
     );
   }
 }

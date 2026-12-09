@@ -3154,6 +3154,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get queueClearAction => 'Clear Queue';
 
   @override
+  String get queueClearShortAction => 'Clear';
+
+  @override
   String get queueClearConfirmTitle => 'Clear Queue?';
 
   @override
@@ -3691,6 +3694,22 @@ class AppLocalizationsEn extends AppLocalizations {
       zero: 'No songs',
     );
     return '$owner · $_temp0';
+  }
+
+  @override
+  String playlistDetailRemoveFilter(String filter) {
+    return 'Remove $filter Filter';
+  }
+
+  @override
+  String playlistDetailMetaFiltered(String owner, int count, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total songs',
+      one: '1 song',
+    );
+    return '$owner · $count of $_temp0';
   }
 
   @override
