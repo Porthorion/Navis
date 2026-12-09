@@ -778,8 +778,11 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Artist'), findsNothing);
-      expect(find.text('Artist 1'), findsNWidgets(2));
-      expect(find.textContaining('1 album'), findsNWidgets(2));
+      // The hero carries the name; the app bar title shows only once the
+      // hero has scrolled away.
+      expect(find.text('Artist 1'), findsOneWidget);
+      // The biography (with its album count) now sits below the albums.
+      expect(find.textContaining('1 album'), findsOneWidget);
       expect(find.text('Albums'), findsOneWidget);
       expect(find.byIcon(Icons.more_horiz), findsNWidgets(2));
       expect(find.text('Album 1'), findsAtLeastNWidgets(1));
@@ -834,7 +837,9 @@ void main() {
         final box = tester.getRect(find.text(bio));
         expect(box.width, lessThanOrEqualTo(720));
         if (width > 720) {
-          expect(box.width, 720);
+          // Beside the related artists the biography takes at most half the
+          // pane, still under the reading width.
+          expect(box.width, closeTo(width / 2 - 32, 16));
         } else {
           // A narrower pane keeps its full text width (16 px page gutters).
           expect(box.width, closeTo(width - 32, 1));
@@ -887,7 +892,8 @@ void main() {
         ArtistAlbumSections(albums: [for (var i = 0; i < 6; i++) album(i)]),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('6 albums'), findsNWidgets(2));
+      // Only the hero's summary: the biography header is below the albums.
+      expect(find.textContaining('6 albums'), findsOneWidget);
 
       sections.add(
         ArtistAlbumSections(
@@ -911,6 +917,17 @@ void main() {
       expect(find.textContaining('28 albums'), findsNothing);
       expect(find.textContaining('6 albums'), findsNothing);
       expect(find.text('27 albums'), findsOneWidget);
+      // The biography header, below the albums, counts the same albums.
+      await tester.scrollUntilVisible(
+        find.text('Biography · 27 albums'),
+        300,
+        scrollable: find
+            .descendant(
+              of: find.byType(ArtistDetailScreen),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
       expect(find.text('Biography · 27 albums'), findsOneWidget);
       await _disposeApp(tester);
     });
