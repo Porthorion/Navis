@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -9,6 +10,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
+import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -28,6 +30,10 @@ const String _sampleAlbumArtist = 'M. Vey';
 /// gaps between them are the same. A card's caption has 10 px of inset each
 /// side, so this also leaves the two sample titles room to show whole.
 const double _gridTile = 80;
+
+/// A stand-in for the playing cover's tint, so the Now Playing backdrop shows
+/// its gradient (or the Flat solid wash) with nothing playing.
+const Color _sampleTint = Color(0xFF7C6FD8);
 
 /// Room an artist card's one-line name needs below its square avatar.
 const double _artistNameHeight = NavisSpace.xl;
@@ -641,10 +647,6 @@ class GridPreviewStage extends ConsumerWidget {
 class FlatPreviewStage extends StatelessWidget {
   const new({super.key});
 
-  /// A stand-in for the playing cover's tint, so the Now Playing backdrop
-  /// shows its gradient (or the Flat solid wash) with nothing playing.
-  static const Color _tint = Color(0xFF7C6FD8);
-
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -670,7 +672,7 @@ class FlatPreviewStage extends StatelessWidget {
               height: 96,
               child: NowPlayingBackdrop(
                 hasActivePlayback: false,
-                previewTint: _tint,
+                previewTint: _sampleTint,
                 coverArtId: null,
                 coverArtRevision: 0,
                 artUrl: null,
@@ -684,6 +686,168 @@ class FlatPreviewStage extends StatelessWidget {
           child: const AlbumCardContent(name: 'Slow Bloom', extent: 96),
         ),
       ],
+    );
+  }
+}
+
+/// Now Playing Layout and Background: a phone-portrait schematic of the
+/// selected layout over the selected background. An unknown stored layout
+/// draws Classic, like the radio list.
+class NowPlayingLayoutPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  /// Natural size of the drawn phone; [_Stage] scales it to the frame.
+  static const double _width = 72;
+  static const double _height = 136;
+
+  /// Inside the 1 px outline.
+  static const double _inner = _width - 2;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final stored = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+      ),
+    );
+    final layout =
+        const <String>{'coverFirst', 'upNext', 'justTheMusic'}.contains(stored)
+        ? stored
+        : 'classic';
+    final background = ref.watch(nowPlayingBackgroundProvider);
+    return _Stage(
+      children: <Widget>[
+        _Captioned(
+          caption: switch (layout) {
+            'coverFirst' => l10n.appearanceNowPlayingLayoutCoverFirst,
+            'upNext' => l10n.appearanceNowPlayingLayoutUpNext,
+            'justTheMusic' => l10n.appearanceNowPlayingLayoutJustTheMusic,
+            _ => l10n.appearanceNowPlayingLayoutClassic,
+          },
+          child: _ShapeSwitcher(
+            shape: '$layout-${background.name}',
+            child: _schematic(context, layout, background),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _schematic(
+    BuildContext context,
+    String layout,
+    NowPlayingBackground background,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget dot(double d, {bool primary = false}) => Container(
+      width: d,
+      height: d,
+      decoration: BoxDecoration(
+        color: primary
+            ? scheme.primary
+            : scheme.onSurfaceVariant.withValues(alpha: 0.5),
+        shape: BoxShape.circle,
+      ),
+    );
+    Widget transport(double side, double middle) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: NavisSpace.xs,
+      children: <Widget>[dot(side), dot(middle, primary: true), dot(side)],
+    );
+    Widget text() => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: <Widget>[_bar(scheme, 40), _bar(scheme, 28)],
+    );
+    Widget seek() => Container(
+      width: 56,
+      height: 3,
+      decoration: BoxDecoration(
+        color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
+        borderRadius: NavisRadius.pillAll,
+      ),
+    );
+    Widget nextRow() => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: NavisSpace.xs,
+      children: <Widget>[_cover(8, ArtworkShapeRole.cover), _bar(scheme, 32)],
+    );
+    final body = switch (layout) {
+      'coverFirst' => <Widget>[
+        // Edge to edge, with no corner shape.
+        const CoverArtImage(coverArtId: null, width: _inner, height: _inner),
+        text(),
+        seek(),
+        transport(10, 18),
+      ],
+      'upNext' => <Widget>[
+        _cover(36, ArtworkShapeRole.nowPlaying),
+        text(),
+        seek(),
+        transport(8, 14),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 3,
+          children: <Widget>[nextRow(), nextRow()],
+        ),
+      ],
+      'justTheMusic' => <Widget>[
+        _cover(52, ArtworkShapeRole.nowPlaying),
+        text(),
+        transport(14, 24),
+      ],
+      _ => <Widget>[
+        _cover(48, ArtworkShapeRole.nowPlaying),
+        text(),
+        seek(),
+        transport(10, 18),
+      ],
+    };
+    return Container(
+      key: ValueKey<String>('nowPlayingLayoutSchematic-$layout'),
+      width: _width,
+      height: _height,
+      decoration: BoxDecoration(
+        borderRadius: NavisRadius.mdAll,
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: NowPlayingBackdrop(
+        hasActivePlayback: false,
+        // Plain is the bare surface: no tint to pass.
+        previewTint: background == NowPlayingBackground.plain
+            ? null
+            : _sampleTint,
+        coverArtId: null,
+        coverArtRevision: 0,
+        artUrl: null,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            // No cover to blur without playback: a blurred placeholder
+            // stands in for the Artwork background.
+            if (background == NowPlayingBackground.artwork)
+              Opacity(
+                key: const ValueKey<String>('nowPlayingLayoutArtworkBackdrop'),
+                opacity: 0.5,
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: _cover(_height, ArtworkShapeRole.nowPlaying),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.only(
+                top: layout == 'coverFirst' ? 0 : NavisSpace.sm,
+              ),
+              child: Column(
+                spacing: layout == 'coverFirst' ? 6 : 5,
+                children: body,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

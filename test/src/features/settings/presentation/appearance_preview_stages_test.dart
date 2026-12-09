@@ -14,6 +14,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/features/settings/domain/flat_areas.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
+import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -89,6 +90,7 @@ void main() {
       const MiniPlayerPreviewStage(),
       const DensityRowsPreviewStage(),
       const GridPreviewStage(),
+      const NowPlayingLayoutPreviewStage(),
     ]) {
       await pumpStage(tester, stage);
       expect(tester.takeException(), isNull, reason: '${stage.runtimeType}');
@@ -348,6 +350,103 @@ void main() {
       await pumpMini(tester, reduced: true);
       expect(fade(), Duration.zero);
       await pumpMini(tester, reduced: false);
+      expect(fade(), isNot(Duration.zero));
+    });
+  });
+
+  group('Now Playing layout stage', () {
+    Future<void> pumpLayout(
+      WidgetTester tester, {
+      String layout = 'classic',
+      String background = 'tinted',
+      bool reduced = true,
+    }) => pumpStage(
+      tester,
+      const NowPlayingLayoutPreviewStage(),
+      reduced: reduced,
+      overrides: <Override>[
+        appSettingsProvider.overrideWithValue(
+          AsyncData(
+            const AppSettingsModel.defaults().copyWith(
+              nowPlayingLayout: layout,
+              nowPlayingBackground: NowPlayingBackground.parse(background),
+            ),
+          ),
+        ),
+      ],
+    );
+
+    Finder schematic(String layout) =>
+        find.byKey(ValueKey<String>('nowPlayingLayoutSchematic-$layout'));
+
+    testWidgets('the caption and drawing follow the selected layout', (
+      tester,
+    ) async {
+      const names = <String, String>{
+        'classic': 'Classic',
+        'coverFirst': 'Cover First',
+        'upNext': "Cover with What's Next",
+        'justTheMusic': 'Just the Music',
+      };
+      for (final MapEntry(:key, :value) in names.entries) {
+        await pumpLayout(tester, layout: key);
+        expect(find.text(value), findsOneWidget, reason: key);
+        expect(schematic(key), findsOneWidget, reason: key);
+        expect(tester.takeException(), isNull, reason: key);
+      }
+    });
+
+    testWidgets('layouts differ: Cover First fills the width, Just the Music '
+        'has no seek bar, What\'s Next adds rows', (tester) async {
+      Size cover() => tester.getSize(find.byType(CoverArtImage).first);
+      Size phone(String layout) => tester.getSize(schematic(layout));
+      await pumpLayout(tester, layout: 'classic');
+      final classicCover = cover().width;
+      await pumpLayout(tester, layout: 'coverFirst');
+      expect(cover().width, phone('coverFirst').width - 2);
+      expect(cover().width, greaterThan(classicCover));
+      await pumpLayout(tester, layout: 'upNext');
+      expect(find.byType(CoverArtImage), findsNWidgets(3));
+      await pumpLayout(tester, layout: 'justTheMusic');
+      expect(find.byType(CoverArtImage), findsOneWidget);
+    });
+
+    testWidgets('an unknown stored layout draws Classic', (tester) async {
+      await pumpLayout(tester, layout: 'sideways');
+      expect(find.text('Classic'), findsOneWidget);
+      expect(schematic('classic'), findsOneWidget);
+    });
+
+    testWidgets('the backdrop follows Now Playing Background', (tester) async {
+      final artwork = find.byKey(
+        const ValueKey<String>('nowPlayingLayoutArtworkBackdrop'),
+      );
+      Finder wash() =>
+          find.byKey(const ValueKey<String>('nowPlayingSurfaceTint'));
+      BoxDecoration decoration() =>
+          tester.widget<AnimatedContainer>(wash()).decoration! as BoxDecoration;
+      await pumpLayout(tester, background: 'tinted');
+      expect(artwork, findsNothing);
+      expect(decoration().gradient, isNotNull);
+      await pumpLayout(tester, background: 'artwork');
+      expect(artwork, findsOneWidget);
+      await pumpLayout(tester, background: 'plain');
+      expect(artwork, findsNothing);
+      expect(decoration().gradient, isNull);
+    });
+
+    testWidgets('a change fades unless Reduce Motion is on', (tester) async {
+      Duration fade() => tester
+          .widget<AnimatedSwitcher>(
+            find.descendant(
+              of: find.byType(NowPlayingLayoutPreviewStage),
+              matching: find.byType(AnimatedSwitcher),
+            ),
+          )
+          .duration;
+      await pumpLayout(tester, reduced: true);
+      expect(fade(), Duration.zero);
+      await pumpLayout(tester, reduced: false);
       expect(fade(), isNot(Duration.zero));
     });
   });

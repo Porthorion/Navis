@@ -641,8 +641,7 @@ class _AppearancePageBody extends ConsumerWidget {
     return <PreviewSection>[
       PreviewSection(
         label: l10n.appearanceSectionNowPlaying,
-        // ponytail: the Cover stage until the layout schematic replaces it.
-        stage: const NowPlayingArtPreviewStage(),
+        stage: const NowPlayingLayoutPreviewStage(),
         children: <Widget>[
           AppearanceHeading(
             title: l10n.appearanceSectionNowPlaying,

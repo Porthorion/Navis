@@ -22,6 +22,7 @@ import 'package:navis/src/features/settings/presentation/appearance_options.dart
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
+import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
@@ -79,6 +80,22 @@ void main() {
     seenOptions.clear();
   });
 
+  // Two-pane Settings with room hands the page a preview column.
+  Widget screen(
+    AppearancePage? page,
+    SettingsSearchItem? focus,
+    double? column,
+  ) {
+    final child = AppearanceSettingsScreen(page: page, focus: focus);
+    return column == null
+        ? child
+        : SettingsPaneScope(
+            pageColumn: 900,
+            previewColumn: column,
+            child: child,
+          );
+  }
+
   Future<ProviderContainer> pumpAppearance(
     WidgetTester tester, {
     int? colorSeed,
@@ -114,6 +131,7 @@ void main() {
     AppearancePage? page = AppearancePage.colors,
     SettingsSearchItem? focus,
     ThemeData? theme,
+    double? previewColumn,
   }) async {
     if (adaptiveContext == null &&
         tester.view.physicalSize / tester.view.devicePixelRatio ==
@@ -205,10 +223,10 @@ void main() {
             ),
           ),
           home: adaptiveContext == null
-              ? AppearanceSettingsScreen(page: page, focus: focus)
+              ? screen(page, focus, previewColumn)
               : AdaptiveContextScope(
                   adaptiveContext: adaptiveContext,
-                  child: AppearanceSettingsScreen(page: page, focus: focus),
+                  child: screen(page, focus, previewColumn),
                 ),
         ),
       ),
@@ -2992,7 +3010,7 @@ void main() {
       expect(tester.getSemantics(heading).flagsCollection.isHeader, isTrue);
       expect(
         find.ancestor(
-          of: find.byType(NowPlayingArtPreviewStage),
+          of: find.byType(NowPlayingLayoutPreviewStage),
           matching: find.byWidgetPredicate(
             (w) => w is ExcludeSemantics && w.excluding,
           ),
@@ -3026,6 +3044,143 @@ void main() {
         ),
         findsNWidgets(4),
         reason: 'one group holds the four layouts',
+      );
+    });
+
+    // Two-pane Settings with the preview as a column (body >= 1100): a result
+    // into a Layout row must still end up on screen.
+    for (final (name, desktop) in <(String, bool)>[
+      ('tablet', false),
+      ('desktop', true),
+    ]) {
+      for (final item in <SettingsSearchItem>[
+        SettingsSearchItem.miniPlayerProgress,
+        SettingsSearchItem.artistView,
+        SettingsSearchItem.nowPlayingLayout,
+      ]) {
+        if (desktop && item == SettingsSearchItem.miniPlayerProgress) {
+          continue; // desktop has no mini player rows
+        }
+        testWidgets('1280x800 $name column: search focus on ${item.name} '
+            'is on screen and lit', (tester) async {
+          setAdaptiveTestViewport(tester, const Size(1280, 800));
+          await pumpAppearance(
+            tester,
+            page: AppearancePage.layout,
+            focus: item,
+            previewColumn: 300,
+            adaptiveContext: resolveAdaptiveContext(
+              desktopRuntime: desktop,
+              viewportSize: const Size(1280, 800),
+              safePadding: EdgeInsets.zero,
+            ),
+          );
+          await tester.pump(const Duration(milliseconds: 600));
+          expect(find.byType(SliverPersistentHeader), findsNothing);
+          expect(
+            find.byKey(const ValueKey<String>('sectionPreviewFrame')),
+            findsOneWidget,
+          );
+          final target = find.byWidgetPredicate(
+            (w) => w is SettingsSearchTarget && w.item == item,
+          );
+          expect(target, findsOneWidget);
+          final rect = tester.getRect(target);
+          expect(rect.top, greaterThanOrEqualTo(0));
+          expect(rect.top, lessThan(800));
+          final lit = tester.widget<AnimatedContainer>(
+            find
+                .descendant(
+                  of: target,
+                  matching: find.byType(AnimatedContainer),
+                )
+                .first,
+          );
+          final border =
+              (lit.foregroundDecoration! as BoxDecoration).border!
+                  as BorderDirectional;
+          expect(border.start.color, isNot(Colors.transparent));
+          await tester.pump(const Duration(seconds: 3));
+        });
+      }
+    }
+
+    // Test 7: nothing overflows, at the top or scrolled to the last section.
+    final configs = <(Size, bool, double?)>[
+      // (size, desktop runtime, preview column width)
+      (const Size(320, 640), false, null),
+      (const Size(390, 844), false, null),
+      (const Size(800, 1280), false, null),
+      (const Size(1280, 800), false, 300),
+      (const Size(1280, 800), true, 300),
+      (const Size(1920, 1080), true, 360),
+    ];
+    for (final (size, desktop, column) in configs) {
+      for (final scale in <double>[1, 2]) {
+        for (final dark in <bool>[false, true]) {
+          testWidgets(
+            'no overflow at ${size.width.toInt()}x${size.height.toInt()}'
+            '${desktop ? ' desktop' : ''} text x$scale '
+            '${dark ? 'dark' : 'light'}',
+            (tester) async {
+              setAdaptiveTestViewport(tester, size);
+              await pumpAppearance(
+                tester,
+                page: AppearancePage.layout,
+                textScaler: TextScaler.linear(scale),
+                theme: dark
+                    ? buildDarkTheme(defaultColorSchemeSeedColor)
+                    : null,
+                previewColumn: column,
+                adaptiveContext: size.width >= 800
+                    ? resolveAdaptiveContext(
+                        desktopRuntime: desktop,
+                        viewportSize: size,
+                        safePadding: EdgeInsets.zero,
+                      )
+                    : null,
+              );
+              expect(tester.takeException(), isNull);
+              for (final state in tester.stateList<ScrollableState>(
+                find.byType(Scrollable),
+              )) {
+                final scrollable = state.position;
+                scrollable.jumpTo(scrollable.maxScrollExtent);
+                await tester.pump();
+                await tester.pump();
+              }
+              expect(tester.takeException(), isNull);
+            },
+          );
+        }
+      }
+    }
+
+    testWidgets('golden: phone band, light', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_layout_phone_band.png'),
+      );
+    });
+
+    testWidgets('golden: desktop preview column, dark', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        theme: buildDarkTheme(defaultColorSchemeSeedColor),
+        previewColumn: 300,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 800),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      await expectLater(
+        find.byType(AppearanceSettingsScreen),
+        matchesGoldenFile('goldens/appearance_layout_desktop_column.png'),
       );
     });
   });
