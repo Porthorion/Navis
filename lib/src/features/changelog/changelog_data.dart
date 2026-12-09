@@ -228,6 +228,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'New Just the Music layout: just the cover and big controls; '
+        'Equalizer, Instant Mix, Repeat and Speed sit at the top of Settings.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
         'On tablets, Now Playing puts the cover beside the controls in '
         'landscape, and the cast button moves to the top right, showing the '
         'device you are playing on.',

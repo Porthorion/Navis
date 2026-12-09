@@ -210,9 +210,11 @@ const List<String> _builtNowPlayingLayouts = <String>[
   'classic',
   'coverFirst',
   'upNext',
+  'justTheMusic',
 ];
 
-/// Now Playing Layout: Classic, Cover First or Cover with What's Next.
+/// Now Playing Layout: Classic, Cover First, Cover with What's Next or Just
+/// the Music.
 class _NowPlayingLayoutOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -223,47 +225,48 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final shown = _builtNowPlayingLayouts.contains(value) ? value : 'classic';
-    final sub = switch (shown) {
-      'coverFirst' => l10n.appearanceNowPlayingLayoutCoverFirstSub,
-      'upNext' => l10n.appearanceNowPlayingLayoutUpNextSub,
-      _ => l10n.appearanceNowPlayingLayoutClassicSub,
+    // Four layouts do not fit as segments on a phone (long names clip), so a
+    // radio list, like Mini Player Progress, with each layout's own sub.
+    final copy = <String, (String, String)>{
+      'classic': (
+        l10n.appearanceNowPlayingLayoutClassic,
+        l10n.appearanceNowPlayingLayoutClassicSub,
+      ),
+      'coverFirst': (
+        l10n.appearanceNowPlayingLayoutCoverFirst,
+        l10n.appearanceNowPlayingLayoutCoverFirstSub,
+      ),
+      'upNext': (
+        l10n.appearanceNowPlayingLayoutUpNext,
+        l10n.appearanceNowPlayingLayoutUpNextSub,
+      ),
+      'justTheMusic': (
+        l10n.appearanceNowPlayingLayoutJustTheMusic,
+        l10n.appearanceNowPlayingLayoutJustTheMusicSub,
+      ),
     };
-    // Three segments: the long name clips on a narrow column or at large text.
-    // Measure the column the section gets (a settings pane can be narrower
-    // than the window), not the window.
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final room =
-            constraints.maxWidth / MediaQuery.textScalerOf(context).scale(1);
-        final upNextLabel = room < 340
-            ? l10n.nowPlayingUpNextTitle
-            : room < 480
-            ? l10n.appearanceNowPlayingLayoutUpNextShort
-            : l10n.appearanceNowPlayingLayoutUpNext;
-        return AppearanceChoiceSection(
-          title: l10n.appearanceNowPlayingLayoutLabel,
-          description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
-          selector: _FullWidthSegments(
-            selectorKey: const ValueKey<String>('nowPlayingLayoutSelector'),
-            inSection: true,
-            value: shown,
-            segments: <(String, String, IconData)>[
-              (
-                'classic',
-                l10n.appearanceNowPlayingLayoutClassic,
-                Icons.crop_portrait,
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNowPlayingLayoutLabel,
+      description: l10n.appearanceNowPlayingLayoutSub,
+      selector: RadioGroup<String>(
+        key: const ValueKey<String>('nowPlayingLayoutSelector'),
+        groupValue: shown,
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+        child: Column(
+          children: <Widget>[
+            for (final key in _builtNowPlayingLayouts)
+              RadioListTile<String>(
+                key: ValueKey<String>('nowPlayingLayout-$key'),
+                contentPadding: EdgeInsets.zero,
+                value: key,
+                title: Text(copy[key]!.$1),
+                subtitle: Text(copy[key]!.$2),
               ),
-              (
-                'coverFirst',
-                l10n.appearanceNowPlayingLayoutCoverFirst,
-                Icons.fit_screen_outlined,
-              ),
-              ('upNext', upNextLabel, Icons.queue_music),
-            ],
-            onChanged: onChanged,
-          ),
-        );
-      },
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1816,14 +1819,8 @@ class _FullWidthSegments extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
-    this.selectorKey,
-    this.inSection = false,
   });
 
-  final Key? selectorKey;
-
-  /// Inside an [AppearanceChoiceSection], which already pads the selector.
-  final bool inSection;
   final List<(String value, String label, IconData icon)> segments;
   final String value;
   final ValueChanged<String> onChanged;
@@ -1839,12 +1836,10 @@ class _FullWidthSegments extends StatelessWidget {
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
     return Padding(
-      padding: inSection
-          ? EdgeInsets.zero
-          : EdgeInsets.symmetric(
-              horizontal: AppearanceLayout.gutterOf(context),
-              vertical: 8,
-            ),
+      padding: EdgeInsets.symmetric(
+        horizontal: AppearanceLayout.gutterOf(context),
+        vertical: 8,
+      ),
       child: LayoutBuilder(
         builder: (context, constraints) {
           final room = constraints.maxWidth / segments.length;
@@ -1857,7 +1852,6 @@ class _FullWidthSegments extends StatelessWidget {
             return painter.width + _iconSegmentChrome <= room;
           });
           return SegmentedButton<String>(
-            key: selectorKey,
             expandedInsets: EdgeInsets.zero,
             showSelectedIcon: false,
             segments: <ButtonSegment<String>>[

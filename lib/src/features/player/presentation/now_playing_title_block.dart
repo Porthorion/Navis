@@ -6,6 +6,7 @@ import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 
 /// A single artist entry for [NowPlayingTitleBlock.artistLinks].
@@ -41,6 +42,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     required this.album,
     this.compact = false,
     this.onTitleTap,
+    this.onTitleLongPress,
     this.onArtistTap,
     this.onAlbumTap,
     this.artistLinks,
@@ -53,6 +55,10 @@ class NowPlayingTitleBlock extends StatelessWidget {
   final String album;
   final bool compact;
   final VoidCallback? onTitleTap;
+
+  /// Holding the title (Just the Music: opens the track info). Announced to
+  /// screen readers as a hint and a custom action; null changes nothing.
+  final Future<void> Function()? onTitleLongPress;
 
   /// Used when the artist is a single entity (regular tracks, non-split radio).
   final VoidCallback? onArtistTap;
@@ -101,16 +107,24 @@ class NowPlayingTitleBlock extends StatelessWidget {
     final albumStrut = phone?.albumStrut(albumStyle!);
     return Column(
       children: <Widget>[
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: onTitleTap,
-          child: MarqueeText(
-            title,
-            style: titleStyle!,
-            strutStyle: titleStrut,
-            // Repeats for as long as Now Playing is shown (#569); the artist
-            // and album lines below rest after a few passes.
-            textAlign: TextAlign.center,
+        withNowPlayingHoldHint(
+          (
+            hint: AppLocalizations.of(context)!.nowPlayingHoldForTrackInfo,
+            action: AppLocalizations.of(context)!.mediaInfoTrackInfoRow,
+          ),
+          onTitleLongPress,
+          GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: onTitleTap,
+            onLongPress: onTitleLongPress,
+            child: MarqueeText(
+              title,
+              style: titleStyle!,
+              strutStyle: titleStrut,
+              // Repeats for as long as Now Playing is shown (#569); the artist
+              // and album lines below rest after a few passes.
+              textAlign: TextAlign.center,
+            ),
           ),
         ),
         SizedBox(height: titleGap),

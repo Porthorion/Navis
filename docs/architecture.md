@@ -2686,10 +2686,12 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 `AppSettings.nowPlayingLayout` (`now_playing_layout`; Appearance › Layout ›
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
-Cover with What's Next and every other value (`classic`, the not-yet-built
-`justTheMusic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
+Cover with What's Next, `justTheMusic` to Just the Music and every other value
+(`classic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
 Classic, and the settings row is hidden on desktop
-(`showsNowPlayingLayoutRow`). Looks do not capture the setting.
+(`showsNowPlayingLayoutRow`). The picker is a radio list (title plus the layout's
+own sub per tile), not segments: four names clip on phones. Looks do not capture
+the setting.
 
 Cover First (phone, and touch tablets from 760 dp) draws the cover edge to edge
 under the status bar, ignoring the artwork shape (`NowPlayingCover.ignoreArtShape`).
@@ -2727,6 +2729,29 @@ phone the rows sit in the sheet's bottom guard zone
 start, so the Listener is the only swipe owner there; on tablets it is
 disabled when the host `GestureDetector` owns the swipe (wide embedded), so
 exactly one handler fires.
+
+Just the Music (`justTheMusic`, the Just the Music branch of
+`_NowPlayingBodyState.build`) shows the cover, the title with Like, the seek bar,
+three big transport buttons and a quiet bottom row. It has no
+`NowPlayingPhoneLayout` (that models Classic's info chip and re-tiers below
+620 dp): it reuses the Classic tablet stack pattern, a centred `Column` of a
+square cover (`Flexible`) over a `quietControls` block (`FittedBox(scaleDown)`
+in a `ConstrainedBox`, never a scroll view, so the swipe-down drag stays free),
+or on a wide touch body `nowPlayingWideGeometry` in side or stack form with the
+column capped at 440. The branch builds its own `_TransportControls(quiet:
+true)` and `_ActionRow(quiet: true)`; the shared transport and row used by
+the other layouts are unchanged. The quiet transport is Previous, a large Play
+(88/96) and Next; radio is Play and a Stop button. The quiet row is Queue,
+Lyrics, Settings and Cast, laid out centred (radio: Equalizer, only when
+supported and not cast-blocked, then Cast), and Cast, hidden from the top bar in
+this layout, shows the device name under its glyph (the caption follows the
+`CastButton`'s position, not index 4). The sheet's Sound section is replaced by
+`_NowPlayingQuickToggles` (`now_playing_quick_toggles.dart`): Equalizer, Instant
+Mix, Repeat and Speed tiles. Equalizer and Speed read
+`castFeatureUnavailableProvider` and stay in place, disabled, with "Not
+available while casting"; the tiles hide on radio. Holding the title opens Track
+Info (`showMediaInfo`). The desktop runtime and compact-wide strip stay
+Classic until N5b.
 
 ### Now Playing phone layout
 

@@ -1,9 +1,15 @@
+import 'dart:math' as math;
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_view_model.dart';
+import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
 import 'package:navis/src/features/player/presentation/queue_shuffle_controls.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
@@ -13,8 +19,10 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 /// view model and actions as callbacks; the Queue shuffle badge and the cast
 /// button read their own state. With [onSlotGrid] the four actions sit on
 /// slots 1, 3, 5 and 7 of the transport row (1, 3, 4, 5, 7 with the cast button). [includeCast] false leaves the
-/// cast button to the top bar ([NowPlayingCastAction]).
-class NowPlayingActionRow extends StatefulWidget {
+/// cast button to the top bar ([NowPlayingCastAction]). [quiet] (Just the
+/// Music) drops Like, centres the glyphs and, for a radio, shows only the
+/// Equalizer and cast buttons.
+class NowPlayingActionRow extends StatelessWidget {
   const new({
     super.key,
     required this.vm,
@@ -27,6 +35,7 @@ class NowPlayingActionRow extends StatefulWidget {
     this.includeCast = true,
     this.castCaption = false,
     this.trailing,
+    this.quiet = false,
   });
 
   final NowPlayingViewModel vm;
@@ -48,42 +57,9 @@ class NowPlayingActionRow extends StatefulWidget {
   /// While casting, the device name sits under the cast icon (Cover First).
   final bool castCaption;
 
-  @override
-  State<NowPlayingActionRow> createState() => _NowPlayingActionRowState();
-}
-
-class _NowPlayingActionRowState extends State<NowPlayingActionRow>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _likeController;
-  late final Animation<double> _likeScale;
-
-  @override
-  void initState() {
-    super.initState();
-    _likeController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 350),
-    );
-    _likeScale = TweenSequence<double>([
-      TweenSequenceItem(tween: Tween(begin: 1, end: 1.4), weight: 40),
-      TweenSequenceItem(tween: Tween(begin: 1.4, end: 1), weight: 60),
-    ]).animate(CurvedAnimation(parent: _likeController, curve: Curves.easeOut));
-  }
-
-  @override
-  void didUpdateWidget(NowPlayingActionRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.vm.isLiked != oldWidget.vm.isLiked &&
-        !MotionPolicy.of(context).reduceMotion) {
-      _likeController.forward(from: 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _likeController.dispose();
-    super.dispose();
-  }
+  /// Just the Music: no Like (it sits beside the title), glyphs centred with a
+  /// fixed gap, never on the slot grid or with a trailing widget.
+  final bool quiet;
 
   @override
   Widget build(BuildContext context) {
@@ -92,8 +68,37 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
     final captionStyle = Theme.of(context).textTheme.labelSmall
         ?.copyWith(color: colorScheme.primary);
 
-    final vm = widget.vm;
-    final isRemote = vm.likeUnavailableRemote;
+    final vm = this.vm;
+    final castButton = vm.showCastButton && includeCast
+        ? CastButton(
+            builder:
+                (
+                  context, {
+                  required tooltip,
+                  required icon,
+                  required onPressed,
+                }) => _NowPlayingActionButton(
+                  icon: icon,
+                  label: tooltip,
+                  onTap: onPressed,
+                ),
+          )
+        : null;
+
+    if (quiet && vm.isRadio) {
+      // Radio has no Settings sheet to hold the Equalizer, so it sits here,
+      // only while it would show (same two reads as EqualizerQuickButton).
+      return Consumer(
+        builder: (context, ref, _) => _quietRow(context, <Widget>[
+          if (ref.watch(eqCapabilitiesProvider).supported &&
+              !ref.watch(castFeatureUnavailableProvider(CastFeature.eq)))
+            const EqualizerQuickButton(
+              key: ValueKey<String>('nowPlayingEqualizerButton'),
+            ),
+          ?castButton,
+        ], captionStyle),
+      );
+    }
 
     final actionButtons = <Widget>[
       _NowPlayingActionButton(
@@ -107,51 +112,19 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
         label: vm.shuffleOn
             ? l10n.queueShuffleOnStatus(l10n.nowPlayingQueue)
             : l10n.nowPlayingQueue,
-        onTap: widget.onQueue,
+        onTap: onQueue,
       ),
-      _NowPlayingActionButton(
-        icon: MotionPolicy.of(context).reduceMotion
-            ? Icon(
-                vm.isLiked ? Icons.favorite : Icons.favorite_border,
-                color: vm.isLiked
-                    ? colorScheme.primary
-                    : colorScheme.onSurfaceVariant,
-              )
-            : ScaleTransition(
-                key: const ValueKey<String>('nowPlayingLikeFeedbackScale'),
-                scale: _likeScale,
-                child: Icon(
-                  vm.isLiked ? Icons.favorite : Icons.favorite_border,
-                  color: vm.isLiked
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                ),
-              ),
-        buttonKey: const ValueKey('nowPlayingLikeAction'),
-        label: isRemote
-            ? l10n.actionLikeUnavailableRemote
-            : vm.isLiked
-            ? l10n.actionLiked
-            : l10n.actionLike,
-        isDisabled: isRemote,
-        onTap: vm.songId == null
-            ? null
-            : isRemote
-            ? () {
-                showRemoteSourceActionUnavailable(context);
-              }
-            : widget.onLike,
-      ),
+      if (!quiet) NowPlayingLikeButton(vm: vm, onLike: onLike),
       _NowPlayingActionButton(
         icon: Icon(
-          widget.showLyrics ? Icons.lyrics : Icons.lyrics_outlined,
-          color: widget.showLyrics
+          showLyrics ? Icons.lyrics : Icons.lyrics_outlined,
+          color: showLyrics
               ? colorScheme.primary
               : colorScheme.onSurfaceVariant,
         ),
         buttonKey: const ValueKey('nowPlayingLyricsAction'),
         label: l10n.nowPlayingLyrics,
-        onTap: vm.songId == null ? null : widget.onLyrics,
+        onTap: vm.songId == null ? null : onLyrics,
       ),
       _NowPlayingActionButton(
         icon: Icon(
@@ -160,25 +133,16 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
         ),
         buttonKey: const ValueKey('nowPlayingSettingsAction'),
         label: l10n.settingsTitle,
-        onTap: widget.onSettings,
+        onTap: onSettings,
       ),
-      if (vm.showCastButton && widget.includeCast)
-        CastButton(
-          builder:
-              (
-                context, {
-                required tooltip,
-                required icon,
-                required onPressed,
-              }) => _NowPlayingActionButton(
-                icon: icon,
-                label: tooltip,
-                onTap: onPressed,
-              ),
-        ),
+      ?castButton,
     ];
+    if (quiet) return _quietRow(context, actionButtons, captionStyle);
 
-    final trailing = widget.trailing;
+    // The device name goes under the cast button wherever it sits (slot 4 in
+    // Classic and Cover First).
+    final castAt = actionButtons.indexWhere((b) => b is CastButton);
+    final trailing = this.trailing;
     if (trailing != null) {
       final actionsW =
           actionButtons.length * 48.0 + (actionButtons.length - 1) * 12;
@@ -187,7 +151,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
         spacing: 12,
         children: <Widget>[
           for (var i = 0; i < actionButtons.length; i++)
-            if (i == 4 && widget.castCaption && vm.castDeviceName != null)
+            if (i == castAt && castCaption && vm.castDeviceName != null)
               _slotButton(
                 actionButtons[i],
                 caption: vm.castDeviceName,
@@ -220,7 +184,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
       );
     }
 
-    if (widget.onSlotGrid) {
+    if (onSlotGrid) {
       // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
       const slots = nowPlayingSlotWidths;
       final onSlot = actionButtons.length > 4
@@ -235,7 +199,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
               child: onSlot.contains(s)
                   ? _slotButton(
                       actionButtons[onSlot.indexOf(s)],
-                      caption: onSlot.indexOf(s) == 4 && widget.castCaption
+                      caption: onSlot.indexOf(s) == castAt && castCaption
                           ? vm.castDeviceName
                           : null,
                       captionStyle: captionStyle,
@@ -249,7 +213,7 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: <Widget>[
         for (var i = 0; i < actionButtons.length; i++)
-          if (i == 4 && widget.castCaption && vm.castDeviceName != null)
+          if (i == castAt && castCaption && vm.castDeviceName != null)
             _slotButton(
               actionButtons[i],
               caption: vm.castDeviceName,
@@ -258,6 +222,128 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
           else
             actionButtons[i],
       ],
+    );
+  }
+
+  /// The quiet row: [buttons] centred, 32 apart, the casting device name under
+  /// the cast button; nothing when there are none.
+  Widget _quietRow(
+    BuildContext context,
+    List<Widget> buttons,
+    TextStyle? captionStyle,
+  ) {
+    if (buttons.isEmpty) return const SizedBox.shrink();
+    final n = buttons.length;
+    return LayoutBuilder(
+      builder: (context, box) => Center(
+        heightFactor: 1,
+        child: SizedBox(
+          width: math.min(box.maxWidth, n * 48.0 + (n - 1) * 32),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: <Widget>[
+              for (final b in buttons)
+                if (b is CastButton && castCaption && vm.castDeviceName != null)
+                  _slotButton(
+                    b,
+                    caption: vm.castDeviceName,
+                    captionStyle: captionStyle,
+                  )
+                else
+                  b,
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The Like button of the action row and the Just the Music title row: the
+/// heart bounces when [NowPlayingViewModel.isLiked] changes (not under reduced
+/// motion), is dimmed with an explanation for a remote song, and is inert
+/// without a song. [onLike] is not called for a remote song.
+class NowPlayingLikeButton extends StatefulWidget {
+  const new({super.key, required this.vm, required this.onLike});
+
+  final NowPlayingViewModel vm;
+  final VoidCallback onLike;
+
+  @override
+  State<NowPlayingLikeButton> createState() => _NowPlayingLikeButtonState();
+}
+
+class _NowPlayingLikeButtonState extends State<NowPlayingLikeButton>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _likeController;
+  late final Animation<double> _likeScale;
+
+  @override
+  void initState() {
+    super.initState();
+    _likeController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 350),
+    );
+    _likeScale = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 1, end: 1.4), weight: 40),
+      TweenSequenceItem(tween: Tween(begin: 1.4, end: 1), weight: 60),
+    ]).animate(CurvedAnimation(parent: _likeController, curve: Curves.easeOut));
+  }
+
+  @override
+  void didUpdateWidget(NowPlayingLikeButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.vm.isLiked != oldWidget.vm.isLiked &&
+        !MotionPolicy.of(context).reduceMotion) {
+      _likeController.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _likeController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final colorScheme = Theme.of(context).colorScheme;
+    final vm = widget.vm;
+    final isRemote = vm.likeUnavailableRemote;
+    return _NowPlayingActionButton(
+      icon: MotionPolicy.of(context).reduceMotion
+          ? Icon(
+              vm.isLiked ? Icons.favorite : Icons.favorite_border,
+              color: vm.isLiked
+                  ? colorScheme.primary
+                  : colorScheme.onSurfaceVariant,
+            )
+          : ScaleTransition(
+              key: const ValueKey<String>('nowPlayingLikeFeedbackScale'),
+              scale: _likeScale,
+              child: Icon(
+                vm.isLiked ? Icons.favorite : Icons.favorite_border,
+                color: vm.isLiked
+                    ? colorScheme.primary
+                    : colorScheme.onSurfaceVariant,
+              ),
+            ),
+      buttonKey: const ValueKey('nowPlayingLikeAction'),
+      label: isRemote
+          ? l10n.actionLikeUnavailableRemote
+          : vm.isLiked
+          ? l10n.actionLiked
+          : l10n.actionLike,
+      isDisabled: isRemote,
+      onTap: vm.songId == null
+          ? null
+          : isRemote
+          ? () {
+              showRemoteSourceActionUnavailable(context);
+            }
+          : widget.onLike,
     );
   }
 }

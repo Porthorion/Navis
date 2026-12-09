@@ -10,6 +10,7 @@ class _TrackInfo extends NowPlayingTitleBlock {
     required super.album,
     super.compact,
     super.onTitleTap,
+    super.onTitleLongPress,
     super.onArtistTap,
     super.onAlbumTap,
     super.artistLinks,
