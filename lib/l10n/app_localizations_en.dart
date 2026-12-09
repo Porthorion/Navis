@@ -1808,18 +1808,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get weeklyPlaylistAmbiguousMatchShort => 'Unclear Match';
 
   @override
-  String get homeShowcaseReasonLikedDiscovery => 'Similar to your likes';
-
-  @override
-  String get homeShowcaseReasonServer => 'From your server';
-
-  @override
-  String get homeShowcaseReasonLibrary => 'From your library';
-
-  @override
-  String get homeShowcaseReasonListenBrainz => 'ListenBrainz';
-
-  @override
   String get homeShowcaseReasonTrending => 'Popular on Deezer';
 
   @override
@@ -1863,31 +1851,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeRecentlyLikedAlbumsTitle => 'Recently Liked Albums';
 
   @override
-  String get homeRecentlyLikedAlbumsEmptyTitle => 'No Liked Albums Yet';
-
-  @override
-  String get homeRecentlyLikedAlbumsEmptySubtitle =>
-      'Like albums to pin your favorites here.';
-
-  @override
   String get homeRecentlyAddedTitle => 'Recently Added';
 
   @override
-  String get homeRecentlyAddedEmptyTitle => 'No Recently Added Albums';
-
-  @override
-  String get homeRecentlyAddedEmptySubtitle =>
-      'Pull to refresh to fetch newly added albums.';
-
-  @override
   String get homeRandomAlbumListTitle => 'Random Albums';
-
-  @override
-  String get homeRandomAlbumListEmptyTitle => 'No Random Albums';
-
-  @override
-  String get homeRandomAlbumListEmptySubtitle =>
-      'Pull to refresh to pick new albums.';
 
   @override
   String get homeNewReleasesTitle => 'New Releases';
@@ -1896,17 +1863,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeFrequentTitle => 'Frequent Albums';
 
   @override
-  String get homeFrequentEmptyTitle => 'No Frequent Albums Yet';
-
-  @override
-  String get homeFrequentEmptySubtitle =>
-      'Play more tracks to build listening history.';
-
-  @override
   String get homeRandomTitle => 'You Might Like';
-
-  @override
-  String get homeRandomEmptyTitle => 'No Recommendations Available';
 
   @override
   String get homeRandomEmptySubtitle =>
@@ -1916,41 +1873,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeStarredTitle => 'Liked Tracks';
 
   @override
-  String get homeStarredEmptyTitle => 'No Liked Tracks';
-
-  @override
-  String get homeStarredEmptySubtitle =>
-      'Like tracks on your server to see them here.';
-
-  @override
   String get homeMostPlayedTracksTitle => 'Most Played Tracks';
-
-  @override
-  String get homeMostPlayedTracksEmptyTitle => 'No Play Data Yet';
-
-  @override
-  String get homeMostPlayedTracksEmptySubtitle =>
-      'Play more music to populate this section.';
 
   @override
   String get homeRecentlyPlayedTracksTitle => 'Recently Played Tracks';
 
   @override
-  String get homeRecentlyPlayedTracksEmptyTitle => 'No Recently Played Tracks';
-
-  @override
-  String get homeRecentlyPlayedTracksEmptySubtitle =>
-      'Start listening to populate this section.';
-
-  @override
   String get homeRecentlyPlayedAlbumsTitle => 'Recently Played Albums';
-
-  @override
-  String get homeRecentlyPlayedAlbumsEmptyTitle => 'No Recently Played Albums';
-
-  @override
-  String get homeRecentlyPlayedAlbumsEmptySubtitle =>
-      'Start listening to populate this section.';
 
   @override
   String get radioTitle => 'Radio';
@@ -3440,6 +3369,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get instantRadioAction => 'Instant Radio';
+
+  @override
+  String get homeShowcaseReasonListenBrainz => 'ListenBrainz';
+
+  @override
+  String get homeMoreShelvesFooter => 'More shelves appear as you listen.';
 
   @override
   String get instantRadioLoading => 'Starting radio…';

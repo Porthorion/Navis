@@ -356,6 +356,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,
       ),
+      ChangelogEntry(
+        'Home is calmer: sections group with more space between them, empty '
+        'sections hide, and Instant Radio is quieter.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

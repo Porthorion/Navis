@@ -2734,30 +2734,6 @@ abstract class AppLocalizations {
   /// **'Unclear Match'**
   String get weeklyPlaylistAmbiguousMatchShort;
 
-  /// No description provided for @homeShowcaseReasonLikedDiscovery.
-  ///
-  /// In en, this message translates to:
-  /// **'Similar to your likes'**
-  String get homeShowcaseReasonLikedDiscovery;
-
-  /// No description provided for @homeShowcaseReasonServer.
-  ///
-  /// In en, this message translates to:
-  /// **'From your server'**
-  String get homeShowcaseReasonServer;
-
-  /// No description provided for @homeShowcaseReasonLibrary.
-  ///
-  /// In en, this message translates to:
-  /// **'From your library'**
-  String get homeShowcaseReasonLibrary;
-
-  /// No description provided for @homeShowcaseReasonListenBrainz.
-  ///
-  /// In en, this message translates to:
-  /// **'ListenBrainz'**
-  String get homeShowcaseReasonListenBrainz;
-
   /// No description provided for @homeShowcaseReasonTrending.
   ///
   /// In en, this message translates to:
@@ -2818,53 +2794,17 @@ abstract class AppLocalizations {
   /// **'Recently Liked Albums'**
   String get homeRecentlyLikedAlbumsTitle;
 
-  /// No description provided for @homeRecentlyLikedAlbumsEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Liked Albums Yet'**
-  String get homeRecentlyLikedAlbumsEmptyTitle;
-
-  /// No description provided for @homeRecentlyLikedAlbumsEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Like albums to pin your favorites here.'**
-  String get homeRecentlyLikedAlbumsEmptySubtitle;
-
   /// No description provided for @homeRecentlyAddedTitle.
   ///
   /// In en, this message translates to:
   /// **'Recently Added'**
   String get homeRecentlyAddedTitle;
 
-  /// No description provided for @homeRecentlyAddedEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Recently Added Albums'**
-  String get homeRecentlyAddedEmptyTitle;
-
-  /// No description provided for @homeRecentlyAddedEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Pull to refresh to fetch newly added albums.'**
-  String get homeRecentlyAddedEmptySubtitle;
-
   /// No description provided for @homeRandomAlbumListTitle.
   ///
   /// In en, this message translates to:
   /// **'Random Albums'**
   String get homeRandomAlbumListTitle;
-
-  /// No description provided for @homeRandomAlbumListEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Random Albums'**
-  String get homeRandomAlbumListEmptyTitle;
-
-  /// No description provided for @homeRandomAlbumListEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Pull to refresh to pick new albums.'**
-  String get homeRandomAlbumListEmptySubtitle;
 
   /// No description provided for @homeNewReleasesTitle.
   ///
@@ -2878,29 +2818,11 @@ abstract class AppLocalizations {
   /// **'Frequent Albums'**
   String get homeFrequentTitle;
 
-  /// No description provided for @homeFrequentEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Frequent Albums Yet'**
-  String get homeFrequentEmptyTitle;
-
-  /// No description provided for @homeFrequentEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Play more tracks to build listening history.'**
-  String get homeFrequentEmptySubtitle;
-
   /// No description provided for @homeRandomTitle.
   ///
   /// In en, this message translates to:
   /// **'You Might Like'**
   String get homeRandomTitle;
-
-  /// No description provided for @homeRandomEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Recommendations Available'**
-  String get homeRandomEmptyTitle;
 
   /// No description provided for @homeRandomEmptySubtitle.
   ///
@@ -2914,35 +2836,11 @@ abstract class AppLocalizations {
   /// **'Liked Tracks'**
   String get homeStarredTitle;
 
-  /// No description provided for @homeStarredEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Liked Tracks'**
-  String get homeStarredEmptyTitle;
-
-  /// No description provided for @homeStarredEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Like tracks on your server to see them here.'**
-  String get homeStarredEmptySubtitle;
-
   /// No description provided for @homeMostPlayedTracksTitle.
   ///
   /// In en, this message translates to:
   /// **'Most Played Tracks'**
   String get homeMostPlayedTracksTitle;
-
-  /// No description provided for @homeMostPlayedTracksEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Play Data Yet'**
-  String get homeMostPlayedTracksEmptyTitle;
-
-  /// No description provided for @homeMostPlayedTracksEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Play more music to populate this section.'**
-  String get homeMostPlayedTracksEmptySubtitle;
 
   /// No description provided for @homeRecentlyPlayedTracksTitle.
   ///
@@ -2950,35 +2848,11 @@ abstract class AppLocalizations {
   /// **'Recently Played Tracks'**
   String get homeRecentlyPlayedTracksTitle;
 
-  /// No description provided for @homeRecentlyPlayedTracksEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Recently Played Tracks'**
-  String get homeRecentlyPlayedTracksEmptyTitle;
-
-  /// No description provided for @homeRecentlyPlayedTracksEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Start listening to populate this section.'**
-  String get homeRecentlyPlayedTracksEmptySubtitle;
-
   /// No description provided for @homeRecentlyPlayedAlbumsTitle.
   ///
   /// In en, this message translates to:
   /// **'Recently Played Albums'**
   String get homeRecentlyPlayedAlbumsTitle;
-
-  /// No description provided for @homeRecentlyPlayedAlbumsEmptyTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'No Recently Played Albums'**
-  String get homeRecentlyPlayedAlbumsEmptyTitle;
-
-  /// No description provided for @homeRecentlyPlayedAlbumsEmptySubtitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Start listening to populate this section.'**
-  String get homeRecentlyPlayedAlbumsEmptySubtitle;
 
   /// No description provided for @radioTitle.
   ///
@@ -5480,6 +5354,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Instant Radio'**
   String get instantRadioAction;
+
+  /// No description provided for @homeShowcaseReasonListenBrainz.
+  ///
+  /// In en, this message translates to:
+  /// **'ListenBrainz'**
+  String get homeShowcaseReasonListenBrainz;
+
+  /// No description provided for @homeMoreShelvesFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'More shelves appear as you listen.'**
+  String get homeMoreShelvesFooter;
 
   /// No description provided for @instantRadioLoading.
   ///

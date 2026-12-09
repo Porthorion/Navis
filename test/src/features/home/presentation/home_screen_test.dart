@@ -2088,19 +2088,194 @@ void main() {
     },
   );
 
+  group('Home rhythm and empty sections', () {
+    final songs = List<SongsTableData>.generate(
+      3,
+      (index) => _songRow(
+        id: 'rhythm-${index + 1}',
+        title: 'Rhythm Song ${index + 1}',
+        albumId: 'rhythm-album',
+      ),
+    );
+    final threeSections = <String>[
+      HomeSectionIds.likedTracks,
+      HomeSectionIds.mostPlayed,
+      HomeSectionIds.recentlyPlayedTracks,
+    ];
+
+    double gapOf(WidgetTester tester, String id) {
+      final padding = tester
+          .widget<Padding>(find.byKey(ValueKey<String>('home-gap-$id')))
+          .padding
+          .resolve(TextDirection.ltr);
+      return padding.top;
+    }
+
+    testWidgets('empty sections hide whole, no header and no EmptyState', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: threeSections,
+          homeSectionsHidden: _hiddenExcept(threeSections),
+        ),
+      );
+
+      expect(find.byType(NavisSectionHeader), findsNothing);
+      expect(find.byType(EmptyState), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('homeMoreShelvesFooter')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a filter that matches nothing hides the section', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: <String>[HomeSectionIds.likedTracks],
+          homeSectionsHidden: _hiddenExcept(<String>[
+            HomeSectionIds.likedTracks,
+          ]),
+        ),
+        homeLikedSongs: songs,
+        likedSongs: songs,
+      );
+      expect(find.byType(NavisSectionHeader), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.download_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(NavisSectionHeader), findsNothing);
+      expect(find.byType(EmptyState), findsNothing);
+    });
+
+    testWidgets('gaps are 32 within a group and 48 across groups', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: threeSections,
+          homeSectionsHidden: _hiddenExcept(threeSections),
+        ),
+        homeLikedSongs: songs,
+        likedSongs: songs,
+        mostPlayedSongs: songs,
+        recentlyPlayedSongs: songs,
+      );
+
+      // liked_tracks is yours; most_played and recently_played_tracks are
+      // lately.
+      expect(gapOf(tester, HomeSectionIds.mostPlayed), 48);
+      expect(gapOf(tester, HomeSectionIds.recentlyPlayedTracks), 32);
+    });
+
+    testWidgets('a hidden section leaves no gap and the next has none extra', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1400));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: const AppSettingsModel.defaults().copyWith(
+          homeSectionOrder: threeSections,
+          homeSectionsHidden: _hiddenExcept(threeSections),
+        ),
+        mostPlayedSongs: songs,
+        recentlyPlayedSongs: songs,
+      );
+
+      // Liked Tracks is empty, so most_played is the first shown section.
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-liked_tracks')),
+        findsNothing,
+      );
+      expect(gapOf(tester, HomeSectionIds.mostPlayed), lessThan(32));
+      expect(gapOf(tester, HomeSectionIds.recentlyPlayedTracks), 32);
+    });
+
+    testWidgets('phone header is one row with a quiet Instant Radio pill', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+        SongsTableCompanion.insert(id: 'radio-song', title: 'One'),
+      ]);
+      try {
+        await _pumpHomeWithAppSettings(
+          tester,
+          database: database,
+          overrides: <Override>[
+            personalRadioProvider.overrideWith(
+              () => _LastFmIssueRadio(RecommendationIssue.none),
+            ),
+          ],
+        );
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(find.byType(FilledButton), findsNothing);
+        final pill = find.widgetWithText(OutlinedButton, 'Instant Radio');
+        expect(pill, findsOneWidget);
+        // One row: logo, pill and both toggles share a vertical band.
+        final row = find.byKey(const ValueKey<String>('homePhoneHeaderRow'));
+        expect(find.descendant(of: row, matching: pill), findsOneWidget);
+        expect(
+          tester.getCenter(find.byIcon(Icons.favorite_border_rounded)).dy,
+          closeTo(tester.getCenter(pill).dy, 2),
+        );
+        expect(tester.widget<OutlinedButton>(pill).onPressed, isNotNull);
+        await tester.tap(pill);
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      } finally {
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump();
+        await tester.runAsync(
+          () => (database.delete(
+            database.songsTable,
+          )..where((song) => song.id.equals('radio-song'))).go(),
+        );
+      }
+    });
+
+    testWidgets('phone header fits at text scale 1.3', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        textScaler: const TextScaler.linear(1.3),
+      );
+      expect(tester.takeException(), isNull);
+      expect(
+        find.widgetWithText(OutlinedButton, 'Instant Radio'),
+        findsOneWidget,
+      );
+    });
+  });
+
   testWidgets('home switches header treatment by adaptive mode', (
     tester,
   ) async {
     const desktopBrandRow = ValueKey<String>('homeDesktopBrandRow');
     const compactWideHeaderRow = ValueKey<String>('homeCompactWideHeaderRow');
-    const centeredLogoHeader = ValueKey<String>('homeCenteredLogoHeader');
+    const phoneHeaderRow = ValueKey<String>('homePhoneHeaderRow');
     const mobileActionRow = ValueKey<String>('homeMobileActionRow');
 
     setAdaptiveTestViewport(tester, const Size(1000, 420));
     await _pumpHomeWithAppSettings(tester, database: database);
 
     expect(find.byKey(compactWideHeaderRow), findsOneWidget);
-    expect(find.byKey(centeredLogoHeader), findsNothing);
+    expect(find.byKey(phoneHeaderRow), findsNothing);
     expect(find.byKey(mobileActionRow), findsNothing);
     expect(find.byKey(desktopBrandRow), findsNothing);
 
@@ -2109,19 +2284,19 @@ void main() {
 
     expect(find.byKey(desktopBrandRow), findsOneWidget);
     expect(find.byKey(compactWideHeaderRow), findsNothing);
-    expect(find.byKey(centeredLogoHeader), findsNothing);
+    expect(find.byKey(phoneHeaderRow), findsNothing);
 
     tester.view.physicalSize = const Size(390, 844);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(centeredLogoHeader), findsOneWidget);
+    expect(find.byKey(phoneHeaderRow), findsOneWidget);
     expect(find.byKey(mobileActionRow), findsOneWidget);
     expect(find.byKey(compactWideHeaderRow), findsNothing);
 
     tester.view.physicalSize = const Size(700, 1000);
     await tester.pumpAndSettle();
 
-    expect(find.byKey(centeredLogoHeader), findsOneWidget);
+    expect(find.byKey(phoneHeaderRow), findsOneWidget);
     expect(find.byKey(mobileActionRow), findsOneWidget);
     expect(find.byKey(compactWideHeaderRow), findsNothing);
   });
@@ -2256,7 +2431,7 @@ void main() {
 
   group('wide Home on tablet panes (P2.2)', () {
     const compactHeader = ValueKey<String>('homeCompactWideHeaderRow');
-    const centeredHeader = ValueKey<String>('homeCenteredLogoHeader');
+    const centeredHeader = ValueKey<String>('homePhoneHeaderRow');
     const desktopBrandRow = ValueKey<String>('homeDesktopBrandRow');
     const twoColumns = ValueKey<String>('homeSongListTwoColumnGrid');
     const oneColumn = ValueKey<String>('homeSongListSingleColumn');
@@ -2304,7 +2479,13 @@ void main() {
       tester,
     ) async {
       setAdaptiveTestViewport(tester, const Size(762, 1376));
-      await _pumpHomeWithAppSettings(tester, database: database);
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: songSettings,
+        homeLikedSongs: songs,
+        likedSongs: songs,
+      );
 
       expect(find.byKey(compactHeader), findsOneWidget);
       expect(find.byKey(centeredHeader), findsNothing);
@@ -2314,8 +2495,8 @@ void main() {
         lessThan(520),
       );
       expect(cardedHeaders(), findsNothing);
-      // Empty states stay inside the pane.
-      expect(find.byType(EmptyState), findsWidgets);
+      // Empty sections hide instead of showing a message.
+      expect(find.byType(EmptyState), findsNothing);
       expect(tester.takeException(), isNull);
 
       await _pumpHomeWithAppSettings(
@@ -2334,6 +2515,9 @@ void main() {
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
+        appSettings: songSettings,
+        homeLikedSongs: songs,
+        likedSongs: songs,
         wrapHome: pane(762),
       );
 
@@ -2384,6 +2568,9 @@ void main() {
       await _pumpHomeWithAppSettings(
         tester,
         database: database,
+        appSettings: songSettings,
+        homeLikedSongs: songs,
+        likedSongs: songs,
         wrapHome: pane(700),
       );
 
@@ -2704,7 +2891,17 @@ void main() {
                 const AsyncData(<SongsTableData>[]),
               ),
               likedAlbumsRecentProvider.overrideWithValue(
-                const AsyncData(<AlbumsTableData>[]),
+                const AsyncData(<AlbumsTableData>[
+                  AlbumsTableData(
+                    isProvisional: false,
+                    isExternal: false,
+                    id: 'default-liked-album',
+                    name: 'Liked album',
+                    artistName: 'Favorite Artist',
+                    songsHydrated: false,
+                    artists: <ArtistRef>[],
+                  ),
+                ]),
               ),
             ],
           ),
@@ -2727,22 +2924,15 @@ void main() {
       // below the logo, not a section.
       expect(find.text('Quick actions'), findsNothing);
       expect(find.byType(FilterChip), findsNothing);
-      expect(find.byType(FilledButton), findsOneWidget); // Instant Radio
-      // Instant Radio is a tonal button and the Liked toggle is outlined off,
-      // tonal on, so on reads stronger than off.
+      expect(find.byType(FilledButton), findsNothing);
+      expect(find.byType(OutlinedButton), findsOneWidget); // Instant Radio
+      // Instant Radio is a quiet outlined pill; the Liked toggle is outlined
+      // off, tonal on, so on reads stronger than off.
       final data = NavisColorStyleData.of(
-        tester.element(find.byType(FilledButton)),
+        tester.element(find.byType(OutlinedButton)),
       );
-      final scheme = Theme.of(tester.element(find.byType(FilledButton)))
+      final scheme = Theme.of(tester.element(find.byType(OutlinedButton)))
           .colorScheme;
-      expect(
-        tester
-            .widget<FilledButton>(find.byType(FilledButton))
-            .style!
-            .backgroundColor!
-            .resolve(<WidgetState>{}),
-        data.tonalControlFill(scheme),
-      );
       final liked = tester
           .widget<IconButton>(
             find.widgetWithIcon(IconButton, Icons.favorite_border_rounded),
@@ -3053,12 +3243,10 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(
-          of: info,
-          matching: find.text('2023 • 12 songs · Similar to your likes'),
-        ),
+        find.descendant(of: info, matching: find.text('2023 • 12 songs')),
         findsOneWidget,
       );
+      expect(find.textContaining('Similar to your likes'), findsNothing);
       final play = find.byKey(const ValueKey<String>('home-showcase-play'));
       expect(play, findsOneWidget);
       expect(tester.widget<IconButton>(play).tooltip, 'Play Flow One');
@@ -3075,7 +3263,7 @@ void main() {
       );
       expect(
         find.descendant(of: info, matching: find.text('From your server')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(play, findsOneWidget);
 
@@ -3559,41 +3747,35 @@ void main() {
     });
   });
 
-  testWidgets(
-    'phone Home header is compact; tablet portrait keeps the old one',
-    (tester) async {
-      const header = ValueKey<String>('homeCenteredLogoHeader');
-      setAdaptiveTestViewport(tester, const Size(390, 844));
-      await _pumpHomeWithAppSettings(tester, database: database);
-      // 16 top + 104 logo + 4 bottom (was 48 + 96 + 14): a larger logo in the
-      // same height, using the transparent margin inside the logo asset.
-      expect(tester.getSize(find.byKey(header)).height, 124);
-      final logoRect = tester.getRect(
-        find.byKey(const ValueKey<String>('home-sync-logo')),
-      );
-      expect(logoRect.height, 104);
-      final actionRow = find.byKey(
-        const ValueKey<String>('homeMobileActionRow'),
-      );
-      expect(
-        tester.getTopLeft(actionRow).dy,
-        tester.getRect(find.byKey(header)).bottom,
-      );
-      // Filter buttons keep a 48 px tap target.
-      expect(
-        tester
-            .getSize(
-              find.widgetWithIcon(IconButton, Icons.favorite_border_rounded),
-            )
-            .height,
-        greaterThanOrEqualTo(40),
-      );
+  testWidgets('phone Home header is one compact row', (tester) async {
+    const header = ValueKey<String>('homePhoneHeaderRow');
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    await _pumpHomeWithAppSettings(tester, database: database);
+    // 12 top + 48 row + 4 bottom: one row for logo, radio and filters.
+    expect(tester.getSize(find.byKey(header)).height, 64);
+    final logoRect = tester.getRect(
+      find.byKey(const ValueKey<String>('home-sync-logo')),
+    );
+    expect(logoRect.height, 44);
+    final actionRow = find.byKey(const ValueKey<String>('homeMobileActionRow'));
+    expect(
+      find.descendant(of: find.byKey(header), matching: actionRow),
+      findsOneWidget,
+    );
+    // Filter buttons keep a 48 px tap target.
+    expect(
+      tester
+          .getSize(
+            find.widgetWithIcon(IconButton, Icons.favorite_border_rounded),
+          )
+          .height,
+      greaterThanOrEqualTo(40),
+    );
 
-      tester.view.physicalSize = const Size(700, 1000);
-      await tester.pumpAndSettle();
-      expect(tester.getSize(find.byKey(header)).height, 158);
-    },
-  );
+    tester.view.physicalSize = const Size(700, 1000);
+    await tester.pumpAndSettle();
+    expect(tester.getSize(find.byKey(header)).height, 64);
+  });
 
   testWidgets('You Might Like fits a landscape phone without overflow', (
     tester,

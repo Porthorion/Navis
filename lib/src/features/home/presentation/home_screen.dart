@@ -1207,9 +1207,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       compactWideLandscapeMode: compactWideLandscapeMode,
       wideHome: wideHome,
     );
-    // Phones get a tighter header (about 40 px less than tablets) so more of
-    // You Might Like is visible; tablet portrait keeps the roomier one.
-    final phoneHeader = adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact;
+    final wideHeader = compactWideLandscapeMode || wideHome;
     final useCustomHomePullRefresh = !desktopMode;
     final homeDensity = ref.watch(densityProvider).storageKey;
     final persistedOrder = ref.watch(homeSectionOrderProvider);
@@ -1218,6 +1216,50 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ref.watch(homeSectionsHiddenProvider),
       persistedOrder: persistedOrder,
     );
+
+    // 32 between sections of a group, 48 where the group changes, none extra
+    // before the first one shown.
+    final tabletMode =
+        !desktopMode && adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
+    final firstGap = homeDensity == 'compact'
+        ? (tabletMode ? 14.0 : 12.0)
+        : (tabletMode ? 18.0 : 16.0);
+    final sections = <Widget>[];
+    HomeSectionGroup? previousGroup;
+    for (final sectionId in order) {
+      if (hidden.contains(sectionId)) continue;
+      final group = HomeSectionIds.groupOf(sectionId);
+      final built = _buildSection(
+        context,
+        ref,
+        sectionId,
+        downloadedOnly,
+        likedOnly,
+        syncRunning,
+        homeDensity,
+        desktopRuntime,
+        desktopMode,
+        adaptiveLayoutClass,
+        compactWideLandscapeMode,
+        wideHome,
+      );
+      // A section that hides itself, here or as empty data, leaves no gap.
+      if (built.isEmpty) continue;
+      final section = built.single;
+      if (section is _HomeSection && section.hidesEmpty) continue;
+      sections.add(
+        Padding(
+          key: ValueKey<String>('home-gap-$sectionId'),
+          padding: EdgeInsets.only(
+            top: previousGroup == null
+                ? firstGap
+                : (group == previousGroup ? 32 : 48),
+          ),
+          child: section,
+        ),
+      );
+      previousGroup = group;
+    }
 
     final content = DockInsetBuilder(
       builder: (context, dockInset) => ListView(
@@ -1253,14 +1295,21 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ],
               ),
             )
-          else if (compactWideLandscapeMode || wideHome)
+          else
+            // Every touch mode shares one header row, so the list's child
+            // count is the same across the 720 switch. Phones show the small
+            // logo and the quiet action row; wide panes add the title.
             Padding(
-              key: const ValueKey<String>('homeCompactWideHeaderRow'),
-              padding: const EdgeInsets.fromLTRB(2, 8, 2, 10),
+              key: ValueKey<String>(
+                wideHeader ? 'homeCompactWideHeaderRow' : 'homePhoneHeaderRow',
+              ),
+              padding: wideHeader
+                  ? const EdgeInsets.fromLTRB(2, 8, 2, 10)
+                  : const EdgeInsets.fromLTRB(16, 12, 16, 4),
               child: Row(
                 children: <Widget>[
                   _HomeSyncLogo(
-                    size: 60,
+                    size: wideHeader ? 60 : 44,
                     pullProgress: useCustomHomePullRefresh
                         ? _homePullProgress
                         : 0,
@@ -1269,51 +1318,32 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                         _homeImmediateTriggerRingVisible &&
                         !syncRunning,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      l10n.appName,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700),
+                  if (wideHeader) ...<Widget>[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        l10n.appName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(fontWeight: FontWeight.w700),
+                      ),
                     ),
-                  ),
-                  const _HomeActionRow(
-                    variant: _HomeActionRowVariant.compactWide,
-                  ),
+                  ] else
+                    const SizedBox(width: 12),
+                  if (wideHeader)
+                    const _HomeActionRow(
+                      variant: _HomeActionRowVariant.compactWide,
+                    )
+                  else
+                    const Expanded(
+                      child: _HomeActionRow(
+                        variant: _HomeActionRowVariant.mobile,
+                      ),
+                    ),
                 ],
               ),
             ),
-          // ponytail: two spacers keep the child count of the centred header
-          // below, so a resize across 720 doesn't shift every section's element
-          // (carousel page, shelf offsets); give the list keyed children if the
-          // header ever changes shape again.
-          if (wideHome) ...const <Widget>[SizedBox.shrink(), SizedBox.shrink()],
-          if (!desktopMode &&
-              !compactWideLandscapeMode &&
-              !wideHome) ...<Widget>[
-            Padding(
-              key: const ValueKey<String>('homeCenteredLogoHeader'),
-              padding: phoneHeader
-                  ? const EdgeInsets.fromLTRB(0, 16, 0, 4)
-                  : const EdgeInsets.fromLTRB(0, 48, 0, 14),
-              child: Center(
-                child: _HomeSyncLogo(
-                  size: phoneHeader ? 104 : 96,
-                  pullProgress: useCustomHomePullRefresh
-                      ? _homePullProgress
-                      : 0,
-                  showImmediateRefreshRing:
-                      useCustomHomePullRefresh &&
-                      _homeImmediateTriggerRingVisible &&
-                      !syncRunning,
-                ),
-              ),
-            ),
-            const _HomeActionRow(variant: _HomeActionRowVariant.mobile),
-            SizedBox(height: phoneHeader ? 4 : 10),
-          ],
           // One notice at a time: the Integrations (privacy) notice first, then
           // the setup invitation, then the What's New row.
           if (ref.watch(integrationsNoticeVisibleProvider))
@@ -1323,22 +1353,18 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           else
             const ChangelogDiscoveryCard(),
           const _UpdateTile(),
-          for (final sectionId in order)
-            if (!hidden.contains(sectionId))
-              ..._buildSection(
-                context,
-                ref,
-                sectionId,
-                downloadedOnly,
-                likedOnly,
-                syncRunning,
-                homeDensity,
-                desktopRuntime,
-                desktopMode,
-                adaptiveLayoutClass,
-                compactWideLandscapeMode,
-                wideHome,
+          ...sections,
+          Padding(
+            key: const ValueKey<String>('homeMoreShelvesFooter'),
+            padding: const EdgeInsets.fromLTRB(16, 48, 16, 0),
+            child: Text(
+              l10n.homeMoreShelvesFooter,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
               ),
+            ),
+          ),
         ],
       ),
     );
@@ -1434,8 +1460,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            emptyTitle: l10n.homeRecentlyLikedAlbumsEmptyTitle,
-            emptySubtitle: l10n.homeRecentlyLikedAlbumsEmptySubtitle,
           ),
         ];
 
@@ -1495,8 +1519,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 ).ignore();
               },
             ),
-            emptyTitle: l10n.homeStarredEmptyTitle,
-            emptySubtitle: l10n.homeStarredEmptySubtitle,
             onRetry: () => ref.invalidate(homeLikedSongsProvider),
           ),
         ];
@@ -1534,8 +1556,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 onTap: (album) =>
                     NavService.openAlbumDetail(context, ref, album.id),
               ),
-              emptyTitle: l10n.libraryDownloadedOnlyEmpty,
-              emptySubtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
             ),
           ];
         }
@@ -1570,8 +1590,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            emptyTitle: l10n.homeRecentlyAddedEmptyTitle,
-            emptySubtitle: l10n.homeRecentlyAddedEmptySubtitle,
             onRetry: () => ref.invalidate(homeRecentlyAddedProvider),
           ),
         ];
@@ -1609,8 +1627,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 onTap: (album) =>
                     NavService.openAlbumDetail(context, ref, album.id),
               ),
-              emptyTitle: l10n.libraryDownloadedOnlyEmpty,
-              emptySubtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
             ),
           ];
         }
@@ -1645,8 +1661,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            emptyTitle: l10n.homeRandomAlbumListEmptyTitle,
-            emptySubtitle: l10n.homeRandomAlbumListEmptySubtitle,
             onRetry: () => ref.invalidate(homeRandomAlbumListProvider),
           ),
         ];
@@ -1684,8 +1698,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   ? 0
                   : 16,
             ),
-            emptyTitle: '',
-            emptySubtitle: '',
           ),
         ];
 
@@ -1725,8 +1737,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            emptyTitle: l10n.homeRecentlyPlayedAlbumsEmptyTitle,
-            emptySubtitle: l10n.homeRecentlyPlayedAlbumsEmptySubtitle,
             onRetry: () => ref.invalidate(homeRecentlyPlayedAlbumsProvider),
           ),
         ];
@@ -1774,8 +1784,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       adaptiveLayoutClass: adaptiveLayoutClass,
                     );
             },
-            emptyTitle: l10n.homeRandomEmptyTitle,
-            emptySubtitle: l10n.homeRandomEmptySubtitle,
             onRetry: () {
               ref.invalidate(homeRandomAlbumsProvider);
               ref.invalidate(homeRandomAlbumShowcaseProvider);
@@ -1825,8 +1833,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 expandMatchFlows: true,
               ),
             ),
-            emptyTitle: l10n.homeMostPlayedTracksEmptyTitle,
-            emptySubtitle: l10n.homeMostPlayedTracksEmptySubtitle,
             onRetry: () => ref.invalidate(homeMostPlayedSongsProvider),
           ),
         ];
@@ -1873,8 +1879,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 expandMatchFlows: true,
               ),
             ),
-            emptyTitle: l10n.homeRecentlyPlayedTracksEmptyTitle,
-            emptySubtitle: l10n.homeRecentlyPlayedTracksEmptySubtitle,
             onRetry: () => ref.invalidate(homeRecentlyPlayedProvider),
           ),
         ];
@@ -1922,8 +1926,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            emptyTitle: l10n.homeFrequentEmptyTitle,
-            emptySubtitle: l10n.homeFrequentEmptySubtitle,
             onRetry: () => ref.invalidate(homeFrequentAlbumsProvider),
           ),
         ];
@@ -2127,8 +2129,6 @@ class _HomeSection<T> extends StatelessWidget {
     required this.data,
     required this.builder,
     required this.isEmpty,
-    required this.emptyTitle,
-    required this.emptySubtitle,
     this.desktopMode = false,
     this.adaptiveLayoutClass = AdaptiveLayoutClass.phoneCompact,
     this.compactWideLandscapeMode = false,
@@ -2154,8 +2154,13 @@ class _HomeSection<T> extends StatelessWidget {
   final AsyncValue<T> data;
   final Widget Function(BuildContext context, T value) builder;
   final bool Function(T value) isEmpty;
-  final String emptyTitle;
-  final String emptySubtitle;
+
+  /// An empty section shows nothing at all: no header, no gap, no message.
+  bool get hidesEmpty {
+    final loaded = data.asData;
+    return loaded != null && isEmpty(loaded.value);
+  }
+
   final bool desktopMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;
   final bool compactWideLandscapeMode;
@@ -2172,9 +2177,9 @@ class _HomeSection<T> extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    if (hidesEmpty) return const SizedBox.shrink();
     final compactDensity = density == _HomeSectionDensity.compact;
-    final showSeeAll =
-        onSeeAll != null && data.asData != null && !isEmpty(data.asData!.value);
+    final showSeeAll = onSeeAll != null && data.asData != null;
     final titleWidget = NavisSectionHeader(
       title: title,
       caption: caption,
@@ -2184,21 +2189,7 @@ class _HomeSection<T> extends StatelessWidget {
     final sectionBody = data.when(
       skipLoadingOnRefresh: keepPreviousDataWhileLoading,
       skipLoadingOnReload: keepPreviousDataWhileLoading,
-      data: (value) {
-        if (isEmpty(value)) {
-          return Padding(
-            padding: EdgeInsets.symmetric(
-              horizontal: compactWideLandscapeMode ? 0 : 16,
-            ),
-            child: EmptyState(
-              title: emptyTitle,
-              subtitle: emptySubtitle,
-              icon: Icons.library_music_outlined,
-            ),
-          );
-        }
-        return builder(context, value);
-      },
+      data: (value) => builder(context, value),
       loading: () =>
           loadingBuilder?.call() ??
           (template == _HomeSectionTemplate.carousel
@@ -2217,10 +2208,6 @@ class _HomeSection<T> extends StatelessWidget {
 
     final tabletMode =
         !desktopMode && adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
-    final topPadding = compactDensity
-        ? (tabletMode ? 14.0 : 12.0)
-        : (tabletMode ? 18.0 : 16.0);
-
     // The wash runs behind the title as well as the body, so it wraps the
     // whole section. It is flat-free and card-aware: inside the tablet card
     // it fills the card and fades into the card colour.
@@ -2262,15 +2249,31 @@ class _HomeSection<T> extends StatelessWidget {
       final cardColor =
           Theme.of(context).cardTheme.color ??
           Theme.of(context).colorScheme.surfaceContainerLow;
-      return Padding(
-        padding: EdgeInsets.only(top: topPadding),
-        child: Card(
-          margin: const EdgeInsets.symmetric(horizontal: 12),
-          clipBehavior: Clip.antiAlias,
-          color: cardColor,
-          child: backdrop(
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+      return Card(
+        margin: const EdgeInsets.symmetric(horizontal: 12),
+        clipBehavior: Clip.antiAlias,
+        color: cardColor,
+        child: backdrop(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                titleWidget,
+                SizedBox(height: compactDensity ? 8 : 10),
+                sectionBody,
+              ],
+            ),
+          ),
+          surface: cardColor,
+        ),
+      );
+    }
+
+    return backdrop(
+      desktopMode
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -2279,55 +2282,33 @@ class _HomeSection<T> extends StatelessWidget {
                   sectionBody,
                 ],
               ),
-            ),
-            surface: cardColor,
-          ),
-        ),
-      );
-    }
-
-    return backdrop(
-      Padding(
-        padding: EdgeInsets.only(top: topPadding),
-        child: desktopMode
-            ? Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    titleWidget,
-                    SizedBox(height: compactDensity ? 8 : 10),
-                    sectionBody,
-                  ],
-                ),
-              )
-            : tabletMode
-            ? Padding(
-                padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 2),
-                      child: titleWidget,
-                    ),
-                    SizedBox(height: compactDensity ? 8 : 10),
-                    sectionBody,
-                  ],
-                ),
-              )
-            : Column(
+            )
+          : tabletMode
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(2, 0, 2, 0),
+              child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: titleWidget,
                   ),
                   SizedBox(height: compactDensity ? 8 : 10),
                   sectionBody,
                 ],
               ),
-      ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: titleWidget,
+                ),
+                SizedBox(height: compactDensity ? 8 : 10),
+                sectionBody,
+              ],
+            ),
       bleed: pageInset,
       fadeSides: true,
     );
@@ -4741,73 +4722,67 @@ class _HomeActionRow extends ConsumerWidget {
       );
     }
 
-    return Padding(
+    // Phone: Instant Radio is a quiet outlined pill, the filters sit after it.
+    return Row(
       key: const ValueKey<String>('homeMobileActionRow'),
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Row(
-        children: <Widget>[
-          IconButton.filledTonal(
-            style: toggleStyle(likedOnly),
-            isSelected: likedOnly,
-            constraints: iconConstraints,
-            icon: const Icon(Icons.favorite_border_rounded),
-            selectedIcon: const Icon(Icons.favorite_rounded),
-            tooltip: l10n.libraryLikedOnlyFilter,
-            onPressed: toggleLikedOnly,
-          ),
-          const SizedBox(width: 4),
-          IconButton.filledTonal(
-            style: toggleStyle(downloadedOnly),
-            isSelected: downloadedOnly,
-            constraints: iconConstraints,
-            icon: const Icon(Icons.download_rounded),
-            selectedIcon: const Icon(Icons.download_done_rounded),
-            tooltip: l10n.libraryDownloadedOnlyFilter,
-            onPressed: toggleDownloadedOnly,
-          ),
-          Expanded(
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: <Widget>[
-                Flexible(
-                  child: FilledButton.tonalIcon(
-                    style: NavisColorStyleData.tonalStyleOf(context)
-                        .merge(FilledButton.styleFrom(iconSize: 18)),
-                    onPressed:
-                        (radioAvailable || radioState.active) &&
-                            !radioState.busy
-                        ? startInstantRadio
-                        : null,
-                    icon: radioState.busy
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Icon(
-                            radioState.retryCount >= 5
-                                ? Icons.refresh_rounded
-                                : radioState.active
-                                ? Icons.stop_rounded
-                                : Icons.radio_rounded,
-                          ),
-                    label: Text(
-                      radioState.busy
-                          ? l10n.instantRadioLoading
-                          : radioState.retryCount >= 5
-                          ? l10n.instantRadioRetry
-                          : radioState.active
-                          ? l10n.instantRadioStop
-                          : l10n.instantRadioAction,
-                      overflow: TextOverflow.ellipsis,
-                    ),
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: <Widget>[
+        Flexible(
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              iconSize: 18,
+              visualDensity: VisualDensity.compact,
+            ),
+            onPressed: (radioAvailable || radioState.active) && !radioState.busy
+                ? startInstantRadio
+                : null,
+            icon: radioState.busy
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(
+                    radioState.retryCount >= 5
+                        ? Icons.refresh_rounded
+                        : radioState.active
+                        ? Icons.stop_rounded
+                        : Icons.radio_rounded,
                   ),
-                ),
-              ],
+            label: Text(
+              radioState.busy
+                  ? l10n.instantRadioLoading
+                  : radioState.retryCount >= 5
+                  ? l10n.instantRadioRetry
+                  : radioState.active
+                  ? l10n.instantRadioStop
+                  : l10n.instantRadioAction,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 4),
+        IconButton.filledTonal(
+          style: toggleStyle(likedOnly),
+          isSelected: likedOnly,
+          constraints: iconConstraints,
+          icon: const Icon(Icons.favorite_border_rounded),
+          selectedIcon: const Icon(Icons.favorite_rounded),
+          tooltip: l10n.libraryLikedOnlyFilter,
+          onPressed: toggleLikedOnly,
+        ),
+        const SizedBox(width: 4),
+        IconButton.filledTonal(
+          style: toggleStyle(downloadedOnly),
+          isSelected: downloadedOnly,
+          constraints: iconConstraints,
+          icon: const Icon(Icons.download_rounded),
+          selectedIcon: const Icon(Icons.download_done_rounded),
+          tooltip: l10n.libraryDownloadedOnlyFilter,
+          onPressed: toggleDownloadedOnly,
+        ),
+      ],
     );
   }
 }
