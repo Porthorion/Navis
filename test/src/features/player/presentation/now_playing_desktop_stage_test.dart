@@ -1,11 +1,17 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
+import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/player/presentation/now_playing_wide_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
+import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 
 import '../../../../helpers/desktop_stage_harness.dart';
@@ -30,6 +36,25 @@ final _inlineLyrics = find.byWidgetPredicate((w) {
   return key is ValueKey<String> && key.value.startsWith('inline-lyrics-');
 });
 
+/// N5c phase 3 turns the lyrics mode tests below on: they are written, red
+/// against today's stage, and skipped so the phase 2 commit stays green.
+const bool _phase3 = true;
+
+bool get _skipN5c => !sqliteAvailable || _phase3;
+
+/// Synced lyrics: one line per 5 s, so the 42 s fixture position is line 8.
+final _synced = LyricsList(
+  structuredLyrics: [
+    StructuredLyrics(
+      synced: true,
+      line: List.generate(
+        60,
+        (i) => LyricLine(start: i * 5000, value: 'Line $i'),
+      ),
+    ),
+  ],
+);
+
 void main() {
   group('N5a desktop stage', () {
     // Records what the shell would read from the screen.
@@ -47,6 +72,8 @@ void main() {
       TextScaler? textScaler,
       TextDirection? direction,
       List<Widget> trailing = const <Widget>[],
+      String? lyricsStyle,
+      LyricsList? lyrics,
     }) {
       collapsed = 0;
       interceptor = null;
@@ -59,6 +86,8 @@ void main() {
         layout: layout,
         textScaler: textScaler,
         direction: direction,
+        lyricsStyle: lyricsStyle,
+        lyrics: lyrics,
         screen: NowPlayingScreen(
           wideEmbeddedMode: true,
           desktopStage: true,
@@ -278,5 +307,265 @@ void main() {
         greaterThan(tester.getRect(transport).right),
       );
     }, skip: !sqliteAvailable);
+  });
+  // N5c phase 3 (T3): lyrics mode on the stage. Pump sizes are screen sizes
+  // (body + the 56 px top bar). `_stageLyricsOn` is posted after the frame, so
+  // `forceArtwork` and the JTM top-bar cast are read one `pump()` later.
+  group('N5c lyrics mode', () {
+    var collapsed = 0;
+    bool Function()? interceptor;
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      PlaybackSnapshot playback = _playback,
+      bool initialShowLyrics = false,
+      bool cast = false,
+      String? layout,
+      String? lyricsStyle,
+      LyricsList? lyrics,
+      TextScaler? textScaler,
+      TextDirection? direction,
+    }) {
+      collapsed = 0;
+      interceptor = null;
+      return pumpDesktopStageScreen(
+        tester,
+        size,
+        playback: playback,
+        cast: cast,
+        layout: layout,
+        textScaler: textScaler,
+        direction: direction,
+        lyricsStyle: lyricsStyle,
+        lyrics: lyrics ?? _synced,
+        screen: NowPlayingScreen(
+          wideEmbeddedMode: true,
+          desktopStage: true,
+          initialShowLyrics: initialShowLyrics,
+          onCollapse: () => collapsed++,
+          onBackInterceptorChanged: (handler, {release}) {
+            if (handler != null) interceptor = handler;
+          },
+        ),
+      );
+    }
+
+    // Bounded: the title marquee never settles (#569).
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> toggleLyrics(WidgetTester tester) async {
+      await tester.tap(_key('nowPlayingLyricsAction'));
+      await settle(tester);
+    }
+
+    final cover = find.byType(NowPlayingCover);
+    final pane = _key('stageLyrics');
+    final restBody = _key('stageRest');
+    final strip = _key('stageLyricsStrip');
+    bool forceArtwork(WidgetTester t) =>
+        (t.widget(find.byType(NowPlayingBackdrop)) as dynamic).forceArtwork
+            as bool;
+    Rect restCover(Size body) => desktopStageRestCoverRect(body);
+
+    testWidgets('(l1) Cover Stays 1040x744: cover 368 in place, lyrics x 472, '
+        'one transport, strip at playerHeight', (tester) async {
+      await pump(tester, const Size(1040, 800));
+      final rest = tester.getRect(cover);
+      await toggleLyrics(tester);
+      expect(tester.takeException(), isNull);
+      final c = tester.getRect(cover);
+      expect(c.width, closeTo(368, 1));
+      expect(c.topLeft, rest.topLeft);
+      expect(
+        tester.getRect(find.byType(PlaybackLyricsContent)).left,
+        closeTo(472, 1),
+      );
+      expect(find.byType(NowPlayingTransport), findsOneWidget);
+      expect(
+        tester.getSize(strip).height,
+        DesktopPlaybackProgress.playerHeight(tester.element(strip)),
+      );
+    }, skip: _skipN5c);
+
+    testWidgets('(l2) Cover Stays 1680x1024: cover 600, lyrics width 860', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1680, 1080));
+      await toggleLyrics(tester);
+      expect(tester.getRect(cover).width, closeTo(600, 1));
+      expect(
+        tester.getSize(find.byType(PlaybackLyricsContent)).width,
+        closeTo(860, 1),
+      );
+    }, skip: _skipN5c);
+
+    testWidgets(
+      '(l3) Cover Stays 888x720: header mode, no cover, title at 48',
+      (tester) async {
+        await pump(tester, const Size(888, 720));
+        await toggleLyrics(tester);
+        expect(cover, findsNothing);
+        expect(
+          tester.getRect(find.text('Midnight Drive')).left,
+          closeTo(48, 1),
+        );
+      },
+      skip: _skipN5c,
+    );
+
+    testWidgets('(l4) Immersive 1040x744: no big cover, 48 thumb in an 80 '
+        'strip, artwork backdrop, quick toggles in Settings', (tester) async {
+      await pump(tester, const Size(1040, 800), lyricsStyle: 'immersive');
+      await toggleLyrics(tester);
+      await tester.pump();
+      expect(forceArtwork(tester), isTrue);
+      expect(
+        tester.getSize(strip).height,
+        DesktopPlaybackProgress.playerHeight(tester.element(strip)) + 8,
+      );
+      expect(
+        tester.getSize(find.descendant(of: strip, matching: cover)).width,
+        48,
+      );
+      await tester.tap(_key('nowPlayingSettingsAction'));
+      await settle(tester);
+      expect(_key('nowPlayingEqualizerButton'), findsWidgets);
+      await tester.tap(_key('nowPlayingSettingsAction'));
+      await settle(tester);
+      await toggleLyrics(tester);
+      await tester.pump();
+      expect(forceArtwork(tester), isFalse);
+    }, skip: _skipN5c);
+
+    for (final layout in const <String>[
+      'classic',
+      'coverFirst',
+      'upNext',
+      'justTheMusic',
+    ]) {
+      testWidgets('(l5) stored $layout: one lyrics body, no Up Next peek, '
+          'cast in the top bar', (tester) async {
+        await pump(tester, const Size(1040, 800), layout: layout, cast: true);
+        await toggleLyrics(tester);
+        await tester.pump();
+        expect(
+          tester.getRect(cover).topLeft,
+          restCover(const Size(1040, 744)).topLeft + const Offset(0, 56),
+        );
+        expect(find.byType(NowPlayingUpNextPeek), findsNothing);
+        expect(_key('nowPlayingCastAction'), findsOneWidget);
+      }, skip: _skipN5c);
+    }
+
+    testWidgets('(l6) the Lyrics action toggles both ways', (tester) async {
+      await pump(tester, const Size(1040, 800));
+      expect(pane, findsNothing);
+      await toggleLyrics(tester);
+      expect(pane, findsOneWidget);
+      expect(restBody, findsNothing);
+      await toggleLyrics(tester);
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+    }, skip: _skipN5c);
+
+    testWidgets('(g) initialShowLyrics shows lyrics mode, not inline lyrics; '
+        'the interceptor returns to rest once, then declines', (tester) async {
+      await pump(tester, const Size(1040, 800), initialShowLyrics: true);
+      expect(pane, findsOneWidget);
+      expect(_inlineLyrics, findsNothing);
+      expect(interceptor!(), isTrue);
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(interceptor!(), isFalse);
+      expect(collapsed, 0);
+    }, skip: _skipN5c);
+
+    testWidgets('(l7) radio never shows lyrics mode', (tester) async {
+      await pump(
+        tester,
+        const Size(1040, 800),
+        initialShowLyrics: true,
+        playback: _playback.copyWith(radioStation: _radioStation),
+      );
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+    }, skip: _skipN5c);
+
+    testWidgets('(l8) reduced motion: one pump leaves one of rest or lyrics', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pump(tester, const Size(1040, 800));
+      await tester.tap(_key('nowPlayingLyricsAction'));
+      await tester.pump();
+      await tester.pump();
+      expect(pane, findsOneWidget);
+      expect(restBody, findsNothing);
+    }, skip: _skipN5c);
+
+    for (final style in const <String>['coverStays', 'immersive']) {
+      testWidgets('(l9) text 2.0 at 727x544 in $style: no exception', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(727, 544),
+          lyricsStyle: style,
+          textScaler: const TextScaler.linear(2),
+        );
+        await toggleLyrics(tester);
+        expect(tester.takeException(), isNull);
+      }, skip: _skipN5c);
+    }
+
+    testWidgets('(l9) RTL 1039x744: the Cover Stays cover sits on the right', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1039, 800), direction: TextDirection.rtl);
+      await toggleLyrics(tester);
+      expect(tester.takeException(), isNull);
+      expect(
+        tester.getRect(cover).left,
+        greaterThan(tester.getRect(find.byType(PlaybackLyricsContent)).right),
+      );
+    }, skip: _skipN5c);
+
+    testWidgets('(l11) unsynced lyrics read as plain start-aligned text', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        const Size(1040, 800),
+        lyrics: LyricsList(value: 'plain words\nmore words'),
+      );
+      await toggleLyrics(tester);
+      final text = tester.widget<Text>(find.textContaining('plain words'));
+      expect(text.textAlign, TextAlign.start);
+      expect(cover, findsOneWidget);
+    }, skip: _skipN5c);
+
+    for (final (size, body) in const <(Size, Size)>[
+      (Size(1040, 800), Size(1040, 744)),
+      (Size(1680, 1080), Size(1680, 1024)),
+    ]) {
+      testWidgets('(l12) the rendered Classic rest cover equals '
+          'desktopStageRestCoverRect at ${body.width.toInt()}', (tester) async {
+        await pump(tester, size);
+        final want = restCover(body).shift(const Offset(0, 56));
+        final got = tester.getRect(cover);
+        expect(got.left, closeTo(want.left, 1));
+        expect(got.top, closeTo(want.top, 1));
+        expect(got.width, closeTo(want.width, 1));
+      }, skip: _skipN5c);
+    }
   });
 }

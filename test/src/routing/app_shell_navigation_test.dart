@@ -15291,6 +15291,45 @@ void main() {
         expect(stage, findsNothing);
       });
 
+      // N5c phase 3 (T4) turns these on. Written against today's stage, where
+      // the bar's Lyrics button swaps the cover inline, so they are skipped
+      // in phase 2 to keep that commit green. Phase 3 also flips (b), (d2),
+      // (d3) and (i) from `inlineLyrics` to the lyrics mode.
+      const n5cPhase3 = true;
+      final stageLyricsPane = byKey('stageLyrics');
+
+      testWidgets('(n5c-a) the bar Lyrics button opens the stage in lyrics '
+          'mode; Esc returns to rest, Esc closes', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
+        expect(inlineLyrics, findsNothing);
+        await esc(tester);
+        expect(stageLyricsPane, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      }, skip: n5cPhase3);
+
+      testWidgets('(n5c-b) 1280 + docked Queue + lyrics mode is header mode: '
+          'no cover in the body', (tester) async {
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          open: true,
+          tab: 'queue',
+        );
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stageLyricsPane, findsOneWidget);
+        expect(
+          find.descendant(of: stage, matching: find.byType(NowPlayingCover)),
+          findsNothing,
+        );
+      }, skip: n5cPhase3);
+
       testWidgets('(d3) a lyrics open does not leak into a later open', (
         tester,
       ) async {

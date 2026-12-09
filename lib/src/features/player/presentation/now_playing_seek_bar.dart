@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
@@ -27,9 +28,14 @@ class NowPlayingSeekBar extends StatefulWidget {
     required this.vm,
     required this.progress,
     required this.readHandler,
+    this.inlineTimes = false,
   });
 
   final NowPlayingViewModel vm;
+
+  /// Puts the elapsed and total times at both ends of the slider, in a row
+  /// (the desktop stage's strip), instead of under it.
+  final bool inlineTimes;
   final ValueListenable<NowPlayingProgress> progress;
   final NavisPlaybackHandler? Function() readHandler;
 
@@ -92,108 +98,115 @@ class _NowPlayingSeekBarState extends State<NowPlayingSeekBar> {
       durationMs,
     );
 
-    return Column(
-      children: <Widget>[
-        SliderTheme(
-          data: SliderTheme.of(context).copyWith(
-            trackHeight: 4,
-            trackShape: resolveAheadTrackShape(
-              context,
-              currentSongId: vm.songId,
-              bufferState: bufferState,
-              duration: duration,
-              max: sliderMax,
-            ),
-            thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-            overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-          ),
-          child: Semantics(
-            container: true,
-            slider: true,
-            value:
-                '${formatDuration(Duration(milliseconds: sliderValue.round()))} of ${formatDuration(duration)}',
-            increasedValue:
-                '${formatDuration(Duration(milliseconds: increasedMs))} of ${formatDuration(duration)}',
-            decreasedValue:
-                '${formatDuration(Duration(milliseconds: decreasedMs))} of ${formatDuration(duration)}',
-            onIncrease: !seekOk
+    final slider = SliderTheme(
+      data: SliderTheme.of(context).copyWith(
+        trackHeight: 4,
+        trackShape: resolveAheadTrackShape(
+          context,
+          currentSongId: vm.songId,
+          bufferState: bufferState,
+          duration: duration,
+          max: sliderMax,
+        ),
+        thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+        overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+      ),
+      child: Semantics(
+        container: true,
+        slider: true,
+        value:
+            '${formatDuration(Duration(milliseconds: sliderValue.round()))} of ${formatDuration(duration)}',
+        increasedValue:
+            '${formatDuration(Duration(milliseconds: increasedMs))} of ${formatDuration(duration)}',
+        decreasedValue:
+            '${formatDuration(Duration(milliseconds: decreasedMs))} of ${formatDuration(duration)}',
+        onIncrease: !seekOk
+            ? null
+            : () {
+                final handler = widget.readHandler();
+                if (handler == null) {
+                  return;
+                }
+                final currentMs = (_draggingValue ?? sliderValue).round();
+                final targetMs = (currentMs + _kSeekSemanticsStepMs).clamp(
+                  0,
+                  durationMs,
+                );
+                _seekDrag.cancel();
+                setState(() => _draggingValue = null);
+                unawaited(handler.seek(Duration(milliseconds: targetMs)));
+              },
+        onDecrease: !seekOk
+            ? null
+            : () {
+                final handler = widget.readHandler();
+                if (handler == null) {
+                  return;
+                }
+                final currentMs = (_draggingValue ?? sliderValue).round();
+                final targetMs = (currentMs - _kSeekSemanticsStepMs).clamp(
+                  0,
+                  durationMs,
+                );
+                _seekDrag.cancel();
+                setState(() => _draggingValue = null);
+                unawaited(handler.seek(Duration(milliseconds: targetMs)));
+              },
+        child: ExcludeSemantics(
+          child: NavisSlider(
+            sliderKey: const ValueKey('nowPlayingSeekSlider'),
+            value: sliderValue.clamp(0, sliderMax),
+            secondaryTrackValue: bufferedValue,
+            secondaryActiveColor: resolveBufferedSeekColor(context),
+            max: sliderMax,
+            semanticFormatterCallback: (value) {
+              final pos = Duration(milliseconds: value.round());
+              return '${formatDuration(pos)} of ${formatDuration(duration)}';
+            },
+            onChanged: !seekOk
                 ? null
-                : () {
-                    final handler = widget.readHandler();
-                    if (handler == null) {
-                      return;
-                    }
-                    final currentMs = (_draggingValue ?? sliderValue).round();
-                    final targetMs = (currentMs + _kSeekSemanticsStepMs).clamp(
-                      0,
-                      durationMs,
-                    );
-                    _seekDrag.cancel();
-                    setState(() => _draggingValue = null);
-                    unawaited(handler.seek(Duration(milliseconds: targetMs)));
+                : (value) {
+                    _seekDrag.changed(value);
+                    setState(() => _draggingValue = value);
                   },
-            onDecrease: !seekOk
-                ? null
-                : () {
-                    final handler = widget.readHandler();
-                    if (handler == null) {
-                      return;
-                    }
-                    final currentMs = (_draggingValue ?? sliderValue).round();
-                    final targetMs = (currentMs - _kSeekSemanticsStepMs).clamp(
-                      0,
-                      durationMs,
-                    );
-                    _seekDrag.cancel();
-                    setState(() => _draggingValue = null);
-                    unawaited(handler.seek(Duration(milliseconds: targetMs)));
-                  },
-            child: ExcludeSemantics(
-              child: NavisSlider(
-                sliderKey: const ValueKey('nowPlayingSeekSlider'),
-                value: sliderValue.clamp(0, sliderMax),
-                secondaryTrackValue: bufferedValue,
-                secondaryActiveColor: resolveBufferedSeekColor(context),
-                max: sliderMax,
-                semanticFormatterCallback: (value) {
-                  final pos = Duration(milliseconds: value.round());
-                  return '${formatDuration(pos)} of ${formatDuration(duration)}';
-                },
-                onChanged: !seekOk
-                    ? null
-                    : (value) {
-                        _seekDrag.changed(value);
-                        setState(() => _draggingValue = value);
-                      },
-                onChangeEnd: (value) {
-                  _seekDrag.finish();
-                  setState(() => _draggingValue = null);
-                  final handler = widget.readHandler();
-                  if (handler == null) {
-                    return;
-                  }
-                  NavisHaptics.tick(HapticCategory.slidersAndRulers);
-                  unawaited(
-                    handler.seek(Duration(milliseconds: value.round())),
-                  );
-                },
-              ),
-            ),
+            onChangeEnd: (value) {
+              _seekDrag.finish();
+              setState(() => _draggingValue = null);
+              final handler = widget.readHandler();
+              if (handler == null) {
+                return;
+              }
+              NavisHaptics.tick(HapticCategory.slidersAndRulers);
+              unawaited(handler.seek(Duration(milliseconds: value.round())));
+            },
           ),
         ),
+      ),
+    );
+    final elapsed = formatDuration(
+      _draggingValue != null
+          ? Duration(milliseconds: _draggingValue!.round())
+          : position,
+    );
+    if (widget.inlineTimes) {
+      // The desktop strip: the times flank the slider, and the shared
+      // progress widget stacks them when the room is too small.
+      return DesktopPlaybackProgress(
+        elapsed: elapsed,
+        total: formatDuration(duration),
+        seekBar: slider,
+        liveLabel: '',
+      );
+    }
+    return Column(
+      children: <Widget>[
+        slider,
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text(
-                formatDuration(
-                  _draggingValue != null
-                      ? Duration(milliseconds: _draggingValue!.round())
-                      : position,
-                ),
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
+              Text(elapsed, style: Theme.of(context).textTheme.bodySmall),
               Text(
                 formatDuration(duration),
                 style: Theme.of(context).textTheme.bodySmall,

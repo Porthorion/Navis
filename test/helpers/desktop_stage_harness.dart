@@ -73,6 +73,8 @@ Future<ProviderContainer> pumpDesktopStageScreen(
   String? layout,
   TextScaler? textScaler,
   TextDirection? direction,
+  LyricsList? lyrics,
+  String? lyricsStyle,
   List<Override> overrides = const <Override>[],
 }) async {
   setAdaptiveTestViewport(tester, size);
@@ -111,16 +113,24 @@ Future<ProviderContainer> pumpDesktopStageScreen(
       castControllerProvider.overrideWithValue(fake),
       lyricsProvider.overrideWith(
         (ref, songId) async => LyricsResolution(
-          lyrics: LyricsList(
-            value: List.generate(40, (i) => 'Line $i').join('\n'),
-          ),
-          source: LyricsSource.serverPlain,
+          lyrics:
+              lyrics ??
+              LyricsList(value: List.generate(40, (i) => 'Line $i').join('\n')),
+          source: lyrics == null
+              ? LyricsSource.serverPlain
+              : LyricsSource.serverSynced,
         ),
       ),
       ...overrides,
     ],
   );
   container.read(nowPlayingTestPlaybackProvider.notifier).state = playback;
+  if (lyricsStyle != null) {
+    await container
+        .read(navisDatabaseProvider)
+        .appSettingsDao
+        .updateLyricsModeStyle(lyricsStyle);
+  }
   if (layout != null) {
     await container
         .read(navisDatabaseProvider)

@@ -1275,4 +1275,95 @@ void main() {
       }
     }
   });
+  group('N5c strip parts', () {
+    Finder byKey(String k) => find.byKey(ValueKey<String>(k));
+
+    // The strip's smallest seek room: both labels + 16 + the 120 slider (the
+    // test font's labels are wider than a real font's).
+    Future<void> pumpSeek(WidgetTester tester, {required bool inline}) async {
+      final progress = ValueNotifier<NowPlayingProgress>(_progress(10));
+      addTearDown(progress.dispose);
+      await tester.pumpWidget(
+        _app(
+          SizedBox(
+            width: 232,
+            child: NowPlayingSeekBar(
+              vm: _vm(),
+              progress: progress,
+              readHandler: () => null,
+              inlineTimes: inline,
+            ),
+          ),
+        ),
+      );
+    }
+
+    testWidgets('inlineTimes puts the times at both ends of the slider', (
+      tester,
+    ) async {
+      await pumpSeek(tester, inline: true);
+      expect(byKey('desktopProgressInline'), findsOneWidget);
+      final elapsed = tester.getRect(byKey('desktopPlayerElapsed'));
+      final total = tester.getRect(byKey('desktopPlayerTotal'));
+      final slider = tester.getRect(_sliderKey);
+      expect(elapsed.right, lessThanOrEqualTo(slider.left));
+      expect(total.left, greaterThanOrEqualTo(slider.right));
+      expect(slider.width, greaterThanOrEqualTo(120));
+      expect(elapsed.center.dy, closeTo(slider.center.dy, 1));
+      expect(total.center.dy, closeTo(slider.center.dy, 1));
+      expect(find.text('0:10'), findsOneWidget);
+      expect(find.text('3:00'), findsOneWidget);
+    });
+
+    testWidgets('without inlineTimes the times row stays under the slider', (
+      tester,
+    ) async {
+      await pumpSeek(tester, inline: false);
+      expect(byKey('desktopProgressInline'), findsNothing);
+      expect(
+        tester.getTopLeft(find.text('0:10')).dy,
+        greaterThan(tester.getRect(_sliderKey).bottom - 1),
+      );
+    });
+
+    for (final compact in <bool>[true, false]) {
+      testWidgets('quiet transport compact=$compact', (tester) async {
+        final container = createNowPlayingContainer();
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: _app(
+              SizedBox(
+                width: 400,
+                child: NowPlayingTransport(
+                  vm: _vm(),
+                  quiet: true,
+                  compact: compact,
+                  onPlayPause: () {},
+                  onPrevious: () {},
+                  onNext: () {},
+                  onRepeat: () {},
+                  onStopRadio: () {},
+                ),
+              ),
+            ),
+          ),
+        );
+        final buttons = find.descendant(
+          of: find.byType(NowPlayingTransport),
+          matching: find.byType(IconButton),
+        );
+        expect(find.byType(FilledButton), findsOneWidget);
+        final play = tester.getSize(find.byType(FilledButton));
+        if (compact) {
+          // Previous, Play, Next only; Play stays within a 48 target.
+          expect(buttons, findsNWidgets(2));
+          expect(play, const Size.square(48));
+          expect(tester.getSize(buttons.first).width, greaterThanOrEqualTo(44));
+        } else {
+          expect(play, const Size.square(88));
+        }
+      }, skip: !sqliteAvailable);
+    }
+  });
 }
