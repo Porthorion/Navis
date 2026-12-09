@@ -59,14 +59,32 @@ class CastV2Channel implements CastChannel {
   /// LAN can impersonate a receiver; same trust as UPnP. Documented, not
   /// mitigated.
   static Future<CastV2Channel> connect(String host, {int port = 8009}) async {
-    final socket = await SecureSocket.connect(
+    final tcp = await Socket.connect(
       host,
       port,
-      onBadCertificate: (_) => true,
       timeout: const Duration(seconds: 5),
     );
-    return CastV2Channel.fromSocket(socket);
+    try {
+      // A peer that accepts TCP but stalls TLS is not a receiver: fail the
+      // handshake fast so the manual probe (cap 3 s) can tell it from an
+      // unreachable host.
+      final socket =
+          await SecureSocket.secure(
+            tcp,
+            host: host,
+            onBadCertificate: (_) => true,
+          ).timeout(
+            _tlsCap,
+            onTimeout: () => throw const HandshakeException('TLS stalled'),
+          );
+      return CastV2Channel.fromSocket(socket);
+    } on Object {
+      tcp.destroy();
+      rethrow;
+    }
   }
+
+  static const _tlsCap = Duration(seconds: 2);
 
   final Socket _socket;
   final Duration closeTimeout;
