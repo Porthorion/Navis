@@ -58,23 +58,27 @@ class CastV2Channel implements CastChannel {
   /// of them, as dart_cast does, and skip device authentication. Anyone on the
   /// LAN can impersonate a receiver; same trust as UPnP. Documented, not
   /// mitigated.
-  static Future<CastV2Channel> connect(String host, {int port = 8009}) async {
+  static Future<CastV2Channel> connect(
+    String host, {
+    int port = 8009,
+    Duration tlsTimeout = const Duration(seconds: 10),
+  }) async {
     final tcp = await Socket.connect(
       host,
       port,
       timeout: const Duration(seconds: 5),
     );
     try {
-      // A peer that accepts TCP but stalls TLS is not a receiver: fail the
-      // handshake fast so the manual probe (cap 3 s) can tell it from an
-      // unreachable host.
+      // A peer that accepts TCP but stalls TLS is not a receiver. The manual
+      // probe passes a short cap so it can tell that from an unreachable
+      // host; sessions keep a generous one for slow receivers.
       final socket =
           await SecureSocket.secure(
             tcp,
             host: host,
             onBadCertificate: (_) => true,
           ).timeout(
-            _tlsCap,
+            tlsTimeout,
             onTimeout: () => throw const HandshakeException('TLS stalled'),
           );
       return CastV2Channel.fromSocket(socket);
@@ -83,8 +87,6 @@ class CastV2Channel implements CastChannel {
       rethrow;
     }
   }
-
-  static const _tlsCap = Duration(seconds: 2);
 
   final Socket _socket;
   final Duration closeTimeout;
