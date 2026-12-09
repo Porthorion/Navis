@@ -2637,6 +2637,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryNoPagesEnabledAction => 'Open Home & Library';
 
   @override
+  String libraryPagePickerLabel(String page) {
+    return 'Choose a page, current page $page';
+  }
+
+  @override
+  String get libraryEditPages => 'Edit Pages';
+
+  @override
   String get libraryLikedOnlyEmptySubtitle =>
       'Try turning off the liked filter or like more content.';
 

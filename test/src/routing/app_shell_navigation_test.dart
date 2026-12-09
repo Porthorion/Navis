@@ -3991,13 +3991,14 @@ void main() {
           ),
           findsNothing,
         );
-        expect(find.byType(TabBar), findsOneWidget);
+        expect(find.byType(TabBar), findsNothing);
         final before = container.read(librarySectionProvider);
         await tester.tap(
-          find.descendant(
-            of: find.byType(TabBar),
-            matching: find.text('Liked'),
-          ),
+          find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
         );
         await tester.pumpAndSettle();
         expect(container.read(librarySectionProvider), isNot(before));
@@ -8349,66 +8350,176 @@ void main() {
     expect(container.read(queueOverlayVisibleProvider), isFalse);
   });
 
-  testWidgets('touch rail library button and page tabs navigate consistently', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1024, 1000);
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
+  testWidgets(
+    'touch rail library button and page picker navigate consistently',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1024, 1000);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(),
+          showLikedPageProvider.overrideWithValue(true),
+          showArtistsPageProvider.overrideWithValue(true),
+          showPlaylistsPageProvider.overrideWithValue(true),
+          showRadioPageProvider.overrideWithValue(true),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+
+      final libraryMain = find.byKey(const ValueKey('railNavTile-1'));
+      expect(libraryMain, findsOneWidget);
+
+      await tester.tap(libraryMain);
+      await tester.pumpAndSettle();
+
+      // Touch layouts have no rail sub-links: the page owns its title picker.
+      expect(find.byType(TabBar), findsNothing);
+      expect(container.read(librarySectionProvider), LibrarySection.albums);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+
+      // Re-selecting Library keeps the section it was showing.
+      await tester.tap(libraryMain);
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      final router = container.read(appRouterProvider);
+      expect(router.state.uri.toString(), AppRoutes.librarySection('liked'));
+
+      // So does returning from another tab.
+      await tester.tap(find.byKey(const ValueKey('railNavTile-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(libraryMain);
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+
+      // A Library location names its section.
+      router.go(AppRoutes.librarySection('albums'));
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.albums);
+    },
+  );
+
+  group('touch Library page picker route sync (L1a)', () {
+    final button = find.byKey(
+      const ValueKey<String>('libraryPagePickerButton'),
+    );
+    final pill = find.byKey(const ValueKey<String>('libraryPageDashActive'));
+
+    Future<ProviderContainer> pump(WidgetTester tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(),
+          showLikedPageProvider.overrideWithValue(true),
+          showArtistsPageProvider.overrideWithValue(true),
+          showGenresPageProvider.overrideWithValue(true),
+          showPlaylistsPageProvider.overrideWithValue(true),
+          showRadioPageProvider.overrideWithValue(true),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    String title(WidgetTester tester) => tester
+        .widget<Text>(find.descendant(of: button, matching: find.byType(Text)))
+        .data!;
+
+    int pillIndex(WidgetTester tester) {
+      final x = tester.getCenter(pill).dx;
+      var best = 0;
+      var distance = double.infinity;
+      for (var i = 0; i < 6; i++) {
+        final d =
+            (tester
+                        .getCenter(
+                          find.byKey(ValueKey<String>('libraryPageDash-$i')),
+                        )
+                        .dx -
+                    x)
+                .abs();
+        if (d < distance) {
+          best = i;
+          distance = d;
+        }
+      }
+      return best;
+    }
+
+    int pagerIndex(WidgetTester tester) =>
+        tester.widget<TabBarView>(find.byType(TabBarView)).controller!.index;
+
+    String location(ProviderContainer container) =>
+        container.read(appRouterProvider).state.uri.toString();
+
+    testWidgets('a deep link to genres shows title, pill and pager on it', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      container.read(appRouterProvider).go(AppRoutes.librarySection('genres'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TabBar), findsNothing);
+      expect(title(tester), 'Genres');
+      expect(pillIndex(tester), 3);
+      expect(pagerIndex(tester), 3);
+      expect(container.read(librarySectionProvider), LibrarySection.genres);
     });
 
-    final container = _createContainerWithDatabase(
-      overrides: <Override>[
-        ..._authenticatedShellOverrides(),
-        showLikedPageProvider.overrideWithValue(true),
-        showArtistsPageProvider.overrideWithValue(true),
-        showPlaylistsPageProvider.overrideWithValue(true),
-        showRadioPageProvider.overrideWithValue(true),
-      ],
-    );
+    testWidgets('picking a page writes it to the location', (tester) async {
+      final container = await pump(tester);
+      container.read(appRouterProvider).go(AppRoutes.library);
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(container: container, child: testNavisApp),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+      );
+      await tester.pumpAndSettle();
 
-    final libraryMain = find.byKey(const ValueKey('railNavTile-1'));
-    expect(libraryMain, findsOneWidget);
+      expect(location(container), AppRoutes.librarySection('radio'));
+      expect(title(tester), 'Radio');
+      expect(pillIndex(tester), 5);
+      expect(pagerIndex(tester), 5);
+    });
 
-    await tester.tap(libraryMain);
-    await tester.pumpAndSettle();
+    testWidgets('swiping the pager updates the location and the header', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      container.read(appRouterProvider).go(AppRoutes.library);
+      await tester.pumpAndSettle();
 
-    // Touch layouts have no rail sub-links: the page owns its TabBar.
-    expect(find.byType(TabBar), findsOneWidget);
-    expect(container.read(librarySectionProvider), LibrarySection.albums);
+      await tester.fling(find.byType(TabBarView), const Offset(-300, 0), 1500);
+      await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.descendant(of: find.byType(TabBar), matching: find.text('Liked')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(container.read(librarySectionProvider), LibrarySection.liked);
-
-    // Re-selecting Library keeps the section it was showing.
-    await tester.tap(libraryMain);
-    await tester.pumpAndSettle();
-    expect(container.read(librarySectionProvider), LibrarySection.liked);
-    final router = container.read(appRouterProvider);
-    expect(router.state.uri.toString(), AppRoutes.librarySection('liked'));
-
-    // So does returning from another tab.
-    await tester.tap(find.byKey(const ValueKey('railNavTile-0')));
-    await tester.pumpAndSettle();
-    await tester.tap(libraryMain);
-    await tester.pumpAndSettle();
-    expect(container.read(librarySectionProvider), LibrarySection.liked);
-
-    // A Library location names its section.
-    router.go(AppRoutes.librarySection('albums'));
-    await tester.pumpAndSettle();
-    expect(container.read(librarySectionProvider), LibrarySection.albums);
+      expect(location(container), AppRoutes.librarySection('liked'));
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      expect(title(tester), 'Liked');
+      expect(pillIndex(tester), 1);
+    });
   });
 
   testWidgets(
@@ -8534,8 +8645,14 @@ void main() {
       findsNothing,
     );
     expect(find.text('Library - Albums'), findsNothing);
-    expect(find.byType(TabBar), findsOneWidget);
-    expect(find.text('Albums'), findsWidgets);
+    expect(find.byType(TabBar), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+        matching: find.text('Albums'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('expanded player takes back priority over branch detail routes', (
