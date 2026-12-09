@@ -48,6 +48,10 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/cover_art_source.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
+
+import '../../../../helpers/sheet_drag.dart';
+
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/presentation/replay_gain_untagged_provider.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -765,8 +769,8 @@ void main() {
     }, skip: !sqliteAvailable);
 
     // Mid-swap frames: the same cue + song change the transition test uses,
-    // sampled 110 ms in. Reduced motion has no mid frame: it equals the settled
-    // frame (the second compare below fails if it does not).
+    // sampled 110 ms in. Reduced motion is a 120 ms crossfade (MotionPolicy
+    // `track`), so its frame is just short of settled, not equal to it.
     for (final reduced in <bool>[false, true]) {
       testWidgets('phone 390x844 song swap${reduced ? ' reduced' : ''}', (
         tester,
@@ -806,13 +810,6 @@ void main() {
           find.byType(NowPlayingScreen),
           matchesGoldenFile('goldens/$name.png'),
         );
-        if (reduced) {
-          await tester.pump(const Duration(milliseconds: 400));
-          await expectLater(
-            find.byType(NowPlayingScreen),
-            matchesGoldenFile('goldens/$name.png'),
-          );
-        }
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
@@ -1364,7 +1361,7 @@ void main() {
               find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
             )
             .duration,
-        Duration.zero,
+        const Duration(milliseconds: 120),
       );
       expect(
         tester
@@ -1380,7 +1377,7 @@ void main() {
               find.byKey(const ValueKey<String>('nowPlayingArtLyricsSwitcher')),
             )
             .duration,
-        Duration.zero,
+        const Duration(milliseconds: 120),
       );
       expect(
         tester
@@ -1388,7 +1385,7 @@ void main() {
               find.byKey(const ValueKey<String>('nowPlayingTrackInfoSwitcher')),
             )
             .duration,
-        Duration.zero,
+        const Duration(milliseconds: 120),
       );
       expect(
         find.byKey(const ValueKey<String>('nowPlayingLikeFeedbackScale')),
@@ -1580,7 +1577,7 @@ void main() {
             find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
           )
           .duration,
-      const Duration(milliseconds: 180),
+      const Duration(milliseconds: 240),
     );
   }, skip: !sqliteAvailable);
 
@@ -3930,6 +3927,8 @@ void main() {
         emitNowPlayingPlayback(h.container, snapshot);
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump(const Duration(milliseconds: 100));
+        // The outgoing cover leaves after the 240 ms skip clock.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
         // One panel height whatever the queue holds.
         expect(headerTop(tester), closeTo(top, 0.5));
@@ -5109,6 +5108,363 @@ void main() {
       }, skip: !sqliteAvailable);
     }
   });
+  // N3 E4: the entrance on a real sheet. Never the plain pump: outside
+  // a sheet `progressOf` is null and nothing is wrapped.
+  group('N3 sheet-hosted entrance (E4)', () {
+    const item = MediaItem(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artist: 'The Night Owls',
+      album: 'City Lights',
+    );
+    const song = SongsTableData(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artistName: 'The Night Owls',
+      albumName: 'City Lights',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+    );
+    const mini = Key('n3-mini');
+    const groups = <String>['cover', 'meta', 'transport', 'actions'];
+    Finder entr(String g) =>
+        find.byKey(ValueKey<String>('nowPlayingEntrance.$g'));
+    // The wrapper is keyed per group and there can be several of one group:
+    // always check every match.
+    List<Opacity> opacities(WidgetTester t, String g) =>
+        t.widgetList<Opacity>(entr(g)).toList();
+    Matrix4 matrix(WidgetTester t, String g, int i) => t
+        .widget<Transform>(
+          find
+              .descendant(of: entr(g).at(i), matching: find.byType(Transform))
+              .first,
+        )
+        .transform;
+
+    Future<ValueNotifier<double>> pumpInSheet(
+      WidgetTester tester, {
+      required String layout,
+      Size size = const Size(390, 844),
+      bool reduce = false,
+      bool compactWide = false,
+      PlaybackSnapshot? playback,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainer(
+        overrides: <Override>[
+          currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
+          songByIdProvider.overrideWith(
+            (ref, id) => Stream<SongsTableData?>.value(song),
+          ),
+          playbackPositionProvider.overrideWith(
+            (ref) => Stream<Duration>.value(_songPlayback.position),
+          ),
+        ],
+      );
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          playback ??
+          _songPlayback.copyWith(queueSongIds: <String>['song-1', 'song-2']);
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateNowPlayingLayout(layout);
+      final progress = ValueNotifier<double>(0);
+      var expanded = false;
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: reduce),
+              child: child!,
+            ),
+            home: _maybeDesktopScope(
+              tester,
+              false,
+              Scaffold(
+                body: StatefulBuilder(
+                  builder: (context, setState) => ExpandablePlayerSheet(
+                    isExpanded: expanded,
+                    onExpand: () => setState(() => expanded = true),
+                    onCollapse: () => setState(() => expanded = false),
+                    onProgressChanged: (v) => progress.value = v,
+                    miniPlayer: const SizedBox(
+                      key: mini,
+                      height: kMiniPlayerHeight,
+                    ),
+                    fullPlayer: NowPlayingScreen(
+                      compactWideLandscapeMode: compactWide,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      return progress;
+    }
+
+    for (final layout in <String>[
+      'classic',
+      'coverFirst',
+      'upNext',
+      'justTheMusic',
+    ]) {
+      testWidgets('$layout 390x844: groups follow the sheet progress', (
+        tester,
+      ) async {
+        final progress = await pumpInSheet(tester, layout: layout);
+        var g = await dragSheetTo(
+          tester,
+          find.byKey(mini),
+          () => progress.value,
+          0.5,
+        );
+        expect(progress.value, lessThan(0.6));
+        for (final grp in groups) {
+          expect(entr(grp), findsWidgets, reason: '$layout $grp key');
+          for (final o in opacities(tester, grp)) {
+            expect(o.opacity, 0, reason: '$layout $grp below 0.6');
+          }
+        }
+        g = await dragSheetTo(
+          tester,
+          find.byKey(mini),
+          () => progress.value,
+          0.76,
+          gesture: g,
+        );
+        expect(progress.value, inExclusiveRange(0.7, 0.85));
+        for (var i = 0; i < opacities(tester, 'cover').length; i++) {
+          final o = opacities(tester, 'cover')[i].opacity;
+          expect(o, inExclusiveRange(0, 1));
+          expect(matrix(tester, 'cover', i).storage[0], lessThan(1));
+        }
+        for (var i = 0; i < opacities(tester, 'meta').length; i++) {
+          expect(
+            matrix(tester, 'meta', i).getTranslation().y,
+            inExclusiveRange(0, 12),
+          );
+        }
+        for (final o in opacities(tester, 'actions')) {
+          expect(o.opacity, lessThan(1));
+        }
+        if (layout == 'upNext') {
+          expect(
+            find.descendant(
+              of: entr('actions'),
+              matching: find.byType(NowPlayingUpNextPeek),
+            ),
+            findsWidgets,
+          );
+        }
+        await g.up();
+        // Fixed pumps, not pumpAndSettle: Just the Music's larger title
+        // overflows its row and the marquee repeats forever (#569).
+        await tester.pump();
+        await tester.pump(const Duration(seconds: 1));
+        expect(progress.value, 1);
+        for (final grp in groups) {
+          final list = opacities(tester, grp);
+          for (var i = 0; i < list.length; i++) {
+            expect(list[i].opacity, 1.0, reason: '$layout $grp at rest');
+            final m = matrix(tester, grp, i);
+            expect(m.getTranslation().y, 0.0);
+            expect(m.storage[0], 1.0);
+          }
+        }
+      });
+    }
+
+    for (final layout in <String>['classic', 'upNext']) {
+      testWidgets('$layout 800x1280 (classicWide in a sheet): four groups', (
+        tester,
+      ) async {
+        final progress = await pumpInSheet(
+          tester,
+          layout: layout,
+          size: const Size(800, 1280),
+        );
+        final g = await dragSheetTo(
+          tester,
+          find.byKey(mini),
+          () => progress.value,
+          0.76,
+        );
+        for (final grp in groups) {
+          expect(entr(grp), findsWidgets, reason: '$layout $grp mid-drag');
+        }
+        await g.up();
+        await tester.pumpAndSettle();
+        for (final grp in groups) {
+          final list = opacities(tester, grp);
+          for (var i = 0; i < list.length; i++) {
+            expect(list[i].opacity, 1.0, reason: '$layout $grp at rest');
+            final m = matrix(tester, grp, i);
+            expect(m.getTranslation().y, 0.0);
+            expect(m.storage[0], 1.0);
+          }
+        }
+      });
+    }
+
+    testWidgets('radio in a sheet: no actions group, no crash', (tester) async {
+      final radio = _songPlayback.copyWith(
+        radioStation: const RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Night Drive FM',
+          streamUrl: 'https://example.com/radio',
+        ),
+      );
+      final progress = await pumpInSheet(
+        tester,
+        layout: 'classic',
+        playback: radio,
+      );
+      final g = await dragSheetTo(
+        tester,
+        find.byKey(mini),
+        () => progress.value,
+        0.76,
+      );
+      expect(entr('cover'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await g.up();
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final layout in <String>['classic', 'justTheMusic']) {
+      testWidgets('$layout reduced: opacity fades, nothing moves or scales', (
+        tester,
+      ) async {
+        final progress = await pumpInSheet(
+          tester,
+          layout: layout,
+          reduce: true,
+        );
+        final g = await dragSheetTo(
+          tester,
+          find.byKey(mini),
+          () => progress.value,
+          0.8,
+        );
+        expect(entr('cover'), findsWidgets, reason: 'entrance key');
+        for (final o in opacities(tester, 'cover')) {
+          expect(o.opacity, inExclusiveRange(0, 1));
+        }
+        for (final grp in groups) {
+          final n = opacities(tester, grp).length;
+          for (var i = 0; i < n; i++) {
+            expect(matrix(tester, grp, i).isIdentity(), isTrue, reason: grp);
+          }
+        }
+        await g.up();
+        await tester.pumpAndSettle();
+      });
+    }
+
+    // Pin (R1-7): compact-wide is sheet-hosted but not wrapped. Green at
+    // baseline; it turns red only if a wrapper leaks into the shared locals.
+    // Matches by type name so the file compiles before phase 2.
+    testWidgets('compact-wide 800x360 in a sheet has no entrance wrapper', (
+      tester,
+    ) async {
+      final progress = await pumpInSheet(
+        tester,
+        layout: 'classic',
+        size: const Size(800, 360),
+        compactWide: true,
+      );
+      final g = await dragSheetTo(
+        tester,
+        find.byKey(mini),
+        () => progress.value,
+        0.76,
+      );
+      expect(progress.value, greaterThan(0.7));
+      expect(find.byIcon(Icons.pause), findsWidgets, reason: 'NP is rendered');
+      expect(
+        find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == 'NowPlayingEntrance',
+        ),
+        findsNothing,
+      );
+      await g.up();
+      await tester.pumpAndSettle();
+    });
+
+    // Fallback guard: passes on the null-progress fallback by design.
+    testWidgets('desktop 1280x800 has no entrance keys', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 800));
+      final container = _createContainer();
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback;
+      await _pumpNowPlaying(tester, container, desktopRuntime: true);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'nowPlayingEntrance.',
+              ),
+        ),
+        findsNothing,
+      );
+    });
+  });
+
+  // N3 E10: the fullscreen lyrics route honours Reduce Motion (S9.10).
+  for (final reduced in <bool>[true, false]) {
+    testWidgets('N3 fullscreen lyrics route: reduced=$reduced', (tester) async {
+      if (reduced) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+      }
+      setAdaptiveTestViewport(tester, const Size(1000, 900));
+      final container = _createContainer();
+      container.read(nowPlayingTestPlaybackProvider.notifier).state =
+          _songPlayback;
+      // The harness sets MediaQuery.disableAnimations itself (default
+      // false), so the platform feature above is not enough.
+      await _pumpNowPlaying(
+        tester,
+        container,
+        desktopRuntime: true,
+        reduceMotion: reduced,
+      );
+      await tester.tap(find.byTooltip('Lyrics').first);
+      // The Navigator inserts the route's overlay entries on the frame
+      // after the push.
+      await tester.pump();
+      await tester.pump();
+      if (reduced) {
+        final route = ModalRoute.of(tester.element(find.text('Lyrics')))!;
+        expect(route.animation!.value, 1.0);
+        Navigator.of(tester.element(find.text('Lyrics'))).pop();
+        await tester.pump();
+        expect(find.text('Lyrics'), findsNothing);
+      } else {
+        await tester.pump(const Duration(milliseconds: 16));
+        final route = ModalRoute.of(tester.element(find.text('Lyrics')))!;
+        expect(route.animation!.value, lessThan(1.0));
+        await tester.pumpAndSettle();
+      }
+    }, skip: !sqliteAvailable);
+  }
 }
 
 /// Pumps Now Playing with a stored [imageSide] px cover and returns the size

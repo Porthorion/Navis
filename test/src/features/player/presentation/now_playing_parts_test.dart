@@ -1220,4 +1220,59 @@ void main() {
       );
     });
   });
+
+  // N3 E8: Play press scale 0.96 on the three Play sites.
+  group('N3 Play press scale', () {
+    for (final site in <String>['regular', 'quiet', 'radio']) {
+      for (final reduced in <bool>[false, true]) {
+        testWidgets('$site reduced=$reduced', (tester) async {
+          if (reduced) {
+            tester.platformDispatcher.accessibilityFeaturesTestValue =
+                const FakeAccessibilityFeatures(disableAnimations: true);
+            addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+            );
+          }
+          final calls = <String>[];
+          final container = createNowPlayingContainer();
+          await tester.pumpWidget(
+            UncontrolledProviderScope(
+              container: container,
+              child: _app(
+                SizedBox(
+                  width: 400,
+                  child: NowPlayingTransport(
+                    vm: _vm(isRadio: site == 'radio'),
+                    quiet: site == 'quiet',
+                    onPlayPause: () => calls.add('playPause'),
+                    onPrevious: () {},
+                    onNext: () {},
+                    onRepeat: () {},
+                    onStopRadio: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          const ms120 = Duration(milliseconds: 120);
+          final scale = find.byKey(const ValueKey('nowPlayingPlayPressScale'));
+          final button = find.byType(FilledButton).first;
+          expect(scale, findsOneWidget, reason: 'press wrapper at $site');
+          double value() => tester.widget<AnimatedScale>(scale).scale;
+          final down = await tester.startGesture(tester.getCenter(button));
+          await tester.pump(ms120);
+          expect(value(), reduced ? 1.0 : 0.96);
+          await down.up();
+          await tester.pump(ms120);
+          expect(value(), 1.0);
+          expect(calls, ['playPause']);
+          final drag = await tester.startGesture(tester.getCenter(button));
+          await tester.pump(ms120);
+          await drag.cancel();
+          await tester.pump(ms120);
+          expect(value(), 1.0);
+        });
+      }
+    }
+  });
 }

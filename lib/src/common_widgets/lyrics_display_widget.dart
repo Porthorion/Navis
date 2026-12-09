@@ -7,6 +7,7 @@ import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/features/player/data/lyrics_resolver.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 
@@ -155,7 +156,7 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
       return;
     }
 
-    if (animate) {
+    if (animate && !MotionPolicy.of(context).reduceMotion) {
       _followAnimationActive = true;
       unawaited(
         _itemScrollController
@@ -163,7 +164,7 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
               index: index,
               alignment: _followAlignment,
               duration: const Duration(milliseconds: 300),
-              curve: Curves.easeInOutCubic,
+              curve: Easing.standard,
             )
             .whenComplete(() {
               if (revision == _scrollRevision) _followAnimationActive = false;
@@ -309,7 +310,16 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
                       return _buildFooter(context);
                     }
                     final line = lines[index];
-                    final isActive = index == _currentLineIndex;
+                    final colors = Theme.of(context).colorScheme;
+                    // Same size and weight on every line, so the active line
+                    // changes ink only and nothing reflows.
+                    final ink = index == _currentLineIndex
+                        ? colors.primary
+                        : colors.onSurface.withValues(
+                            alpha: index < (_currentLineIndex ?? -1)
+                                ? 0.5
+                                : 0.62,
+                          );
 
                     return InkWell(
                       onTap: widget.onSeek != null && line.start != null
@@ -323,22 +333,19 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
                           vertical: verticalPadding,
                         ),
                         child: _readingColumn(
-                          Text(
-                            line.value ?? '',
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  color: isActive
-                                      ? Theme.of(context).colorScheme.primary
-                                      : Theme.of(context).colorScheme.onSurface
-                                            .withValues(alpha: 0.6),
-                                  fontWeight: isActive
-                                      ? FontWeight.bold
-                                      : FontWeight.normal,
-                                  fontSize: isActive
-                                      ? activeFontSize
-                                      : inactiveFontSize,
+                          AnimatedDefaultTextStyle(
+                            duration: MotionPolicy.of(context).lyricLine,
+                            curve: Easing.standard,
+                            style: Theme.of(context).textTheme.titleMedium!
+                                .copyWith(
+                                  color: ink,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: activeFontSize,
                                 ),
+                            child: Text(
+                              line.value ?? '',
+                              textAlign: TextAlign.center,
+                            ),
                           ),
                         ),
                       ),

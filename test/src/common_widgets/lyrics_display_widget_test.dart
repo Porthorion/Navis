@@ -517,4 +517,163 @@ void main() {
       expect(seeks, [Duration.zero]);
     });
   });
+
+  // ---- N3 E9: lyrics ink and scroll. Literal 220/120, no lyricLine. ----
+  LyricsList syncedLines(int n) => LyricsList(
+    structuredLyrics: [
+      StructuredLyrics(
+        synced: true,
+        line: List.generate(
+          n,
+          (i) => LyricLine(start: i * 1000, value: 'Line $i'),
+        ),
+      ),
+    ],
+  );
+  late ColorScheme scheme;
+  Future<ValueNotifier<Duration>> pumpInk(
+    WidgetTester tester, {
+    int lines = 4,
+    int active = 1,
+    bool reduced = false,
+  }) async {
+    if (reduced) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+    }
+    setAdaptiveTestViewport(tester, const Size(390, 700));
+    final position = ValueNotifier<Duration>(Duration(seconds: active));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(),
+        home: Scaffold(
+          body: ValueListenableBuilder<Duration>(
+            valueListenable: position,
+            builder: (context, p, _) {
+              scheme = Theme.of(context).colorScheme;
+              return LyricsDisplayWidget(
+                lyrics: syncedLines(lines),
+                currentPosition: p,
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return position;
+  }
+
+  TextStyle styleOf(WidgetTester t, int i) => t
+      .widget<AnimatedDefaultTextStyle>(
+        find
+            .ancestor(
+              of: find.text('Line $i'),
+              matching: find.byType(AnimatedDefaultTextStyle),
+            )
+            .first,
+      )
+      .style;
+  Color inkOf(WidgetTester t, int i) =>
+      DefaultTextStyle.of(t.element(find.text('Line $i'))).style.color!;
+
+  testWidgets('N3 synced lines: one size, one weight, ink by index', (
+    tester,
+  ) async {
+    await pumpInk(tester);
+    final sizes = {for (var i = 0; i < 4; i++) styleOf(tester, i).fontSize};
+    final weights = {for (var i = 0; i < 4; i++) styleOf(tester, i).fontWeight};
+    expect(sizes, hasLength(1));
+    expect(weights, {FontWeight.w600});
+    expect(styleOf(tester, 0).color, scheme.onSurface.withValues(alpha: 0.5));
+    expect(styleOf(tester, 1).color, scheme.primary);
+    expect(styleOf(tester, 2).color, scheme.onSurface.withValues(alpha: 0.62));
+    expect(styleOf(tester, 3).color, scheme.onSurface.withValues(alpha: 0.62));
+  });
+
+  testWidgets('N3 moving the active line does not reflow', (tester) async {
+    final position = await pumpInk(tester);
+    final heights = [
+      for (var i = 0; i < 4; i++) tester.getSize(find.text('Line $i')).height,
+    ];
+    position.value = const Duration(seconds: 2);
+    await tester.pumpAndSettle();
+    expect([
+      for (var i = 0; i < 4; i++) tester.getSize(find.text('Line $i')).height,
+    ], heights);
+  });
+
+  for (final reduced in <bool>[false, true]) {
+    testWidgets('N3 ink eases from active to past: reduced=$reduced', (
+      tester,
+    ) async {
+      final position = await pumpInk(tester, reduced: reduced);
+      final past = scheme.onSurface.withValues(alpha: 0.5);
+      position.value = const Duration(seconds: 2);
+      await tester.pump();
+      if (reduced) {
+        // lyricLine is zero under Reduce Motion: the ink is at its end
+        // value right after one pump, never a mid colour.
+        expect(inkOf(tester, 1), past);
+        return;
+      }
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(inkOf(tester, 1), isNot(scheme.primary));
+      expect(inkOf(tester, 1), isNot(past));
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(inkOf(tester, 1), past);
+    });
+  }
+
+  for (final reduced in <bool>[false, true]) {
+    testWidgets('N3 lyric scroll: reduced=$reduced jumps, else animates 300', (
+      tester,
+    ) async {
+      final position = await pumpInk(
+        tester,
+        lines: 70,
+        active: 10,
+        reduced: reduced,
+      );
+      position.value = const Duration(seconds: 11);
+      await tester.pump();
+      await tester.pump();
+      final early = tester.getTopLeft(find.text('Line 11')).dy;
+      await tester.pump(const Duration(milliseconds: 150));
+      final mid = tester.getTopLeft(find.text('Line 11')).dy;
+      await tester.pumpAndSettle();
+      final rest = tester.getTopLeft(find.text('Line 11')).dy;
+      if (reduced) {
+        expect(early, closeTo(rest, 0.5), reason: 'jumped at once');
+      } else {
+        expect(mid, isNot(closeTo(rest, 0.5)), reason: 'still moving at 150');
+      }
+    });
+  }
+
+  // Pin (no tag): past and upcoming ink reach 3:1 over the Light surface.
+  test('N3 lyric ink contrast in Light', () {
+    final s = ThemeData().colorScheme;
+    double ratio(Color a, Color b) {
+      final l1 = a.computeLuminance(), l2 = b.computeLuminance();
+      return (l1 > l2 ? l1 + 0.05 : l2 + 0.05) /
+          (l1 > l2 ? l2 + 0.05 : l1 + 0.05);
+    }
+
+    for (final alpha in <double>[0.5, 0.62]) {
+      final ink = Color.alphaBlend(
+        s.onSurface.withValues(alpha: alpha),
+        s.surface,
+      );
+      expect(
+        ratio(ink, s.surface),
+        greaterThanOrEqualTo(3),
+        reason: 'alpha $alpha',
+      );
+    }
+  });
 }

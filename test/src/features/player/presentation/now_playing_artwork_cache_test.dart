@@ -150,7 +150,8 @@ void main() {
     for (final veil in tester.widgetList<AnimatedContainer>(
       find.byType(AnimatedContainer),
     )) {
-      expect(veil.duration, Duration.zero);
+      // The veil rides the skip clock: 120 ms under Reduce Motion (N3).
+      expect(veil.duration, const Duration(milliseconds: 120));
     }
     expect(cache.debugRenderCount, 1);
     expect(cache.debugHitCount, 3);
