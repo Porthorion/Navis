@@ -614,15 +614,13 @@ void main() {
       final past = scheme.onSurface.withValues(alpha: 0.5);
       position.value = const Duration(seconds: 2);
       await tester.pump();
-      await tester.pump();
       if (reduced) {
-        // Reduced follows with jumpTo, and ScrollablePositionedList
-        // rebuilds its items on a jump (new Element and State, so no
-        // implicit animation runs): a mid-way ink is not observable,
-        // the line is at its end ink at once.
+        // lyricLine is zero under Reduce Motion: the ink is at its end
+        // value right after one pump, never a mid colour.
         expect(inkOf(tester, 1), past);
         return;
       }
+      await tester.pump();
       await tester.pump(const Duration(milliseconds: 110));
       expect(inkOf(tester, 1), isNot(scheme.primary));
       expect(inkOf(tester, 1), isNot(past));

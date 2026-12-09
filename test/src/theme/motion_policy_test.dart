@@ -94,7 +94,7 @@ void main() {
   }
   // N3 phase 4: the synced-lyrics ink fade.
   for (final reduce in <bool>[false, true]) {
-    testWidgets('lyricLine is 220 (120 when reduced): $reduce', (tester) async {
+    testWidgets('lyricLine is 220 (0 when reduced): $reduce', (tester) async {
       late MotionPolicy policy;
       await tester.pumpWidget(
         MediaQuery(
@@ -110,7 +110,7 @@ void main() {
           ),
         ),
       );
-      expect(policy.lyricLine, Duration(milliseconds: reduce ? 120 : 220));
+      expect(policy.lyricLine, Duration(milliseconds: reduce ? 0 : 220));
     });
   }
 }

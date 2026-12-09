@@ -2538,7 +2538,8 @@ sheet publishes its progress (`ExpandablePlayerSheet.progressOf`) and Now
 Playing keys its entrance to it (`nowPlayingEntranceAt`,
 `NowPlayingEntrance`): the cover fades in place, then the title block, the
 transport and the action row rise in turn. The entrance only wraps the phone
-sheet (rail host, desktop stage and compact-wide have none). A collapsed sheet
+sheet and sheet-hosted tablet widths (classicWide in a sheet, 760-839 wide);
+the rail host, desktop stage and compact-wide have none. A collapsed sheet
 is excluded from focus (`ExcludeFocus` while progress is 0). Track changes
 (button, swipe and auto-advance) all run one clock, `MotionPolicy.track`: the
 cover and the title swap in place (the cover scales 0.98 to 1 and the title
@@ -2855,9 +2856,8 @@ Features:
 - Synced lines share one size and weight (`titleMedium`, w600) so the active
   line never reflows; only the ink moves: past lines `onSurface` at 0.5 alpha,
   upcoming 0.62, the active line `primary`, animated over
-  `MotionPolicy.lyricLine` (220 ms; the 120 ms reduced value is effectively
-  instant because the reduced scroll jumps and rebuilds the list). The scroll
-  takes 300 ms on the standard curve.
+  `MotionPolicy.lyricLine` (220 ms). The scroll takes 300 ms on the standard
+  curve. Reduce Motion: ink and scroll jump instantly.
 - Tap to seek (synced lyrics)
 - Touch dragging, mouse-wheel and trackpad browsing suspend following; the
   existing 2.5-second grace period starts after the final interaction. A

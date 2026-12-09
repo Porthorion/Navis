@@ -41,8 +41,9 @@ class MotionPolicy {
   Duration get surfaceClose =>
       reduceMotion ? Duration.zero : const Duration(milliseconds: 240);
 
-  /// Ink fade of a synced lyric line as it becomes active or past.
-  Duration get lyricLine => Duration(milliseconds: reduceMotion ? 120 : 220);
+  /// Ink fade of a synced lyric line as it becomes active or past; instant
+  /// under Reduce Motion.
+  Duration get lyricLine => Duration(milliseconds: reduceMotion ? 0 : 220);
 
   /// Cover/title swap and the mini player's arrival. The first token whose
   /// reduced value is a crossfade, not zero: consumers drop travel and scale

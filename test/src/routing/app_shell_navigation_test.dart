@@ -8219,7 +8219,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Search').first);
+    await tester.tap(find.byIcon(Icons.search).first);
     await tester.pumpAndSettle();
     expect(find.byType(SearchScreen), findsOneWidget);
 
