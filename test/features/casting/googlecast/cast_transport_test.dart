@@ -61,6 +61,15 @@ class FakeReceiver {
 
   /// GET_STATUS gets no answer.
   var hold = false;
+
+  /// A load is broadcast (its final state) but its reply never comes.
+  var lostReply = false;
+
+  /// A load is acknowledged (BUFFERING) but never answered nor settled.
+  var stuck = false;
+
+  /// A PLAY applied while the load is open survives the load's autoplay.
+  var keepEarlyPlay = false;
   void Function()? beforeInsert;
   void Function(String type)? beforeRefusal;
 
@@ -251,10 +260,17 @@ class FakeReceiver {
     broadcast();
     final autoplay = items.first['autoplay'] != false;
     void answer() {
-      state = autoplay ? 'PLAYING' : 'PAUSED';
-      c.push(castMediaNs, status(rid, items: queueOp), from: 's1');
+      if (!(keepEarlyPlay && state == 'PLAYING')) {
+        state = autoplay ? 'PLAYING' : 'PAUSED';
+      }
+      if (lostReply) {
+        broadcast();
+      } else {
+        c.push(castMediaNs, status(rid, items: queueOp), from: 's1');
+      }
     }
 
+    if (stuck) return;
     if (replyDelay == Duration.zero) {
       answer();
     } else {
@@ -1041,6 +1057,7 @@ void main() {
 
     _t('B1 an acknowledged load is not re-sent after a link drop', (t) {
       t.fake.replyDelay = const Duration(seconds: 2);
+      t.fake.lostReply = true; // the reply dies with the link; a status follows
       final op = t.load(entry(1), entry(2));
       expect(op.done, isTrue, reason: 'acked by BUFFERING');
       t.fake.push(
@@ -1112,6 +1129,7 @@ void main() {
       t.fake.replyDelay = const Duration(seconds: 20); // no items reply
       t.load(entry(1), entry(2));
       t.run(t.transport.setNext(entry(3)));
+      t.elapse(const Duration(seconds: 6)); // the lost reply times out first
       expect(t.fake.count('QUEUE_INSERT'), 1);
       expect(t.fake.count('QUEUE_REMOVE'), 0);
     });
@@ -1259,6 +1277,251 @@ void main() {
       final op = t.run(t.transport.resume());
       t.elapse(const Duration(seconds: 6));
       expect(op.done, isTrue);
+    });
+  });
+
+  group('load window (F11)', () {
+    const slow = Duration(seconds: 2);
+
+    /// Starts a slow load (reply after [slow]); the BUFFERING ack comes first.
+    Op slowLoad(T t, {bool play = true}) {
+      t.fake.replyDelay = slow;
+      return t.run(t.transport.load(entry(1), entry(2), play: play));
+    }
+
+    _t('F11a play during an unanswered paused load lands after the reply', (t) {
+      slowLoad(t, play: false);
+      final op = t.run(t.transport.play());
+      t.elapse(_s);
+      expect(t.fake.count('PLAY'), 0, reason: 'the load is unanswered');
+      t.elapse(const Duration(seconds: 2));
+      expect(op.done, isTrue);
+      expect(t.fake.count('PLAY'), 1);
+      expect(t.fake.state, 'PLAYING');
+      expect(t.shown.where((e) => e.startsWith('state')).last, 'state:playing');
+    });
+
+    _t('F11b pause during an unanswered playing load lands after the reply', (
+      t,
+    ) {
+      slowLoad(t);
+      t.run(t.transport.pause());
+      t.elapse(_s);
+      expect(t.fake.count('PAUSE'), 0);
+      t.elapse(const Duration(seconds: 2));
+      expect(t.fake.count('PAUSE'), 1);
+      expect(t.fake.state, 'PAUSED');
+      expect(t.shown.where((e) => e.startsWith('state')).last, 'state:paused');
+    });
+
+    _t('F11c a receiver that keeps an early PLAY still gets exactly one', (t) {
+      t.fake.keepEarlyPlay = true;
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.elapse(const Duration(seconds: 3));
+      expect(t.fake.count('PLAY'), 1);
+      expect(t.fake.state, 'PLAYING');
+    });
+
+    _t('F11d seek during the load waits and the load reply is not lost', (t) {
+      slowLoad(t);
+      t.run(t.transport.seek(const Duration(seconds: 30)));
+      t.elapse(_s);
+      expect(t.fake.count('SEEK'), 0);
+      t.elapse(const Duration(seconds: 6));
+      expect(t.fake.count('SEEK'), 1);
+      expect(t.fake.time, 30);
+      expect(t.marks, isEmpty, reason: 'no failure, no reply timeout');
+    });
+
+    _t('F11e setNext during the load inserts before the known next', (t) {
+      slowLoad(t);
+      t.run(t.transport.setNext(entry(3)));
+      t.elapse(_s);
+      expect(t.fake.count('QUEUE_INSERT'), 0);
+      t.elapse(const Duration(seconds: 2));
+      expect(t.fake.of('QUEUE_INSERT').single['insertBefore'], 2);
+      expect(t.fake.count('QUEUE_REMOVE'), 1);
+      expect(t.fake.queue.length, 2);
+    });
+
+    _t('F11f a status settles the window before a lost reply', (t) {
+      t.fake.lostReply = true;
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.elapse(_s);
+      expect(t.fake.count('PLAY'), 0);
+      t.elapse(const Duration(milliseconds: 1500));
+      expect(t.fake.count('PLAY'), 1, reason: 'at the PAUSED broadcast, 2 s');
+    });
+
+    _t('F11g a newer load releases the window; its PLAY is never sent', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.run(t.transport.load(entry(3), entry(4)));
+      t.elapse(const Duration(milliseconds: 100));
+      expect(t.fake.count('QUEUE_LOAD'), 2, reason: 'not held by the reply');
+      t.elapse(const Duration(seconds: 3));
+      expect(t.fake.count('PLAY'), 0);
+    });
+
+    _t('F11g2 a stop during the window sends STOP at once, no PLAY', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.run(t.transport.stop());
+      t.elapse(const Duration(milliseconds: 100));
+      expect(t.fake.count('STOP'), 1);
+      t.elapse(const Duration(seconds: 3));
+      expect(t.fake.count('PLAY'), 0);
+    });
+
+    _t('F11h a takeover during the window sends no PLAY', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.rig.apps = [castApp('other', 'YouTube')];
+      t.rig.channels.last.push(castRecvNs, t.rig.status(0));
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+      t.elapse(const Duration(seconds: 6));
+      expect(t.fake.count('PLAY'), 0);
+    });
+
+    _t('F11i per-track LOAD fallback: PLAY after the reply', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.elapse(_s);
+      expect(t.fake.count('PLAY'), 0);
+      t.elapse(const Duration(seconds: 2));
+      expect(t.fake.count('LOAD'), 1);
+      expect(t.fake.count('PLAY'), 1);
+      expect(t.fake.state, 'PLAYING');
+    }, stored: false);
+
+    _t('F11j the deferred PLAY carries the id the load was given', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.elapse(const Duration(seconds: 3));
+      final play = t.fake.of('PLAY').single;
+      expect(play['mediaSessionId'], t.fake.session);
+    });
+
+    _t('F11k a remote pause after the window is followed, no extra PLAY', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.elapse(const Duration(seconds: 3));
+      t.fake.externalPause();
+      t.async.flushMicrotasks();
+      expect(t.shown.where((e) => e.startsWith('state')).last, 'state:paused');
+      expect(t.fake.count('PLAY'), 1);
+    });
+
+    _t('F11l a paused start sends no PLAY', (t) {
+      slowLoad(t, play: false);
+      t.elapse(const Duration(seconds: 6));
+      expect(t.fake.count('PLAY'), 0);
+      expect(t.fake.state, 'PAUSED');
+    });
+
+    _t('F11m link lost after the ack keeps the gate until the load settles', (
+      t,
+    ) {
+      t.fake.lostReply = true; // the reply is lost with the link
+      slowLoad(t, play: false);
+      final op = t.run(t.transport.play());
+      t.elapse(const Duration(milliseconds: 500));
+      t.dropLink();
+      t.rig.dialGate!.complete();
+      t.elapse(const Duration(milliseconds: 100)); // rejoined, load unanswered
+      expect(t.fake.count('PLAY'), 0, reason: 'still BUFFERING');
+      t.elapse(const Duration(seconds: 3)); // receiver applies autoplay:false
+      expect(op.done, isTrue);
+      expect(t.fake.count('PLAY'), 1);
+      expect(t.fake.state, 'PLAYING');
+    });
+
+    _t('F11s a receiver stuck BUFFERING after a rejoin opens the gate after '
+        'one reply timeout', (t) {
+      t.fake.stuck = true;
+      t.run(t.transport.load(entry(1), entry(2), play: false));
+      final op = t.run(t.transport.play());
+      t.elapse(const Duration(milliseconds: 500));
+      t.dropLink();
+      t.rig.dialGate!.complete();
+      t.elapse(const Duration(seconds: 1)); // rejoined, never settles
+      expect(t.fake.count('PLAY'), 0, reason: 'gate held after the rejoin');
+      t.elapse(const Duration(seconds: 10));
+      expect(op.done, isTrue, reason: 'no unbounded wait');
+      expect(t.fake.count('PLAY'), 1);
+    });
+
+    _t('F11n a link that never rejoins ends the wait: no hang, no PLAY', (t) {
+      slowLoad(t, play: false);
+      final op = t.run(t.transport.play());
+      t.dropLink();
+      t.elapse(const Duration(seconds: 30));
+      expect(op.done, isTrue);
+      expect(t.fake.count('PLAY'), 0);
+    });
+
+    _t('F11o setVolume is not held behind a deferred media command', (t) {
+      t.fake.replyDelay = const Duration(seconds: 20);
+      t.load(entry(1), entry(2), play: false);
+      t.run(t.transport.play()); // waits for the reply
+      t.run(t.transport.setVolume(0.4));
+      expect(t.rig.volume['level'], 0.4, reason: 'no time elapsed');
+      expect(t.fake.count('PLAY'), 0);
+    });
+
+    _t('F11p queued PLAY, SEEK, PAUSE keep their order behind the gate', (t) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.run(t.transport.seek(const Duration(seconds: 30)));
+      t.run(t.transport.pause());
+      t.elapse(const Duration(seconds: 3));
+      final sent = t.fake.types.where(
+        (e) => const {'PLAY', 'SEEK', 'PAUSE'}.contains(e),
+      );
+      expect(sent, ['PLAY', 'SEEK', 'PAUSE']);
+    });
+
+    _t('F11q a setNext superseded by a load leaves no trace of its entry', (t) {
+      slowLoad(t);
+      t.run(t.transport.setNext(entry(3)));
+      t.run(t.transport.load(entry(5), null));
+      t.elapse(const Duration(seconds: 3));
+      expect(t.fake.count('QUEUE_INSERT'), 0);
+      // Entry 3 was never inserted, so a receiver item of its content that
+      // carries no Navis data is foreign, not "one we sent".
+      t.fake.push({
+        'type': 'MEDIA_STATUS',
+        'requestId': 0,
+        'status': [
+          {
+            'mediaSessionId': t.fake.session + 1,
+            'playerState': 'PLAYING',
+            'currentTime': 0.0,
+            'media': {'contentId': 'http://lan/t3.flac', 'duration': 180.0},
+          },
+        ],
+      });
+      t.async.flushMicrotasks();
+      expect(t.marks, ['takeover']);
+    });
+
+    _t('F11r a session id flip in the window: the PLAY carries the new id', (
+      t,
+    ) {
+      slowLoad(t, play: false);
+      t.run(t.transport.play());
+      t.elapse(_s);
+      final old = t.fake.session;
+      t.fake.session = old + 1; // session-per-item receiver
+      t.fake.broadcast();
+      t.async.flushMicrotasks();
+      t.elapse(const Duration(seconds: 3));
+      expect(t.fake.count('PLAY'), 1, reason: 'no refusal, no retry');
+      expect(t.fake.of('PLAY').single['mediaSessionId'], old + 1);
+      expect(t.fake.state, 'PLAYING');
     });
   });
 }
