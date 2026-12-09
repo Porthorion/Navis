@@ -47,11 +47,12 @@ void main() {
     RenderSpec spec = const RenderSpec(rgDb: -6),
     Future<void>? cancel,
     String? input,
+    Duration duration = const Duration(seconds: 3),
   }) => renderTrack(
     input: input ?? src.path,
     out: File(p.join(out.path, 'a.wav')),
     spec: spec,
-    sourceDuration: const Duration(seconds: 3),
+    sourceDuration: duration,
     cancel: cancel ?? Completer<void>().future,
     timeout: const Duration(seconds: 60),
   );
@@ -141,13 +142,22 @@ void main() {
   test(
     'cancel before start and mid-render throw RenderCancelled, no files',
     () async {
+      final src = tone('t44.flac');
       await expectLater(
-        render(tone('t44.flac'), cancel: Future.value()),
+        render(src, cancel: Future.value()),
         throwsA(isA<RenderCancelled>()),
       );
+      // ~2 s of work for a 30 min track: cancel once the .part grows.
       final c = Completer<void>();
-      final run = render(tone('long.flac', seconds: 600), cancel: c.future);
-      await Future<void>.delayed(const Duration(milliseconds: 700));
+      final run = render(
+        tone('long.flac', seconds: 1800),
+        cancel: c.future,
+        duration: const Duration(minutes: 30),
+      );
+      final part = File(p.join(out.path, 'a.wav.part'));
+      while (!part.existsSync() || part.lengthSync() < 1 << 20) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      }
       c.complete();
       await expectLater(run, throwsA(isA<RenderCancelled>()));
       expect(out.listSync(), isEmpty);

@@ -210,6 +210,7 @@ Future<RenderedTrack> renderTrack({
               p >= player.state.duration,
         ),
       ]);
+      done.ignore(); // closes unseen on an early abort
       await raced(player.open(Media(input), play: false));
       final audio = await raced(params.future.timeout(timeout));
       await sub.cancel();
