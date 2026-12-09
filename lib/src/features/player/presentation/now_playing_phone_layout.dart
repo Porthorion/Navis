@@ -105,6 +105,8 @@ class NowPlayingPhoneLayout {
     NavisSpace.xs,
     NavisSpace.md,
   );
+  // Songs end on the action row, whose bottom is the safe area; radio has no
+  // row, so its transport keeps a small gap above it.
   static const (double, double) bottomRange = (NavisSpace.xs, NavisSpace.md);
   // Radio has no info line, seek bar or action row: title to transport.
   static const (double, double) radioAfterTitleRange = (
@@ -208,7 +210,9 @@ class NowPlayingPhoneLayout {
   static double _line(TextScaler scaler, double fontSize, double ratio) =>
       (scaler.scale(fontSize) * ratio).ceilToDouble();
 
-  /// Computes the layout for a body of [width] x [height] dp.
+  /// Computes the layout for a body of [width] x [height] dp. With
+  /// [actionsOnSafeArea] false (a tablet pane budgeting its cover) the pinned
+  /// controls keep a small gap at the bottom.
   // ignore: prefer_constructors_over_static_methods
   static NowPlayingPhoneLayout compute({
     required double width,
@@ -216,6 +220,7 @@ class NowPlayingPhoneLayout {
     required TextScaler textScaler,
     bool isRadio = false,
     bool isExternalSource = false,
+    bool actionsOnSafeArea = true,
   }) {
     final tier = tierFor(height);
     // Radio keeps the artist/album pair on two lines (its artist can be
@@ -272,7 +277,7 @@ class NowPlayingPhoneLayout {
           if (!isRadio && withInfo) afterInfoRange else none,
           if (isRadio) none else afterSeekRange,
           if (isRadio) none else afterTransportRange,
-          bottomRange,
+          if (isRadio || !actionsOnSafeArea) bottomRange else none,
         ];
 
     var showInfo = !isRadio;

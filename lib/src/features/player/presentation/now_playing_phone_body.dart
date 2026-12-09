@@ -99,11 +99,14 @@ class _PhoneNowPlayingColumn extends StatelessWidget {
               SizedBox(height: layout.afterSeek),
               transport,
               SizedBox(height: layout.afterTransport),
-              ?actions,
-              SizedBox(height: layout.bottom),
             ],
           ),
         ),
+        // The action row spans the full width (its slots line up with the
+        // transport's outer buttons) and ends on the bottom: the safe area,
+        // or the Up Next peek.
+        ?actions,
+        SizedBox(height: layout.bottom),
         ?peek,
       ],
     );

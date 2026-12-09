@@ -78,7 +78,8 @@ void main() {
               l.artToTitle,
               lessThanOrEqualTo(28 + titleShare * l.slack + _eps),
             );
-            _expectRange(l.bottom, (8, 16), 'bottom');
+            // The action row (songs) ends on the safe area; radio keeps a gap.
+            _expectRange(l.bottom, radio ? (8, 16) : (0, 0), 'bottom');
             if (radio) {
               expect(l.afterTitle, greaterThanOrEqualTo(16 - _eps));
               expect(

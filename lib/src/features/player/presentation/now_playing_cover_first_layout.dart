@@ -23,7 +23,8 @@ NowPlayingCoverFirstGeometry nowPlayingCoverFirstGeometry(Size page) {
 }
 
 /// The band height for the stack form: what the controls leave of [page],
-/// never taller than [page] is wide (phone) or 1.15x wide (tablet), never
+/// never taller than [page] (phone: the art fills down to the title, cropped
+/// at the sides) or 1.15x wide (tablet), never
 /// shorter than the overlap plus 120.
 double nowPlayingCoverFirstBand({
   required Size page,
@@ -33,6 +34,6 @@ double nowPlayingCoverFirstBand({
   final overlap = nowPlayingCoverFirstOverlap(tablet: tablet);
   return (page.height - (tablet ? 24 : 0) - controls + overlap).clamp(
     overlap + 120,
-    math.max(overlap + 120, page.width * (tablet ? 1.15 : 1.0)),
+    math.max(overlap + 120, tablet ? page.width * 1.15 : page.height),
   );
 }

@@ -44,6 +44,7 @@ import 'package:navis/src/features/player/presentation/playback_adjustment_panel
 import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
 import 'package:navis/src/features/player/presentation/playback_surface_presentation.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' show NumberFormat;
@@ -563,6 +564,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
             ),
           );
 
+    // The portrait phone body (NowPlayingPhoneLayout): no wide host, below
+    // the tablet width of `_resolveLayoutMode`.
+    final phoneBody =
+        !effectiveWideMode &&
+        !widget.compactWideLandscapeMode &&
+        !adaptiveContext.desktopRuntime &&
+        // The body gets the width inside the SafeArea's side insets.
+        MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal <
+            760;
+
     final lyricsStyle = ref.watch(
       appSettingsProvider.select(
         (s) => s.asData?.value.lyricsModeStyle ?? 'coverStays',
@@ -697,10 +709,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           _NowPlayingTopBar(
                             // Just the Music keeps cast in the bottom row,
                             // except in lyrics mode (its strip has no cast).
+                            // Phone songs have cast in the action row.
                             showCast:
                                 showCast &&
                                 (layout != _NpLayout.justTheMusic ||
-                                    _stageLyricsOn),
+                                    _stageLyricsOn) &&
+                                !(phoneBody && !playback.isRadioMode),
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
@@ -1300,6 +1314,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   /// sheet and panel list those controls only while it does not; unknown
   /// counts as not shown.
   final _transportQuickActionsShown = ValueNotifier<bool>(false);
+
+  /// The transport's outer buttons' distance from the centre axis, for the
+  /// phone action row's grid.
+  final _transportOuterHalfSpan = ValueNotifier<double?>(null);
   bool? _lastReportedCompactWideOverlayActive;
   String? _lastPrefetchedNextSongId;
   final ScrollController _embeddedQueueScrollController = ScrollController();
@@ -1439,6 +1457,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     widget.onCompactWideQueueRequestChanged?.call(null);
     _embeddedQueueScrollController.dispose();
     _transportQuickActionsShown.dispose();
+    _transportOuterHalfSpan.dispose();
     super.dispose();
   }
 
@@ -2608,7 +2627,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 !isRadio &&
                 fullPhoneLayout != null &&
                 coverFirst == null
-            ? nowPlayingUpNextPhoneFit(context, fullPhoneLayout)
+            ? nowPlayingUpNextPhoneFit(
+                context,
+                fullPhoneLayout,
+                bodyHeight: constraints.maxHeight,
+              )
             : null;
         final phoneLayout = upNextFit?.layout ?? fullPhoneLayout;
         // A tablet pane beside the rail (embedded, compact or standard width)
@@ -2637,6 +2660,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   textScaler: scaler,
                   isRadio: isRadio,
                   isExternalSource: !isRadio && (song?.isExternal ?? false),
+                  actionsOnSafeArea: false,
                 ).artSize;
                 return math.max(
                   NowPlayingPhoneLayout.artFloorMin,
@@ -2852,6 +2876,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           showVolumeControl: showDesktopTransportVolume,
           spanColumn: classicWide,
           quickActionsShown: _transportQuickActionsShown,
+          outerHalfSpan: phoneLayout == null ? null : _transportOuterHalfSpan,
           onSkipPrevious: _handleManualPreviousButton,
           onSkipNext: _handleManualNextButton,
         );
@@ -2894,8 +2919,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 includeCast:
                     (resolveAdaptiveContextFor(context).desktopRuntime &&
                         !widget.desktopStage) ||
-                    coverFirst != null,
-                castCaption: coverFirst != null,
+                    coverFirst != null ||
+                    phoneLayout != null,
+                castCaption: coverFirst != null || phoneLayout != null,
+                phoneGrid: phoneLayout != null,
+                phoneHalfSpan: _transportOuterHalfSpan,
                 trailing: widget.desktopStage
                     ? const _NowPlayingEmbeddedVolumeControl()
                     : null,
@@ -3183,48 +3211,57 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       fit: BoxFit.scaleDown,
                       child: SizedBox(
                         width: constraints.maxWidth,
-                        child: Padding(
-                          padding: inset,
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              ?nowPlayingLabel,
-                              ?entrance(
-                                NowPlayingEntranceGroup.meta,
-                                SizedBox(
-                                  width: double.infinity,
-                                  height: p.titleBlock,
-                                  child: ClipRect(
-                                    child: OverflowBox(
-                                      alignment: Alignment.topCenter,
-                                      minHeight: 0,
-                                      maxHeight: double.infinity,
-                                      child: trackInfoSwitcher,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: <Widget>[
+                            Padding(
+                              padding: inset,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  ?nowPlayingLabel,
+                                  ?entrance(
+                                    NowPlayingEntranceGroup.meta,
+                                    SizedBox(
+                                      width: double.infinity,
+                                      height: p.titleBlock,
+                                      child: ClipRect(
+                                        child: OverflowBox(
+                                          alignment: Alignment.topCenter,
+                                          minHeight: 0,
+                                          maxHeight: double.infinity,
+                                          child: trackInfoSwitcher,
+                                        ),
+                                      ),
                                     ),
                                   ),
-                                ),
+                                  SizedBox(height: p.afterTitle),
+                                  if (p.showInfo)
+                                    ?entrance(
+                                      NowPlayingEntranceGroup.meta,
+                                      infoPanel,
+                                    ),
+                                  SizedBox(height: p.afterInfo),
+                                  ?entrance(
+                                    NowPlayingEntranceGroup.meta,
+                                    seekBar,
+                                  ),
+                                  SizedBox(height: p.afterSeek),
+                                  ?entrance(
+                                    NowPlayingEntranceGroup.transport,
+                                    transportControls,
+                                  ),
+                                  SizedBox(height: p.afterTransport),
+                                ],
                               ),
-                              SizedBox(height: p.afterTitle),
-                              if (p.showInfo)
-                                ?entrance(
-                                  NowPlayingEntranceGroup.meta,
-                                  infoPanel,
-                                ),
-                              SizedBox(height: p.afterInfo),
-                              ?entrance(NowPlayingEntranceGroup.meta, seekBar),
-                              SizedBox(height: p.afterSeek),
-                              ?entrance(
-                                NowPlayingEntranceGroup.transport,
-                                transportControls,
-                              ),
-                              SizedBox(height: p.afterTransport),
-                              ?entrance(
-                                NowPlayingEntranceGroup.actions,
-                                actionRow,
-                              ),
-                              SizedBox(height: p.bottom),
-                            ],
-                          ),
+                            ),
+                            // Full width, like the transport's outer buttons.
+                            ?entrance(
+                              NowPlayingEntranceGroup.actions,
+                              actionRow,
+                            ),
+                            SizedBox(height: p.bottom),
+                          ],
                         ),
                       ),
                     );
@@ -3301,8 +3338,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             onOpenSettingsSheet: settingsSheetAction(splitPanelOverlay: false),
             onLyricsToggle: onLyricsToggle,
             onOpenQueuePanel: tablet ? widget.onShowQueue : null,
+            phoneGrid: !tablet,
+            phoneHalfSpan: null,
           );
-          // Like and the title share one row; radio has no Like.
+          // Tablet and stage: Like and the title share one row (radio has
+          // no Like). The phone has the title alone and Like in the row.
           Widget quietControls(double room, {required double width}) =>
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: math.max(room, 0)),
@@ -3372,14 +3412,54 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               child: stack(coverCap: sg.cover, gap: sg.gap, width: sg.column),
             );
           } else if (!tablet) {
+            // Phone: the controls are pinned to the bottom, the cover is
+            // centred in what is left (at least 24 above and below) and
+            // hidden under 80.
             const m = NowPlayingPhoneLayout.contentMargin;
-            quiet = Padding(
-              padding: const EdgeInsets.fromLTRB(m, 8, m, 0),
-              child: stack(
-                coverCap: constraints.maxWidth - 2 * m,
-                gap: 24,
-                width: constraints.maxWidth - 2 * m,
-              ),
+            const inset = EdgeInsets.symmetric(horizontal: m);
+            quiet = Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, room) {
+                      final side = math.min(
+                        constraints.maxWidth - 2 * m,
+                        room.maxHeight - 48,
+                      );
+                      return side < 80
+                          ? const SizedBox.shrink()
+                          : Center(
+                              child: SizedBox.square(
+                                dimension: side,
+                                child: entrance(
+                                  NowPlayingEntranceGroup.cover,
+                                  buildArtOrLyrics(side),
+                                ),
+                              ),
+                            );
+                    },
+                  ),
+                ),
+                Padding(
+                  padding: inset,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      ?entrance(NowPlayingEntranceGroup.meta, quietTitle),
+                      const SizedBox(height: 20),
+                      ?entrance(NowPlayingEntranceGroup.meta, seekBar),
+                      SizedBox(height: isRadio ? 24 : 28),
+                      ?entrance(
+                        NowPlayingEntranceGroup.transport,
+                        quietTransport,
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ),
+                ),
+                ?entrance(NowPlayingEntranceGroup.actions, quietRow),
+              ],
             );
           } else {
             const margin = nowPlayingWideMargin;
@@ -3452,7 +3532,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
             peek: entrance(
               NowPlayingEntranceGroup.actions,
-              upNextFit == null || upNextFit.rows == 0
+              upNextFit == null
                   ? null
                   : NowPlayingUpNextPeek(
                       rows: upNextFit.rows,
