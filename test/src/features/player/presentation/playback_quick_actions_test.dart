@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
@@ -46,13 +47,17 @@ void main() {
     ).thenAnswer((_) async {});
   });
 
-  ProviderContainer container({bool eqSupported = false}) {
+  ProviderContainer container({
+    bool eqSupported = false,
+    bool casting = false,
+  }) {
     final result = ProviderContainer(
       overrides: [
         appSettingsProvider.overrideWithValue(
           const AsyncData(AppSettingsModel.defaults()),
         ),
         settingsRepositoryProvider.overrideWithValue(repository),
+        if (casting) castActiveProvider.overrideWithValue(true),
         audioHandlerProvider.overrideWithValue(null),
         playbackAdjustmentCapabilitiesProvider.overrideWithValue(
           PlaybackAdjustmentCapabilities.android,
@@ -174,6 +179,65 @@ void main() {
         selectedPresetId: null,
       ),
     ).called(1);
+  });
+
+  testWidgets('speed nudges cap at the Cast limits while casting', (
+    tester,
+  ) async {
+    final providers = container(casting: true);
+    late WidgetRef capturedRef;
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: providers,
+        child: Consumer(
+          builder: (context, ref, _) {
+            capturedRef = ref;
+            return const SizedBox();
+          },
+        ),
+      ),
+    );
+    await providers.read(playbackAdjustmentsProvider.future);
+    await providers
+        .read(playbackAdjustmentsProvider.notifier)
+        .setValues(const PlaybackAdjustments(speed: 1.95));
+    expect(
+      await nudgePlaybackSpeed(capturedRef, hundredths: 10),
+      PlaybackSpeedNudgeResult.changed,
+    );
+    expect(
+      providers.read(playbackAdjustmentsProvider).requireValue.values.speed,
+      2.0,
+    );
+    expect(
+      await nudgePlaybackSpeed(capturedRef, hundredths: 10),
+      PlaybackSpeedNudgeResult.maximumReached,
+    );
+  });
+
+  testWidgets('speed button tooltip drops pitch while casting', (tester) async {
+    const values = PlaybackAdjustments(speed: 1.25, pitchSemitones: 2);
+    Future<String?> tooltip({required bool casting}) async {
+      final providers = container(casting: casting);
+      await pumpButton(tester, providers, desktop: false);
+      await providers
+          .read(playbackAdjustmentsProvider.notifier)
+          .setValues(values);
+      await tester.pumpAndSettle();
+      final message = tester
+          .widget<IconButton>(
+            find.descendant(
+              of: find.byKey(const ValueKey('speedButton')),
+              matching: find.byType(IconButton),
+            ),
+          )
+          .tooltip;
+      await providers.read(playbackAdjustmentsProvider.notifier).flush();
+      return message;
+    }
+
+    expect(await tooltip(casting: false), contains('semitones'));
+    expect(await tooltip(casting: true), isNot(contains('semitones')));
   });
 
   testWidgets('desktop opens an anchored popover that Escape dismisses', (

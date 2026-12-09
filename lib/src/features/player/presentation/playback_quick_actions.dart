@@ -105,7 +105,7 @@ Future<PlaybackSpeedNudgeResult?> nudgePlaybackSpeed(
   final values = ref.read(playbackAdjustmentsProvider).asData?.value.values;
   if (values == null) return null;
   final range = ref
-      .read(playbackAdjustmentCapabilitiesProvider)
+      .read(effectivePlaybackAdjustmentCapabilitiesProvider)
       .speedRange(values);
   final target = hundredths == null
       ? 1.0
@@ -184,7 +184,11 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
         : values == null
         ? l10n.playbackSpeedPitchTitle
         : l10n.playbackQuickAdjustmentsTooltip(
-            formatPlaybackAdjustments(l10n, values),
+            formatPlaybackAdjustments(
+              l10n,
+              values,
+              includePitch: !ref.watch(castActiveProvider),
+            ),
           );
     final foreground = enabled && active ? colors.primary : null;
     return IconButton(

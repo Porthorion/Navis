@@ -23,18 +23,19 @@ String formatAdjustmentNumber(
   return '$prefix$sign$number';
 }
 
-/// What the sheet offers: the local backend's limits, or the Cast remote's
+/// What the sheet and keyboard nudges offer: the local backend's limits, or the Cast remote's
 /// while casting. Presentation only; stored settings are never rewritten.
-final _sheetCapabilitiesProvider = Provider<PlaybackAdjustmentCapabilities>(
-  (ref) => ref.watch(castActiveProvider)
-      // ponytail: mirrors RemoteRateControl.clamp (remote_transport.dart); move to CastCapabilities if devices differ
-      ? const PlaybackAdjustmentCapabilities(
-          pitchSupported: false,
-          minimumSpeed: 0.5,
-          maximumSpeed: 2,
-        )
-      : ref.watch(playbackAdjustmentCapabilitiesProvider),
-);
+final effectivePlaybackAdjustmentCapabilitiesProvider =
+    Provider<PlaybackAdjustmentCapabilities>(
+      (ref) => ref.watch(castActiveProvider)
+          // ponytail: mirrors RemoteRateControl.clamp (remote_transport.dart); move to CastCapabilities if devices differ
+          ? const PlaybackAdjustmentCapabilities(
+              pitchSupported: false,
+              minimumSpeed: 0.5,
+              maximumSpeed: 2,
+            )
+          : ref.watch(playbackAdjustmentCapabilitiesProvider),
+    );
 
 String formatPlaybackAdjustments(
   AppLocalizations l10n,
@@ -118,7 +119,9 @@ class _PlaybackAdjustmentPanelState
     final state = ref.read(playbackAdjustmentsProvider).asData?.value;
     if (state == null) return false;
     final values = state.values;
-    final capabilities = ref.read(_sheetCapabilitiesProvider);
+    final capabilities = ref.read(
+      effectivePlaybackAdjustmentCapabilitiesProvider,
+    );
     final speed = keyName == 'speed';
     final current = speed ? values.speed : values.pitchSemitones;
     final range = speed
@@ -143,7 +146,9 @@ class _PlaybackAdjustmentPanelState
     final theme = Theme.of(context);
     final settings = ref.watch(playbackAdjustmentsProvider);
     _controller = ref.read(playbackAdjustmentsProvider.notifier);
-    final capabilities = ref.watch(_sheetCapabilitiesProvider);
+    final capabilities = ref.watch(
+      effectivePlaybackAdjustmentCapabilitiesProvider,
+    );
     final casting = ref.watch(castActiveProvider);
     return settings.when(
       loading: () => const Center(child: CircularProgressIndicator()),
@@ -688,7 +693,9 @@ class _PlaybackAdjustmentPanelState
           final candidate = isSpeed
               ? current.copyWith(speed: parsed)
               : current.copyWith(pitchSemitones: parsed);
-          final capabilities = ref.read(_sheetCapabilitiesProvider);
+          final capabilities = ref.read(
+            effectivePlaybackAdjustmentCapabilitiesProvider,
+          );
           // Casting ignores stored pitch, so only the speed bounds can fail.
           final supported = isSpeed && ref.read(castActiveProvider)
               ? capabilities.speedRange(current).contains(parsed)

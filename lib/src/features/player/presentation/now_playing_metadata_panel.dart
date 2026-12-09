@@ -61,6 +61,7 @@ class _NowPlayingInfoPanel extends ConsumerWidget {
       castSpeedOk: !ref.watch(
         castFeatureUnavailableProvider(CastFeature.speed),
       ),
+      includePitch: !ref.watch(castActiveProvider),
       castReplayGainOk: !ref.watch(
         castFeatureUnavailableProvider(CastFeature.replayGain),
       ),
@@ -149,6 +150,7 @@ List<NowPlayingInfoPage> _buildNowPlayingInfoPages({
   bool untaggedAutomatic = true,
   String? castDevice,
   bool castSpeedOk = true,
+  bool includePitch = true,
   bool castReplayGainOk = true,
 }) {
   final transcodingApplied =
@@ -200,6 +202,7 @@ List<NowPlayingInfoPage> _buildNowPlayingInfoPages({
         value: formatPlaybackAdjustments(
           l10n,
           adjustments ?? PlaybackAdjustments(speed: playbackSpeed),
+          includePitch: includePitch,
         ),
         isSpeedPitchPage: true,
       ),
@@ -250,6 +253,7 @@ class _NowPlayingInfoGrid extends ConsumerWidget {
       castSpeedOk: !ref.watch(
         castFeatureUnavailableProvider(CastFeature.speed),
       ),
+      includePitch: !ref.watch(castActiveProvider),
       castReplayGainOk: !ref.watch(
         castFeatureUnavailableProvider(CastFeature.replayGain),
       ),
