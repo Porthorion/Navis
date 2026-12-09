@@ -7,11 +7,19 @@ import 'package:navis/src/features/player/data/remote_transport.dart';
 /// only when the transport already learned it from a reply; usually the
 /// reducer learns it from the `items` of a later status.
 class CastQueueEntry {
-  const new({required this.token, required this.contentId, this.itemId});
+  const new({
+    required this.token,
+    required this.contentId,
+    this.itemId,
+    this.rendered = false,
+  });
 
   final int token;
   final String contentId;
   final int? itemId;
+
+  /// A Navis-rendered WAV: its failure is a [RemoteLoadRefused], not terminal.
+  final bool rendered;
 }
 
 /// What the reducer asks for besides the events the player consumes.
@@ -142,6 +150,11 @@ class CastQueueReducer {
   bool _done = false;
   bool _takenOver = false;
 
+  /// The token a [RemoteLoadRefused] / [RemoteStarted] was last emitted for
+  /// (each once per [loaded]); a refusal never sets [_done].
+  int? _refusedToken;
+  int? _startedToken;
+
   /// Our STOP is on the wire: its IDLE CANCELLED (once) is not a takeover.
   bool _expectCancel = false;
 
@@ -181,6 +194,8 @@ class CastQueueReducer {
     _expectCancel = false;
     _superseding = true;
     _done = false;
+    _refusedToken = null;
+    _startedToken = null;
     _remember(current);
     if (next != null) _remember(next);
   }
@@ -307,12 +322,12 @@ class CastQueueReducer {
           // the queued next's.
           return !_superseding && id != null && id != _currentItemId
               ? const []
-              : _finish(const RemoteFailed());
+              : _failCurrent();
         }
         if (_superseding) return const [];
         // A stale load's late reply names no item we can judge: ask.
         if (id == null) return _requestStatus(_sessionId);
-        return id == _currentItemId ? _finish(const RemoteFailed()) : const [];
+        return id == _currentItemId ? _failCurrent() : const [];
       case 'LOAD_CANCELLED':
         return _superseding ? const [] : _requestStatus(_sessionId);
       default: // INVALID_REQUEST, LAUNCH_ERROR: the wire/session layers own them
@@ -400,6 +415,12 @@ class CastQueueReducer {
       _lastState = state;
       out.add(CastQueueEvent(RemoteStateChanged(state)));
     }
+    if (state == RemotePlayState.playing &&
+        token == _current!.token &&
+        token != _startedToken) {
+      _startedToken = token;
+      out.add(CastQueueEvent(RemoteStarted(token!)));
+    }
     // Only the current entry's track has a position of ours, and only a sane
     // one (a receiver can send NaN, infinity or garbage).
     final time = status.currentTime;
@@ -480,13 +501,25 @@ class CastQueueReducer {
         }
         return _finish(const RemoteExternalTakeover());
       case 'ERROR':
-        return _finish(const RemoteFailed());
+        return _failCurrent();
       case 'INTERRUPTED':
         _idleSeen = reason;
         return _requestStatus(status.mediaSessionId);
       default:
         return const [];
     }
+  }
+
+  /// The current item failed: terminal, except for a rendered WAV, which the
+  /// deck retries as passthrough (once per token, no [_done]).
+  List<CastQueueOutput> _failCurrent() {
+    final current = _current!;
+    if (!current.rendered) return _finish(const RemoteFailed());
+    if (_refusedToken == current.token) return const [];
+    _refusedToken = current.token;
+    return [
+      CastQueueEvent(RemoteLoadRefused(current.token, RefusalKind.refused)),
+    ];
   }
 
   List<CastQueueOutput> _finish(RemoteTransportEvent event) {

@@ -370,10 +370,18 @@ class T {
         RemoteFailed() => 'failed',
         RemoteExternalTakeover() => 'takeover',
         RemoteRateChanged(:final rate) => 'rate:$rate',
+        RemoteLoadRefused(:final token, :final kind) =>
+          'refused:$token:${kind.name}',
+        RemoteStarted(:final token) => 'started:$token',
       },
   ];
   List<String> get marks => shown
-      .where((e) => !e.startsWith('pos') && !e.startsWith('state'))
+      .where(
+        (e) =>
+            !e.startsWith('pos') &&
+            !e.startsWith('state') &&
+            !e.startsWith('started'),
+      )
       .toList();
 
   void elapse(Duration d) {
@@ -470,6 +478,117 @@ void main() {
       t.presentGate!.complete();
       t.async.flushMicrotasks();
       expect(t.unregistered.map((u) => u.toString()), ['http://lan/t1.wav']);
+    });
+  });
+
+  group('refusal and started events (B2)', () {
+    RemoteEntry wav(int token) {
+      final e = entry(token);
+      return RemoteEntry(
+        token: token,
+        source: e.source,
+        media: RemoteMedia(
+          url: e.media.url,
+          mime: 'audio/wav',
+          duration: e.media.duration,
+          renderedFile: File('/render/$token.wav'),
+        ),
+      );
+    }
+
+    List<String> refusals(T t) =>
+        t.shown.where((e) => e.startsWith('refused')).toList();
+
+    _t('B1 LOAD_FAILED on a rendered load: a refusal, the load returns, the '
+        'retry load reaches the wire and starts', (t) {
+      t.fake.silent = true;
+      final op = t.load(wav(1), entry(2));
+      final first = t.fake.of('QUEUE_LOAD').single['requestId'] as int;
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first});
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      expect(t.marks, ['refused:1:refused'], reason: 'no failed');
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+      t.fake.silent = false;
+      final retry = t.load(entry(3), null);
+      t.elapse(_s);
+      expect(retry.error, isNull);
+      expect(t.fake.count('QUEUE_LOAD'), 2, reason: 'not silenced');
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:3']);
+      // The old load's late failure is stale: nothing for token 1 again.
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first});
+      t.elapse(_s);
+      expect(refusals(t), ['refused:1:refused']);
+      expect(t.marks, ['refused:1:refused']);
+    });
+
+    _t('B2 IDLE ERROR on a rendered item: a refusal, once; the retry load '
+        'starts', (t) {
+      t.load(wav(1), entry(2));
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      t.fake.broadcast(); // the same ERROR again
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      expect(t.marks, ['refused:1:refused']);
+      final retry = t.load(entry(3), null);
+      t.elapse(_s);
+      expect(retry.error, isNull);
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+      expect(t.shown.where((e) => e.startsWith('started')), [
+        'started:1',
+        'started:3',
+      ]);
+      expect(t.marks, ['refused:1:refused']);
+    });
+
+    _t('B3 the same failures on a passthrough entry stay terminal', (t) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
+    _t('B4 CastLost on a rendered entry is a failure, not a refusal', (t) {
+      t.load(wav(1), entry(2));
+      t.rig.dialFails = true;
+      t.rig.channels.last.fail();
+      t.elapse(const Duration(seconds: 15));
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
+    _t('B5 a double INVALID_REQUEST of the load on a rendered entry fails', (
+      t,
+    ) {
+      t.fake
+        ..refuse['QUEUE_LOAD'] = 2
+        ..refuse['LOAD'] = 1;
+      final op = t.load(wav(1), entry(2));
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+      expect(op.error, isNotNull);
+    });
+
+    _t('B6 RemoteStarted: once per token on PLAYING, not on polls', (t) {
+      t.load(entry(1), entry(2));
+      t.elapse(const Duration(seconds: 12)); // polls re-report PLAYING
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
+      t.fake.finishCurrent(); // flips to the queued next
+      t.elapse(_s);
+      expect(t.shown.where((e) => e.startsWith('started')), [
+        'started:1',
+        'started:2',
+      ]);
     });
   });
 

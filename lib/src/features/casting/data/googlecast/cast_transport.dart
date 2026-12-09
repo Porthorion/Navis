@@ -173,7 +173,11 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         _failAck();
       case RemoteEnded() || RemoteExternalTakeover():
         _state = RemotePlayState.stopped;
-      case RemotePositionChanged() || RemoteRateChanged():
+      case RemoteLoadRefused():
+        // Non-terminal: no latch, the deck's retry `load` re-arms everything.
+        _state = RemotePlayState.stopped;
+        _cancelAck();
+      case RemotePositionChanged() || RemoteRateChanged() || RemoteStarted():
         break;
     }
     _syncPoll();
@@ -523,8 +527,11 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     others.take(max(0, others.length - replacedNextCap)).forEach(_drop);
   }
 
-  CastQueueEntry _queueEntry(RemoteEntry e) =>
-      CastQueueEntry(token: e.token, contentId: e.media.url.toString());
+  CastQueueEntry _queueEntry(RemoteEntry e) => CastQueueEntry(
+    token: e.token,
+    contentId: e.media.url.toString(),
+    rendered: e.media.renderedFile != null,
+  );
 
   Map<String, dynamic> _mediaInfo(RemoteEntry e) {
     final source = e.source;

@@ -120,6 +120,33 @@ class RemoteFailed extends RemoteTransportEvent {
   const new();
 }
 
+/// Why a renderer did not take a rendered entry (see [RemoteLoadRefused]).
+enum RefusalKind {
+  /// It rejected the load (SOAP fault, Cast LOAD_FAILED or IDLE ERROR).
+  refused,
+
+  /// It accepted the load and never reached PLAYING.
+  neverStarted,
+}
+
+/// The renderer did not take the Navis-rendered entry [token]. Non-terminal:
+/// only entries with a `renderedFile` raise it, the transport stays usable
+/// and the next `load` works (a passthrough entry still ends in [RemoteFailed]).
+/// The deck answers with a passthrough retry.
+class RemoteLoadRefused extends RemoteTransportEvent {
+  const new(this.token, this.kind);
+
+  final int token;
+  final RefusalKind kind;
+}
+
+/// The renderer reported PLAYING for entry [token]: once per load token.
+class RemoteStarted extends RemoteTransportEvent {
+  const new(this.token);
+
+  final int token;
+}
+
 /// Something else took the renderer over (foreign URI, unrequested stop).
 class RemoteExternalTakeover extends RemoteTransportEvent {
   const new({this.ownContent = false});

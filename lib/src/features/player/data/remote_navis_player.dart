@@ -749,6 +749,11 @@ class RemoteNavisPlayer implements NavisPlayer {
         break; // handled before the loaded check
       case RemoteFailed() || RemoteExternalTakeover():
         break; // the cast controller hands playback back
+      case RemoteLoadRefused(:final token, :final kind):
+        // ponytail: the passthrough retry arrives with the deck's DSP (C2).
+        AppLogger.info('Remote load refused: token $token (${kind.name})');
+      case RemoteStarted():
+        break;
     }
   }
 

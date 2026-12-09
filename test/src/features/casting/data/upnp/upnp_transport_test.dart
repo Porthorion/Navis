@@ -244,6 +244,9 @@ class Rig {
   final unregistered = <Uri>[];
   final presentedFiles = <String>[];
   final failTokens = <int>{};
+
+  /// Tokens whose entries carry a rendered WAV.
+  final rendered = <int>{};
   var presentDelay = Duration.zero;
   final presented = <int, List<String>>{};
   late final UpnpTransport t;
@@ -265,6 +268,9 @@ class Rig {
       duration: live ? null : Duration(seconds: seconds),
       ranged: ranged && !live,
       live: live,
+      renderedFile: rendered.contains(token)
+          ? File('/render/$token.wav')
+          : null,
     ),
   );
 
@@ -355,6 +361,148 @@ void rigTest(
 );
 
 void main() {
+  group('refusal and started events (B2)', () {
+    rigTest(
+      'a rejected SetURI on a rendered entry is a refusal, not a failure; '
+      'the next load works',
+      (rig) {
+        rig.rendered.add(1);
+        rig.r.faults['setUri'] = [
+          _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+        ];
+        Object? error;
+        unawaited(
+          rig.t.load(rig.entry(1), null).catchError((Object e) {
+            error = e;
+          }),
+        );
+        rig.pump();
+        expect(error, isNull);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+        expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+          (1, RefusalKind.refused),
+        ]);
+        rig.load(2, next: null);
+        rig.seconds(3);
+        expect(rig.count('play'), 1, reason: 'the retry load reached the wire');
+        expect(rig.ev<RemoteStarted>().map((e) => e.token), [2]);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      },
+    );
+
+    rigTest('a rejected advance SetURI on a rendered next is a refusal', (rig) {
+      rig.rendered.add(2);
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+      ];
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (2, RefusalKind.refused),
+      ]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    }, gapless: false);
+
+    rigTest('a rejected advance SetURI on a passthrough next still fails', (
+      rig,
+    ) {
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+      ];
+      rig.endTrack();
+      rig.seconds(3);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+    }, gapless: false);
+
+    rigTest('never PLAYING on a rendered entry: neverStarted, then a retry '
+        'load works', (rig) {
+      rig.rendered.add(1);
+      rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
+      rig.load(1, next: null);
+      rig.seconds(54);
+      expect(rig.count('stop'), 2, reason: 'both recoveries ran first');
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (1, RefusalKind.neverStarted),
+      ]);
+      final polls = rig.r.calls.length;
+      rig.seconds(20);
+      expect(rig.r.calls.length, polls, reason: 'polling stopped');
+      rig.r.playResults.clear();
+      rig.load(2, next: null);
+      rig.seconds(3);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      rig.r.stalled = true; // the retry's own watchdog is armed again
+      rig.seconds(60);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest('never PLAYING on a passthrough entry still fails', (rig) {
+      rig.r.playResults.addAll(List.filled(8, TransportState.stopped));
+      rig.load(1, next: null);
+      rig.seconds(54);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+    });
+
+    rigTest('a stall after PLAYING on a rendered entry is a failure', (rig) {
+      rig.rendered.add(1);
+      rig.load(1, next: null);
+      rig.seconds(3);
+      rig.r.stalled = true;
+      rig.seconds(60);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1]);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+    });
+
+    rigTest('three timeouts on a rendered entry are a failure', (rig) {
+      rig.rendered.add(1);
+      rig.load(1, next: null);
+      rig.r.faults['positionInfo'] = [
+        for (var i = 0; i < 3; i++)
+          _fault('GetPositionInfo', RendererErrorKind.timeout),
+      ];
+      rig.seconds(6);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+    });
+
+    rigTest('RemoteStarted: once per load token, again for the next load', (
+      rig,
+    ) {
+      rig.load(1, next: null);
+      rig.seconds(5);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1]);
+      rig.load(2, next: null);
+      rig.seconds(5);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1, 2]);
+    });
+
+    rigTest('RemoteStarted: a gapless flip starts the next token, after '
+        'RemoteAdvanced', (rig) {
+      rig.load(1);
+      rig.seconds(3);
+      rig.flip(2);
+      rig.seconds(3);
+      expect(rig.events.whereType<RemoteStarted>().map((e) => e.token), [1, 2]);
+      final order = [
+        for (final e in rig.events) ...[
+          if (e is RemoteAdvanced) 'adv:${e.token}',
+          if (e is RemoteStarted) 'started:${e.token}',
+        ],
+      ];
+      expect(order, ['started:1', 'adv:2', 'started:2']);
+    });
+  });
+
   group('SetNext support and manual advance', () {
     rigTest('401 on SetNext: manual advance at the end, persisted false', (
       rig,

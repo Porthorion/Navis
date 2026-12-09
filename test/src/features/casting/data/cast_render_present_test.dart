@@ -41,6 +41,9 @@ class _SpyCache extends RenderCache {
     : super(dir: dir, render: _fakeRender, freeBytes: (_) async => null);
   var holds = 0;
   var releases = 0;
+
+  /// Releases that finished (the file is deleted by then, if it was the last).
+  var released = 0;
   @override
   bool hold(File file) {
     holds++;
@@ -48,9 +51,10 @@ class _SpyCache extends RenderCache {
   }
 
   @override
-  Future<void> release(File file) {
+  Future<void> release(File file) async {
     releases++;
-    return super.release(file);
+    await super.release(file);
+    released++;
   }
 }
 
@@ -60,6 +64,15 @@ class _WavSession extends FakeSession {
   Uri registerFile(File file, {required String format}) {
     files.add(file);
     return _wavUrl;
+  }
+}
+
+/// Polls [done] (real IO, no fixed sleep) for at most 5 s.
+Future<void> _until(bool Function() done) async {
+  final end = DateTime.now().add(const Duration(seconds: 5));
+  while (!done()) {
+    if (DateTime.now().isAfter(end)) fail('condition not reached in 5 s');
+    await Future<void>.delayed(const Duration(milliseconds: 1));
   }
 }
 
@@ -214,6 +227,28 @@ void main() {
     },
   );
 
+  test(
+    'direct mode: a rendered entry is passthrough, nothing is held',
+    () async {
+      final b = UpnpSourceBridge(
+        session: null,
+        sink: _sink,
+        alwaysTranscodeMp3: false,
+        plainProtocolInfo: false,
+        mp3Url: (_) => null,
+        directUrl: (item, {required mp3}) => Uri.parse('http://nas/song.flac'),
+        renderCache: cache,
+      );
+      final p = await b.present(rendered(1));
+      expect(p.served?.renderedFile, isNull);
+      expect(p.url.host, 'nas');
+      expect(cache.holds, 0);
+      b.unregister(p.url);
+      expect(cache.releases, 0);
+      expect(wav.existsSync(), isTrue);
+    },
+  );
+
   test('passthrough entries never touch the cache', () async {
     final session = FakeSession();
     final b = bridge(session);
@@ -233,8 +268,7 @@ void main() {
     expect(cache.holds, 1);
     expect(wav.existsSync(), isTrue);
     b.unregister(p.url);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
-    expect(cache.releases, 1);
+    await _until(() => cache.released == 1);
     expect(wav.existsSync(), isFalse);
   });
 
@@ -244,10 +278,10 @@ void main() {
     final c = await b.present(rendered(2));
     expect(a.url, isNot(c.url));
     b.unregister(a.url);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _until(() => cache.released == 1);
     expect(wav.existsSync(), isTrue);
     b.unregister(c.url);
-    await Future<void>.delayed(const Duration(milliseconds: 50));
+    await _until(() => cache.released == 2);
     expect(wav.existsSync(), isFalse);
   });
 
@@ -266,7 +300,7 @@ void main() {
       expect(cache.hold(wav), isTrue); // the deck
       final p = await b.present(rendered(1));
       b.unregister(p.url);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await _until(() => cache.released == 1);
       expect(wav.existsSync(), isTrue);
     },
   );
@@ -343,8 +377,7 @@ void main() {
           null,
           position: const Duration(seconds: 30),
         );
-        await Future<void>.delayed(const Duration(seconds: 2));
-        expect(renderer.calls, contains('seek:30'));
+        await _until(() => renderer.calls.contains('seek:30'));
       },
     );
 
@@ -358,9 +391,8 @@ void main() {
       }
       final gone = t.dispose();
       await Future.wait([load, gone]);
-      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await _until(() => cache.released == 1);
       expect(cache.holds, 1, reason: 'the presentation did start');
-      expect(cache.releases, 1);
       expect(wav.existsSync(), isFalse);
       expect(session.unregistered, [_wavUrl]);
     });
