@@ -704,57 +704,65 @@ class _ListenBrainzWeeklyDetailContentState
         // Keyed by recommendation for the clone-only weeklyLastRow action.
         final rowKey = ValueKey<String>('weekly-row-${index - 1}');
         if (recommendation.hasServerSong && tableSong != null) {
-          return TrackListTile(
-            key: rowKey,
-            song: tableSong,
-            contentPadding: compact
-                ? const EdgeInsetsDirectional.only(start: 8, end: 4)
-                : null,
-            horizontalTitleGap: 6,
-            actionExtent: 96,
-            onTap: () => _playRecommendation(index - 1),
-            onLongPress: () => showSongContextMenu(context, ref, tableSong),
-            onSecondaryTapDown: (details) => showSongContextMenu(
-              context,
-              ref,
-              tableSong,
-              anchor: details.globalPosition,
-            ),
-            // Desktop keeps the download button: this row has no desktop branch.
-            downloadStatus: desktopRuntime
-                ? null
-                : SongDownloadStatusGlyph(songId: tableSong.id),
-            trailing: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (desktopRuntime)
-                  SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: SongDownloadStatusIcon(
-                      songId: tableSong.id,
-                      onDownload: () => _downloadSong(tableSong),
+          return Builder(
+            builder: (rowContext) => TrackListTile(
+              key: rowKey,
+              song: tableSong,
+              contentPadding: compact
+                  ? const EdgeInsetsDirectional.only(start: 8, end: 4)
+                  : null,
+              horizontalTitleGap: 6,
+              actionExtent: 96,
+              onTap: () => _playRecommendation(index - 1),
+              onLongPress: () => showSongContextMenu(
+                context,
+                ref,
+                tableSong,
+                anchorContext: rowContext,
+              ),
+              onSecondaryTapDown: (details) => showSongContextMenu(
+                context,
+                ref,
+                tableSong,
+                anchor: details.globalPosition,
+              ),
+              // Desktop keeps the download button: this row has no desktop branch.
+              downloadStatus: desktopRuntime
+                  ? null
+                  : SongDownloadStatusGlyph(songId: tableSong.id),
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (desktopRuntime)
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: SongDownloadStatusIcon(
+                        songId: tableSong.id,
+                        onDownload: () => _downloadSong(tableSong),
+                      ),
+                    ),
+                  Builder(
+                    builder: (buttonContext) => IconButton(
+                      tooltip: MaterialLocalizations.of(buttonContext)
+                          .showMenuTooltip,
+                      icon: const Icon(Icons.more_vert),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: () => showSongContextMenu(
+                        context,
+                        ref,
+                        tableSong,
+                        anchor: _menuAnchorFor(buttonContext),
+                        anchorContext: buttonContext,
+                      ),
                     ),
                   ),
-                Builder(
-                  builder: (buttonContext) => IconButton(
-                    tooltip: MaterialLocalizations.of(buttonContext)
-                        .showMenuTooltip,
-                    icon: const Icon(Icons.more_vert),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    onPressed: () => showSongContextMenu(
-                      context,
-                      ref,
-                      tableSong,
-                      anchor: _menuAnchorFor(buttonContext),
-                    ),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           );
         }
@@ -5117,33 +5125,36 @@ class _SongListSection extends ConsumerWidget {
     final compactDensity = density == _HomeSectionDensity.compact;
     final tabletMode = adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact;
 
-    Widget songTile(SongsTableData song) => TrackListTile(
-      key: ValueKey(song.id),
-      // Display only: taps and menus below use the stored song.
-      song: subtitlePrefix == null
-          ? song
-          : song.copyWith(
-              artistName: Value<String?>(
-                <String>[subtitlePrefix!(song), ?song.artistName].join(' • '),
+    Widget songTile(SongsTableData song) => Builder(
+      builder: (rowContext) => TrackListTile(
+        key: ValueKey(song.id),
+        // Display only: taps and menus below use the stored song.
+        song: subtitlePrefix == null
+            ? song
+            : song.copyWith(
+                artistName: Value<String?>(
+                  <String>[subtitlePrefix!(song), ?song.artistName].join(' • '),
+                ),
               ),
-            ),
-      // Shelves are sized from one-line rows.
-      twoLineTitle: false,
-      actionExtent: desktopMode ? null : 0,
-      contentPadding: EdgeInsets.symmetric(
-        horizontal: tabletMode ? 12 : 8,
-        vertical: compactDensity ? 4 : 8,
-      ),
-      trailing: desktopMode
-          ? DesktopSongActions(song: song, keyPrefix: 'home-song')
-          : null,
-      onTap: () => onTap(song),
-      onLongPress: () => showSongContextMenu(context, ref, song),
-      onSecondaryTapDown: (details) => showSongContextMenu(
-        context,
-        ref,
-        song,
-        anchor: details.globalPosition,
+        // Shelves are sized from one-line rows.
+        twoLineTitle: false,
+        actionExtent: desktopMode ? null : 0,
+        contentPadding: EdgeInsets.symmetric(
+          horizontal: tabletMode ? 12 : 8,
+          vertical: compactDensity ? 4 : 8,
+        ),
+        trailing: desktopMode
+            ? DesktopSongActions(song: song, keyPrefix: 'home-song')
+            : null,
+        onTap: () => onTap(song),
+        onLongPress: () =>
+            showSongContextMenu(context, ref, song, anchorContext: rowContext),
+        onSecondaryTapDown: (details) => showSongContextMenu(
+          context,
+          ref,
+          song,
+          anchor: details.globalPosition,
+        ),
       ),
     );
 

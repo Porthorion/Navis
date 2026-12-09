@@ -15,12 +15,14 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 
 /// The menu of a song in Search: a popup at [anchor] (desktop), else a bottom
-/// sheet. Used by the song rows and by the Top Results card.
+/// sheet, or a popover next to [anchorContext] on a wide touch window. Used by
+/// the song rows and by the Top Results card.
 void showSearchSongMenu(
   BuildContext context,
   WidgetRef ref,
   Song song, {
   Offset? anchor,
+  BuildContext? anchorContext,
 }) {
   final l10n = AppLocalizations.of(context)!;
   if (anchor != null && secondaryClickMenusEnabled(context)) {
@@ -95,6 +97,7 @@ void showSearchSongMenu(
   }
   showNavisModalSheet<void>(
     context: context,
+    anchorContext: anchorContext,
     builder: (sheetContext) => SafeArea(
       child: SingleChildScrollView(
         child: Column(

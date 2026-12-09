@@ -2665,6 +2665,11 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
     on desktop and 480 px on touch tablets. The popover keeps 12 px plus the
     system padding (and the keyboard) on each side and closes itself when the
     window size changes, since its anchor rect is measured once at open.
+    The song menus (`showSongContextMenu`, `showSearchSongMenu`, the playlist
+    and downloads track menus) take an `anchorContext` from their touch
+    callers (the row for a long-press, the ⋯ button for a tap): on a tablet
+    they open the full sheet content as a 360 px popover, phones keep the
+    sheet, and the desktop `anchor` Offset right-click menus are unchanged.
   The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
   card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
   removed, so Now Playing is not remounted) lerps to full screen over the

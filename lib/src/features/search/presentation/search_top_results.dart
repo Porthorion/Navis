@@ -17,6 +17,7 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/search/domain/deezer_search_boost.dart';
 import 'package:navis/src/features/search/presentation/search_song_menu.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/dynamic_accent_provider.dart';
@@ -135,7 +136,7 @@ class _TopView {
       ? '$title, $subtitle, ${AppLocalizations.of(context)!.externalSourceBadgeLabel}'
       : '$title, $subtitle';
   final VoidCallback open;
-  final void Function(Offset? anchor) menu;
+  final void Function(Offset? anchor, BuildContext anchorContext) menu;
 }
 
 _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
@@ -176,7 +177,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
           artist.id,
           name: artist.name,
         ),
-        menu: (anchor) => unawaited(
+        menu: (anchor, _) => unawaited(
           showArtistContextMenu(context, ref, artist.id, anchor: anchor),
         ),
       );
@@ -218,7 +219,7 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
           name: album.name,
           artistName: album.artist,
         ),
-        menu: (anchor) => unawaited(
+        menu: (anchor, _) => unawaited(
           showAlbumContextMenu(context, ref, album.id, anchor: anchor),
         ),
       );
@@ -252,8 +253,13 @@ _TopView _viewOf(BuildContext context, WidgetRef ref, SearchTopResult result) {
         open: () => unawaited(
           ref.read(queueProvider.notifier).replaceWithSongs(<Song>[song]),
         ),
-        menu: (anchor) =>
-            showSearchSongMenu(context, ref, song, anchor: anchor),
+        menu: (anchor, anchorContext) => showSearchSongMenu(
+          context,
+          ref,
+          song,
+          anchor: anchor,
+          anchorContext: anchorContext,
+        ),
       );
   }
 }
@@ -365,81 +371,94 @@ class _TopHero extends ConsumerWidget {
         // The whole card opens the result; Play, the second action and More
         // sit on it and take their own taps. The header below carries the
         // semantics, so the buttons stay separate nodes for a screen reader.
-        child: InkWell(
-          excludeFromSemantics: true,
-          onTap: view.open,
-          enableFeedback: false,
-          onLongPress: withLongPressHaptic(() => view.menu(null)),
-          onSecondaryTapDown: (details) => view.menu(details.globalPosition),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Semantics(
-                  button: true,
-                  container: true,
-                  excludeSemantics: true,
-                  label: view.semanticLabel(context),
-                  onTap: view.open,
-                  onLongPress: () => view.menu(null),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: <Widget>[
-                      view.cover(_artwork),
-                      const SizedBox(width: 16),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: <Widget>[
-                            Text(
-                              view.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleLarge,
+        child: Builder(
+          builder: (cardContext) => InkWell(
+            excludeFromSemantics: true,
+            onTap: view.open,
+            enableFeedback: false,
+            onLongPress: withLongPressHaptic(
+              () => view.menu(null, cardContext),
+            ),
+            onSecondaryTapDown: (details) =>
+                view.menu(details.globalPosition, cardContext),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Semantics(
+                    button: true,
+                    container: true,
+                    excludeSemantics: true,
+                    label: view.semanticLabel(context),
+                    onTap: view.open,
+                    onLongPress: () => view.menu(null, cardContext),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: <Widget>[
+                        view.cover(_artwork),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                view.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.titleLarge,
+                              ),
+                              const SizedBox(height: 4),
+                              _TopSubtitle(view: view),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  // A long press or right-click on a button is the button's own;
+                  // the card's menu gestures reach only the space around them.
+                  _OwnGestures(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: <Widget>[
+                        FilledButton.icon(
+                          icon: const Icon(Icons.play_arrow_rounded),
+                          label: Text(l10n.albumDetailPlayAction),
+                          onPressed: () => _play(context, ref, view),
+                        ),
+                        secondary,
+                        Builder(
+                          builder: (buttonContext) => IconButton(
+                            key: result is TopSongResult
+                                ? ValueKey<String>(
+                                    'search-top-song-menu-'
+                                    '${(result as TopSongResult).song.id}',
+                                  )
+                                : const ValueKey<String>('search-top-menu'),
+                            tooltip: l10n.actionMore,
+                            icon: const Icon(Icons.more_horiz_rounded),
+                            // On touch the song menu anchors to the button instead.
+                            onPressed: () => view.menu(
+                              result is TopSongResult &&
+                                      !resolveAdaptiveContextFor(buttonContext)
+                                          .desktopRuntime
+                                  ? null
+                                  : _centerOf(buttonContext),
+                              buttonContext,
                             ),
-                            const SizedBox(height: 4),
-                            _TopSubtitle(view: view),
-                          ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                // A long press or right-click on a button is the button's own;
-                // the card's menu gestures reach only the space around them.
-                _OwnGestures(
-                  child: Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    children: <Widget>[
-                      FilledButton.icon(
-                        icon: const Icon(Icons.play_arrow_rounded),
-                        label: Text(l10n.albumDetailPlayAction),
-                        onPressed: () => _play(context, ref, view),
-                      ),
-                      secondary,
-                      Builder(
-                        builder: (buttonContext) => IconButton(
-                          key: result is TopSongResult
-                              ? ValueKey<String>(
-                                  'search-top-song-menu-'
-                                  '${(result as TopSongResult).song.id}',
-                                )
-                              : const ValueKey<String>('search-top-menu'),
-                          tooltip: l10n.actionMore,
-                          icon: const Icon(Icons.more_horiz_rounded),
-                          onPressed: () => view.menu(_centerOf(buttonContext)),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -497,35 +516,40 @@ class _TopTile extends ConsumerWidget {
       color: theme.colorScheme.surfaceContainer,
       shape: shape.lgShape,
       clipBehavior: Clip.antiAlias,
-      child: Semantics(
-        button: true,
-        container: true,
-        excludeSemantics: true,
-        label: view.semanticLabel(context),
-        onTap: view.open,
-        onLongPress: () => view.menu(null),
-        child: InkWell(
+      child: Builder(
+        builder: (cardContext) => Semantics(
+          button: true,
+          container: true,
+          excludeSemantics: true,
+          label: view.semanticLabel(context),
           onTap: view.open,
-          enableFeedback: false,
-          onLongPress: withLongPressHaptic(() => view.menu(null)),
-          onSecondaryTapDown: (details) => view.menu(details.globalPosition),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                view.cover(_artwork),
-                const SizedBox(height: 8),
-                Text(
-                  view.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.titleSmall,
-                ),
-                const SizedBox(height: 2),
-                _TopSubtitle(view: view),
-              ],
+          onLongPress: () => view.menu(null, cardContext),
+          child: InkWell(
+            onTap: view.open,
+            enableFeedback: false,
+            onLongPress: withLongPressHaptic(
+              () => view.menu(null, cardContext),
+            ),
+            onSecondaryTapDown: (details) =>
+                view.menu(details.globalPosition, cardContext),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  view.cover(_artwork),
+                  const SizedBox(height: 8),
+                  Text(
+                    view.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  const SizedBox(height: 2),
+                  _TopSubtitle(view: view),
+                ],
+              ),
             ),
           ),
         ),

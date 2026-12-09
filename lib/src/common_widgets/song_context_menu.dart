@@ -28,11 +28,16 @@ import 'package:navis/src/utils/song_id_utils.dart';
 ///
 /// Includes: Play Now, Add to Queue, Play Next, Open Artist, Open Album,
 /// Add to Playlist, and a toggled Download / Delete Download action.
+///
+/// A touch caller passes the context of the widget it opened from as
+/// [anchorContext]: on a wide window the same menu then opens as an anchored
+/// popover instead of a sheet.
 Future<void> showSongContextMenu(
   BuildContext context,
   WidgetRef ref,
   SongsTableData song, {
   Offset? anchor,
+  BuildContext? anchorContext,
 }) async {
   if (anchor != null && secondaryClickMenusEnabled(context)) {
     await _showDesktopSongContextMenu(context, ref, song, anchor: anchor);
@@ -41,6 +46,7 @@ Future<void> showSongContextMenu(
 
   await showNavisModalSheet<void>(
     context: context,
+    anchorContext: anchorContext,
     isScrollControlled: true,
     builder: (sheetContext) {
       return Consumer(

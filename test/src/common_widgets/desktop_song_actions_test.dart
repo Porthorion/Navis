@@ -146,7 +146,7 @@ void main() {
             body: DesktopSongActions.forSongId(
               songId: 'ext-deezer-song-1',
               isExternal: true,
-              onMore: (_) {},
+              onMore: (_, _) {},
               keyPrefix: 'search-song',
             ),
           ),
@@ -260,7 +260,7 @@ void main() {
         DesktopSongActions.forSongId(
           songId: 'ext-deezer-song-1',
           isExternal: true,
-          onMore: (_) {},
+          onMore: (_, _) {},
         ),
         mode: mode,
       );

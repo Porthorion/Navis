@@ -360,124 +360,130 @@ class _RankedTopTrackRow extends ConsumerWidget {
         !(song == null) &&
         isExternalCatalogSource(id: song.id, apiIsExternal: song.isExternal);
 
-    final tile = AdaptiveTrackRow(
-      title: song?.title ?? track.title,
-      artist: song?.artist ?? track.artist,
-      album: song?.album,
-      duration: song?.duration,
-      selected: isSelected,
-      isRemote: isRemote,
-      leadingExtent: 82,
-      actionExtent: 96,
-      titleBadge: song != null
-          ? null
-          : TrackMatchStatusLabel(
-              kind: matching
-                  ? TrackMatchLabelKind.matching
-                  : TrackMatchLabelKind.unavailable,
-            ),
-      leading: SizedBox(
-        height: 44,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            SizedBox(
-              width: 30,
-              child: isSelected
-                  ? SongPlaybackMarker(state: playbackState)
-                  : Text(
-                      '${track.rank}',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        color: colorScheme.onSurfaceVariant.withValues(
-                          alpha: 0.65,
+    final tile = Builder(
+      builder: (rowContext) => AdaptiveTrackRow(
+        title: song?.title ?? track.title,
+        artist: song?.artist ?? track.artist,
+        album: song?.album,
+        duration: song?.duration,
+        selected: isSelected,
+        isRemote: isRemote,
+        leadingExtent: 82,
+        actionExtent: 96,
+        titleBadge: song != null
+            ? null
+            : TrackMatchStatusLabel(
+                kind: matching
+                    ? TrackMatchLabelKind.matching
+                    : TrackMatchLabelKind.unavailable,
+              ),
+        leading: SizedBox(
+          height: 44,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              SizedBox(
+                width: 30,
+                child: isSelected
+                    ? SongPlaybackMarker(state: playbackState)
+                    : Text(
+                        '${track.rank}',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(
+                              color: colorScheme.onSurfaceVariant.withValues(
+                                alpha: 0.65,
+                              ),
+                            ),
+                      ),
+              ),
+              const SizedBox(width: 8),
+              CoverArtImage(
+                coverArtId: song?.coverArt,
+                size: 80,
+                width: 44,
+                height: 44,
+                shape: ArtworkShapeRole.cover,
+                placeholderIcon: Icons.music_note_outlined,
+                isExternalSource: isRemote,
+                remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
+              ),
+            ],
+          ),
+        ),
+        onTap: onPlay,
+        onLongPress: song == null
+            ? null
+            : () => unawaited(
+                _showMenu(context, ref, song, anchorContext: rowContext),
+              ),
+        onSecondaryTapDown: song == null
+            ? null
+            : (details) => unawaited(
+                _showMenu(context, ref, song, anchor: details.globalPosition),
+              ),
+        // Desktop keeps the download button: this row has no desktop branch.
+        downloadStatus: song == null || desktopRuntime
+            ? null
+            : SongDownloadStatusGlyph(songId: song.id),
+        actions: song == null
+            ? Align(
+                alignment: AlignmentDirectional.centerEnd,
+                child: IconButton(
+                  tooltip: matching
+                      ? l10n.weeklyPlaylistMatching
+                      : l10n.weeklyPlaylistSearchAction,
+                  onPressed: matching
+                      ? null
+                      : () => NavService.openSearch(
+                          context,
+                          ref,
+                          '${track.title} ${track.artist}'.trim(),
+                        ),
+                  icon: Icon(
+                    matching
+                        ? Icons.hourglass_empty_rounded
+                        : Icons.search_rounded,
+                  ),
+                ),
+              )
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (desktopRuntime)
+                    SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: SongDownloadStatusIcon(
+                        songId: song.id,
+                        onDownload: () =>
+                            unawaited(_downloadSong(context, ref, song.id)),
+                      ),
+                    ),
+                  Builder(
+                    builder: (buttonContext) => IconButton(
+                      tooltip: MaterialLocalizations.of(buttonContext)
+                          .showMenuTooltip,
+                      icon: const Icon(Icons.more_vert),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(
+                        minWidth: 48,
+                        minHeight: 48,
+                      ),
+                      onPressed: () => unawaited(
+                        _showMenu(
+                          context,
+                          ref,
+                          song,
+                          anchor: _menuAnchorFor(buttonContext),
+                          anchorContext: buttonContext,
                         ),
                       ),
                     ),
-            ),
-            const SizedBox(width: 8),
-            CoverArtImage(
-              coverArtId: song?.coverArt,
-              size: 80,
-              width: 44,
-              height: 44,
-              shape: ArtworkShapeRole.cover,
-              placeholderIcon: Icons.music_note_outlined,
-              isExternalSource: isRemote,
-              remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
-            ),
-          ],
-        ),
-      ),
-      onTap: onPlay,
-      onLongPress: song == null
-          ? null
-          : () => unawaited(_showMenu(context, ref, song)),
-      onSecondaryTapDown: song == null
-          ? null
-          : (details) => unawaited(
-              _showMenu(context, ref, song, anchor: details.globalPosition),
-            ),
-      // Desktop keeps the download button: this row has no desktop branch.
-      downloadStatus: song == null || desktopRuntime
-          ? null
-          : SongDownloadStatusGlyph(songId: song.id),
-      actions: song == null
-          ? Align(
-              alignment: AlignmentDirectional.centerEnd,
-              child: IconButton(
-                tooltip: matching
-                    ? l10n.weeklyPlaylistMatching
-                    : l10n.weeklyPlaylistSearchAction,
-                onPressed: matching
-                    ? null
-                    : () => NavService.openSearch(
-                        context,
-                        ref,
-                        '${track.title} ${track.artist}'.trim(),
-                      ),
-                icon: Icon(
-                  matching
-                      ? Icons.hourglass_empty_rounded
-                      : Icons.search_rounded,
-                ),
+                  ),
+                ],
               ),
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: <Widget>[
-                if (desktopRuntime)
-                  SizedBox(
-                    width: 48,
-                    height: 48,
-                    child: SongDownloadStatusIcon(
-                      songId: song.id,
-                      onDownload: () =>
-                          unawaited(_downloadSong(context, ref, song.id)),
-                    ),
-                  ),
-                Builder(
-                  builder: (buttonContext) => IconButton(
-                    tooltip: MaterialLocalizations.of(buttonContext)
-                        .showMenuTooltip,
-                    icon: const Icon(Icons.more_vert),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 48,
-                      minHeight: 48,
-                    ),
-                    onPressed: () => unawaited(
-                      _showMenu(
-                        context,
-                        ref,
-                        song,
-                        anchor: _menuAnchorFor(buttonContext),
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
+      ),
     );
     return SongPlaybackSemantics(
       state: playbackState,
@@ -503,6 +509,7 @@ class _RankedTopTrackRow extends ConsumerWidget {
     WidgetRef ref,
     Song song, {
     Offset? anchor,
+    BuildContext? anchorContext,
   }) async {
     final dao = ref.read(navisDatabaseProvider).libraryDao;
     var row = await dao.getSongById(song.id);
@@ -511,7 +518,16 @@ class _RankedTopTrackRow extends ConsumerWidget {
       row = await dao.getSongById(song.id) ?? provisionalSongTableData(song);
     }
     if (!context.mounted) return;
-    await showSongContextMenu(context, ref, row, anchor: anchor);
+    await showSongContextMenu(
+      context,
+      ref,
+      row,
+      anchor: anchor,
+      // The anchor row may have scrolled away while the song was stored.
+      anchorContext: anchorContext != null && anchorContext.mounted
+          ? anchorContext
+          : null,
+    );
   }
 
   Future<void> _downloadSong(
