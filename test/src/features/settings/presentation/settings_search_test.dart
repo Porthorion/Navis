@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -100,6 +101,37 @@ void main() {
       ], isNot(contains(SettingsSearchItem.lyricsModeStyle)));
     }
   });
+
+  for (final (size, shows) in <(Size, bool)>[
+    (const Size(1280, 800), true),
+    (const Size(800, 1280), true),
+    (const Size(1194, 834), false),
+    (const Size(390, 844), false),
+  ]) {
+    testWidgets('touch ${size.width.toInt()}x${size.height.toInt()}: Lyrics '
+        'Style is ${shows ? 'listed' : 'not listed'}', (tester) async {
+      late bool row;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(size: size),
+          child: AdaptiveContextScope(
+            adaptiveContext: resolveAdaptiveContext(
+              desktopRuntime: false,
+              viewportSize: size,
+              safePadding: EdgeInsets.zero,
+            ),
+            child: Builder(
+              builder: (context) {
+                row = showsLyricsModeStyleRow(context);
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(row, shows);
+    });
+  }
 
   test('rep finds the ReplayGain row first', () {
     expect(_items('rep', _phone).first, SettingsSearchItem.replayGain);

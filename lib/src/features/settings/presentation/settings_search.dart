@@ -377,11 +377,13 @@ bool showsMiniPlayerStyleRow(BuildContext context) {
   return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
 }
 
-/// Whether the Lyrics Style row exists: only the desktop runtime has a Now
-/// Playing stage to apply it to. Not the inverse of [showsMiniPlayerStyleRow],
-/// which is also false in the compact-wide landscape layout.
+/// Whether the Lyrics Style row exists: the desktop runtime's Now Playing
+/// stage and touch tablets that can turn to lyrics mode (N4) apply it. Not the
+/// inverse of [showsMiniPlayerStyleRow], which is also false in the
+/// compact-wide landscape layout.
 bool showsLyricsModeStyleRow(BuildContext context) =>
-    resolveAdaptiveContextFor(context).desktopRuntime;
+    resolveAdaptiveContextFor(context).desktopRuntime ||
+    touchLyricsModeDevice(MediaQuery.sizeOf(context));
 
 /// A candidate result: a category ([item] null) or one row.
 class SettingsSearchEntry {

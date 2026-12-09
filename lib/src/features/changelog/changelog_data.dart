@@ -240,6 +240,15 @@ const List<ChangelogVersion> changelogs = [
         platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
+        'On tablets in landscape, Lyrics becomes a mode: the cover moves aside '
+        'and the lyrics fill the page, with the Queue beside them.',
+        type: ChangelogEntryType.improvement,
+        platforms: <ChangelogPlatform>{
+          ChangelogPlatform.android,
+          ChangelogPlatform.ios,
+        },
+      ),
+      ChangelogEntry(
         'On tablets, Now Playing puts the cover beside the controls in '
         'landscape, and the cast button moves to the top right, showing the '
         'device you are playing on.',
