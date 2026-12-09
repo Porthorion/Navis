@@ -261,6 +261,15 @@ notice needs an `AppNoticeScope` above the list: the phone sheet has one, but
 the full-screen desktop `QueueScreen` (mini-player route on the root navigator)
 has none, so there a removal shows no notice and no Undo.
 
+**queue_sheet.dart** bottom bar: on the portrait phone sheet only, Shuffle,
+Save as Playlist and Clear sit in a labelled bar under the list (icon buttons
+when the labels do not fit the text scale), padded by 12 plus the bottom
+system inset: the larger of the view padding, the system gesture inset and a
+24 dp Android floor, read from `View.of(context)` because the shell strips
+MediaQuery padding above the overlay. Tablet, desktop, side panel and phone
+landscape hosts keep these actions in the header; the tablet shell sheet adds
+the inset to the list's 80 px end padding.
+
 **queue_current_row_centering.dart**: `QueueSheet` (phone overlay, compact-wide
 overlay, embedded and wide Now Playing panels) and `QueueScreen` wrap their
 list in `QueueCurrentRowCentering`, which once per open jumps (no animation,
@@ -3366,6 +3375,12 @@ well as the root) and the player overlay stack before moving.
   a scrolling song list capped at 1200 px; portrait and narrower panes keep the
   cover-left header (touch cover 240 px, 200 px under 800 px) capped and
   centred at 1200 px.
+  The playlist page uses the same `LikedDownloadedFilterButton` in its app bar
+  (accent when a filter is on). Its Liked / Downloaded flags are page-local:
+  Downloaded starts from the library-wide Downloaded switch and never writes it
+  back. Each active filter shows as a removable pill under the header, the
+  count reads "N of M songs" while songs are hidden, zero matches offer Show All
+  Tracks, and any filter (or a typed query) turns off reordering.
   The Albums tab (grid and By Year) and the Artists tab get the same touch
   field above their chips and sort row (Albums by title or artist, Artists by
   name); each tab keeps its own text, desktop keeps the typed query, and the
