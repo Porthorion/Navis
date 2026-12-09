@@ -163,6 +163,51 @@ void main() {
     });
   });
 
+  group('no_rendered', () {
+    test(
+      'markNoRendered is read-only state kept by unrelated writes',
+      () async {
+        expect((await store.read('a')).noRendered, isFalse);
+        await store.markNoRendered('a');
+        await store.markNoRendered('a');
+        var s = await store.read('a');
+        expect(s.noRendered, isTrue);
+        expect(s.enabledFlagIds, isEmpty);
+        expect(
+          s.availableFlags.map((f) => f.id),
+          isNot(contains('no_rendered')),
+        );
+        await store.write(
+          const CastDeviceSettings(deviceId: 'a', volumeStep: 9),
+        );
+        s = await store.read('a');
+        expect(s.noRendered, isTrue);
+        expect(s.volumeStep, 9);
+        expect(
+          (await db.select(db.castDevicesTable).getSingle()).enabledFlags,
+          ['no_rendered'],
+        );
+      },
+    );
+
+    test('off clears it, auto after off renders again', () async {
+      await store.markNoRendered('a');
+      await store.write(
+        const CastDeviceSettings(
+          deviceId: 'a',
+          audioProcessing: CastAudioProcessing.off,
+        ),
+      );
+      var s = await store.read('a');
+      expect(s.noRendered, isFalse);
+      expect(s.audioProcessing, CastAudioProcessing.off);
+      await store.write(const CastDeviceSettings(deviceId: 'a'));
+      s = await store.read('a');
+      expect(s.noRendered, isFalse);
+      expect(s.audioProcessing, CastAudioProcessing.auto);
+    });
+  });
+
   group('known devices', () {
     test(
       'write before remember stays hidden and never names the row',

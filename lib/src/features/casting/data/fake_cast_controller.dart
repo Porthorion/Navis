@@ -461,6 +461,7 @@ class FakeCastController
       streamMode: s.streamMode,
       supportsSetNext: s.supportsSetNext,
       audioProcessing: s.audioProcessing,
+      noRendered: s.noRendered,
       availableFlags: s.availableFlags.isNotEmpty || kind == null
           ? s.availableFlags
           : compatibilityFlagsFor(known?.kind ?? kind),
@@ -468,8 +469,31 @@ class FakeCastController
   }
 
   @override
-  Future<void> write(CastDeviceSettings settings) async =>
-      _settings[settings.deviceId] = settings;
+  Future<void> write(CastDeviceSettings settings) async {
+    final kept =
+        settings.audioProcessing == CastAudioProcessing.auto &&
+        (_settings[settings.deviceId]?.noRendered ?? false);
+    _settings[settings.deviceId] = kept ? _withNoRendered(settings) : settings;
+  }
+
+  @override
+  Future<void> markNoRendered(String deviceId) async {
+    final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
+    _settings[deviceId] = _withNoRendered(s);
+  }
+
+  CastDeviceSettings _withNoRendered(CastDeviceSettings s) =>
+      CastDeviceSettings(
+        deviceId: s.deviceId,
+        gapless: s.gapless,
+        enabledFlagIds: s.enabledFlagIds,
+        volumeStep: s.volumeStep,
+        streamMode: s.streamMode,
+        supportsSetNext: s.supportsSetNext,
+        availableFlags: s.availableFlags,
+        audioProcessing: s.audioProcessing,
+        noRendered: true,
+      );
 
   @override
   Stream<List<CastDevice>> watchKnownDevices() =>

@@ -337,6 +337,7 @@ class CastDeviceSettings {
     this.supportsSetNext,
     this.availableFlags = const [],
     this.audioProcessing = CastAudioProcessing.auto,
+    this.noRendered = false,
   });
 
   final String deviceId;
@@ -349,6 +350,10 @@ class CastDeviceSettings {
   final bool? supportsSetNext;
   final List<CastCompatibilityFlag> availableFlags;
   final CastAudioProcessing audioProcessing;
+
+  /// Read-only: set by `markNoRendered`, kept by `write`, cleared by writing
+  /// [audioProcessing] `off`.
+  final bool noRendered;
 }
 
 enum CastApiKeyState { unsupported, navisManaged, pasteRequired, rejected }

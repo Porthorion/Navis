@@ -29,8 +29,21 @@ holds every user's players; rows are matched on `userName`, case-insensitively, 
 another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
 recorded. It never touches the stored `Navis cast <installId>` key.
 
-Render contract (shared, BE-owned; names final, behaviour is always passthrough
-until rendering lands): `CastCapabilities.rendered` (the current track is
+Rendered casting (BE-15 R1, Linux and Windows; macOS, Android and iOS stay
+passthrough): a proxy session with a host session, `audioProcessing == auto` and
+a device without `no_rendered` builds one `RenderCache` per session (dir
+`<app cache>/render`, swept at open, cancelled, awaited and emptied by the
+hand-back and sign-out before the media server session closes). The deck then
+bakes ReplayGain, EQ and (UPnP only) speed into a WAV; `replayGain`, `eq`,
+`rendered` and `applyNow` in the session capabilities follow the deck, per
+track. A renderer that rejects the WAV is replayed as passthrough; three such
+`refused` rejections, each confirmed by the renderer starting the retry, store
+the reserved id `no_rendered` for that device (read-only
+`CastDeviceSettings.noRendered`, kept by every write, cleared by writing
+`audioProcessing: off`) and the deck stops rendering for the session. A
+`neverStarted` stall or a lost link never counts.
+
+Render contract (shared, BE-owned): `CastCapabilities.rendered` (the current track is
 Navis-rendered, so EQ/speed/ReplayGain changes apply from the next track) and
 `applyNow` ("Apply now" is offered; only while `rendered`, never on Cast), both
 false by default; `CastController.applyProcessingNow()` (no-op unless `applyNow`,

@@ -476,6 +476,8 @@ class UpnpCastController implements CastController {
     this._onActive,
     this._sonosIo,
     this._sonosPoll = const Duration(seconds: 5),
+    this._makeRender,
+    this._renderOs = _desktopRenders,
     this._isIOS = false,
     this._transportFactory = UpnpTransport.new,
     this._now = DateTime.now,
@@ -515,6 +517,12 @@ class UpnpCastController implements CastController {
   /// stored key); revoked by the hand-back.
   CastSessionKey? _castKey;
   final CastDeviceSettingsStore _store;
+
+  /// Builds the session's [RenderCache] (a proxy session only); null: this
+  /// build never renders. [_renderOs] says whether this OS may (macOS stays
+  /// off until its probe passes).
+  final Future<RenderCache> Function()? _makeRender;
+  final bool Function() _renderOs;
   final CastMediaServerHost _host;
   final Future<RendererClient> Function(Uri location) _openRenderer;
   final SwitchOutput _switchOutput;
@@ -590,6 +598,16 @@ class UpnpCastController implements CastController {
   StreamSubscription<bool>? _radioSub;
   StreamSubscription<PlaybackEvent>? _trackSub;
   RemoteNavisPlayer? _deck;
+
+  /// The live session's render cache and device (D10); closed by the
+  /// hand-back before the media server session goes.
+  RenderCache? _render;
+  String? _renderDevice;
+
+  /// Passthrough retry tokens awaiting their renderer's first PLAYING, and
+  /// how many were confirmed this session (3 = the device rejects WAVs).
+  final _retryTokens = <int>{};
+  var _confirmedRefusals = 0;
   // Station titles of this session's relay; closed with it so a late title
   // never reaches the next one.
   StreamController<String>? _icy;
@@ -956,6 +974,13 @@ class UpnpCastController implements CastController {
       );
       if (opened.overtaken || overtaken()) return;
       final hostSession = opened.session;
+      final render = await _openRender(
+        settings,
+        hostSession,
+        deviceId,
+        overtaken,
+      );
+      if (overtaken()) return;
       // Sonos is polled and takes plain protocolInfo whatever the user set.
       final flags = isSonos
           ? {...settings.enabledFlagIds, 'poll_only', 'plain_protocol_info'}
@@ -985,6 +1010,7 @@ class UpnpCastController implements CastController {
         },
         sonos: link == null ? null : (s1: link.coordinatorIsS1),
         artFile: _artFile,
+        renderCache: render,
       );
       final transport = _transportFactory(
         client: client,
@@ -1135,6 +1161,13 @@ class UpnpCastController implements CastController {
     );
     if (opened.overtaken || overtaken()) return;
     final hostSession = opened.session;
+    final render = await _openRender(
+      settings,
+      hostSession,
+      device.id,
+      overtaken,
+    );
+    if (overtaken()) return;
     final apiKey = resolved.apiKey;
     final bridge = UpnpSourceBridge(
       session: hostSession,
@@ -1149,6 +1182,7 @@ class UpnpCastController implements CastController {
       },
       artFile: _artFile,
       cast: true,
+      renderCache: render,
     );
     final cast = CastReceiverSession(dial: () => discovery.dial(location));
     _castSession = cast;
@@ -1360,6 +1394,8 @@ class UpnpCastController implements CastController {
         map,
         capabilities: capabilities,
         icyTitles: icyTitles,
+        render: _render,
+        onPassthroughRetry: _onPassthroughRetry,
       ),
     );
     if (overtaken()) return false;
@@ -1397,6 +1433,7 @@ class UpnpCastController implements CastController {
     // must not offer them (its seek is `_deviceSeek && ranged`).
     _trackSub = deck?.playbackEventStream.listen((_) => _syncCapabilities());
     _deck = deck;
+    final caps = deck?.capabilities;
     // Direct mode has no host session and never touches the Wi-Fi lock.
     if (hasHost) {
       _relockTimer = Timer.periodic(_relockEvery, (_) => _reacquireLocks());
@@ -1409,7 +1446,11 @@ class UpnpCastController implements CastController {
           seek: seek && !_station && _deckRanged,
           gapless: capabilities.gapless,
           volume: hasVolume,
-          speed: capabilities.speed,
+          speed: caps?.speed ?? capabilities.speed,
+          replayGain: caps?.replayGain ?? false,
+          eq: caps?.eq ?? false,
+          rendered: caps?.rendered ?? false,
+          applyNow: caps?.applyNow ?? false,
           groups: groups,
           memberVolume: groups,
         ),
@@ -1838,24 +1879,30 @@ class UpnpCastController implements CastController {
     bool? seek,
     bool? volume,
     bool? speed,
+    bool? replayGain,
+    bool? eq,
+    bool? rendered,
+    bool? applyNow,
   }) => CastCapabilities(
     seek: seek ?? c.seek,
     gapless: c.gapless,
     volume: volume ?? c.volume,
     crossfade: c.crossfade,
-    replayGain: c.replayGain,
-    eq: c.eq,
+    replayGain: replayGain ?? c.replayGain,
+    eq: eq ?? c.eq,
     speed: speed ?? c.speed,
     groups: c.groups,
     memberVolume: c.memberVolume,
-    rendered: c.rendered,
-    applyNow: c.applyNow,
+    rendered: rendered ?? c.rendered,
+    applyNow: applyNow ?? c.applyNow,
   );
 
   // ---- events -------------------------------------------------------------
 
   void _onTransportEvent(RemoteTransportEvent event) {
     switch (event) {
+      case RemoteStarted(:final token):
+        _onStarted(token);
       case RemoteAdvanced():
         _reported = Duration.zero;
       case RemotePositionChanged(:final position):
@@ -1960,6 +2007,7 @@ class UpnpCastController implements CastController {
     final castSession = _castSession;
     final castKey = _castKey;
     final attempted = _switchAttempted;
+    final render = _render;
     _release();
     // After a takeover the renderer plays someone else's content: a UPnP
     // renderer, a Sonos group or a Cast app (whose sessionId every sender
@@ -1988,7 +2036,10 @@ class UpnpCastController implements CastController {
     var stopped = false;
     if (signOut && hasReceiver) {
       stopped = true;
-      await Future.wait([if (!skipStop) stopReceiver(), _closeHost()]);
+      await Future.wait([
+        if (!skipStop) stopReceiver(),
+        _closeRender(render).then((_) => _closeHost()),
+      ]);
     }
     if (attempted) {
       try {
@@ -2022,6 +2073,8 @@ class UpnpCastController implements CastController {
         AppLogger.debug('Sonos restore still running; continuing');
       }
     }
+    // The rendered files go before the session that serves them closes.
+    await _closeRender(render);
     unawaited(_closeHost());
     if (_disposed) return;
     _emit(const CastSessionState.idle());
@@ -2084,6 +2137,71 @@ class UpnpCastController implements CastController {
     );
   }
 
+  /// Cancels the render jobs, waits for them and empties the cache dir.
+  Future<void> _closeRender(RenderCache? render) async {
+    try {
+      await render?.close();
+    } on Object catch (e) {
+      AppLogger.warning('Render cache close failed: $e');
+    }
+  }
+
+  /// The session's cache (D10): proxy mode with a host session, processing
+  /// `auto`, the device not `no_rendered`, an OS that may render. Adopted into
+  /// [_render] unless overtaken meanwhile (then closed here).
+  Future<RenderCache?> _openRender(
+    CastDeviceSettings settings,
+    CastMediaSession? host,
+    String deviceId,
+    bool Function() overtaken,
+  ) async {
+    final make = _makeRender;
+    if (make == null ||
+        host == null ||
+        !_renderOs() ||
+        settings.audioProcessing != CastAudioProcessing.auto ||
+        settings.noRendered) {
+      return null;
+    }
+    RenderCache? cache;
+    try {
+      cache = await make();
+      await cache.sweep(); // leftovers of a crashed session
+    } on Object catch (e) {
+      AppLogger.warning('Render cache unavailable, casting untouched: $e');
+      unawaited(_closeRender(cache));
+      return null;
+    }
+    if (overtaken()) {
+      unawaited(_closeRender(cache));
+      return null;
+    }
+    _renderDevice = deviceId;
+    return _render = cache;
+  }
+
+  /// A rendered current was refused and replayed as [retry]; only an explicit
+  /// refusal can count, and only once the renderer plays that retry.
+  void _onPassthroughRetry(int refused, RefusalKind kind, int retry) {
+    if (kind == RefusalKind.refused) _retryTokens.add(retry);
+  }
+
+  void _onStarted(int token) {
+    if (!_retryTokens.remove(token) || ++_confirmedRefusals != 3) return;
+    final id = _renderDevice;
+    if (id != null) {
+      unawaited(
+        _store
+            .markNoRendered(id)
+            .catchError(
+              (Object e) => AppLogger.warning('no_rendered write failed: $e'),
+            ),
+      );
+    }
+    _deck?.stopRendering();
+    _syncCapabilities();
+  }
+
   Future<void> _closeHost() => _host.close().catchError(
     (Object e) => AppLogger.warning('Cast host close: $e'),
   );
@@ -2099,12 +2217,33 @@ class UpnpCastController implements CastController {
     final s = _session;
     if (s.status != CastStatus.casting) return;
     final seek = _deviceSeek && !_station && _deckRanged;
-    final speed = _deck?.capabilities.speed ?? s.capabilities.speed;
-    if (seek == s.capabilities.seek && speed == s.capabilities.speed) return;
+    final c = s.capabilities;
+    final d = _deck?.capabilities;
+    final speed = d?.speed ?? c.speed;
+    final replayGain = d?.replayGain ?? c.replayGain;
+    final eq = d?.eq ?? c.eq;
+    final rendered = d?.rendered ?? c.rendered;
+    final applyNow = d?.applyNow ?? c.applyNow;
+    if (seek == c.seek &&
+        speed == c.speed &&
+        replayGain == c.replayGain &&
+        eq == c.eq &&
+        rendered == c.rendered &&
+        applyNow == c.applyNow) {
+      return;
+    }
     _emit(
       _copy(
         s,
-        capabilities: _with(s.capabilities, seek: seek, speed: speed),
+        capabilities: _with(
+          c,
+          seek: seek,
+          speed: speed,
+          replayGain: replayGain,
+          eq: eq,
+          rendered: rendered,
+          applyNow: applyNow,
+        ),
       ),
     );
   }
@@ -2131,6 +2270,9 @@ class UpnpCastController implements CastController {
     _castSession = null;
     _castKey = null;
     _hostSession = null;
+    _render = _renderDevice = null;
+    _retryTokens.clear();
+    _confirmedRefusals = 0;
     _switchAttempted = false;
     _lostEvent = null;
     _reported = null;
@@ -2384,9 +2526,14 @@ class UpnpCastController implements CastController {
   Future<void> stepVolume(int direction) =>
       setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
 
-  // No rendering exists yet: applyNow is never true, so nothing to apply.
   @override
-  Future<void> applyProcessingNow() async {}
+  Future<void> applyProcessingNow() async {
+    try {
+      await _deck?.applyProcessingNow();
+    } on Object catch (e) {
+      AppLogger.warning('Apply now failed: $e'); // silent for the user
+    }
+  }
 
   @override
   void dispose() {
@@ -2397,6 +2544,7 @@ class UpnpCastController implements CastController {
     final sonos = _sonos;
     final castSession = _castSession;
     final castKey = _castKey;
+    final render = _render;
     // The output is not left on a deck nobody controls any more.
     if (_switchAttempted) {
       unawaited(
@@ -2406,6 +2554,7 @@ class UpnpCastController implements CastController {
       );
     }
     _release();
+    unawaited(_closeRender(render));
     if (transport != null) {
       unawaited(transport.dispose().catchError((Object _) {}));
     }
@@ -2433,6 +2582,8 @@ class _DirectAborted implements Exception {
 }
 
 const _sonosFetchCap = Duration(seconds: 2);
+
+bool _desktopRenders() => Platform.isLinux || Platform.isWindows;
 
 /// How long a hand-back's receiver STOP may take in all before the session is
 /// disposed (the hand-back itself waits only the stop cap).

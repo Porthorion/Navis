@@ -20,6 +20,8 @@ import 'package:navis/src/features/casting/data/googlecast/castv2_channel.dart'
     show CastChannel;
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
+import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart'
     show CastSessionKey;
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
@@ -31,6 +33,7 @@ import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart'
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
@@ -243,6 +246,8 @@ class Rig {
     this.castDiscovery,
     this.wifi = true,
     FakeCastController? castStore,
+    this.makeRender,
+    this.renderOs = true,
   }) : noteClaimed = shown ?? {},
        store =
            castStore ??
@@ -272,6 +277,8 @@ class Rig {
       discovery: discovery,
       castDiscovery: castDiscovery,
       store: store,
+      makeRender: makeRender,
+      renderOs: () => renderOs,
       host: host,
       openRenderer: (location) async {
         opened.add(location);
@@ -408,6 +415,8 @@ class Rig {
   final renderer = FakeRenderer();
   final transport = FakeTransport();
   final FakeCastController store;
+  final Future<RenderCache> Function()? makeRender;
+  final bool renderOs;
   final Object? noteError;
   final bool rememberError;
   final CastDiscovery? castDiscovery;
@@ -527,8 +536,12 @@ void main() {
     Set<bool>? noteClaimed,
     Object? noteError,
     bool rememberError = false,
+    Future<RenderCache> Function()? makeRender,
+    bool renderOs = true,
   }) async {
     rig = Rig(
+      makeRender: makeRender,
+      renderOs: renderOs,
       noteError: noteError,
       rememberError: rememberError,
       openError: openError,
@@ -1225,6 +1238,221 @@ void main() {
       expect(r.controller.session.status, CastStatus.idle);
       expect(r.notices.single, isA<HandedBackAfterFailure>());
       expect(r.switches.map((s) => s.remote), [true, false]);
+    });
+  });
+
+  group('rendered casting (BE-15 R1 D)', () {
+    late Directory dir;
+    final started =
+        <({File out, RenderSpec spec, Completer<RenderedTrack> done})>[];
+    final cancelled = <File>[];
+
+    Future<RenderedTrack> engine({
+      required String input,
+      required File out,
+      required RenderSpec spec,
+      required Duration sourceDuration,
+      required Future<void> cancel,
+    }) {
+      final done = Completer<RenderedTrack>();
+      File('${out.path}.part').writeAsBytesSync([1]);
+      started.add((out: out, spec: spec, done: done));
+      unawaited(
+        cancel.then((_) {
+          cancelled.add(out);
+          if (!done.isCompleted) done.completeError(RenderCancelled());
+        }),
+      );
+      return done.future;
+    }
+
+    setUp(() {
+      started.clear();
+      cancelled.clear();
+      final tmp = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
+      dir = Directory(tmp).createTempSync('ctl_render_');
+      addTearDown(() {
+        if (dir.existsSync()) dir.deleteSync(recursive: true);
+      });
+    });
+
+    Future<RenderCache> cacheOf() async =>
+        RenderCache(dir: dir, render: engine, freeBytes: (_) async => null);
+
+    Future<Rig> rendering({bool renderOs = true}) =>
+        make(makeRender: cacheOf, renderOs: renderOs);
+
+    AudioSource song(String id, {double? rg}) {
+      final source = AudioSource.uri(
+        Uri.file('/m/$id.mp3'),
+        tag: MediaItem(id: id, title: id, duration: const Duration(minutes: 3)),
+      );
+      if (rg != null) source.replayGainDb = rg;
+      return source;
+    }
+
+    RemoteNavisPlayer deckOf(Rig r) => r.decks.single as RemoteNavisPlayer;
+
+    Future<void> until(bool Function() ready) async {
+      for (var i = 0; i < 1500 && !ready(); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      expect(ready(), isTrue, reason: 'condition never held');
+    }
+
+    test(
+      'proxy + auto + a render OS: the deck renders, flags are on',
+      () async {
+        final r = await rendering();
+        await r.connect();
+        final c = r.controller.session.capabilities;
+        expect((c.replayGain, c.eq), (true, true));
+        expect((c.rendered, c.applyNow), (false, false));
+        expect(deckOf(r).capabilities.eq, isTrue);
+      },
+    );
+
+    test('direct mode, off, no_rendered and a non-render OS: no cache, all '
+        'flags false', () async {
+      final cases = <String, Future<Rig> Function()>{
+        'direct': () async => make(isIOS: true, makeRender: cacheOf),
+        'off': () async {
+          final r = await rendering();
+          await r.store.write(
+            const CastDeviceSettings(
+              deviceId: 'uuid:tv',
+              audioProcessing: CastAudioProcessing.off,
+            ),
+          );
+          return r;
+        },
+        'no_rendered': () async {
+          final r = await rendering();
+          await r.store.markNoRendered('uuid:tv');
+          return r;
+        },
+        'macOS or Android': () => rendering(renderOs: false),
+        'no factory': () => make(),
+      };
+      for (final MapEntry(:key, :value) in cases.entries) {
+        final r = await value();
+        await r.connect();
+        final c = r.controller.session.capabilities;
+        expect(
+          (c.replayGain, c.eq, c.rendered, c.applyNow, c.speed),
+          (false, false, false, false, false),
+          reason: key,
+        );
+        expect(deckOf(r).capabilities.eq, isFalse, reason: key);
+        await r.controller.disconnect();
+      }
+    });
+
+    test('rendered and applyNow flip with the current track', () async {
+      final r = await rendering();
+      await r.connect();
+      final deck = deckOf(r);
+      await deck.setAudioSources([song('a', rg: -6), song('b')]);
+      await until(() => started.isNotEmpty);
+      expect(r.controller.session.capabilities.rendered, isFalse);
+      started.single.done.complete((
+        file: started.single.out,
+        duration: const Duration(minutes: 3),
+        sampleRate: 44100,
+      ));
+      await until(() => r.controller.session.capabilities.rendered);
+      expect(r.controller.session.capabilities.applyNow, isTrue);
+      await deck.seek(Duration.zero, index: 1);
+      await r.settle();
+      expect(r.controller.session.capabilities.rendered, isFalse);
+      expect(r.controller.session.capabilities.applyNow, isFalse);
+    });
+
+    test('hand-back mid-render: jobs cancelled, dir empty, local resumes at '
+        'the source position', () async {
+      final r = await rendering();
+      await r.connect();
+      await deckOf(r).setAudioSources([song('a', rg: -6)]);
+      await until(() => started.isNotEmpty);
+      await r.controller.disconnect();
+      expect(cancelled, [started.single.out]);
+      expect(dir.existsSync() ? dir.listSync() : <FileSystemEntity>[], isEmpty);
+      expect(r.switches.last.remote, isFalse);
+      expect(r.controller.session.status, CastStatus.idle);
+    });
+
+    test('sign-out also closes the cache before the session', () async {
+      final r = await rendering();
+      await r.connect();
+      await deckOf(r).setAudioSources([song('a', rg: -6)]);
+      await until(() => started.isNotEmpty);
+      await r.controller.disconnect(signOut: true);
+      expect(cancelled, [started.single.out]);
+      expect(dir.existsSync() ? dir.listSync() : <FileSystemEntity>[], isEmpty);
+      expect(r.session.closes, greaterThan(0));
+    });
+
+    group('no_rendered counting', () {
+      Future<void> refuse(Rig r, int retry, RefusalKind kind) async {
+        deckOf(r).onPassthroughRetry!(retry - 1, kind, retry);
+        await r.settle();
+      }
+
+      test('3 refused + started -> markNoRendered once, deck stops '
+          'rendering', () async {
+        final r = await rendering();
+        await r.connect();
+        for (var i = 1; i <= 3; i++) {
+          await refuse(r, 10 + i, RefusalKind.refused);
+          if (i < 3) {
+            r.transport.eventsC.add(RemoteStarted(10 + i));
+            await r.settle();
+            expect((await r.store.read('uuid:tv')).noRendered, isFalse);
+          }
+        }
+        r.transport.eventsC.add(const RemoteStarted(13));
+        r.transport.eventsC.add(const RemoteStarted(13)); // a repeat: no more
+        await r.settle();
+        expect((await r.store.read('uuid:tv')).noRendered, isTrue);
+        expect(deckOf(r).capabilities.eq, isFalse);
+        final c = r.controller.session.capabilities;
+        expect((c.replayGain, c.eq), (false, false));
+      });
+
+      test('neverStarted + started x3 is not counted', () async {
+        final r = await rendering();
+        await r.connect();
+        for (var i = 1; i <= 3; i++) {
+          await refuse(r, 20 + i, RefusalKind.neverStarted);
+          r.transport.eventsC.add(RemoteStarted(20 + i));
+        }
+        await r.settle();
+        expect((await r.store.read('uuid:tv')).noRendered, isFalse);
+        expect(deckOf(r).capabilities.eq, isTrue);
+      });
+
+      test('a refusal whose retry never starts is not counted', () async {
+        final r = await rendering();
+        await r.connect();
+        for (var i = 1; i <= 3; i++) {
+          await refuse(r, 30 + i, RefusalKind.refused);
+        }
+        r.transport.eventsC.add(const RemoteStarted(99)); // another token
+        await r.settle();
+        expect((await r.store.read('uuid:tv')).noRendered, isFalse);
+      });
+
+      test('RemoteFailed hands back as before and counts nothing', () async {
+        final r = await rendering();
+        await r.connect();
+        await refuse(r, 41, RefusalKind.refused);
+        r.transport.eventsC.add(const RemoteFailed());
+        await r.settle();
+        await r.settle();
+        expect(r.controller.session.status, CastStatus.idle);
+        expect((await r.store.read('uuid:tv')).noRendered, isFalse);
+        expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
+      });
     });
   });
 

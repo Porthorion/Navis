@@ -48,6 +48,10 @@ abstract interface class CastDeviceSettingsStore {
   Future<CastDeviceSettings> read(String deviceId, {CastDeviceKind? kind});
   Future<void> write(CastDeviceSettings settings);
 
+  /// The renderer rejected rendered files: stop rendering for [deviceId]
+  /// until its processing is set to off (which clears it). Idempotent.
+  Future<void> markNoRendered(String deviceId);
+
   /// Devices that were connected or added by hand, newest [CastDevice.lastSeen]
   /// first. A device whose settings were written but that was never remembered
   /// is not listed.

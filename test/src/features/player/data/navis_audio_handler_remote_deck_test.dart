@@ -13,6 +13,7 @@ import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
@@ -46,7 +47,10 @@ class _Deck extends RemoteNavisPlayer {
       gapless: true,
       volume: true,
     ),
-  }) : super(transport, _map, capabilities: capabilities);
+    RenderCache? render,
+  }) : _calls = (transport as FakeRemoteTransport).calls,
+       super(transport, _map, capabilities: capabilities, render: render);
+  final List<String> _calls;
   final volumes = <double>[];
   final speeds = <double>[];
   var abandoned = false;
@@ -77,7 +81,16 @@ class _Deck extends RemoteNavisPlayer {
   @override
   Future<void> setSpeed(double speed) {
     speeds.add(speed);
+    _calls.add('deck.setSpeed');
     return super.setSpeed(speed);
+  }
+
+  @override
+  Future<EqualizerStateMessage> setEqualizer(
+    EqualizerConfigurationMessage configuration,
+  ) {
+    _calls.add('deck.setEqualizer');
+    return super.setEqualizer(configuration);
   }
 
   @override
@@ -596,6 +609,48 @@ void main() {
         expect(handler.playbackState.value.playing, isTrue);
       },
     );
+
+    test('a rendering deck has EQ and speed before its first load, and takes '
+        'ReplayGain levels (a plain one does not)', () async {
+      await makeLocal();
+      await start();
+      await handler.setPlaybackSpeed(1.25);
+      final tmp = await Directory.systemTemp.createTemp('navis-render-');
+      addTearDown(() => tmp.delete(recursive: true));
+      final cache = RenderCache(
+        dir: tmp,
+        freeBytes: (_) async => null,
+        render: ({
+          required input,
+          required out,
+          required spec,
+          required sourceDuration,
+          required cancel,
+        }) async => (file: out, duration: sourceDuration, sampleRate: 44100),
+      );
+      addTearDown(cache.close);
+      transport.calls.clear();
+      await handler.switchOutput(() {
+        final built = _Deck(transport, render: cache);
+        decks.add(built);
+        return built;
+      });
+      // The load waits for the (real file IO) render.
+      for (var i = 0; i < 1500 && !transport.calls.contains('load'); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      final calls = transport.calls;
+      expect(calls, contains('load'));
+      for (final before in ['deck.setEqualizer', 'deck.setSpeed']) {
+        expect(calls, contains(before));
+        expect(calls.indexOf(before), lessThan(calls.indexOf('load')));
+      }
+      await handler.debugSendReplayGainBoostTo(decks.single);
+      expect(decks.single.replayGain, isNotEmpty);
+      final plain = _Deck(transport);
+      await handler.debugSendReplayGainBoostTo(plain);
+      expect(plain.replayGain, isEmpty);
+    });
 
     test('hand-back restores the local speed and pitch (C7)', () async {
       await makeLocal();

@@ -149,7 +149,7 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   @override
   CastCapabilities get capabilities {
-    final rendering = _render != null;
+    final rendering = _rendering;
     final rendered = _current?.media.renderedFile != null;
     final native = _transport is RemoteRateControl;
     return CastCapabilities(
@@ -160,8 +160,23 @@ class RemoteNavisPlayer implements NavisPlayer {
       replayGain: rendering,
       eq: rendering,
       rendered: rendered,
-      applyNow: rendered && !native,
+      applyNow: rendering && rendered && !native,
     );
+  }
+
+  /// A cache is held and the controller has not stopped rendering.
+  bool get _rendering => _render != null && !_renderOff;
+
+  /// The renderer rejects rendered files ([stopRendering]): new entries play
+  /// untouched. The cache stays: entries already made still release into it.
+  bool _renderOff = false;
+
+  /// Stops rendering new entries for the rest of the session and re-publishes
+  /// the capabilities (replayGain/eq/speed/applyNow now false).
+  void stopRendering() {
+    if (_renderOff) return;
+    _renderOff = true;
+    _emit();
   }
 
   /// The renderer refused a rate (or lacks the command): speed stays 1.
@@ -514,7 +529,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     final rate = RemoteRateControl.clamp(speed);
     if (_transport is! RemoteRateControl) {
       // No native rate (UPnP): the speed is rendered, from the next track.
-      if (_render == null || rate == _requestedSpeed) return;
+      if (!_rendering || rate == _requestedSpeed) return;
       _requestedSpeed = rate;
       _queueChanged();
       return;
@@ -562,23 +577,22 @@ class RemoteNavisPlayer implements NavisPlayer {
   Future<EqualizerStateMessage> setEqualizer(
     EqualizerConfigurationMessage configuration,
   ) async {
-    if (_render == null) return _noEqualizer;
+    if (!_rendering) return _noEqualizer;
     _eq = configuration.enabled ? configuration : null;
     _queueChanged();
     return EqualizerStateMessage(enabled: _eq != null);
   }
 
   @override
-  Future<EqualizerStateMessage> getEqualizerState() async => _render == null
-      ? _noEqualizer
-      : EqualizerStateMessage(enabled: _eq != null);
+  Future<EqualizerStateMessage> getEqualizerState() async =>
+      !_rendering ? _noEqualizer : EqualizerStateMessage(enabled: _eq != null);
 
   @override
   Future<void> setReplayGainLevels({
     required Map<IndexedAudioSource, double> bySource,
     bool live = false,
   }) async {
-    if (_render == null) return;
+    if (!_rendering) return;
     _forgetUnqueuedLevels();
     _pushedRg.addAll(bySource);
     _queueChanged();
@@ -598,7 +612,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// Completes when the restart is queued (the UI shows a busy state until).
   Future<void> applyProcessingNow() async {
     final base = _current;
-    if (base == null || _render == null || !capabilities.applyNow) return;
+    if (base == null || !capabilities.applyNow) return;
     if (_detached || _closed || !_loaded) return;
     // Only a current change, a stop or a retry bump _gen (and end _applying);
     // a request must not kill the hand-overs queued for the same generation.
@@ -751,7 +765,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// samples. [urgent]: the track being waited for.
   void _startRender(RemoteEntry entry, bool urgent) {
     final cache = _render;
-    if (cache == null || _detached) return;
+    if (cache == null || _renderOff || _detached) return;
     final spec = _specOf(entry.source);
     final r = _renders[entry.token] = _Render(spec, entry.media);
     if (!_renderable(entry) || spec.isIdentity) return;
@@ -934,7 +948,7 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// A DSP push changed what [entry] would be rendered with.
   bool _specChanged(RemoteEntry entry) =>
-      _render != null &&
+      _rendering &&
       _renderable(entry) &&
       _specOf(entry.source) != _renders[entry.token]?.spec;
 
@@ -1025,7 +1039,9 @@ class RemoteNavisPlayer implements NavisPlayer {
   RemoteEntry _swapped(RemoteEntry current) {
     final track = _renders[current.token]?.track;
     if (track == null || current.media.renderedFile != null) return current;
-    return _current = _withTrack(current, track);
+    _current = _withTrack(current, track);
+    _emit(); // the rendered flag flips: listeners re-read the capabilities
+    return _current!;
   }
 
   /// The renderer takes [current] at the source-time [position]; the rate of
@@ -1268,6 +1284,9 @@ class RemoteNavisPlayer implements NavisPlayer {
     _index = index;
     _current = entry;
     _next = null;
+    // The old track ended: an Apply now render for it has nothing to restart.
+    final applying = _applying;
+    if (applying != null) _endApply(applying);
     _refreshNext();
     if (_transport is! RemoteRateControl) _speed = _rate(entry);
     _anchor(Duration.zero);

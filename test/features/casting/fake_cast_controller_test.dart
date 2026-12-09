@@ -77,6 +77,19 @@ void main() {
     });
   });
 
+  test('no_rendered: kept by unrelated writes, cleared by off', () async {
+    await fake.markNoRendered('a');
+    await fake.write(const CastDeviceSettings(deviceId: 'a', volumeStep: 9));
+    expect((await fake.read('a')).noRendered, isTrue);
+    await fake.write(
+      const CastDeviceSettings(
+        deviceId: 'a',
+        audioProcessing: CastAudioProcessing.off,
+      ),
+    );
+    expect((await fake.read('a')).noRendered, isFalse);
+  });
+
   test('start/stopDiscovery toggle scanning', () async {
     await fake.startDiscovery();
     expect(fake.discovery.scanning, isTrue);

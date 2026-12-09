@@ -863,7 +863,8 @@ extension _NavisMediaSession on NavisAudioHandler {
     NavisPlayer player, {
     bool live = false,
   }) async {
-    if (player.isRemote) return;
+    // A cast deck only takes levels when it renders them (its capability).
+    if (player.isRemote && !player.capabilities.replayGain) return;
     if (!replayGainInPipeline) return _sendReplayGainBoostTo(player);
     // iOS carries the cut in each item's audio mix and the boost in the tap:
     // both go out, and a failure of one must not stop the other.

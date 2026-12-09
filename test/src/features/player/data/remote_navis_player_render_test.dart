@@ -109,6 +109,19 @@ void main() {
     const Duration(milliseconds: 30),
   ); // lets late work surface
 
+  void finishJob(int i, Duration d) {
+    if (!jobs[i].done.isCompleted) jobs[i].finish(d);
+  }
+
+  /// Jobs register after real async work, in no fixed order: find by song.
+  Future<void> finishJobOf(String id, Duration d) async {
+    int find() => jobs.indexWhere((j) => j.input.contains('id=$id'));
+    await until(() => find() >= 0);
+    finishJob(find(), d);
+  }
+
+  _Job jobOf(String id) => jobs.firstWhere((j) => j.input.contains('id=$id'));
+
   Future<RenderedTrack> fakeRender({
     required String input,
     required File out,
@@ -206,7 +219,7 @@ void main() {
       final player = build();
       await player.setAudioSources([a, b]);
       await until(() => jobs.length == 2);
-      jobs[0].finish(_min3);
+      await finishJobOf('a', _min3);
       await until(() => transport.loads.isNotEmpty);
       await player.setReplayGainLevels(bySource: {a: -6, b: -3});
       await settle();
@@ -222,12 +235,12 @@ void main() {
         final player = build();
         await player.setAudioSources([a, b]);
         await until(() => jobs.length == 2);
-        jobs[0].finish(_min3);
+        await finishJobOf('a', _min3);
         await until(() => transport.loads.isNotEmpty);
         await player.setReplayGainLevels(bySource: {b: -1});
         await until(() => jobs.length == 3);
         expect(jobs[2].spec.rgDb, -1);
-        await until(() => jobs[1].cancelled);
+        await until(() => jobOf('b').cancelled);
         expect(transport.loads.single.current.token, 1, reason: 'current kept');
       },
     );
@@ -283,14 +296,14 @@ void main() {
         final player = build();
         await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
         await until(() => jobs.length == 2);
-        jobs[0].finish(_min3);
+        await finishJobOf('a', _min3);
         await until(() => transport.loads.isNotEmpty);
         expect(transport.loads.single.next, isNull);
         expect(transport.setNexts, isEmpty);
-        jobs[1].finish(_min3);
+        await finishJobOf('b', _min3);
         await until(() => transport.setNexts.isNotEmpty);
         final next = transport.setNexts.single!;
-        expect(next.media.renderedFile, jobs[1].out);
+        expect(next.media.renderedFile, jobOf('b').out);
         expect(next.token, isNot(2), reason: 'a new token for the upgrade');
       },
     );
@@ -299,11 +312,11 @@ void main() {
       final player = build();
       await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
       await until(() => jobs.length == 2);
-      jobs[1].finish(_min3);
+      await finishJobOf('b', _min3);
       await settle();
-      jobs[0].finish(_min3);
+      await finishJobOf('a', _min3);
       await until(() => transport.loads.isNotEmpty);
-      expect(transport.loads.single.next?.media.renderedFile, jobs[1].out);
+      expect(transport.loads.single.next?.media.renderedFile, jobOf('b').out);
       expect(transport.setNexts, isEmpty);
     });
 
@@ -311,9 +324,9 @@ void main() {
       final player = build();
       await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
       await until(() => jobs.length == 2);
-      jobs[0].finish(_min3);
+      await finishJobOf('a', _min3);
       await until(() => transport.loads.isNotEmpty);
-      jobs[1].fail();
+      jobOf('b').fail();
       await until(() => transport.setNexts.isNotEmpty);
       final next = transport.setNexts.single!;
       expect(next.media.renderedFile, isNull);
@@ -583,8 +596,8 @@ void main() {
         _song('c'),
       ]);
       await until(() => jobs.length == 2);
-      jobs[0].finish(const Duration(seconds: 144));
-      jobs[1].finish(const Duration(seconds: 144));
+      await finishJobOf('a', const Duration(seconds: 144));
+      await finishJobOf('b', const Duration(seconds: 144));
       await until(() => transport.loads.isNotEmpty);
       await settle();
       final next =
@@ -665,16 +678,28 @@ void main() {
     filters: const [],
   );
 
-  void finishJob(int i, Duration d) {
-    if (!jobs[i].done.isCompleted) jobs[i].finish(d);
-  }
-
-  /// Jobs register after real async work, in no fixed order: find by song.
-  Future<void> finishJobOf(String id, Duration d) async {
-    int find() => jobs.indexWhere((j) => j.input.contains('id=$id'));
-    await until(() => find() >= 0);
-    finishJob(find(), d);
-  }
+  group('stopRendering (D12)', () {
+    test('new entries play untouched and the capabilities fall', () async {
+      final player = build();
+      var events = 0;
+      player.playbackEventStream.listen((_) => events++);
+      expect(player.capabilities.eq, isTrue);
+      player.stopRendering();
+      player.stopRendering(); // idempotent
+      await settle();
+      expect(events, 1);
+      final c = player.capabilities;
+      expect(
+        (c.replayGain, c.eq, c.speed, c.applyNow),
+        (false, false, false, false),
+      );
+      await player.setAudioSources([_song('a', rg: -6)]);
+      await until(() => transport.loads.isNotEmpty);
+      expect(jobs, isEmpty);
+      expect(transport.loads.single.current.media.renderedFile, isNull);
+      expect((await player.setEqualizer(eqOn())).enabled, isFalse);
+    });
+  });
 
   group('rate mapping (C2)', () {
     test('at 1.25 the renderer position is source time and extrapolates at '
@@ -706,7 +731,7 @@ void main() {
       ]);
       unawaited(player.play());
       await until(() => jobs.length == 2);
-      finishJob(0, _min3);
+      await finishJobOf('a', _min3);
       await until(() => transport.loads.isNotEmpty);
       await player.setSpeed(1.5); // next b re-rendered at 1.5
       await until(() => jobs.length == 3);
@@ -735,9 +760,9 @@ void main() {
       await player.setSpeed(1.5);
       await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
       await until(() => jobs.length == 2);
-      finishJob(0, _min3);
+      await finishJobOf('a', _min3);
       await until(() => transport.loads.isNotEmpty);
-      finishJob(1, _min3);
+      await finishJobOf('b', _min3);
       await until(() => transport.next != null);
       transport.emit(RemoteAdvanced(transport.next!.token));
       await settle();
@@ -750,8 +775,8 @@ void main() {
       final player = build();
       await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
       await until(() => jobs.length == 2);
-      finishJob(0, _min3);
-      finishJob(1, _min3);
+      await finishJobOf('a', _min3);
+      await finishJobOf('b', _min3);
       await until(() => transport.loads.isNotEmpty);
       await settle();
       final before = transport.next!;
@@ -770,8 +795,8 @@ void main() {
       final player = build();
       await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
       await until(() => jobs.length == 2);
-      finishJob(0, _min3);
-      finishJob(1, _min3);
+      await finishJobOf('a', _min3);
+      await finishJobOf('b', _min3);
       await until(() => transport.loads.isNotEmpty);
       await settle();
       final old = transport.next!;
@@ -805,7 +830,7 @@ void main() {
       await player.setAudioSources([_song('a', rg: -6), _song('b')]);
       unawaited(player.play());
       await until(() => jobs.isNotEmpty);
-      finishJob(0, _min3);
+      await finishJobOf('a', _min3);
       await until(() => transport.loads.isNotEmpty);
       await settle();
       clock = clock.add(const Duration(seconds: 5));
@@ -818,6 +843,27 @@ void main() {
       return player;
     }
 
+    test(
+      'a gapless advance ends the Apply now render of the old track',
+      () async {
+        final player = await rendered();
+        await finishJobOf('b', const Duration(seconds: 144));
+        await until(() => transport.setNexts.isNotEmpty);
+        var done = false;
+        unawaited(player.applyProcessingNow().then((_) => done = true));
+        await until(() => jobs.length == 3);
+        transport.emit(RemoteAdvanced(transport.setNexts.last!.token));
+        await until(() => jobs[2].cancelled);
+        await until(() => done);
+        expect(player.currentIndex, 1);
+        expect(
+          transport.loads,
+          hasLength(1),
+          reason: 'no restart of old track',
+        );
+      },
+    );
+
     test('restarts the current track at the mapped position and rate, '
         'keeping the next job', () async {
       final player = await rendered();
@@ -826,7 +872,7 @@ void main() {
       expect(jobs[2].spec.speed, 1.25);
       expect(transport.loads, hasLength(1), reason: 'plays on while rendering');
       await settle();
-      expect(jobs[1].cancelled, isFalse, reason: 'next job retained');
+      expect(jobOf('b').cancelled, isFalse, reason: 'next job retained');
       expect(jobs[2].cancelled, isFalse);
       expect(cache.retains.last, hasLength(3));
       finishJob(2, const Duration(seconds: 144));
@@ -957,14 +1003,17 @@ void main() {
       transport.hung = true;
       await player.pause(); // holds the lane
       await until(() => jobs.length == 2); // next b renders at 1.25
-      finishJob(1, const Duration(seconds: 144)); // next b: setNext queued
+      await finishJobOf(
+        'b',
+        const Duration(seconds: 144),
+      ); // next b: setNext queued
       await settle();
       unawaited(player.applyProcessingNow());
       await until(() => jobs.length == 3);
       transport.hung = false;
       transport.emit(const RemoteEnded()); // the restart is abandoned
       await until(() => transport.setNexts.any((e) => e != null));
-      expect(transport.setNexts.last?.media.renderedFile, jobs[1].out);
+      expect(transport.setNexts.last?.media.renderedFile, jobOf('b').out);
       finishJob(2, const Duration(seconds: 144));
       await settle();
       expect(transport.loads, hasLength(1));
@@ -1031,7 +1080,7 @@ void main() {
       await until(() => jobs.length == 3);
       finishJob(2, const Duration(seconds: 144));
       await until(() => transport.loads.length == 2);
-      expect(transport.loads.last.next?.media.renderedFile, jobs[1].out);
+      expect(transport.loads.last.next?.media.renderedFile, jobOf('b').out);
     });
 
     test('an identity restart of a non-ranged track starts at zero', () async {
