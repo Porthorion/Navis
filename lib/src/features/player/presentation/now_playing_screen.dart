@@ -2117,6 +2117,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       required bool compact,
       NowPlayingPhoneLayout? phone,
       bool holdForInfo = false,
+      bool startAligned = false,
     }) => _TrackInfo(
       key: key,
       title: title,
@@ -2124,6 +2125,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       album: album,
       compact: compact,
       phone: phone,
+      startAligned: startAligned,
       isExternalSource: !isRadio && (song?.isExternal ?? false),
       onTitleTap: isRadio
           ? (radioMeta?.nowPlayingTitle != null &&
@@ -3049,7 +3051,22 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   child: buildCurrentArt(size),
                 ),
               ),
-              title: trackInfoSwitcher,
+              // C3: the title starts at the cover's left edge, like the lyrics.
+              title: AnimatedSwitcher(
+                key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
+                duration: motion.track,
+                transitionBuilder: songSwapTransitionBuilder,
+                layoutBuilder: (current, previous) => Stack(
+                  alignment: AlignmentDirectional.topStart,
+                  children: <Widget>[...previous, ?current],
+                ),
+                child: buildTrackInfo(
+                  key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
+                  compact: compactSpacing,
+                  phone: phoneLayout,
+                  startAligned: true,
+                ),
+              ),
               chip: infoPanel,
               strip: strip,
             ),

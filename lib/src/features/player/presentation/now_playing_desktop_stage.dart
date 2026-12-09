@@ -225,6 +225,7 @@ Widget _desktopLyricsBody({
                 width: g.titleWidth,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     title,
                     if (chip != null && g.cover) ...<Widget>[
