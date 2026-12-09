@@ -3409,20 +3409,30 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               swipeOpens: !widget.wideEmbeddedMode,
             ),
           )!;
+          // NP-fix1: with system bar insets (52/32 dp on the emulator) the
+          // side-form peek had no room for a row. Up Next drops the outer
+          // bottom pad so its column runs to the safe edge; the cover takes
+          // the pad itself, so its rect and the controls stay as they were.
+          final sideUpNext = g.side && upNext;
           Widget classicLayout = Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: margin,
-              vertical: pad,
+            padding: EdgeInsets.fromLTRB(
+              margin,
+              pad,
+              margin,
+              sideUpNext ? 0 : pad,
             ),
             child: g.side
                 ? Row(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: <Widget>[
-                      SizedBox.square(
-                        dimension: g.cover,
-                        child: entrance(
-                          NowPlayingEntranceGroup.cover,
-                          buildArtOrLyrics(g.cover),
+                      Padding(
+                        padding: EdgeInsets.only(bottom: sideUpNext ? pad : 0),
+                        child: SizedBox.square(
+                          dimension: g.cover,
+                          child: entrance(
+                            NowPlayingEntranceGroup.cover,
+                            buildArtOrLyrics(g.cover),
+                          ),
                         ),
                       ),
                       SizedBox(width: g.gap),

@@ -4011,39 +4011,43 @@ void main() {
     group('(g) tablet', () {
       Finder column(WidgetTester tester) => find.byType(NowPlayingScreen);
 
-      testWidgets('1280x800 side form: 3 rows (the R1 formula, no floor of 4) '
-          'under the actions, a '
-          'fling up on them opens the queue', (tester) async {
-        var calls = 0;
-        await pump(
-          tester,
-          const Size(1280, 800),
-          wide: true,
-          playback: playbackAt(1, length: 12),
-          onShowQueue: () => calls++,
-        );
-        expect(visibleRows(), 3);
-        expect(header.hitTestable(), findsOneWidget);
-        expect(
-          tester.getRect(byKey('nowPlayingQueueAction')).bottom,
-          lessThanOrEqualTo(headerTop(tester)),
-        );
-        // Beside the cover, in the controls column.
-        expect(
-          tester.getRect(find.byType(NowPlayingCover)).right,
-          lessThan(tester.getTopLeft(row(2)).dx),
-        );
-        expect(play.hitTestable(), findsOneWidget);
-        expect(column(tester), findsOneWidget);
-        await tester.flingFrom(
-          tester.getCenter(row(2)),
-          const Offset(0, -400),
-          1000,
-        );
-        await tester.pumpAndSettle();
-        expect(calls, 1);
-        expect(tester.takeException(), isNull);
-      }, skip: !sqliteAvailable);
+      testWidgets(
+        '1280x800 side form: 4 rows (the R1 formula, no floor of 4; 3 before '
+        'NP-fix1 gave the peek the bottom pad) under the actions, a '
+        'fling up on them opens the queue',
+        (tester) async {
+          var calls = 0;
+          await pump(
+            tester,
+            const Size(1280, 800),
+            wide: true,
+            playback: playbackAt(1, length: 12),
+            onShowQueue: () => calls++,
+          );
+          expect(visibleRows(), 4);
+          expect(header.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(byKey('nowPlayingQueueAction')).bottom,
+            lessThanOrEqualTo(headerTop(tester)),
+          );
+          // Beside the cover, in the controls column.
+          expect(
+            tester.getRect(find.byType(NowPlayingCover)).right,
+            lessThan(tester.getTopLeft(row(2)).dx),
+          );
+          expect(play.hitTestable(), findsOneWidget);
+          expect(column(tester), findsOneWidget);
+          await tester.flingFrom(
+            tester.getCenter(row(2)),
+            const Offset(0, -400),
+            1000,
+          );
+          await tester.pumpAndSettle();
+          expect(calls, 1);
+          expect(tester.takeException(), isNull);
+        },
+        skip: !sqliteAvailable,
+      );
 
       for (final size in const <Size>[Size(880, 800), Size(800, 1280)]) {
         testWidgets('${size.width.toInt()}x${size.height.toInt()} stack '
@@ -4098,6 +4102,58 @@ void main() {
         expect(rowsAny.evaluate().length, visibleRows());
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
+
+      // NP-fix1: real devices have status/nav bar insets (the emulator has
+      // 52 dp top and 32 dp bottom), which the zero-inset tests above missed.
+      for (final inset in const <(double, double)>[
+        (0, 0),
+        (24, 48),
+        (52, 32),
+      ]) {
+        for (final size in const <Size>[Size(1280, 800), Size(951, 669)]) {
+          testWidgets('${size.width.toInt()}x${size.height.toInt()} side '
+              'form at insets ${inset.$1.toInt()}/${inset.$2.toInt()}: the '
+              'peek keeps its rows, controls and cover match Classic', (
+            tester,
+          ) async {
+            tester.view.padding = FakeViewPadding(
+              top: inset.$1,
+              bottom: inset.$2,
+            );
+            tester.view.viewPadding = FakeViewPadding(
+              top: inset.$1,
+              bottom: inset.$2,
+            );
+            addTearDown(tester.view.resetPadding);
+            addTearDown(tester.view.resetViewPadding);
+            await pump(
+              tester,
+              size,
+              wide: true,
+              layout: 'classic',
+              playback: playbackAt(1, length: 12),
+            );
+            final classicPlay = tester.getSize(play);
+            final classicCover = tester.getRect(find.byType(NowPlayingCover));
+            await pump(
+              tester,
+              size,
+              wide: true,
+              playback: playbackAt(1, length: 12),
+            );
+            final rows = visibleRows();
+            expect(tester.takeException(), isNull);
+            expect(
+              rows,
+              size.width == 1280
+                  ? (inset == (0.0, 0.0) ? 4 : greaterThanOrEqualTo(2))
+                  : greaterThanOrEqualTo(1),
+            );
+            expect(tester.getSize(play), classicPlay);
+            expect(tester.getRect(find.byType(NowPlayingCover)), classicCover);
+          }, skip: !sqliteAvailable);
+        }
+      }
     });
 
     testWidgets('(h) casting: the Classic pill top-end, the peek present, a '
