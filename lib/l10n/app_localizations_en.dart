@@ -5288,6 +5288,18 @@ class AppLocalizationsEn extends AppLocalizations {
       'Classic, with the next songs under the controls.';
 
   @override
+  String get appearanceNowPlayingLayoutClassicSubDesktop =>
+      'Cover beside the controls.';
+
+  @override
+  String get appearanceNowPlayingLayoutCoverFirstSubDesktop =>
+      'A big centred cover with the controls beneath. Looks best with Background set to Artwork.';
+
+  @override
+  String get appearanceNowPlayingLayoutUpNextSubDesktop =>
+      'Classic, with the next songs beside it on wide windows and under the controls otherwise.';
+
+  @override
   String get appearanceNowPlayingLayoutJustTheMusic => 'Just the Music';
 
   @override

@@ -297,6 +297,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'The desktop Now Playing screen now follows the Layout setting in '
+        'Appearance: a big centred cover, three columns with the next songs '
+        'beside it, or just the music.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'The desktop player bar is now 72 points tall at every window size, '
         'with the song on the left, transport and progress in the centre and '
         'actions and volume on the right, and Play stays on the window\'s '

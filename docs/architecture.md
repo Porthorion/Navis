@@ -2722,9 +2722,12 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
 Cover with What's Next, `justTheMusic` to Just the Music and every other value
-(`classic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
-Classic, and the settings row is hidden on desktop
-(`showsNowPlayingLayoutRow`). The picker is a radio list (title plus the layout's
+(`classic`, garbage) to Classic. The desktop stage renders the stored layout
+as its four forms (see the desktop stage section); the desktop Mini Player
+window, legacy desktop paths and the compact-wide landscape strip stay Classic.
+The settings row is visible on every platform; on desktop its Classic, Cover
+First and Cover with What's Next tiles use desktop subtitles
+(`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
 own sub per tile), not segments: four names clip on phones. Looks do not capture
 the setting.
 
@@ -2785,8 +2788,8 @@ this layout, shows the device name under its glyph (the caption follows the
 Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
 available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`). The desktop runtime and compact-wide strip stay
-Classic until N5b.
+Info (`showMediaInfo`). The desktop Mini Player window and compact-wide strip
+stay Classic.
 
 ### Now Playing phone layout
 
@@ -3642,9 +3645,19 @@ beside the rail and above the window bottom), built by `AppShell` when
 `playerSheetExpandedProvider` or the diagnostics `player-overlay` override is
 set (`showDesktopStage`). Clicking any cover on the player bar opens it (the
 bar's Lyrics button opens it on lyrics, `_openDesktopStage({lyrics})`); the
-chevron, Esc and the Mini Player button close it. The layout is Side by side
+chevron, Esc and the Mini Player button close it. N5b renders the stored
+`nowPlayingLayout` as four forms, picked by `desktopStageForm` from the stage
+body's width (window minus sidebar and docked panel): Classic is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
-row, so its volume row spans the column). While it is open the bar slides down
+row, so its volume row spans the column); Cover First is Backdrop (a centred
+cover, the controls in one centred group beneath); Cover with What's Next is
+three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
+Side by side with the list folded under the controls from 860 to 1399, and
+hidden for radio and while the Queue panel is shown
+(`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
+Queue tab); Just the Music is minimal (its own quiet branch, volume on its own
+row, cast in the row). Any stage under 860 px wide stacks like Backdrop. The
+Mini Player window and legacy desktop paths stay Classic. While it is open the bar slides down
 and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
 Motion; `ExcludeFocus` while it moves). Esc priority: a modal over the stage,
 quick search or the queue (it dismisses itself and nothing beneath it closes),

@@ -48,8 +48,8 @@ NowPlayingWideGeometry nowPlayingWideGeometry(Size body) {
   );
 }
 
-/// The desktop stage is always Side by side (TD3Stage `split()`). [body] is
-/// the size below the 56 px top bar's row. Keeps `cover + gap + column <= w`.
+/// The desktop stage's Side by side form (TD3Stage `split()`), also the base
+/// of its folded Up Next form. [body] is the size below the 56 px top bar's row. Keeps `cover + gap + column <= w`.
 NowPlayingWideGeometry desktopStageGeometry(Size body) {
   final h = body.height - 56;
   final w = body.width;
@@ -69,4 +69,60 @@ NowPlayingWideGeometry desktopStageGeometry(Size body) {
   }
   cover = math.max<double>(0, math.min<double>(cover, w - gap - column));
   return (side: true, cover: cover, column: column, gap: gap);
+}
+
+/// The desktop stage's four forms. A stage under 860 px stacks like Backdrop.
+enum DesktopStageForm { sideBySide, sideBySideUpNext, threeColumns, backdrop }
+
+/// Width of the Up Next list column in the three-column form.
+const double desktopStageUpNextWidth = 400;
+
+/// Picks the stage form from the stored [layout] name and the stage [width]
+/// (the stage body's, already minus sidebar and docked panel). Just the Music
+/// never reaches it: it renders through its own quiet branch.
+DesktopStageForm desktopStageForm({
+  required String layout,
+  required double width,
+  required bool isRadio,
+  required bool upNextHidden,
+}) {
+  if (layout == 'coverFirst' || width < 860) return DesktopStageForm.backdrop;
+  if (layout == 'upNext' && !isRadio && !upNextHidden) {
+    return width >= 1400
+        ? DesktopStageForm.threeColumns
+        : DesktopStageForm.sideBySideUpNext;
+  }
+  return DesktopStageForm.sideBySide;
+}
+
+/// Cover | controls 440 | Up Next 400, centred. Keeps
+/// `cover + 2 gaps + column + list <= w`. [body] as in [desktopStageGeometry].
+NowPlayingWideGeometry desktopStageThreeGeometry(Size body) {
+  const gap = 56.0;
+  const column = 440.0;
+  final cover = math.max<double>(
+    0,
+    math.min<double>(
+      math.min<double>(
+        body.height - 56,
+        body.width - 96 - 2 * gap - column - desktopStageUpNextWidth,
+      ),
+      640,
+    ),
+  );
+  return (side: true, cover: cover, column: column, gap: gap);
+}
+
+/// Backdrop and the stacked forms: [cover] is only the cap, the real cover is
+/// the height the controls leave (see the stack builders).
+NowPlayingWideGeometry desktopStageStackGeometry(
+  Size body, {
+  required bool minimal,
+}) {
+  final w = body.width;
+  final column = math.max<double>(
+    0,
+    math.min<double>(minimal ? 560 : (w < 1000 ? 480 : 520), w - 96),
+  );
+  return (side: false, cover: minimal ? 760 : 640, column: column, gap: 20);
 }

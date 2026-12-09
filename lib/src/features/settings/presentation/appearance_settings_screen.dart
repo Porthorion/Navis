@@ -224,21 +224,28 @@ class _NowPlayingLayoutOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
+    final desktop = resolveAdaptiveContextFor(context).desktopRuntime;
     final shown = _builtNowPlayingLayouts.contains(value) ? value : 'classic';
     // Four layouts do not fit as segments on a phone (long names clip), so a
     // radio list, like Mini Player Progress, with each layout's own sub.
     final copy = <String, (String, String)>{
       'classic': (
         l10n.appearanceNowPlayingLayoutClassic,
-        l10n.appearanceNowPlayingLayoutClassicSub,
+        desktop
+            ? l10n.appearanceNowPlayingLayoutClassicSubDesktop
+            : l10n.appearanceNowPlayingLayoutClassicSub,
       ),
       'coverFirst': (
         l10n.appearanceNowPlayingLayoutCoverFirst,
-        l10n.appearanceNowPlayingLayoutCoverFirstSub,
+        desktop
+            ? l10n.appearanceNowPlayingLayoutCoverFirstSubDesktop
+            : l10n.appearanceNowPlayingLayoutCoverFirstSub,
       ),
       'upNext': (
         l10n.appearanceNowPlayingLayoutUpNext,
-        l10n.appearanceNowPlayingLayoutUpNextSub,
+        desktop
+            ? l10n.appearanceNowPlayingLayoutUpNextSubDesktop
+            : l10n.appearanceNowPlayingLayoutUpNextSub,
       ),
       'justTheMusic': (
         l10n.appearanceNowPlayingLayoutJustTheMusic,
@@ -582,21 +589,20 @@ class _AppearancePageBody extends ConsumerWidget {
         level: AppearanceHeadingLevel.section,
         topPadding: 0,
       ),
-      if (showsNowPlayingLayoutRow(context))
-        SettingsSearchTarget(
-          item: SettingsSearchItem.nowPlayingLayout,
-          child: _NowPlayingLayoutOption(
-            value: ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
-              ),
+      SettingsSearchTarget(
+        item: SettingsSearchItem.nowPlayingLayout,
+        child: _NowPlayingLayoutOption(
+          value: ref.watch(
+            appSettingsProvider.select(
+              (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
             ),
-            onChanged: ref
-                .read(navisDatabaseProvider)
-                .appSettingsDao
-                .updateNowPlayingLayout,
           ),
+          onChanged: ref
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateNowPlayingLayout,
         ),
+      ),
       ...options.buildAll(const <AppearanceOptionKind>[
         AppearanceOptionKind.nowPlayingBackground,
       ]),
