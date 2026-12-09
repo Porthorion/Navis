@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +12,18 @@ import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dar
 
 import '../../../../helpers/test_theme.dart';
 
+/// Holds Apply now open until [release], like a real seconds-long restart.
+class _SlowFake extends FakeCastController {
+  final _gate = Completer<void>();
+  void release() => _gate.complete();
+
+  @override
+  Future<void> applyProcessingNow() async {
+    await super.applyProcessingNow();
+    await _gate.future;
+  }
+}
+
 void main() {
   late FakeCastController fake;
   late ProviderContainer container;
@@ -18,8 +32,9 @@ void main() {
     required bool rendered,
     required bool applyNow,
     bool casting = true,
+    FakeCastController? controller,
   }) async {
-    fake = FakeCastController()
+    fake = (controller ?? FakeCastController())
       ..connectCapabilities = CastCapabilities(
         seek: true,
         volume: true,
@@ -107,6 +122,21 @@ void main() {
       findsOne,
     );
     expect(find.bySemanticsLabel(RegExp('Apply now')), findsOneWidget);
+  });
+
+  testWidgets('a double tap on Apply now restarts once', (tester) async {
+    final slow = _SlowFake();
+    await connect(rendered: true, applyNow: true, controller: slow);
+    await mount(tester);
+    await tester.tap(find.text('Apply now'));
+    await tester.pump();
+    await tester.tap(find.text('Apply now'));
+    await tester.pump();
+    expect(fake.applyProcessingNowCalls, 1);
+    slow.release();
+    await tester.pump();
+    await tester.tap(find.text('Apply now'));
+    expect(fake.applyProcessingNowCalls, 2);
   });
 
   testWidgets('follows a capability change without remounting', (tester) async {
