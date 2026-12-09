@@ -91,6 +91,7 @@ class CastCapabilities {
     this.memberVolume = false,
     this.rendered = false,
     this.applyNow = false,
+    this.renderable = false,
   });
 
   /// Local playback supports everything.
@@ -105,7 +106,8 @@ class CastCapabilities {
       groups = false,
       memberVolume = false,
       rendered = false,
-      applyNow = false;
+      applyNow = false,
+      renderable = false;
 
   const new none()
     : seek = false,
@@ -118,7 +120,8 @@ class CastCapabilities {
       groups = false,
       memberVolume = false,
       rendered = false,
-      applyNow = false;
+      applyNow = false,
+      renderable = false;
 
   final bool seek;
   final bool gapless;
@@ -141,8 +144,14 @@ class CastCapabilities {
   final bool rendered;
 
   /// "Apply now" is offered: [CastController.applyProcessingNow] restarts the
-  /// current track with the new processing. Only while [rendered].
+  /// current track with the new processing. While rendering and the current
+  /// track is Navis-rendered or a passthrough that can be rendered.
   final bool applyNow;
+
+  /// The session can render (a render cache is held and rendering has not
+  /// stopped), so processing changes reach the receiver as Navis-rendered
+  /// tracks; the UI shows the next-track hint when [rendered] or [renderable].
+  final bool renderable;
 }
 
 /// One room of the casting group.
@@ -337,6 +346,7 @@ class CastDeviceSettings {
     this.supportsSetNext,
     this.availableFlags = const [],
     this.audioProcessing = CastAudioProcessing.auto,
+    this.noRendered = false,
   });
 
   final String deviceId;
@@ -349,6 +359,10 @@ class CastDeviceSettings {
   final bool? supportsSetNext;
   final List<CastCompatibilityFlag> availableFlags;
   final CastAudioProcessing audioProcessing;
+
+  /// Read-only: set by `markNoRendered`, kept by `write`, cleared by writing
+  /// [audioProcessing] `off`.
+  final bool noRendered;
 }
 
 enum CastApiKeyState { unsupported, navisManaged, pasteRequired, rejected }

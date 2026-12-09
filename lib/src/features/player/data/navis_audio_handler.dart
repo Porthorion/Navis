@@ -4252,7 +4252,6 @@ class NavisAudioHandler extends BaseAudioHandler
 /// The request identity players are built with. Mobile routes through
 /// just_audio's loopback header proxy (see [NavisAudioHandler]'s player
 /// builder); desktop talks to libmpv directly.
-@visibleForTesting
 ({String userAgent, bool useProxyForRequestHeaders}) playerRequestPolicy({
   required bool desktop,
 }) => (

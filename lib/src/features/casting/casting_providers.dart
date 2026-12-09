@@ -15,6 +15,7 @@ import 'package:navis/src/features/casting/data/drift_cast_device_settings_store
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart';
 import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.dart';
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/upnp/renderer_client.dart';
 import 'package:navis/src/features/casting/data/upnp/ssdp_io.dart';
 import 'package:navis/src/features/casting/data/upnp/upnp_discovery.dart';
@@ -24,6 +25,8 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/constants.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 /// All cast UI is hidden unless the build sets `--dart-define=NAVIS_CASTING=true`.
 final castingEnabledProvider = Provider<bool>(
@@ -80,6 +83,9 @@ final castControllerProvider = Provider<CastController>((ref) {
       allowLoopback: castAllowsLoopbackCast,
     ),
     store: ref.watch(castDeviceSettingsStoreProvider),
+    makeRender: () async => RenderCache.session(
+      Directory(p.join((await getApplicationCacheDirectory()).path, 'render')),
+    ),
     host: ref.watch(castMediaServerProvider),
     sonosIo: io,
     openRenderer: (location) async {

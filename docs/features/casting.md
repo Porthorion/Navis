@@ -29,8 +29,21 @@ holds every user's players; rows are matched on `userName`, case-insensitively, 
 another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
 recorded. It never touches the stored `Navis cast <installId>` key.
 
-Render contract (shared, BE-owned; names final, behaviour is always passthrough
-until rendering lands): `CastCapabilities.rendered` (the current track is
+Rendered casting (BE-15 R1, Linux and Windows; macOS, Android and iOS stay
+passthrough): a proxy session with a host session, `audioProcessing == auto` and
+a device without `no_rendered` builds one `RenderCache` per session (dir
+`<app cache>/render`, swept at open, cancelled, awaited and emptied by the
+hand-back and sign-out before the media server session closes). The deck then
+bakes ReplayGain, EQ and (UPnP only) speed into a WAV; `replayGain`, `eq`,
+`rendered` and `applyNow` in the session capabilities follow the deck, per
+track. A renderer that rejects the WAV is replayed as passthrough; three such
+`refused` rejections, each confirmed by the renderer starting the retry, store
+the reserved id `no_rendered` for that device (read-only
+`CastDeviceSettings.noRendered`, kept by every write, cleared by writing
+`audioProcessing: off`) and the deck stops rendering for the session. A
+`neverStarted` stall or a lost link never counts.
+
+Render contract (shared, BE-owned): `CastCapabilities.rendered` (the current track is
 Navis-rendered, so EQ/speed/ReplayGain changes apply from the next track) and
 `applyNow` ("Apply now" is offered; only while `rendered`, never on Cast), both
 false by default; `CastController.applyProcessingNow()` (no-op unless `applyNow`,
@@ -620,11 +633,12 @@ keys, passwords or full stream URLs.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume, group, capabilities}, scanning, block, devices: [{id, name, kind, manual, group, issue}], transport, notices}`; `session.group` is null unless the device is a Sonos room, else `{id, coordinatorId, members: [{id, volume, fixed}]}`; `capabilities` has every `CastCapabilities` flag by name (incl. `rendered`, `applyNow`); `devices[].group` is `{coordinatorId, memberIds}` or null and `issue` a `CastDeviceIssue` name or null; `notices` is the last 50 notice class names, oldest first; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported, coordinatorChanges, topologyPolls}` |
+| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume, group, capabilities}, scanning, block, devices: [{id, name, kind, manual, group, issue}], transport, notices}`; `session.group` is null unless the device is a Sonos room, else `{id, coordinatorId, members: [{id, volume, fixed}]}`; `capabilities` has every `CastCapabilities` flag by name (incl. `rendered`, `renderable`, `applyNow`); `devices[].group` is `{coordinatorId, memberIds}` or null and `issue` a `CastDeviceIssue` name or null; `notices` is the last 50 notice class names, oldest first; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported, coordinatorChanges, topologyPolls}` |
 | `POST /v1/cast/discover` | none, or `{address}` | starts discovery, same body as state; with `address` a manual add comes first and never connects (409 `{error: <ManualDeviceResult name>}` when it fails) |
 | `POST /v1/cast/connect` | `{deviceId}` or `{address}`, optional `advertiseHost` | `address` is a manual add first (`deviceId` wins when both are given); `advertiseHost` applies to this connect only; 400 bad body, 404 unknown device, 409 `{error: <ManualDeviceResult name>}` when the add fails; else state after the connect |
 | `POST /v1/cast/disconnect` | none | hand-back, same body as state |
 | `POST /v1/cast/debug` | `{action: dropNotify, enabled?}` or `{action: revokeCurrent}` | `dropNotify` makes GENA ignore NOTIFYs until `enabled: false`; `revokeCurrent` unregisters the current and queued next entries so the renderer's next GET fails (watchdog recovery, then hand-back). 400 bad action, 409 `not casting`, or `not supported by this session` (`dropNotify` on a poll-only session) |
+| `POST /v1/cast/apply-now` | none | runs `applyProcessingNow()` and awaits it; `{applied, state}`: `applied` is whether `capabilities.applyNow` was true before the call (else the call is a no-op), `state` the same body as `GET /v1/cast/state` |
 | `POST /v1/cast/group` | `{action: join\|leave, deviceId}`, `{action: volume, volume}` or `{action: memberVolume, deviceId, volume}` | acts on the casting session; `volume` is 0..1, `deviceId` a non-empty string of at most 256 characters, else 400 `invalid cast group request`; 409 `{error: not casting}` when idle, 409 `{error: <RendererErrorKind name>}` when the speaker refuses; else state after the action |
 
 `advertiseHost` (an IP literal) only sets the address the media server

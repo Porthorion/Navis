@@ -31,6 +31,12 @@ enum CastServerFailure {
   publicRenderer,
 }
 
+/// Whether a queue entry is a live radio station (never relayed as a file,
+/// never rendered).
+bool isRadioItem(MediaItem? item) =>
+    item?.extras?['isRadio'] == true ||
+    (item?.id.startsWith('radio:') ?? false);
+
 class CastServerException implements Exception {
   const new(this.failure);
   final CastServerFailure failure;
@@ -711,8 +717,7 @@ class CastMediaSession {
   }) async {
     final item =
         tag ?? (source.tag is MediaItem ? source.tag as MediaItem : null);
-    if (item?.extras?['isRadio'] == true ||
-        (item?.id.startsWith('radio:') ?? false)) {
+    if (isRadioItem(item)) {
       return const CastSourceUnsupported('radio');
     }
     // An offset transcode starts mid-song upstream; relaying it as a whole

@@ -1,3 +1,5 @@
+import 'dart:io' show File;
+
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:just_audio/just_audio.dart' show AudioSource;
 
@@ -10,6 +12,7 @@ class RemoteMedia {
     this.duration,
     this.ranged = true,
     this.live = false,
+    this.renderedFile,
   });
 
   final Uri url;
@@ -24,6 +27,27 @@ class RemoteMedia {
   /// treats a STOPPED as the end of the track or a constant position as a
   /// stall.
   final bool live;
+
+  /// The Navis-rendered WAV of this entry (RG/EQ/speed applied), null for
+  /// passthrough. [duration] is then the renderer's time (frames / rate).
+  final File? renderedFile;
+
+  RemoteMedia copyWith({
+    Uri? url,
+    String? mime,
+    Duration? duration,
+    bool? ranged,
+    bool? live,
+    File? renderedFile,
+    bool clearRenderedFile = false,
+  }) => RemoteMedia(
+    url: url ?? this.url,
+    mime: mime ?? this.mime,
+    duration: duration ?? this.duration,
+    ranged: ranged ?? this.ranged,
+    live: live ?? this.live,
+    renderedFile: clearRenderedFile ? null : renderedFile ?? this.renderedFile,
+  );
 }
 
 /// Maps a queue source to what the renderer is given: a proxy URL (B6b) or a
@@ -94,6 +118,33 @@ class RemoteEnded extends RemoteTransportEvent {
 /// The renderer cannot continue; the controller hands playback back.
 class RemoteFailed extends RemoteTransportEvent {
   const new();
+}
+
+/// Why a renderer did not take a rendered entry (see [RemoteLoadRefused]).
+enum RefusalKind {
+  /// It rejected the load (SOAP fault, Cast LOAD_FAILED or IDLE ERROR).
+  refused,
+
+  /// It accepted the load and never reached PLAYING.
+  neverStarted,
+}
+
+/// The renderer did not take the Navis-rendered entry [token]. Non-terminal:
+/// only entries with a `renderedFile` raise it, the transport stays usable
+/// and the next `load` works (a passthrough entry still ends in [RemoteFailed]).
+/// The deck answers with a passthrough retry.
+class RemoteLoadRefused extends RemoteTransportEvent {
+  const new(this.token, this.kind);
+
+  final int token;
+  final RefusalKind kind;
+}
+
+/// The renderer reported PLAYING for entry [token]: once per load token.
+class RemoteStarted extends RemoteTransportEvent {
+  const new(this.token);
+
+  final int token;
 }
 
 /// Something else took the renderer over (foreign URI, unrequested stop).

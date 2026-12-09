@@ -35,7 +35,16 @@ const _unreachableCalls = 3;
 /// DIDL metadata for `SetAVTransportURI` / `SetNextAVTransportURI`. `art` is the
 /// cover URL the receiver fetches (Google Cast sends it as metadata); UPnP keeps
 /// using the DIDL `albumArtURI`.
-typedef UpnpPresentation = ({Uri url, String didl, Uri? art});
+///
+/// `served` is what the renderer is actually given when that differs from the
+/// entry (a rendered WAV, or the passthrough after a fallback); null: the
+/// entry's own media.
+typedef UpnpPresentation = ({
+  Uri url,
+  String didl,
+  Uri? art,
+  RemoteMedia? served,
+});
 
 /// Registers [entry] where the renderer can fetch it (the cast media proxy, or
 /// a direct URL) and returns its [UpnpPresentation]. May throw when the
@@ -144,6 +153,13 @@ class UpnpTransport implements RemoteTransport {
   var _clearOff = false;
   var _persisted = false;
   var _playingSeen = false;
+
+  /// The token [RemoteStarted] was last emitted for (once per load token).
+  int? _startedToken;
+
+  /// The token a refusal was last emitted for: no second refusal and no
+  /// re-armed polling for it; cleared by the next `load`.
+  int? _refusedToken;
 
   /// Bumped by every `AdvanceReducer.load`; a queued lane item that captured
   /// an older value was overtaken by a load and does nothing.
@@ -296,6 +312,24 @@ class UpnpTransport implements RemoteTransport {
     _emit(const RemoteFailed());
   }
 
+  /// The renderer is playing the current entry: [RemoteStarted] once per token.
+  void _seen() {
+    _playingSeen = true;
+    final token = _cur?.entry.token;
+    if (token == null || token == _startedToken) return;
+    _startedToken = token;
+    _emit(RemoteStarted(token));
+  }
+
+  /// A rendered entry the renderer did not take: non-terminal ([_failed] stays
+  /// false, the next `load` re-arms everything), the deck retries.
+  void _refuse(int token, RefusalKind kind) {
+    if (token == _refusedToken) return;
+    _refusedToken = token;
+    _stopActivity();
+    _emit(RemoteLoadRefused(token, kind));
+  }
+
   void _stopActivity() {
     _active = false;
     _pollTimer?.cancel();
@@ -316,13 +350,7 @@ class UpnpTransport implements RemoteTransport {
       RemoteEntry(
         token: entry.token,
         source: entry.source,
-        media: RemoteMedia(
-          url: presented.url,
-          mime: entry.media.mime,
-          duration: entry.media.duration,
-          ranged: entry.media.ranged,
-          live: entry.media.live,
-        ),
+        media: (presented.served ?? entry.media).copyWith(url: presented.url),
       ),
       presented.didl,
     );
@@ -365,13 +393,15 @@ class UpnpTransport implements RemoteTransport {
         _held.remove(h);
         _unregister(h.url);
       }
-      final start = current.media.ranged ? position : Duration.zero;
+      final start = cur.entry.media.ranged ? position : Duration.zero;
       _reducer.load(cur.entry, nxt?.entry, position: start, play: play);
       _loads++;
       _active = true;
       _readbackTimer?.cancel();
       _pushedUri = null;
       _playingSeen = false;
+      _startedToken = null;
+      _refusedToken = null;
       _nextDirty = nxt != null;
       _recoveries = 0;
       _liveReloadAt = null;
@@ -389,7 +419,7 @@ class UpnpTransport implements RemoteTransport {
         await _c(_client.play());
         if (_disposed) return;
         if (await _waitPlaying()) {
-          _playingSeen = true;
+          _seen();
           _reducer.seek(start, now: _now());
           await _seekVerified(start);
           if (_disposed) return;
@@ -405,7 +435,16 @@ class UpnpTransport implements RemoteTransport {
       // PLAYING was seen above, so a late hand-off need not wait for a poll.
       if (play) _maybePushNext();
       _schedulePoll();
-    } on Object {
+    } on Object catch (e) {
+      final held = _cur;
+      if (e is RendererException &&
+          e.kind == RendererErrorKind.rejected &&
+          held != null &&
+          held.entry.token == current.token &&
+          held.entry.media.renderedFile != null) {
+        // The WAV was refused: the deck retries, nothing to rethrow.
+        return _refuse(current.token, RefusalKind.refused);
+      }
       _fail();
       rethrow;
     }
@@ -440,7 +479,10 @@ class UpnpTransport implements RemoteTransport {
     _reducer.play();
     _resetWatchdog();
     _playingDueSince = _now();
-    if (!_active && _cur != null && !_failed) {
+    if (!_active &&
+        _cur != null &&
+        !_failed &&
+        _cur?.entry.token != _refusedToken) {
       _active = true;
       _schedulePoll();
     }
@@ -593,12 +635,21 @@ class UpnpTransport implements RemoteTransport {
   void _onEvent(RemoteTransportEvent event) {
     switch (event) {
       case RemoteAdvanced(:final token):
-        _onAdvanced(token);
+        final known = _onAdvanced(token);
+        _emit(event);
+        // A flip is not proof of PLAYING: RemoteStarted comes from the poll
+        // (PLAYING on the new URI), so a flip that never plays can still be
+        // retried as neverStarted.
+        if (known) _playingSeen = true;
+        return;
       case RemotePositionChanged(:final position):
         _lastPos = position;
       case RemoteEnded() || RemoteExternalTakeover() || RemoteFailed():
         _stopActivity();
-      case RemoteStateChanged() || RemoteRateChanged():
+      case RemoteStateChanged() ||
+          RemoteRateChanged() ||
+          RemoteLoadRefused() ||
+          RemoteStarted():
         break;
     }
     _emit(event);
@@ -617,12 +668,12 @@ class UpnpTransport implements RemoteTransport {
     _prune();
   }
 
-  void _onAdvanced(int token) {
+  bool _onAdvanced(int token) {
     final held = _held.where((h) => h.entry.token == token).lastOrNull;
-    if (held == null) return;
-    _playingSeen = true;
+    if (held == null) return false;
     _loads++; // a recovery queued for the old track is stale
     _startNewTrack(held);
+    return true;
   }
 
   /// The renderer ended the track without playing the queued next: load it
@@ -648,8 +699,15 @@ class UpnpTransport implements RemoteTransport {
         if (loads != _loads || !_active) return;
         await _c(_client.play());
         _playingDueSince = _now();
-      } on RendererException {
-        _fail();
+      } on RendererException catch (e) {
+        if (next.entry.media.renderedFile == null ||
+            e.kind != RendererErrorKind.rejected) {
+          return _fail();
+        }
+        // A newer load or stop owns the renderer: this refusal is stale.
+        if (loads == _loads && _active) {
+          _refuse(next.entry.token, RefusalKind.refused);
+        }
       }
     });
     _emit(RemoteAdvanced(next.entry.token));
@@ -814,7 +872,7 @@ class UpnpTransport implements RemoteTransport {
         _recoveries = 0; // the null-position watch never forgives
       }
       if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
-        _playingSeen = true;
+        _seen();
         _maybePushNext();
       }
     } finally {
@@ -920,7 +978,14 @@ class UpnpTransport implements RemoteTransport {
         }
         return;
       }
-      if (_recoveries >= _maxRecoveries) return _fail();
+      if (_recoveries >= _maxRecoveries) {
+        // Never PLAYING for a rendered entry (the G9 shape): the deck retries.
+        return cur != null &&
+                cur.entry.media.renderedFile != null &&
+                _startedToken != cur.entry.token
+            ? _refuse(cur.entry.token, RefusalKind.neverStarted)
+            : _fail();
+      }
       _recoveries++;
       watchdogRecoveries++;
       _lastRecoveryAt = _now();
@@ -952,12 +1017,14 @@ class UpnpTransport implements RemoteTransport {
       if (_disposed) return true;
       await _c(_client.play());
       if (!await _waitPlaying()) return _disposed;
-      _playingSeen = true;
+      _seen();
       if (at > Duration.zero && cur.entry.media.ranged) {
         _reducer.seek(at, now: _now());
         await _seekVerified(at);
       }
     } on RendererException {
+      // A SetURI the renderer rejects here is deliberate neverStarted (or a
+      // failure once started) via the recovery budget, never a counted refusal.
       return false;
     }
     // The next PLAYING poll clears it: STOPPED after a recovery is retried.
@@ -1128,6 +1195,7 @@ UpnpPresenter proxyPresenter(
       return (
         url: url,
         art: null,
+        served: null,
         didl: buildTrackDidl(
           id: item?.id ?? '${entry.token}',
           uri: url.toString(),
@@ -1142,48 +1210,59 @@ UpnpPresenter proxyPresenter(
         ),
       );
     }
-    final url = switch (await session.registerQueueSource(source, tag: item)) {
-      CastSourceRegistered(:final url) => url,
-      CastSourceUnsupported(:final reason) => throw UnsupportedError(
-        'The cast proxy cannot serve this source: $reason',
-      ),
-    };
-    // The minted path ends in the served format.
-    final match = matchFormat(sink, url.pathSegments.last.split('.').last);
-    if (match.transcode) {
-      session.unregister(url);
-      throw UnsupportedError('The renderer does not accept this format');
-    }
-    // A queue's tag never carries `artCacheFile`: the resolver finds the cover.
-    final extra = item?.extras?['artCacheFile'];
-    final file = extra is String && extra.isNotEmpty
-        ? File(extra)
-        : item == null
-        ? null
-        : await artFile?.call(item);
-    Uri? artUri;
-    if (file != null) {
-      // ignore: avoid_slow_async_io, once per cover, off the UI path.
-      if (art[file.path] == null && await file.exists()) {
-        art[file.path] = session.registerArt(file);
+    // A rendered entry (the bridge holds its file) is served as a ranged WAV.
+    final rendered = entry.media.renderedFile;
+    final url = rendered != null
+        ? session.registerFile(rendered, format: 'wav')
+        : switch (await session.registerQueueSource(source, tag: item)) {
+            CastSourceRegistered(:final url) => url,
+            CastSourceUnsupported(:final reason) => throw UnsupportedError(
+              'The cast proxy cannot serve this source: $reason',
+            ),
+          };
+    try {
+      // The minted path ends in the served format.
+      final match = matchFormat(sink, url.pathSegments.last.split('.').last);
+      if (match.transcode) {
+        throw UnsupportedError('The renderer does not accept this format');
       }
-      artUri = art[file.path];
+      // A queue's tag never carries `artCacheFile`: the resolver finds the cover.
+      final extra = item?.extras?['artCacheFile'];
+      final file = extra is String && extra.isNotEmpty
+          ? File(extra)
+          : item == null
+          ? null
+          : await artFile?.call(item);
+      Uri? artUri;
+      if (file != null) {
+        // ignore: avoid_slow_async_io, once per cover, off the UI path.
+        if (art[file.path] == null && await file.exists()) {
+          art[file.path] = session.registerArt(file);
+        }
+        artUri = art[file.path];
+      }
+      return (
+        url: url,
+        art: artUri,
+        served: rendered == null
+            ? null
+            : entry.media.copyWith(url: url, mime: 'audio/wav', ranged: true),
+        didl: buildTrackDidl(
+          id: item?.id ?? '${entry.token}',
+          uri: url.toString(),
+          title: item?.title ?? '',
+          artist: item?.artist,
+          album: item?.album ?? '',
+          duration: entry.media.duration ?? item?.duration ?? Duration.zero,
+          artUri: artUri?.toString(),
+          format: match,
+          ranged: rendered != null || entry.media.ranged,
+          plainProtocolInfo: plainProtocolInfo,
+        ),
+      );
+    } on Object {
+      session.unregister(url); // never served: nobody else knows this URL
+      rethrow;
     }
-    return (
-      url: url,
-      art: artUri,
-      didl: buildTrackDidl(
-        id: item?.id ?? '${entry.token}',
-        uri: url.toString(),
-        title: item?.title ?? '',
-        artist: item?.artist,
-        album: item?.album ?? '',
-        duration: entry.media.duration ?? item?.duration ?? Duration.zero,
-        artUri: artUri?.toString(),
-        format: match,
-        ranged: entry.media.ranged,
-        plainProtocolInfo: plainProtocolInfo,
-      ),
-    );
   };
 }

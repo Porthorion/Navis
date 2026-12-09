@@ -49,6 +49,7 @@ List<String> describe(List<AdvanceOutput> outputs) => [
         RemoteExternalTakeover(:final ownContent) =>
           ownContent ? 'ownContent' : 'takeover',
         RemoteRateChanged() => 'rate',
+        RemoteLoadRefused() || RemoteStarted() => 'transport-only',
       },
       IgnoredNext() => 'ignoredNext',
       NextRefused() => 'refused',

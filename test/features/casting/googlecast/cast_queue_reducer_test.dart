@@ -8,11 +8,13 @@ import 'package:navis/src/features/player/data/remote_transport.dart';
 // `_statusRequestedFor` (a load always mints a new session id).
 const _nonce = 'nonce-1';
 
-CastQueueEntry _entry(int token, {int? itemId}) => CastQueueEntry(
-  token: token,
-  contentId: 'http://lan/t$token',
-  itemId: itemId,
-);
+CastQueueEntry _entry(int token, {int? itemId, bool rendered = false}) =>
+    CastQueueEntry(
+      token: token,
+      contentId: 'http://lan/t$token',
+      itemId: itemId,
+      rendered: rendered,
+    );
 
 /// An item of ours as the receiver echoes it; [strip] drops `customData`.
 CastQueueItemInfo _item(int itemId, int token, {bool strip = false}) =>
@@ -55,13 +57,20 @@ String _show(CastQueueOutput output) => switch (output) {
     RemoteFailed() => 'failed',
     RemoteExternalTakeover() => 'takeover',
     RemoteRateChanged() => 'rate',
+    RemoteLoadRefused(:final token, :final kind) =>
+      'refused:$token:${kind.name}',
+    RemoteStarted(:final token) => 'started:$token',
   },
   CastRequestItems(:final itemIds) => 'items:$itemIds',
   CastRequestStatus() => 'status',
   CastNextIgnored() => 'ignored',
 };
 
+/// Without `started:*` (B2 tests read [_shownAll]).
 List<String> _shown(List<CastQueueOutput> outputs) =>
+    _shownAll(outputs).where((e) => !e.startsWith('started')).toList();
+
+List<String> _shownAll(List<CastQueueOutput> outputs) =>
     outputs.map(_show).toList();
 
 /// The first status of a load as the emulator sends it: BUFFERING with
@@ -103,6 +112,7 @@ void main() {
       final r = _loaded();
       expect(r.onStatus(_status('PLAYING', current: 10, time: 3)), [
         isA<CastQueueEvent>(),
+        isA<CastQueueEvent>(), // RemoteStarted
         isA<CastQueueEvent>(),
       ]);
       expect(_shown(r.onStatus(_status('PLAYING', current: 11, time: 0.5))), [
@@ -1461,6 +1471,81 @@ void main() {
       expect(_shown(r.onStatus(done)), ['status']);
       r.onStatus(_status('PLAYING', current: 10, time: 1));
       expect(_reply(r, const []), isEmpty);
+    });
+  });
+  group('refusal and started (B2)', () {
+    CastQueueReducer loadedRendered() =>
+        CastQueueReducer(nonce: _nonce)
+          ..loaded(_entry(1, rendered: true), _entry(2), requestId: 1);
+
+    test('LOAD_FAILED of a rendered load: one refusal, never terminal', () {
+      final r = loadedRendered();
+      const failed = CastError(type: 'LOAD_FAILED', requestId: 1);
+      expect(_shownAll(r.onError(failed)), ['refused:1:refused']);
+      expect(r.onError(failed), isEmpty, reason: 'once per token');
+      // Not latched: the receiver still talks to a reducer that has not been
+      // told of a retry yet, and the next loaded() refuses again.
+      expect(
+        _shownAll(r.onStatus(_ack(5, 10, 1, strip: true))),
+        isNot(contains('failed')),
+      );
+      r.loaded(_entry(3, rendered: true), null, requestId: 2);
+      expect(
+        _shownAll(
+          r.onError(const CastError(type: 'LOAD_FAILED', requestId: 2)),
+        ),
+        ['refused:3:refused'],
+      );
+    });
+
+    test(
+      'IDLE ERROR of a rendered current item: refusal once, then talks on',
+      () {
+        final r = loadedRendered()
+          ..onStatus(_status('BUFFERING', current: 10, items: [_item(10, 1)]));
+        expect(
+          _shownAll(r.onStatus(_status('IDLE', current: 10, idle: 'ERROR'))),
+          ['refused:1:refused'],
+        );
+        expect(
+          r.onStatus(_status('IDLE', current: 10, idle: 'ERROR')),
+          isEmpty,
+          reason: 'a repeat of the same ERROR',
+        );
+        expect(
+          _shownAll(r.onStatus(_status('PLAYING', current: 10, time: 1))),
+          ['state:playing', 'started:1', 'pos:1000'],
+          reason: 'no _done: the reducer still judges statuses',
+        );
+      },
+    );
+
+    test('a failing passthrough entry is still terminal', () {
+      final r = _loaded();
+      expect(
+        _shownAll(r.onStatus(_status('IDLE', current: 10, idle: 'ERROR'))),
+        ['failed'],
+      );
+    });
+
+    test('RemoteStarted: once per token, reset by loaded()', () {
+      final r = _loaded();
+      expect(_shownAll(r.onStatus(_status('PLAYING', current: 10, time: 1))), [
+        'state:playing',
+        'started:1',
+        'pos:1000',
+      ]);
+      r.onStatus(_status('PAUSED', current: 10, time: 1));
+      expect(_shownAll(r.onStatus(_status('PLAYING', current: 10, time: 2))), [
+        'state:playing',
+        'pos:2000',
+      ]);
+      r.loaded(_entry(1), null, requestId: 3);
+      r.onStatus(_ack(9, 20, 1));
+      expect(
+        _shownAll(r.onStatus(_status('PLAYING', session: 9, current: 20))),
+        contains('started:1'),
+      );
     });
   });
 }

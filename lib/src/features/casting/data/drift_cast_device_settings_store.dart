@@ -45,6 +45,11 @@ List<CastCompatibilityFlag> compatibilityFlagsFor(CastDeviceKind? kind) =>
 /// not know.
 const _audioProcessingOffId = 'audio_processing_off';
 
+/// Reserved like [_audioProcessingOffId]: the renderer rejected rendered
+/// files three times. [CastDeviceSettingsStore.write] keeps it (setting
+/// `off` clears it, so a later `auto` renders again).
+const _noRenderedId = 'no_rendered';
+
 final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};
 
 int _clampStep(int step) => step.clamp(1, 25);
@@ -90,8 +95,23 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
           (row?.enabledFlags.contains(_audioProcessingOffId) ?? false)
           ? CastAudioProcessing.off
           : CastAudioProcessing.auto,
+      noRendered: row?.enabledFlags.contains(_noRenderedId) ?? false,
     );
   }
+
+  @override
+  Future<void> markNoRendered(String deviceId) => _db.transaction(() async {
+    final stored = (await _row(deviceId))?.enabledFlags ?? const [];
+    if (stored.contains(_noRenderedId)) return;
+    await _db
+        .into(_table)
+        .insertOnConflictUpdate(
+          CastDevicesTableCompanion.insert(
+            id: deviceId,
+            enabledFlags: Value([...stored, _noRenderedId]),
+          ),
+        );
+  });
 
   @override
   Future<void> write(CastDeviceSettings settings) => _db.transaction(() async {
@@ -105,8 +125,13 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
             enabledFlags: Value([
               ...stored.where(
                 (id) =>
-                    !_knownFlagIds.contains(id) && id != _audioProcessingOffId,
+                    !_knownFlagIds.contains(id) &&
+                    id != _audioProcessingOffId &&
+                    id != _noRenderedId,
               ),
+              if (settings.audioProcessing == CastAudioProcessing.auto &&
+                  stored.contains(_noRenderedId))
+                _noRenderedId,
               if (settings.audioProcessing == CastAudioProcessing.off)
                 _audioProcessingOffId,
               ...settings.enabledFlagIds,

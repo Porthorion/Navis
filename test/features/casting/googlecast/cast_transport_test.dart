@@ -1,5 +1,6 @@
 // ignore_for_file: type_annotate_public_apis, discarded_futures, the scripted fakes and fakeAsync bodies are test-local.
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:fake_async/fake_async.dart';
@@ -319,10 +320,15 @@ class T {
         await presentGate?.future;
         return (
           url: Uri.parse(
-            'http://lan/t${e.token}.${e.media.live ? 'mp3' : 'flac'}',
+            'http://lan/t${e.token}.${e.media.live
+                ? 'mp3'
+                : e.media.renderedFile != null
+                ? 'wav'
+                : 'flac'}',
           ),
           didl: '',
           art: art,
+          served: served?.call(e),
         );
       },
       unregister: unregistered.add,
@@ -343,6 +349,9 @@ class T {
   final unregistered = <Uri>[];
   final persisted = <bool>[];
 
+  /// What the presenter says it actually served for an entry (null: its own).
+  RemoteMedia? Function(RemoteEntry)? served;
+
   /// While set, the presenter waits for it.
   Completer<void>? presentGate;
 
@@ -361,10 +370,18 @@ class T {
         RemoteFailed() => 'failed',
         RemoteExternalTakeover() => 'takeover',
         RemoteRateChanged(:final rate) => 'rate:$rate',
+        RemoteLoadRefused(:final token, :final kind) =>
+          'refused:$token:${kind.name}',
+        RemoteStarted(:final token) => 'started:$token',
       },
   ];
   List<String> get marks => shown
-      .where((e) => !e.startsWith('pos') && !e.startsWith('state'))
+      .where(
+        (e) =>
+            !e.startsWith('pos') &&
+            !e.startsWith('state') &&
+            !e.startsWith('started'),
+      )
       .toList();
 
   void elapse(Duration d) {
@@ -426,6 +443,195 @@ void main() {
     expect(c('a.ogg', 'audio/ogg'), 'audio/ogg');
     expect(c('noext', 'audio/x'), 'audio/x');
     expect(castContentType(Uri.parse('http://h'), 'audio/x'), 'audio/x');
+  });
+
+  group('rendered entries', () {
+    RemoteEntry renderedEntry(int token, {int seconds = 200}) {
+      final e = entry(token);
+      return RemoteEntry(
+        token: token,
+        source: e.source,
+        media: RemoteMedia(
+          url: e.media.url,
+          mime: 'audio/wav',
+          duration: Duration(seconds: seconds),
+          renderedFile: File('/render/$token.wav'),
+        ),
+      );
+    }
+
+    _t('R1 the LOAD is audio/wav with the rendered duration', (t) {
+      t.load(renderedEntry(1, seconds: 200), renderedEntry(2));
+      final media =
+          _item(t.fake.of('QUEUE_LOAD').single, 0)['media']
+              as Map<String, dynamic>;
+      expect(media['contentId'], 'http://lan/t1.wav');
+      expect(media['contentType'], 'audio/wav');
+      expect(media['duration'], 200);
+    });
+
+    _t('R2 a load disposed mid-present unregisters a rendered entry', (t) {
+      t.presentGate = Completer<void>();
+      t.run(t.transport.load(renderedEntry(1), null));
+      t.async.flushMicrotasks();
+      t.run(t.transport.dispose());
+      t.presentGate!.complete();
+      t.async.flushMicrotasks();
+      expect(t.unregistered.map((u) => u.toString()), ['http://lan/t1.wav']);
+    });
+  });
+
+  group('refusal and started events (B2)', () {
+    RemoteEntry wav(int token) {
+      final e = entry(token);
+      return RemoteEntry(
+        token: token,
+        source: e.source,
+        media: RemoteMedia(
+          url: e.media.url,
+          mime: 'audio/wav',
+          duration: e.media.duration,
+          renderedFile: File('/render/$token.wav'),
+        ),
+      );
+    }
+
+    List<String> refusals(T t) =>
+        t.shown.where((e) => e.startsWith('refused')).toList();
+
+    _t('B1 LOAD_FAILED on a rendered load: a refusal, the load returns, the '
+        'retry load reaches the wire and starts', (t) {
+      t.fake.silent = true;
+      final op = t.load(wav(1), entry(2));
+      final first = t.fake.of('QUEUE_LOAD').single['requestId'] as int;
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first});
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      expect(t.marks, ['refused:1:refused'], reason: 'no failed');
+      expect(op.done, isTrue);
+      expect(op.error, isNull);
+      t.fake.silent = false;
+      final retry = t.load(entry(3), null);
+      t.elapse(_s);
+      expect(retry.error, isNull);
+      expect(t.fake.count('QUEUE_LOAD'), 2, reason: 'not silenced');
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:3']);
+      // The old load's late failure is stale: nothing for token 1 again.
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first});
+      t.elapse(_s);
+      expect(refusals(t), ['refused:1:refused']);
+      expect(t.marks, ['refused:1:refused']);
+    });
+
+    _t('B2 IDLE ERROR on a rendered item before it played: a refusal, once; '
+        'the retry load starts', (t) {
+      t.fake.stuck = true; // BUFFERING, never PLAYING
+      t.load(wav(1), entry(2));
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      t.fake.broadcast(); // the same ERROR again
+      t.async.flushMicrotasks();
+      expect(refusals(t), ['refused:1:refused']);
+      expect(t.marks, ['refused:1:refused']);
+      t.fake.stuck = false;
+      final retry = t.load(entry(3), null);
+      t.elapse(_s);
+      expect(retry.error, isNull);
+      expect(t.fake.count('QUEUE_LOAD'), 2);
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:3']);
+      expect(t.marks, ['refused:1:refused']);
+    });
+
+    _t('B2b IDLE ERROR on a rendered item after it started is a failure', (t) {
+      t.load(wav(1), entry(2));
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
+    _t('B2c LOAD_FAILED for the current rendered item after it started is a '
+        'failure, not a refusal', (t) {
+      t.load(wav(1), entry(2));
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
+      final first = t.fake.of('QUEUE_LOAD').single['requestId'] as int;
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first});
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
+    _t('B3 the same failures on a passthrough entry stay terminal', (t) {
+      t.load(entry(1), entry(2));
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
+    _t('B4 CastLost on a rendered entry is a failure, not a refusal', (t) {
+      t.load(wav(1), entry(2));
+      t.rig.dialFails = true;
+      t.rig.channels.last.fail();
+      t.elapse(const Duration(seconds: 15));
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
+    _t('B5 a double INVALID_REQUEST of the load on a rendered entry fails', (
+      t,
+    ) {
+      t.fake
+        ..refuse['QUEUE_LOAD'] = 2
+        ..refuse['LOAD'] = 1;
+      final op = t.load(wav(1), entry(2));
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+      expect(op.error, isNotNull);
+    });
+
+    _t('B6 RemoteStarted: once per token on PLAYING, not on polls', (t) {
+      t.load(entry(1), entry(2));
+      t.elapse(const Duration(seconds: 12)); // polls re-report PLAYING
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
+      t.fake.finishCurrent(); // flips to the queued next
+      t.elapse(_s);
+      expect(t.shown.where((e) => e.startsWith('started')), [
+        'started:1',
+        'started:2',
+      ]);
+    });
+  });
+
+  group('served media', () {
+    _t('R3 duration and start follow what was served, not the request', (t) {
+      // A ranged:false request whose presenter served a ranged 100 s WAV.
+      t.served = (e) => RemoteMedia(
+        url: Uri.parse('http://lan/t${e.token}.wav'),
+        mime: 'audio/wav',
+        duration: const Duration(seconds: 100),
+      );
+      t.load(
+        entry(1, ranged: false, seconds: 200),
+        null,
+        position: const Duration(seconds: 42),
+      );
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      expect(frame['currentTime'], 42);
+      final media = _item(frame, 0)['media'] as Map<String, dynamic>;
+      expect(media['duration'], 100);
+    });
   });
 
   group('load', () {

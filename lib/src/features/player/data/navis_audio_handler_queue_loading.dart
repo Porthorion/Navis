@@ -579,6 +579,13 @@ extension _NavisQueueLoading on NavisAudioHandler {
         _appliedAdjustments,
       ).timeout(_playerResetTimeout);
       await _player.setLoopMode(previousLoopMode).timeout(_playerResetTimeout);
+      // A rendering cast deck bakes the equalizer into each track: it must
+      // have it before the queue (and so the first load) arrives.
+      if (_player.isRemote && _player.capabilities.eq) {
+        await _player
+            .setEqualizer(_equalizerMessage(_desiredEqualizer))
+            .timeout(_playerResetTimeout);
+      }
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
         'Failed to restore active player state after timeout recovery: '
