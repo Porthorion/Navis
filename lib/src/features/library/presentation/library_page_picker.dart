@@ -429,21 +429,24 @@ class _LibraryPagePickerList extends ConsumerWidget {
           Icon(trailingIcon, size: 24, color: colors.onSurfaceVariant),
       ];
       if (popover) {
-        return Semantics(
-          selected: selected,
-          child: MenuItemButton(
-            key: key,
-            onPressed: onTap,
-            style: ButtonStyle(
-              minimumSize: WidgetStatePropertyAll<Size>(Size(300, rowHeight)),
-              backgroundColor: WidgetStatePropertyAll<Color?>(
-                selected ? colors.surfaceContainerHigh : null,
+        // Merged, so the focusable item node itself carries the state.
+        return MergeSemantics(
+          child: Semantics(
+            selected: selected,
+            child: MenuItemButton(
+              key: key,
+              onPressed: onTap,
+              style: ButtonStyle(
+                minimumSize: WidgetStatePropertyAll<Size>(Size(300, rowHeight)),
+                backgroundColor: WidgetStatePropertyAll<Color?>(
+                  selected ? colors.surfaceContainerHigh : null,
+                ),
               ),
+              trailingIcon: trailing.isEmpty
+                  ? null
+                  : Row(mainAxisSize: MainAxisSize.min, children: trailing),
+              child: Text(label, style: nameStyle),
             ),
-            trailingIcon: trailing.isEmpty
-                ? null
-                : Row(mainAxisSize: MainAxisSize.min, children: trailing),
-            child: Text(label, style: nameStyle),
           ),
         );
       }

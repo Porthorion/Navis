@@ -965,6 +965,22 @@ void main() {
 
         await gesture.up();
         await tester.pumpAndSettle();
+
+        // Liked → Artists: a wider incoming title must not push it either.
+        await _goToPage(tester, 'Liked');
+        expect(_headerTitles(tester), <String>['Liked']);
+        final likedChevronX = tester.getTopLeft(chevron).dx;
+        final gesture2 = await tester.startGesture(
+          tester.getCenter(find.byType(TabBarView)),
+        );
+        for (var i = 0; i < 8; i++) {
+          await gesture2.moveBy(Offset(-0.05 * _phone.width, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(_headerTitles(tester), <String>['Liked', 'Artists']);
+        expect(tester.getTopLeft(chevron).dx, likedChevronX);
+        await gesture2.up();
+        await tester.pumpAndSettle();
       },
     );
 
@@ -1034,11 +1050,20 @@ void main() {
     _testWidgetsWithCleanup('T7 tablet opens a popover, not a sheet', (
       tester,
     ) async {
+      final semantics = tester.ensureSemantics();
       await _pumpPicker(tester, viewport: const Size(1024, 1366));
 
       expect(find.byType(TabBar), findsNothing);
       await _openPicker(tester);
       expect(find.byType(BottomSheet), findsNothing);
+      // The labelled, tappable item node itself is marked selected.
+      expect(
+        tester.getSemantics(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
+        ),
+        containsSemantics(isSelected: true, hasTapAction: true),
+      );
+      semantics.dispose();
       expect(
         find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
         findsOneWidget,
