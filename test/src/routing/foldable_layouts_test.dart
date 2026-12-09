@@ -532,7 +532,10 @@ void _expectNowPlayingControlsFit(
     expect(finder, findsOneWidget, reason: key);
     final rect = tester.getRect(finder);
     expect(
-      window.contains(rect.topLeft) && window.contains(rect.bottomRight),
+      // Rect.contains is half-open: the action row now ends exactly on the
+      // window's bottom edge (the safe area), so allow that edge.
+      window.inflate(0.5).contains(rect.topLeft) &&
+          window.inflate(0.5).contains(rect.bottomRight),
       isTrue,
       reason: '$key $rect is inside $window',
     );

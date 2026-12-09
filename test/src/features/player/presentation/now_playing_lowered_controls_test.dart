@@ -24,7 +24,6 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/fake_eq_controller.dart';
 import '../../../../helpers/now_playing_harness.dart';
-import '../../../../helpers/test_database.dart';
 
 // NP-o1 phase A: on the phone the action row is five equal slots over the full
 // width (Queue, Like, Lyrics, Cast, Settings) on the same grid as the

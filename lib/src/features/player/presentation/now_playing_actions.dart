@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -279,7 +281,8 @@ class NowPlayingActionRow extends StatelessWidget {
           valueListenable: phoneHalfSpan ?? _noHalfSpan,
           builder: (context, reported, _) {
             final half = reported ?? box.maxWidth / 2 - phoneOuterInset;
-            final step = half / 2;
+            // Never wider than the body (a wide unfolded pane, first frame).
+            final step = math.min(half / 2, box.maxWidth / 5);
             final captions =
                 castCaption && step >= 64 && vm.castDeviceName != null;
             return Center(

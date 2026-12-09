@@ -2657,6 +2657,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   textScaler: scaler,
                   isRadio: isRadio,
                   isExternalSource: !isRadio && (song?.isExternal ?? false),
+                  actionsOnSafeArea: false,
                 ).artSize;
                 return math.max(
                   NowPlayingPhoneLayout.artFloorMin,

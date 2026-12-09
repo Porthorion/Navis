@@ -3008,6 +3008,8 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
+    // A phone song has its cast button in the action row (NP-o1); a phone
+    // radio has no row and keeps the pill top-end.
     for (final size in const <Size>[Size(1280, 800), Size(390, 844)]) {
       testWidgets('(e) ${size.width.toInt()}x${size.height.toInt()}: casting '
           'shows the device pill top-end, not in the action row', (
@@ -3018,6 +3020,7 @@ void main() {
           size,
           wide: size.width > 700,
           casting: session('Living Room'),
+          playback: size.width > 700 ? null : radio,
         );
         final rect = tester.getRect(castAction);
         expect(rect.right, greaterThanOrEqualTo(size.width - 9));
@@ -3064,6 +3067,7 @@ void main() {
         tester,
         const Size(390, 844),
         wide: false,
+        playback: radio,
         casting: session('Living Room Speakers And Soundbar', members: 2),
       );
       final text = find.descendant(
@@ -3081,6 +3085,7 @@ void main() {
           tester,
           const Size(390, 844),
           wide: false,
+          playback: radio,
           casting: session('Living Room Speakers And Soundbar Upstairs'),
           direction: direction,
         );
@@ -3102,9 +3107,10 @@ void main() {
       // The cover rect before N2a (top bar stays the 18 px handle).
       final cover = tester.getRect(find.byType(NowPlayingCover));
       expect(cover.left, closeTo(21.8, 0.1));
-      expect(cover.top, closeTo(75.2, 0.1));
+      // The row ends on the safe area now: the freed 16 dp raise the cover.
+      expect(cover.top, closeTo(84.76, 0.1));
       expect(cover.right, closeTo(368.2, 0.1));
-      expect(cover.bottom, closeTo(421.6, 0.1));
+      expect(cover.bottom, closeTo(431.16, 0.1));
     }, skip: !sqliteAvailable);
 
     testWidgets('(e) radio the cast cannot relay: shown and disabled', (
@@ -3371,9 +3377,11 @@ void main() {
       final row = find.byType(NowPlayingActionRow);
       final cast = find.descendant(of: row, matching: find.byType(CastButton));
       expect(cast, findsOneWidget);
+      // Queue, Like, Lyrics, Cast, Settings.
       final xs = <double>[
-        for (final k in actionKeys) tester.getCenter(byKey(k)).dx,
+        for (final k in actionKeys.take(3)) tester.getCenter(byKey(k)).dx,
         tester.getCenter(cast).dx,
+        tester.getCenter(byKey(actionKeys.last)).dx,
       ];
       for (var i = 1; i < xs.length; i++) {
         expect(xs[i], greaterThan(xs[i - 1]));
@@ -3430,9 +3438,10 @@ void main() {
           cx(byKey('nowPlayingQueueAction')),
           closeTo(cx(byKey('nowPlayingEqualizerButton')), 1),
         );
+        // Cast on slot 4 (under Next), Settings on slot 7 (under Speed).
         expect(
           cx(byKey('nowPlayingSettingsAction')),
-          closeTo(cx(find.byTooltip('Next')), 1),
+          closeTo(cx(byKey('nowPlayingSpeedButton')), 1),
         );
         expect(
           cx(
@@ -3441,7 +3450,7 @@ void main() {
               matching: find.byType(CastButton),
             ),
           ),
-          closeTo(cx(byKey('nowPlayingSpeedButton')), 1),
+          closeTo(cx(find.byTooltip('Next')), 1),
         );
       }, skip: !sqliteAvailable);
     }
@@ -3830,15 +3839,19 @@ void main() {
     double coverHeight(WidgetTester tester) =>
         tester.getSize(find.byType(NowPlayingCover)).height;
 
-    // The phone peek is 12 + 48 (header) + n rows + 8 tall (N2c brief).
+    // The phone peek is 12 + 48 (header) + n rows + 8 tall (N2c brief), 14 under
+    // the action row (NP-o1); a body under 700 gets the header alone.
     int expectedPhoneRows(WidgetTester tester, double classicCoverHeight) {
+      if (tester.getSize(find.byType(NowPlayingScreen)).height - 18 < 700) {
+        return 0;
+      }
       final context = tester.element(find.byType(NowPlayingScreen));
       final rowHeight = trackRowReservedHeight(
         context,
         padding: NavisDensityScope.of(context).trackRowPadding,
       );
       for (final n in <int>[2, 1]) {
-        final peek = 12 + 48 + n * rowHeight + 8;
+        final peek = 12 + 48 + n * rowHeight + 8 + 14;
         if (classicCoverHeight - peek >= NowPlayingPhoneLayout.artFloorMin) {
           return n;
         }
@@ -3885,19 +3898,16 @@ void main() {
           expect(row(i).hitTestable(), findsOneWidget, reason: 'row $i');
         }
         expect(row(2 + expected), findsNothing);
+        // Below the action row, in order; with no row to spare the header
+        // stays alone and still opens the queue.
+        expect(header.hitTestable(), findsOneWidget);
+        expect(queueButton.hitTestable(), findsOneWidget);
+        expect(
+          tester.getRect(byKey('nowPlayingQueueAction')).bottom,
+          lessThanOrEqualTo(headerTop(tester)),
+        );
         if (expected > 0) {
-          expect(header.hitTestable(), findsOneWidget);
-          expect(queueButton.hitTestable(), findsOneWidget);
-          // Below the action row, in order.
-          expect(
-            tester.getRect(byKey('nowPlayingQueueAction')).bottom,
-            lessThanOrEqualTo(headerTop(tester)),
-          );
           expect(headerTop(tester), lessThan(tester.getTopLeft(row(2)).dy));
-        } else {
-          // No header alone.
-          expect(header, findsNothing);
-          expect(queueButton, findsNothing);
         }
         // Classic's framed cover, floored at the art floor, and the album
         // line survives (the peek never re-tiers the phone layout).
@@ -3922,11 +3932,14 @@ void main() {
       final title = tester.getTopLeft(find.text('Midnight Drive').first);
       await pump(tester, const Size(390, 844));
       expect(find.textContaining('City Lights'), findsWidgets);
-      // The controls move up by exactly the two-row peek.
-      final peek = nowPlayingUpNextPeekHeight(
-        tester.element(find.byType(NowPlayingScreen)),
-        2,
-      );
+      // The controls move up by exactly the two-row peek and the 14 dp gap
+      // above it.
+      final peek =
+          nowPlayingUpNextPeekHeight(
+            tester.element(find.byType(NowPlayingScreen)),
+            2,
+          ) +
+          nowPlayingUpNextRowGap;
       expect(
         tester.getTopLeft(find.textContaining('City Lights').first).dy,
         closeTo(album.dy - peek, 1),
@@ -4189,20 +4202,21 @@ void main() {
     testWidgets('(h) casting: the Classic pill top-end, the peek present, a '
         'row tap plays through playFromIndex', (tester) async {
       final h = await pump(tester, const Size(390, 844), casting: true);
-      final pill = tester.getRect(castAction);
-      expect(pill.right, greaterThanOrEqualTo(390 - 9));
-      expect(pill.top, lessThan(60));
-      expect(
-        find.descendant(of: castAction, matching: find.text('Living Room')),
-        findsOneWidget,
+      // The cast button is in the action row (caption under it), none top-end.
+      expect(castAction, findsNothing);
+      expect(find.text('Living Room'), findsOneWidget);
+      final cast = find.descendant(
+        of: find.byType(NowPlayingActionRow),
+        matching: find.byType(CastButton),
       );
+      final pill = tester.getRect(cast);
       expect(header.hitTestable(), findsOneWidget);
       expect(row(2).hitTestable(), findsOneWidget);
       await tester.tap(row(3));
       await tester.pump();
       expect(h.spy.played, [3]);
-      // The pill is unchanged by the tap.
-      expect(tester.getRect(castAction), pill);
+      // The cast button is unchanged by the tap.
+      expect(tester.getRect(cast), pill);
     }, skip: !sqliteAvailable);
 
     testWidgets('(i) a pending queue replacement keeps the rows but a tap '
@@ -4554,8 +4568,8 @@ void main() {
     }
 
     group('D2 body', () {
-      testWidgets('(a) phone 390x844: cover, title with Like beside it, seek, '
-          'big transport, quiet row, nothing else', (tester) async {
+      testWidgets('(a) phone 390x844: cover, title alone and centred, seek, '
+          'big transport, quiet row with Like, nothing else', (tester) async {
         await pump(tester, const Size(390, 844));
         expectQuiet(tester, tablet: false);
         for (final f in <Finder>[
@@ -4572,9 +4586,14 @@ void main() {
         ]) {
           expect(f.hitTestable(), findsOneWidget);
         }
+        // NP-o1: no Like beside the title; it is slot 2 of the row below.
         expect(
-          tester.getCenter(byKey('nowPlayingLikeAction')).dx,
-          greaterThan(tester.getCenter(find.text('Midnight Drive')).dx),
+          tester.getCenter(find.text('Midnight Drive')).dx,
+          closeTo(195, 1),
+        );
+        expect(
+          tester.getCenter(byKey('nowPlayingLikeAction')).dy,
+          greaterThan(tester.getCenter(find.text('Midnight Drive')).dy),
         );
         for (final k in const [
           'nowPlayingEqualizerButton',
@@ -4622,10 +4641,15 @@ void main() {
           (tester) async {
             await pump(tester, size, textScaler: TextScaler.linear(scale));
             expectQuiet(tester, tablet: false, scaled: scale >= 2);
-            expect(
-              tester.getSize(cover.first).shortestSide,
-              greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
-            );
+            // The cover takes what the controls leave and is hidden under 80.
+            if (scale >= 2) {
+              expect(cover, findsNothing);
+            } else {
+              expect(
+                tester.getSize(cover.first).shortestSide,
+                greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+              );
+            }
             expectOnScreen(tester, size, byKey('nowPlayingSettingsAction'));
             expectOnScreen(tester, size, byKey('nowPlayingQueueAction'));
           },
@@ -4639,9 +4663,14 @@ void main() {
         await pump(tester, const Size(390, 844));
         expect(castAction, findsNothing);
         expect(rowCast, findsOneWidget);
+        // Queue, Like, Lyrics, Cast, Settings: Cast is slot 4.
         expect(
           tester.getCenter(rowCast).dx,
-          greaterThan(tester.getCenter(byKey('nowPlayingSettingsAction')).dx),
+          lessThan(tester.getCenter(byKey('nowPlayingSettingsAction')).dx),
+        );
+        expect(
+          tester.getCenter(rowCast).dx,
+          greaterThan(tester.getCenter(byKey('nowPlayingLyricsAction')).dx),
         );
       }, skip: !sqliteAvailable);
 
@@ -4676,13 +4705,14 @@ void main() {
         }, skip: !sqliteAvailable);
       }
 
-      testWidgets('(c) radio, cast off: the Equalizer alone fits the row', (
+      testWidgets('(c) radio, cast off: the Equalizer alone, on slot 5', (
         tester,
       ) async {
         await pump(tester, const Size(390, 844), playback: radio, cast: false);
         expect(tester.takeException(), isNull);
         expect(rowEq, findsOneWidget);
-        expect(tester.getCenter(rowEq).dx, closeTo(195, 1));
+        // The grid keeps its slots: five 73.5 dp steps of the 390 dp body.
+        expect(tester.getCenter(rowEq).dx, closeTo(195 + 2 * 73.5, 1));
       }, skip: !sqliteAvailable);
 
       testWidgets('(c) radio casting: "Living Room" under the row Cast', (
@@ -4707,7 +4737,7 @@ void main() {
         ('EQ unsupported', false, false),
         ('Cast blocks EQ', true, true),
       ]) {
-        testWidgets('(c) radio, $name: the row holds Cast only, centred', (
+        testWidgets('(c) radio, $name: the row holds Cast only, on slot 4', (
           tester,
         ) async {
           await pump(
@@ -4723,10 +4753,7 @@ void main() {
           );
           expect(rowEq, findsNothing);
           expect(rowCast, findsOneWidget);
-          expect(tester.getCenter(rowCast).dx, closeTo(195, 1));
-          final r = tester.getRect(rowCast);
-          expect(r.left, greaterThan(0));
-          expect(390 - r.right, closeTo(r.left, 1));
+          expect(tester.getCenter(rowCast).dx, closeTo(195 + 73.5, 1));
         }, skip: !sqliteAvailable);
       }
 
