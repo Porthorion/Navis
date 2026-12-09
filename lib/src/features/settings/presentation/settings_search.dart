@@ -345,7 +345,8 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 /// category is among them, so platform gating is shared with the list.
 /// [touchDock] is whether the Mini Player Style and Progress rows exist
 /// (touch shells except compact-wide landscape); [desktop] is whether the
-/// Lyrics Style row exists (desktop runtime).
+/// Lyrics Style row exists (the desktop runtime and touch tablets that can show
+/// lyrics mode).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {

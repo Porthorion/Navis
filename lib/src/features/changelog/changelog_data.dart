@@ -241,7 +241,7 @@ const List<ChangelogVersion> changelogs = [
       ),
       ChangelogEntry(
         'On tablets in landscape, Lyrics becomes a mode: the cover moves aside '
-        'and the lyrics fill the page, with the Queue beside them.',
+        'and the lyrics fill the page, with the Queue one tap away.',
         type: ChangelogEntryType.improvement,
         platforms: <ChangelogPlatform>{
           ChangelogPlatform.android,

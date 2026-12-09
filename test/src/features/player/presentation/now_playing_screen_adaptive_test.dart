@@ -5991,37 +5991,56 @@ void _n4TouchLyricsGroup() {
       expect(pane, findsNothing);
     }, skip: !sqliteAvailable);
 
-    testWidgets('T4 rotation keeps the lyrics: mode to inline swap and back, '
-        'artwork not forced in portrait', (tester) async {
-      final c = await pump(
+    for (final h in <double>[564, 580]) {
+      testWidgets('T15 short touch window 1280x${h.toInt()} (52/32): Cover '
+          'Stays falls back to header mode, no overflow, nothing clipped', (
         tester,
-        const Size(1280, 800),
-        lyricsStyle: 'immersive',
-      );
-      await toggle(tester);
-      await tester.pump();
-      expect(pane, findsOneWidget);
-      expect(forceArtwork(tester), isTrue);
-      tester.view.physicalSize = const Size(800, 1280);
-      await pump(tester, const Size(800, 1280), reuse: c);
-      await settle(tester);
-      await tester.pump();
-      expect(pane, findsNothing);
-      expect(strip, findsNothing);
-      expect(
-        find.descendant(
-          of: k('nowPlayingArtLyricsSwitcher'),
-          matching: find.byType(PlaybackLyricsContent),
-        ),
-        findsOneWidget,
-      );
-      expect(forceArtwork(tester), isFalse);
-      await pump(tester, const Size(1280, 800), reuse: c);
-      await settle(tester);
-      await tester.pump();
-      expect(pane, findsOneWidget);
-      expect(forceArtwork(tester), isTrue);
-    }, skip: !sqliteAvailable);
+      ) async {
+        final size = Size(1280, h);
+        await pump(tester, size);
+        await toggle(tester);
+        expect(pane, findsOneWidget);
+        expect(cover, findsNothing);
+        expect(find.byType(NowPlayingTransport), findsOneWidget);
+        expectNoClip(tester, size);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets(
+      'T4 standalone screen, rotation by size change: mode to inline swap and '
+      'back, artwork not forced in portrait',
+      (tester) async {
+        final c = await pump(
+          tester,
+          const Size(1280, 800),
+          lyricsStyle: 'immersive',
+        );
+        await toggle(tester);
+        await tester.pump();
+        expect(pane, findsOneWidget);
+        expect(forceArtwork(tester), isTrue);
+        tester.view.physicalSize = const Size(800, 1280);
+        await pump(tester, const Size(800, 1280), reuse: c);
+        await settle(tester);
+        await tester.pump();
+        expect(pane, findsNothing);
+        expect(strip, findsNothing);
+        expect(
+          find.descendant(
+            of: k('nowPlayingArtLyricsSwitcher'),
+            matching: find.byType(PlaybackLyricsContent),
+          ),
+          findsOneWidget,
+        );
+        expect(forceArtwork(tester), isFalse);
+        await pump(tester, const Size(1280, 800), reuse: c);
+        await settle(tester);
+        await tester.pump();
+        expect(pane, findsOneWidget);
+        expect(forceArtwork(tester), isTrue);
+      },
+      skip: !sqliteAvailable,
+    );
 
     testWidgets('T5 the four stored layouts share the lyrics body; cast stays '
         'in the top bar', (tester) async {

@@ -222,7 +222,25 @@ DesktopLyricsGeometry desktopLyricsGeometry(
   final g = big ? 72.0 : 56.0;
   final paneBottom = h - strip - 24;
   final lineGap = big ? 20.0 : 16.0;
-  if (w - 96 - g - 520 < 240) {
+  final rest = desktopStageRestCoverRect(body);
+  final paneH = paneBottom - y0;
+  final double cs;
+  final double coverTop;
+  if (big) {
+    cs = floor8(math.min(600, math.min(w - 96 - g - 520, paneH - below)));
+    coverTop = y0 + (paneH - cs - below) / 2;
+  } else {
+    cs = floor8(
+      math.min(
+        rest.width,
+        math.min(w - 96 - g - 520, h - strip - 16 - below - rest.top),
+      ),
+    );
+    coverTop = rest.top;
+  }
+  // Under 240 the cover (and the Info chip under it) no longer fits: a short
+  // touch window as much as a narrow one.
+  if (cs < 240) {
     // Header mode: no cover, the title above a narrower lyrics column.
     final width = math.min(760.0, w - 96);
     return (
@@ -245,22 +263,6 @@ DesktopLyricsGeometry desktopLyricsGeometry(
     );
   }
 
-  final rest = desktopStageRestCoverRect(body);
-  final paneH = paneBottom - y0;
-  final double cs;
-  final double coverTop;
-  if (big) {
-    cs = floor8(math.min(600, math.min(w - 96 - g - 520, paneH - below)));
-    coverTop = y0 + (paneH - cs - below) / 2;
-  } else {
-    cs = floor8(
-      math.min(
-        rest.width,
-        math.min(w - 96 - g - 520, h - strip - 16 - below - rest.top),
-      ),
-    );
-    coverTop = rest.top;
-  }
   final left = rest.left + cs + g;
   return (
     cover: true,

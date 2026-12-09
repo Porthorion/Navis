@@ -152,6 +152,18 @@ void main() {
       expect(h.followAlignment, 0.4);
     });
 
+    test('a short body falls back to header mode (cover would be < 240)', () {
+      // 1280 wide fits a cover by width; 424 tall (a 1280x564 touch window)
+      // leaves cs 200, too small for the Info chip under it.
+      final short = cs(1280, 424);
+      expect(short.cover, isFalse);
+      expect(short.showTitle, isTrue);
+      expect(short.lyricsWidth, 760);
+      expect(short.titleWidth, 760);
+      expect(cs(1280, 456).cover, isFalse); // cs 232
+      expect(cs(1280, 464).cover, isTrue); // cs exactly 240
+    });
+
     test('header mode narrows to the stage: 680 -> width 584', () {
       final g = cs(680, 744);
       expect(g.cover, isFalse);
