@@ -1287,10 +1287,14 @@ extension _NavisMediaSession on NavisAudioHandler {
     NavisPlayer player,
     PlaybackAdjustments values,
   ) async {
-    if (player.isRemote) return; // the renderer plays the file as it is
     final effective = _radioStation != null
         ? const PlaybackAdjustments()
         : values;
+    if (player.isRemote) {
+      // Speed only where the receiver supports it; pitch never leaves the app.
+      if (player.capabilities.speed) await player.setSpeed(effective.speed);
+      return;
+    }
     // Issued together so the desktop backend can apply both with one audio
     // filter rebuild; every failure is still observed.
     try {

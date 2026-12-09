@@ -54,6 +54,7 @@ String _show(CastQueueOutput output) => switch (output) {
     RemoteEnded() => 'ended',
     RemoteFailed() => 'failed',
     RemoteExternalTakeover() => 'takeover',
+    RemoteRateChanged() => 'rate',
   },
   CastRequestItems(:final itemIds) => 'items:$itemIds',
   CastRequestStatus() => 'status',

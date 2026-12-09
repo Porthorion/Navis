@@ -86,3 +86,15 @@ class FakeRemoteTransport implements RemoteTransport {
   @override
   Future<void> dispose() => _call('dispose');
 }
+
+/// A [FakeRemoteTransport] that can also change its rate (Cast).
+class FakeRateTransport extends FakeRemoteTransport
+    implements RemoteRateControl {
+  final rates = <double>[];
+
+  @override
+  Future<void> setSpeed(double speed) {
+    rates.add(speed);
+    return _call('setSpeed');
+  }
+}

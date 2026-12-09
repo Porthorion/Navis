@@ -598,7 +598,7 @@ class UpnpTransport implements RemoteTransport {
         _lastPos = position;
       case RemoteEnded() || RemoteExternalTakeover() || RemoteFailed():
         _stopActivity();
-      case RemoteStateChanged():
+      case RemoteStateChanged() || RemoteRateChanged():
         break;
     }
     _emit(event);

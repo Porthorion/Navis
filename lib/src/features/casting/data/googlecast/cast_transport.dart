@@ -69,7 +69,7 @@ class _Ack {
 /// [CastConnectionLost] waits for the session's own rejoin (never forces a
 /// re-dial) and retries once. After a session-terminal event the transport is
 /// silent.
-class CastTransport implements RemoteTransport {
+class CastTransport implements RemoteTransport, RemoteRateControl {
   new({
     required this._session,
     required this.nonce,
@@ -131,6 +131,14 @@ class CastTransport implements RemoteTransport {
   bool _silent = false;
   bool _disposed = false;
 
+  /// The rate the app wants; CAF may reset it on a load, so a status that
+  /// disagrees re-sends it (at most [_rateFixCap] times in a row).
+  double _wantRate = 1;
+  bool _rateOff = false;
+  int _rateFixes = 0;
+  int _ratesQueued = 0;
+  static const _rateFixCap = 2;
+
   /// Diagnostics for the controller (C6b): advances reported, loads sent and
   /// whether QUEUE_LOAD fell back to per-track `LOAD`.
   int advances = 0;
@@ -165,7 +173,7 @@ class CastTransport implements RemoteTransport {
         _failAck();
       case RemoteEnded() || RemoteExternalTakeover():
         _state = RemotePlayState.stopped;
-      case RemotePositionChanged():
+      case RemotePositionChanged() || RemoteRateChanged():
         break;
     }
     _syncPoll();
@@ -329,6 +337,7 @@ class CastTransport implements RemoteTransport {
     if (json['type'] == 'MEDIA_STATUS') {
       for (final status in CastMediaChannel.parseMediaStatuses(json)) {
         _act(_reducer.onStatus(status), seen: status.mediaSessionId);
+        _checkRate(status);
       }
     } else if (CastMediaChannel.parseError(json) case final error?) {
       _act(_reducer.onError(error));
@@ -906,6 +915,48 @@ class CastTransport implements RemoteTransport {
       if (!ours || _silent || _media.mediaSessionId == null) return;
       await _quiet(_media.buildStop, gen);
     });
+  }
+
+  @override
+  Future<void> setSpeed(double speed) {
+    _wantRate = speed;
+    _rateFixes = 0;
+    return _queueRate();
+  }
+
+  Future<void> _queueRate() {
+    final gen = _gen;
+    _ratesQueued++;
+    return _serial(() => _sendRate(gen)).whenComplete(() => _ratesQueued--);
+  }
+
+  /// Best-effort, behind the load gate. A refusal means this receiver plays
+  /// at 1x: reported once, never shown to the user.
+  Future<void> _sendRate(int gen) async {
+    await _loadSettled();
+    if (_rateOff || gen != _gen || _media.mediaSessionId == null) return;
+    final rate = _wantRate;
+    final reply = await _retrying(() => _media.buildSetPlaybackRate(rate), gen);
+    if (_refused(reply)) _rateUnsupported();
+  }
+
+  void _rateUnsupported() {
+    if (_rateOff) return;
+    _rateOff = true;
+    _emit(const RemoteRateChanged(1));
+  }
+
+  /// A status that lacks the PLAYBACK_RATE command, or reports another rate
+  /// than wanted (a load or advance reset it), is acted on.
+  void _checkRate(MediaStatusInfo status) {
+    if (_rateOff || _wantRate == 1 && status.playbackRate == 1) return;
+    if (!status.canSetRate) return _rateUnsupported();
+    if (status.playbackRate == _wantRate) {
+      _rateFixes = 0;
+    } else if (_open == null && _ratesQueued == 0 && _rateFixes < _rateFixCap) {
+      _rateFixes++;
+      unawaited(_queueRate().catchError((Object _) {}));
+    }
   }
 
   @override

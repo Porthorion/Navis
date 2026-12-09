@@ -1101,8 +1101,9 @@ class UpnpCastController implements CastController {
           _persistSetNext(device.id, supported),
     );
     _wire(transport, hostSession);
-    // ponytail: speed stays off until C7. `stepInterval` is ignored: the
-    // store returns 5 when no row exists, so "no step stored" can't be seen.
+    // ponytail: `stepInterval` is ignored: the store returns 5 when no row
+    // exists, so "no step stored" can't be seen. Speed is on: the transport
+    // drops it silently when the receiver lacks PLAYBACK_RATE.
     final live = await _goLive(
       transport: transport,
       map: bridge.map,
@@ -1110,6 +1111,7 @@ class UpnpCastController implements CastController {
         seek: true,
         gapless: false,
         volume: volume != null,
+        speed: true,
       ),
       icyTitles: icy.stream,
       device: device,
@@ -1341,6 +1343,7 @@ class UpnpCastController implements CastController {
           seek: seek && !_station && _deckRanged,
           gapless: capabilities.gapless,
           volume: hasVolume,
+          speed: capabilities.speed,
           groups: groups,
           memberVolume: groups,
         ),

@@ -70,6 +70,17 @@ class FakeReceiver {
 
   /// A PLAY applied while the load is open survives the load's autoplay.
   var keepEarlyPlay = false;
+
+  /// What the receiver plays at, and the CAF `supportedMediaCommands` mask it
+  /// reports (0: none reported).
+  double rate = 1;
+  int mask = 0;
+
+  /// A load or an advance puts the rate back to 1 (CAF may do that).
+  var resetRate = false;
+
+  /// SET_PLAYBACK_RATE is answered but not applied.
+  var ignoreRate = false;
   void Function()? beforeInsert;
   void Function(String type)? beforeRefusal;
 
@@ -88,6 +99,8 @@ class FakeReceiver {
       'mediaSessionId': session,
       'playerState': state,
       'currentTime': time,
+      if (rate != 1) 'playbackRate': rate,
+      if (mask != 0) 'supportedMediaCommands': mask,
       if (!noItemId) 'currentItemId': ?current,
       'idleReason': ?idle,
       if (cur != null)
@@ -124,6 +137,7 @@ class FakeReceiver {
       state = 'PLAYING';
       idle = null;
       time = 0;
+      if (resetRate) rate = 1;
     } else {
       state = 'IDLE';
       idle = 'FINISHED';
@@ -160,6 +174,7 @@ class FakeReceiver {
       'PLAY',
       'PAUSE',
       'SEEK',
+      'SET_PLAYBACK_RATE',
       'STOP',
       'QUEUE_INSERT',
       'QUEUE_REMOVE',
@@ -216,6 +231,9 @@ class FakeReceiver {
       case 'PAUSE':
         state = 'PAUSED';
         reply(status(rid));
+      case 'SET_PLAYBACK_RATE':
+        if (!ignoreRate) rate = (j['playbackRate'] as num).toDouble();
+        reply(status(rid));
       case 'SEEK':
         time = (j['currentTime'] as num).toDouble();
         if (j['resumeState'] == 'PLAYBACK_START') state = 'PLAYING';
@@ -245,6 +263,7 @@ class FakeReceiver {
       broadcast();
     }
     session++;
+    if (resetRate) rate = 1;
     queue.clear();
     for (final it in items) {
       queue.add({
@@ -341,6 +360,7 @@ class T {
         RemoteEnded() => 'ended',
         RemoteFailed() => 'failed',
         RemoteExternalTakeover() => 'takeover',
+        RemoteRateChanged(:final rate) => 'rate:$rate',
       },
   ];
   List<String> get marks => shown
@@ -1277,6 +1297,105 @@ void main() {
       final op = t.run(t.transport.resume());
       t.elapse(const Duration(seconds: 6));
       expect(op.done, isTrue);
+    });
+  });
+
+  group('speed (C7)', () {
+    List<double> sent(T t) => [
+      for (final j in t.fake.of('SET_PLAYBACK_RATE'))
+        (j['playbackRate'] as num).toDouble(),
+    ];
+
+    _t(
+      '1.5x after a load sends one SET_PLAYBACK_RATE and the receiver plays it',
+      (t) {
+        t.load(entry(1), entry(2));
+        t.run(t.transport.setSpeed(1.5));
+        expect(sent(t), [1.5]);
+        expect(t.fake.rate, 1.5);
+        expect(t.shown, isNot(contains(startsWith('rate'))));
+      },
+    );
+
+    _t('a rate during an unanswered load is held, then sent', (t) {
+      t.fake.replyDelay = const Duration(seconds: 2);
+      t.run(t.transport.load(entry(1), entry(2)));
+      t.run(t.transport.setSpeed(1.5));
+      t.elapse(_s);
+      expect(sent(t), isEmpty, reason: 'the load is unanswered');
+      t.elapse(const Duration(seconds: 3));
+      expect(sent(t), [1.5]);
+    });
+
+    _t('a rate asked before any load goes out once the load answers', (t) {
+      t.run(t.transport.setSpeed(1.5));
+      expect(sent(t), isEmpty);
+      t.load(entry(1), entry(2));
+      expect(t.fake.rate, 1.5, reason: 'the status disagreed: re-applied');
+      expect(sent(t), [1.5]);
+    });
+
+    _t('a load that resets the rate gets it re-applied', (t) {
+      t.fake.resetRate = true;
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(1.5));
+      t.load(entry(3), null);
+      expect(t.fake.rate, 1.5);
+      expect(sent(t), [1.5, 1.5]);
+    });
+
+    _t('an advance that resets the rate gets it re-applied', (t) {
+      t.fake.resetRate = true;
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(1.5));
+      t.fake.finishCurrent();
+      t.async.flushMicrotasks();
+      expect(t.fake.rate, 1.5);
+      expect(sent(t), [1.5, 1.5]);
+    });
+
+    _t('a receiver that ignores the rate is asked a bounded number of times', (
+      t,
+    ) {
+      t.fake.ignoreRate = true;
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(1.5));
+      for (var i = 0; i < 5; i++) {
+        t.fake.broadcast();
+        t.async.flushMicrotasks();
+      }
+      expect(sent(t).length, lessThanOrEqualTo(3));
+      expect(t.marks, isEmpty, reason: 'no notice, no failure');
+    });
+
+    _t('a refused rate reports 1x once, silently, and stops sending', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['SET_PLAYBACK_RATE'] = 5;
+      final op = t.run(t.transport.setSpeed(1.5));
+      expect(op.error, isNull);
+      expect(t.shown.where((e) => e.startsWith('rate')), ['rate:1.0']);
+      expect(t.marks.where((e) => e != 'rate:1.0'), isEmpty);
+      final before = sent(t).length;
+      t.run(t.transport.setSpeed(2));
+      expect(sent(t).length, before);
+    });
+
+    _t('a receiver without the PLAYBACK_RATE bit reports 1x, sends nothing', (
+      t,
+    ) {
+      t.fake.mask = 1 | 2 | 4; // pause, seek, volume: no 8192
+      t.run(t.transport.setSpeed(1.5));
+      t.load(entry(1), entry(2));
+      expect(sent(t), isEmpty);
+      expect(t.shown.where((e) => e.startsWith('rate')), ['rate:1.0']);
+    });
+
+    _t('a receiver with the bit keeps the rate', (t) {
+      t.fake.mask = 1 | 2 | 4 | 8192;
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(1.5));
+      expect(t.fake.rate, 1.5);
+      expect(t.shown.where((e) => e.startsWith('rate')), isEmpty);
     });
   });
 

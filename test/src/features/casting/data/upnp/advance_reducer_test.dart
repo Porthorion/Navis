@@ -48,6 +48,7 @@ List<String> describe(List<AdvanceOutput> outputs) => [
         RemoteFailed() => 'failed',
         RemoteExternalTakeover(:final ownContent) =>
           ownContent ? 'ownContent' : 'takeover',
+        RemoteRateChanged() => 'rate',
       },
       IgnoredNext() => 'ignoredNext',
       NextRefused() => 'refused',
