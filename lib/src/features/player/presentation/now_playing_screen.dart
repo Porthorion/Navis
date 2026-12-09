@@ -424,9 +424,10 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   final VoidCallback? onShowQueue;
   final bool wideEmbeddedMode;
 
-  /// The desktop Now Playing stage (N5a): always Side by side (whatever
-  /// layout is stored), the chevron at the start, cast and [topBarTrailing]
-  /// at the end, the volume in the action row and no drag-to-collapse.
+  /// The desktop Now Playing stage (N5a/N5b): renders the stored layout as
+  /// Side by side, Backdrop, three columns or minimal (`desktopStageForm`), the
+  /// chevron at the start, cast and [topBarTrailing] at the end, the volume in
+  /// the action row and no drag-to-collapse.
   final bool desktopStage;
 
   /// Opens with the lyrics showing in the cover square (read once).

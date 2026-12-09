@@ -193,6 +193,22 @@ void main() {
       );
     }, skip: !sqliteAvailable);
 
+    // The radio quiet row (EQ + cast) once overflowed by 4 px at the end.
+    for (final cast in const <bool>[false, true]) {
+      testWidgets('(f10) justTheMusic radio, EQ supported, cast $cast at '
+          '1280x800: the quiet row fits', (tester) async {
+        await pump(
+          tester,
+          const Size(1280, 800),
+          'justTheMusic',
+          cast: cast,
+          playback: _queued.copyWith(radioStation: stageRadioStation),
+        );
+        expect(tester.takeException(), isNull);
+        expect(eq, findsOneWidget);
+      }, skip: !sqliteAvailable);
+    }
+
     // 727 < 860: Classic, Backdrop and upNext all stack; minimal has no EQ.
     for (final layout in const <String>[
       'classic',

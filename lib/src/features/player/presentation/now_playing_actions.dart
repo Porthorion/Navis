@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -233,26 +232,26 @@ class NowPlayingActionRow extends StatelessWidget {
     TextStyle? captionStyle,
   ) {
     if (buttons.isEmpty) return const SizedBox.shrink();
-    final n = buttons.length;
-    return LayoutBuilder(
-      builder: (context, box) => Center(
-        heightFactor: 1,
-        child: SizedBox(
-          width: math.min(box.maxWidth, n * 48.0 + (n - 1) * 32),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              for (final b in buttons)
-                if (b is CastButton && castCaption && vm.castDeviceName != null)
-                  _slotButton(
-                    b,
-                    caption: vm.castDeviceName,
-                    captionStyle: captionStyle,
-                  )
-                else
+    // Scales down rather than overflow when a button is wider than its 48 px
+    // slot (the Equalizer button) or the width is tight.
+    return Center(
+      heightFactor: 1,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 32,
+          children: <Widget>[
+            for (final b in buttons)
+              if (b is CastButton && castCaption && vm.castDeviceName != null)
+                _slotButton(
                   b,
-            ],
-          ),
+                  caption: vm.castDeviceName,
+                  captionStyle: captionStyle,
+                )
+              else
+                b,
+          ],
         ),
       ),
     );

@@ -4590,6 +4590,15 @@ void main() {
         }, skip: !sqliteAvailable);
       }
 
+      testWidgets('(c) radio, cast off: the Equalizer alone fits the row', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), playback: radio, cast: false);
+        expect(tester.takeException(), isNull);
+        expect(rowEq, findsOneWidget);
+        expect(tester.getCenter(rowEq).dx, closeTo(195, 1));
+      }, skip: !sqliteAvailable);
+
       testWidgets('(c) radio casting: "Living Room" under the row Cast', (
         tester,
       ) async {

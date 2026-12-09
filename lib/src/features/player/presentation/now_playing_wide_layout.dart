@@ -48,8 +48,8 @@ NowPlayingWideGeometry nowPlayingWideGeometry(Size body) {
   );
 }
 
-/// The desktop stage is always Side by side (TD3Stage `split()`). [body] is
-/// the size below the 56 px top bar's row. Keeps `cover + gap + column <= w`.
+/// The desktop stage's Side by side form (TD3Stage `split()`), also the base
+/// of its folded Up Next form. [body] is the size below the 56 px top bar's row. Keeps `cover + gap + column <= w`.
 NowPlayingWideGeometry desktopStageGeometry(Size body) {
   final h = body.height - 56;
   final w = body.width;

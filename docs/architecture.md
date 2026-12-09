@@ -2708,9 +2708,12 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
 Cover with What's Next, `justTheMusic` to Just the Music and every other value
-(`classic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
-Classic, and the settings row is hidden on desktop
-(`showsNowPlayingLayoutRow`). The picker is a radio list (title plus the layout's
+(`classic`, garbage) to Classic. The desktop stage renders the stored layout
+as its four forms (see the desktop stage section); the desktop Mini Player
+window, legacy desktop paths and the compact-wide landscape strip stay Classic.
+The settings row is visible on every platform; on desktop its Classic, Cover
+First and Cover with What's Next tiles use desktop subtitles
+(`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
 own sub per tile), not segments: four names clip on phones. Looks do not capture
 the setting.
 
@@ -2771,8 +2774,8 @@ this layout, shows the device name under its glyph (the caption follows the
 Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
 available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`). The desktop runtime and compact-wide strip stay
-Classic until N5b.
+Info (`showMediaInfo`). The desktop Mini Player window and compact-wide strip
+stay Classic.
 
 ### Now Playing phone layout
 
