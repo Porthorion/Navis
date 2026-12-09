@@ -183,6 +183,14 @@ Set<String> _shownTexts(Element root) {
   return texts;
 }
 
+/// Rows only a touch shell mounts (the phone dock) and rows only the desktop
+/// shell mounts.
+const _touchOnlyItems = {
+  SettingsSearchItem.miniPlayerStyle,
+  SettingsSearchItem.miniPlayerProgress,
+};
+const _desktopOnlyItems = {SettingsSearchItem.lyricsModeStyle};
+
 /// Guard for the Settings search index: every indexed row of a page mounts a
 /// [SettingsSearchTarget] when the page opens on any of its items, so a
 /// result can always reveal its row. The desktop run covers the Desktop and
@@ -223,6 +231,12 @@ void main() {
               AppearanceSettingsScreen(page: AppearancePage.layout, focus: f),
         ),
         (
+          name: 'layout-desktop',
+          desktop: true,
+          build: (f) =>
+              AppearanceSettingsScreen(page: AppearancePage.layout, focus: f),
+        ),
+        (
           name: 'interface',
           desktop: false,
           build: (f) => InterfaceSettingsScreen(focus: f),
@@ -247,8 +261,13 @@ void main() {
 
   final l10n = _l10n;
   for (final page in pages) {
+    // Rows that exist on one runtime only mount on that runtime.
     final items = SettingsSearchItem.values.where(
-      (i) => i.location == _locationOf(page.name),
+      (i) =>
+          i.location == _locationOf(page.name) &&
+          (page.desktop
+              ? !_touchOnlyItems.contains(i)
+              : !_desktopOnlyItems.contains(i)),
     );
     testWidgets('${page.name}: every item mounts its target', (tester) async {
       debugDefaultTargetPlatformOverride = page.desktop
@@ -363,6 +382,6 @@ void main() {
 
 String _locationOf(String name) => switch (name) {
   'colors' => AppearancePage.colors.location,
-  'layout' => AppearancePage.layout.location,
+  'layout' || 'layout-desktop' => AppearancePage.layout.location,
   _ => SettingsPage.values.byName(name).location,
 };

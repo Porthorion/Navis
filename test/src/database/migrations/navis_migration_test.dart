@@ -4535,6 +4535,69 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('126 to 127 lyrics mode style', () {
+    Future<File> fixture126({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v127_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute('ALTER TABLE app_settings DROP COLUMN lyrics_mode_style');
+        }
+        raw.execute('PRAGMA user_version = 126');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 127', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(127));
+    });
+
+    test('fresh profiles get cover stays', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricsModeStyle,
+        'coverStays',
+      );
+    });
+
+    test('upgraders get cover stays, keep values, re-run safely', () async {
+      final db = createTestDatabase(file: await fixture126());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.lyricsModeStyle, 'coverStays');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps the chosen value.
+      await db.appSettingsDao.updateLyricsModeStyle('immersive');
+      await db.from126To127(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricsModeStyle,
+        'immersive',
+      );
+    });
+
+    test('a column that already exists is left alone', () async {
+      final db = createTestDatabase(file: await fixture126(dropColumn: false));
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.lyricsModeStyle,
+        'coverStays',
+      );
+    });
+  }, skip: !sqliteAvailable);
   test('an upgrade that fails part-way leaves the old schema and data intact', () async {
     final tempDir = await Directory.systemTemp.createTemp(
       'navis_upgrade_rollback_test_',

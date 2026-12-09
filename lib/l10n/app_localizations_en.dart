@@ -526,6 +526,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'layout, cover, full screen, player, now playing';
 
   @override
+  String get settingsSearchKeywordsLyricsModeStyle =>
+      'lyrics style cover stays immersive karaoke full screen';
+
+  @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
       'dock floating docked compact mini player';
 
@@ -5305,6 +5309,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceNowPlayingLayoutJustTheMusicSub =>
       'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.';
+
+  @override
+  String get appearanceLyricsModeStyleLabel => 'Lyrics Style';
+
+  @override
+  String get appearanceLyricsModeStyleSub =>
+      'How Now Playing looks when you turn on Lyrics.';
+
+  @override
+  String get appearanceLyricsModeStyleCoverStays => 'Cover Stays';
+
+  @override
+  String get appearanceLyricsModeStyleImmersive => 'Immersive';
+
+  @override
+  String get appearanceLyricsModeStyleCoverStaysSub =>
+      'The cover moves aside and the lyrics fill the rest.';
+
+  @override
+  String get appearanceLyricsModeStyleImmersiveSub =>
+      'The lyrics fill the stage over your artwork.';
 
   @override
   String get appearanceMiniPlayerStyleLabel => 'Mini Player Style';

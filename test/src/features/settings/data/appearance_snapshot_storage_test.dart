@@ -121,6 +121,7 @@ void main() {
     await dao.updateMiniPlayerProgress('fill');
     await dao.updateDesktopSidePanel(open: true, tab: 'info');
     await dao.updateDesktopSidePanelStyle('floating');
+    await dao.updateLyricsModeStyle('immersive');
     final saved = (await repository.getSettings()).appearanceLooks.single;
     expect(saved.version, 1);
     await dao.applyAppearanceSnapshot(saved.snapshot);
@@ -147,6 +148,7 @@ void main() {
     expect(after.desktopSidePanelOpen, isTrue);
     expect(after.desktopSidePanelTab, 'info');
     expect(after.desktopSidePanelStyle, 'floating');
+    expect(after.lyricsModeStyle, 'immersive');
     expect(matchingAppearanceLookId(after), 'plain');
   }, skip: !sqliteAvailable);
 

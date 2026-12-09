@@ -877,6 +877,7 @@ class SyncDiagnosticsServer {
           final sidePanelOpen = body['desktopSidePanelOpen'];
           final sidePanelTab = body['desktopSidePanelTab'];
           final sidePanelStyle = body['desktopSidePanelStyle'];
+          final lyricsStyle = body['lyricsModeStyle'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
             'colorStyle': NavisColorStyle.values.map(
@@ -893,6 +894,7 @@ class SyncDiagnosticsServer {
             'miniPlayerProgress': AppSettingsModel.miniPlayerProgressStyles,
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
+            'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
           };
           for (final entry in choices.entries) {
             if (body.containsKey(entry.key) &&
@@ -1023,6 +1025,7 @@ class SyncDiagnosticsServer {
                   'desktopSidePanelOpen',
                   'desktopSidePanelTab',
                   'desktopSidePanelStyle',
+                  'lyricsModeStyle',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
                   'homeRecommendationsIntervalSeconds',
@@ -1147,6 +1150,9 @@ class SyncDiagnosticsServer {
           if (sidePanelStyle is String) {
             await dao.updateDesktopSidePanelStyle(sidePanelStyle);
           }
+          if (lyricsStyle is String) {
+            await dao.updateLyricsModeStyle(lyricsStyle);
+          }
           if (coverShape is String) await dao.updateCoverArtShape(coverShape);
           if (nowPlayingShape is String) {
             await dao.updateNowPlayingArtShape(nowPlayingShape);
@@ -1239,6 +1245,7 @@ class SyncDiagnosticsServer {
           'desktopSidePanelOpen': model.desktopSidePanelOpen,
           'desktopSidePanelTab': model.desktopSidePanelTab,
           'desktopSidePanelStyle': model.desktopSidePanelStyle,
+          'lyricsModeStyle': model.lyricsModeStyle,
         });
         return;
       }

@@ -487,6 +487,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
             categories,
             l10n,
             touchDock: showsMiniPlayerStyleRow(context),
+            desktop: showsLyricsModeStyleRow(context),
           ),
         );
   final inPane = settingsInPane(context);

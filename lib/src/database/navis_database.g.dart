@@ -2527,6 +2527,18 @@ class $AppSettingsTableTable extends AppSettingsTable
         requiredDuringInsert: false,
         defaultValue: const Constant('docked'),
       );
+  static const VerificationMeta _lyricsModeStyleMeta = const VerificationMeta(
+    'lyricsModeStyle',
+  );
+  @override
+  late final GeneratedColumn<String> lyricsModeStyle = GeneratedColumn<String>(
+    'lyrics_mode_style',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('coverStays'),
+  );
   static const VerificationMeta _updatedAtMeta = const VerificationMeta(
     'updatedAt',
   );
@@ -2678,6 +2690,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     desktopSidePanelOpen,
     desktopSidePanelTab,
     desktopSidePanelStyle,
+    lyricsModeStyle,
     updatedAt,
   ];
   @override
@@ -3907,6 +3920,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('lyrics_mode_style')) {
+      context.handle(
+        _lyricsModeStyleMeta,
+        lyricsModeStyle.isAcceptableOrUnknown(
+          data['lyrics_mode_style']!,
+          _lyricsModeStyleMeta,
+        ),
+      );
+    }
     if (data.containsKey('updated_at')) {
       context.handle(
         _updatedAtMeta,
@@ -4476,6 +4498,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}desktop_side_panel_style'],
       )!,
+      lyricsModeStyle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lyrics_mode_style'],
+      )!,
       updatedAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}updated_at'],
@@ -4896,6 +4922,10 @@ class AppSettingsTableData extends DataClass
   /// Desktop side panel style: 'docked' (beside the page from 1200 px) or
   /// 'floating' (over the page). Default 'docked', for upgraders too.
   final String desktopSidePanelStyle;
+
+  /// How Now Playing looks when Lyrics is on, on desktop: 'coverStays' (the
+  /// cover moves aside) or 'immersive' (lyrics over the artwork).
+  final String lyricsModeStyle;
   final DateTime updatedAt;
   const AppSettingsTableData({
     required this.id,
@@ -5036,6 +5066,7 @@ class AppSettingsTableData extends DataClass
     required this.desktopSidePanelOpen,
     required this.desktopSidePanelTab,
     required this.desktopSidePanelStyle,
+    required this.lyricsModeStyle,
     required this.updatedAt,
   });
   @override
@@ -5275,6 +5306,7 @@ class AppSettingsTableData extends DataClass
     map['desktop_side_panel_open'] = Variable<bool>(desktopSidePanelOpen);
     map['desktop_side_panel_tab'] = Variable<String>(desktopSidePanelTab);
     map['desktop_side_panel_style'] = Variable<String>(desktopSidePanelStyle);
+    map['lyrics_mode_style'] = Variable<String>(lyricsModeStyle);
     map['updated_at'] = Variable<DateTime>(updatedAt);
     return map;
   }
@@ -5477,6 +5509,7 @@ class AppSettingsTableData extends DataClass
       desktopSidePanelOpen: Value(desktopSidePanelOpen),
       desktopSidePanelTab: Value(desktopSidePanelTab),
       desktopSidePanelStyle: Value(desktopSidePanelStyle),
+      lyricsModeStyle: Value(lyricsModeStyle),
       updatedAt: Value(updatedAt),
     );
   }
@@ -5753,6 +5786,7 @@ class AppSettingsTableData extends DataClass
       desktopSidePanelStyle: serializer.fromJson<String>(
         json['desktopSidePanelStyle'],
       ),
+      lyricsModeStyle: serializer.fromJson<String>(json['lyricsModeStyle']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
     );
   }
@@ -5956,6 +5990,7 @@ class AppSettingsTableData extends DataClass
       'desktopSidePanelOpen': serializer.toJson<bool>(desktopSidePanelOpen),
       'desktopSidePanelTab': serializer.toJson<String>(desktopSidePanelTab),
       'desktopSidePanelStyle': serializer.toJson<String>(desktopSidePanelStyle),
+      'lyricsModeStyle': serializer.toJson<String>(lyricsModeStyle),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
     };
   }
@@ -6099,6 +6134,7 @@ class AppSettingsTableData extends DataClass
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
     String? desktopSidePanelStyle,
+    String? lyricsModeStyle,
     DateTime? updatedAt,
   }) => AppSettingsTableData(
     id: id ?? this.id,
@@ -6316,6 +6352,7 @@ class AppSettingsTableData extends DataClass
     desktopSidePanelOpen: desktopSidePanelOpen ?? this.desktopSidePanelOpen,
     desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
     desktopSidePanelStyle: desktopSidePanelStyle ?? this.desktopSidePanelStyle,
+    lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
     updatedAt: updatedAt ?? this.updatedAt,
   );
   AppSettingsTableData copyWithCompanion(AppSettingsTableCompanion data) {
@@ -6727,6 +6764,9 @@ class AppSettingsTableData extends DataClass
       desktopSidePanelStyle: data.desktopSidePanelStyle.present
           ? data.desktopSidePanelStyle.value
           : this.desktopSidePanelStyle,
+      lyricsModeStyle: data.lyricsModeStyle.present
+          ? data.lyricsModeStyle.value
+          : this.lyricsModeStyle,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
@@ -6882,6 +6922,7 @@ class AppSettingsTableData extends DataClass
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
           ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
+          ..write('lyricsModeStyle: $lyricsModeStyle, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -7027,6 +7068,7 @@ class AppSettingsTableData extends DataClass
     desktopSidePanelOpen,
     desktopSidePanelTab,
     desktopSidePanelStyle,
+    lyricsModeStyle,
     updatedAt,
   ]);
   @override
@@ -7180,6 +7222,7 @@ class AppSettingsTableData extends DataClass
           other.desktopSidePanelOpen == this.desktopSidePanelOpen &&
           other.desktopSidePanelTab == this.desktopSidePanelTab &&
           other.desktopSidePanelStyle == this.desktopSidePanelStyle &&
+          other.lyricsModeStyle == this.lyricsModeStyle &&
           other.updatedAt == this.updatedAt);
 }
 
@@ -7322,6 +7365,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<bool> desktopSidePanelOpen;
   final Value<String> desktopSidePanelTab;
   final Value<String> desktopSidePanelStyle;
+  final Value<String> lyricsModeStyle;
   final Value<DateTime> updatedAt;
   const AppSettingsTableCompanion({
     this.id = const Value.absent(),
@@ -7462,6 +7506,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
     this.desktopSidePanelStyle = const Value.absent(),
+    this.lyricsModeStyle = const Value.absent(),
     this.updatedAt = const Value.absent(),
   });
   AppSettingsTableCompanion.insert({
@@ -7603,6 +7648,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.desktopSidePanelOpen = const Value.absent(),
     this.desktopSidePanelTab = const Value.absent(),
     this.desktopSidePanelStyle = const Value.absent(),
+    this.lyricsModeStyle = const Value.absent(),
     required DateTime updatedAt,
   }) : updatedAt = Value(updatedAt);
   static Insertable<AppSettingsTableData> custom({
@@ -7744,6 +7790,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<bool>? desktopSidePanelOpen,
     Expression<String>? desktopSidePanelTab,
     Expression<String>? desktopSidePanelStyle,
+    Expression<String>? lyricsModeStyle,
     Expression<DateTime>? updatedAt,
   }) {
     return RawValuesInsertable({
@@ -7957,6 +8004,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         'desktop_side_panel_tab': desktopSidePanelTab,
       if (desktopSidePanelStyle != null)
         'desktop_side_panel_style': desktopSidePanelStyle,
+      if (lyricsModeStyle != null) 'lyrics_mode_style': lyricsModeStyle,
       if (updatedAt != null) 'updated_at': updatedAt,
     });
   }
@@ -8100,6 +8148,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<bool>? desktopSidePanelOpen,
     Value<String>? desktopSidePanelTab,
     Value<String>? desktopSidePanelStyle,
+    Value<String>? lyricsModeStyle,
     Value<DateTime>? updatedAt,
   }) {
     return AppSettingsTableCompanion(
@@ -8279,6 +8328,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
       desktopSidePanelStyle:
           desktopSidePanelStyle ?? this.desktopSidePanelStyle,
+      lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
       updatedAt: updatedAt ?? this.updatedAt,
     );
   }
@@ -8804,6 +8854,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
         desktopSidePanelStyle.value,
       );
     }
+    if (lyricsModeStyle.present) {
+      map['lyrics_mode_style'] = Variable<String>(lyricsModeStyle.value);
+    }
     if (updatedAt.present) {
       map['updated_at'] = Variable<DateTime>(updatedAt.value);
     }
@@ -8961,6 +9014,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('desktopSidePanelOpen: $desktopSidePanelOpen, ')
           ..write('desktopSidePanelTab: $desktopSidePanelTab, ')
           ..write('desktopSidePanelStyle: $desktopSidePanelStyle, ')
+          ..write('lyricsModeStyle: $lyricsModeStyle, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
@@ -38919,6 +38973,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
       Value<String> desktopSidePanelStyle,
+      Value<String> lyricsModeStyle,
       required DateTime updatedAt,
     });
 typedef $$AppSettingsTableTableUpdateCompanionBuilder =
@@ -39061,6 +39116,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<bool> desktopSidePanelOpen,
       Value<String> desktopSidePanelTab,
       Value<String> desktopSidePanelStyle,
+      Value<String> lyricsModeStyle,
       Value<DateTime> updatedAt,
     });
 
@@ -39762,6 +39818,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get desktopSidePanelStyle => $composableBuilder(
     column: $table.desktopSidePanelStyle,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lyricsModeStyle => $composableBuilder(
+    column: $table.lyricsModeStyle,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40473,6 +40534,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get lyricsModeStyle => $composableBuilder(
+    column: $table.lyricsModeStyle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get updatedAt => $composableBuilder(
     column: $table.updatedAt,
     builder: (column) => ColumnOrderings(column),
@@ -41171,6 +41237,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get lyricsModeStyle => $composableBuilder(
+    column: $table.lyricsModeStyle,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<DateTime> get updatedAt =>
       $composableBuilder(column: $table.updatedAt, builder: (column) => column);
 }
@@ -41356,6 +41427,7 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
                 Value<String> desktopSidePanelStyle = const Value.absent(),
+                Value<String> lyricsModeStyle = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
               }) => AppSettingsTableCompanion(
                 id: id,
@@ -41498,6 +41570,7 @@ class $$AppSettingsTableTableTableManager
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
                 desktopSidePanelStyle: desktopSidePanelStyle,
+                lyricsModeStyle: lyricsModeStyle,
                 updatedAt: updatedAt,
               ),
           createCompanionCallback:
@@ -41646,6 +41719,7 @@ class $$AppSettingsTableTableTableManager
                 Value<bool> desktopSidePanelOpen = const Value.absent(),
                 Value<String> desktopSidePanelTab = const Value.absent(),
                 Value<String> desktopSidePanelStyle = const Value.absent(),
+                Value<String> lyricsModeStyle = const Value.absent(),
                 required DateTime updatedAt,
               }) => AppSettingsTableCompanion.insert(
                 id: id,
@@ -41788,6 +41862,7 @@ class $$AppSettingsTableTableTableManager
                 desktopSidePanelOpen: desktopSidePanelOpen,
                 desktopSidePanelTab: desktopSidePanelTab,
                 desktopSidePanelStyle: desktopSidePanelStyle,
+                lyricsModeStyle: lyricsModeStyle,
                 updatedAt: updatedAt,
               ),
           withReferenceMapper: (p0) => p0

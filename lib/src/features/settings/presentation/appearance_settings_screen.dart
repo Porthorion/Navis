@@ -205,6 +205,51 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   }
 }
 
+/// Lyrics Style (desktop): Cover Stays or Immersive.
+class _LyricsModeStyleOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final sub = value == 'immersive'
+        ? l10n.appearanceLyricsModeStyleImmersiveSub
+        : l10n.appearanceLyricsModeStyleCoverStaysSub;
+    ButtonSegment<String> segment(String key, String text, IconData icon) =>
+        ButtonSegment<String>(
+          value: key,
+          icon: Icon(icon),
+          label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+    return AppearanceChoiceSection(
+      title: l10n.appearanceLyricsModeStyleLabel,
+      description: '${l10n.appearanceLyricsModeStyleSub} $sub',
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('lyricsModeStyleSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          segment(
+            'coverStays',
+            l10n.appearanceLyricsModeStyleCoverStays,
+            Icons.photo_size_select_large,
+          ),
+          segment(
+            'immersive',
+            l10n.appearanceLyricsModeStyleImmersive,
+            Icons.blur_on,
+          ),
+        ],
+        selected: <String>{value},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
+  }
+}
+
 /// Now Playing layouts the screen can render.
 const List<String> _builtNowPlayingLayouts = <String>[
   'classic',
@@ -603,6 +648,21 @@ class _AppearancePageBody extends ConsumerWidget {
               .updateNowPlayingLayout,
         ),
       ),
+      if (showsLyricsModeStyleRow(context))
+        SettingsSearchTarget(
+          item: SettingsSearchItem.lyricsModeStyle,
+          child: _LyricsModeStyleOption(
+            value: ref.watch(
+              appSettingsProvider.select(
+                (s) => s.asData?.value.lyricsModeStyle ?? 'coverStays',
+              ),
+            ),
+            onChanged: ref
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateLyricsModeStyle,
+          ),
+        ),
       ...options.buildAll(const <AppearanceOptionKind>[
         AppearanceOptionKind.nowPlayingBackground,
       ]),
