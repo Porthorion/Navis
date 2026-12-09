@@ -12589,6 +12589,12 @@ abstract class AppLocalizations {
   /// **'Not available while casting'**
   String get castNotAvailableWhileCasting;
 
+  /// No description provided for @castPitchUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Pitch isn\'t available while casting.'**
+  String get castPitchUnavailable;
+
   /// No description provided for @castRadioUnavailable.
   ///
   /// In en, this message translates to:

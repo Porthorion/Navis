@@ -3586,6 +3586,7 @@
   "castVolumeSetOnDevice": "Volume is set on {device}",
   "@castVolumeSetOnDevice": {"placeholders": {"device": {"type": "String"}}},
   "castNotAvailableWhileCasting": "Not available while casting",
+  "castPitchUnavailable": "Pitch isn't available while casting.",
   "castRadioUnavailable": "This station can't be cast",
   "castNoticeHandedBack": "Lost connection to {device}. Playback moved back to this device.",
   "@castNoticeHandedBack": {"placeholders": {"device": {"type": "String"}}},
