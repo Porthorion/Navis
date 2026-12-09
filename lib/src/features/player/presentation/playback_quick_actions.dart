@@ -177,18 +177,16 @@ class PlaybackSpeedQuickButton extends ConsumerWidget {
     final values = ref.watch(
       playbackAdjustmentsProvider.select((state) => state.asData?.value.values),
     );
-    final active = values != null && !values.isNone;
+    final casting = ref.watch(castActiveProvider);
     final speedChanged = values != null && (values.speed - 1).abs() > 1e-10;
+    // Cast receivers ignore pitch, so only a speed change counts as active.
+    final active = casting ? speedChanged : values != null && !values.isNone;
     final tooltip = !enabled && disabledTooltip != null
         ? disabledTooltip!
         : values == null
         ? l10n.playbackSpeedPitchTitle
         : l10n.playbackQuickAdjustmentsTooltip(
-            formatPlaybackAdjustments(
-              l10n,
-              values,
-              includePitch: !ref.watch(castActiveProvider),
-            ),
+            formatPlaybackAdjustments(l10n, values, includePitch: !casting),
           );
     final foreground = enabled && active ? colors.primary : null;
     return IconButton(

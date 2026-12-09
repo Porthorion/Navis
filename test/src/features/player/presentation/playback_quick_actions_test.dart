@@ -240,6 +240,25 @@ void main() {
     expect(await tooltip(casting: true), isNot(contains('semitones')));
   });
 
+  testWidgets(
+    'pitch-only change leaves the speed icon untinted while casting',
+    (tester) async {
+      final providers = container(casting: true);
+      await pumpButton(tester, providers, desktop: false);
+      final controller = providers.read(playbackAdjustmentsProvider.notifier);
+      await controller.setValues(const PlaybackAdjustments(pitchSemitones: 2));
+      await tester.pumpAndSettle();
+      final icon = tester.widget<Icon>(
+        find.descendant(
+          of: find.byKey(const ValueKey('speedButton')),
+          matching: find.byIcon(Icons.speed),
+        ),
+      );
+      expect(icon.color, isNull);
+      await controller.flush();
+    },
+  );
+
   testWidgets('desktop opens an anchored popover that Escape dismisses', (
     tester,
   ) async {
