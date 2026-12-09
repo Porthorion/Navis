@@ -2925,6 +2925,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get albumDetailShowAllTracksAction => 'Show All Tracks';
 
   @override
+  String get albumDetailFiltersEmptyTitle => 'No Tracks Match the Filters';
+
+  @override
   String get albumDetailFilterLabel => 'Filters';
 
   @override
@@ -2957,6 +2960,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get albumDetailAboutSection => 'About This Album';
+
+  @override
+  String get albumDetailAboutCredit =>
+      'Notes from your server. Links open in the browser.';
 
   @override
   String get albumDetailMenuShowAlbumArt => 'Show Album Art';

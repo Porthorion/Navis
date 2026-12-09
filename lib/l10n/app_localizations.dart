@@ -4575,6 +4575,12 @@ abstract class AppLocalizations {
   /// **'Show All Tracks'**
   String get albumDetailShowAllTracksAction;
 
+  /// No description provided for @albumDetailFiltersEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No Tracks Match the Filters'**
+  String get albumDetailFiltersEmptyTitle;
+
   /// Label above the filter chips in the album detail screen
   ///
   /// In en, this message translates to:
@@ -4640,6 +4646,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'About This Album'**
   String get albumDetailAboutSection;
+
+  /// No description provided for @albumDetailAboutCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes from your server. Links open in the browser.'**
+  String get albumDetailAboutCredit;
 
   /// No description provided for @albumDetailMenuShowAlbumArt.
   ///

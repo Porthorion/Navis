@@ -3335,11 +3335,26 @@ well as the root) and the player overlay stack before moving.
   matches) and the Liked Albums / Liked Artists "all" pages (title and artist /
   name) filter the same way. The phone and compact-wide album page opens the
   field from a search icon (phone: the pinned app bar, replacing its title;
-  compact-wide: above the song list; both costing no height until used) and
-  desktop types to filter: it matches song title or artist, combines with the
+  compact-wide: above the song list; both costing no height until used; the
+  wide layouts below put the icon in the Songs toolbar) and desktop shows a
+  200 px field in that toolbar while typing anywhere still filters: it matches song title or artist, combines with the
   Liked / Downloaded menu, hides disc headers without matches (multi-disc is
   decided from the whole album), and play, shuffle and row taps use only the
   matches; the album menu's playlist and download actions always use all songs.
+  The album page's About block is one `_AlbumAboutCard` in every layout:
+  collapsed (the default, kept in the screen state so a resize keeps it) it is
+  the heading and a one-line preview of the notes, expanded the full notes, a
+  credit line and text links to Last.fm and MusicBrainz (no other source). The
+  Liked / Downloaded menu is the shared `LikedDownloadedFilterButton`; when it
+  hides every song the page says so and offers Show All Tracks. Wide album
+  pages (header row) put search, Filters and Refresh in a Songs toolbar above
+  the table instead of the app bar. Landscape panes of 800 px or more (window
+  height under 0.95 of its width) split into a fixed info column (cover,
+  title, artists, Play with the Shuffle / Like / Download / More group on the
+  column edge, genres with Rate, About; 340, 360 or 400 px by window width) and
+  a scrolling song list capped at 1200 px; portrait and narrower panes keep the
+  cover-left header (touch cover 240 px, 200 px under 800 px) capped and
+  centred at 1200 px.
   The Albums tab (grid and By Year) and the Artists tab get the same touch
   field above their chips and sort row (Albums by title or artist, Artists by
   name); each tab keeps its own text, desktop keeps the typed query, and the
