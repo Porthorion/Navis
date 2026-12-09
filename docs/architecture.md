@@ -3692,13 +3692,15 @@ and the actions, so Settings opens with the quick toggles. Cast stays in the
 top bar in both styles (stored Just the Music shows it there while in lyrics
 mode). On touch (N4) the same body serves landscape windows where the side
 panel fits (`touchSidePanelFits`, 1200 px and wider, not portrait): the screen
-computes `touchLyricsMode` from the window (not the body, so opening the 400 px
-Queue and Info panel narrows the body to header mode and keeps the mode),
-passes it to `_NowPlayingBody` and every tablet return (Classic, Cover First,
+computes `touchLyricsMode` from the window, not the body: opening the 400 px
+Queue and Info panel keeps the mode and only narrows the body, which drops the
+cover for header mode under 912 px (880 at 1280) while a 976 px body (1376)
+keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Cover First,
 Just the Music) goes through `stageOut` with the swipe detector on the rest
 body only, so a drag scrolls the lyrics. Cover First reserves the status bar
 and top bar above its lyrics body. The strip has no volume (hardware buttons
-own it) and its Queue action opens the host's panel. Fullscreen Mode Lyrics is
+own it) and its Queue action opens the host's panel; its actions are 48 px and its
+transport buttons at least 44 px. Fullscreen Mode Lyrics is
 ignored there. Rotation keeps `_showLyrics`: portrait and the narrower tablets
 keep the inline cover swap. `touchLyricsModeDevice` (shortest side 600 and up,
 landscape panel fit) shows the Lyrics Style row on such tablets in either

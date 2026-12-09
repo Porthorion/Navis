@@ -5746,6 +5746,7 @@ void _n4TouchLyricsGroup() {
       TextScaler? textScaler,
       TextDirection? dir,
       double? screenWidth,
+      Brightness brightness = Brightness.light,
       List<Override> overrides = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
@@ -5801,6 +5802,7 @@ void _n4TouchLyricsGroup() {
         textScaler: textScaler,
         textDirection: dir,
         screenWidth: screenWidth,
+        brightness: brightness,
         onShowQueue: () => queued++,
         onCollapse: () => collapsed++,
         onBackInterceptorChanged: (handler, {release}) {
@@ -6290,5 +6292,48 @@ void _n4TouchLyricsGroup() {
       await tester.pump();
       expect(queued, 1);
     }, skip: !sqliteAvailable);
+
+    // Goldens (Dark, synced fixture, the touch insets).
+    for (final (name, size, insets, platform, style)
+        in <(String, Size, (double, double), TargetPlatform, String)>[
+          (
+            'now_playing_touch_lyrics_cover_1280x800',
+            const Size(1280, 800),
+            (52.0, 32.0),
+            TargetPlatform.android,
+            'coverStays',
+          ),
+          (
+            'now_playing_touch_lyrics_immersive_1280x800',
+            const Size(1280, 800),
+            (52.0, 32.0),
+            TargetPlatform.android,
+            'immersive',
+          ),
+          (
+            'now_playing_touch_lyrics_cover_1376x1032',
+            const Size(1376, 1032),
+            (24.0, 20.0),
+            TargetPlatform.iOS,
+            'coverStays',
+          ),
+        ]) {
+      testWidgets('golden $name', (tester) async {
+        await pump(
+          tester,
+          size,
+          insets: insets,
+          platform: platform,
+          lyricsStyle: style,
+          brightness: Brightness.dark,
+        );
+        await toggle(tester);
+        expect(pane, findsOneWidget);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !sqliteAvailable);
+    }
   });
 }
