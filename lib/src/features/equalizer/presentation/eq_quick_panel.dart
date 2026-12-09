@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -254,6 +255,7 @@ class EqQuickControls extends ConsumerWidget {
         graph,
         SizedBox(height: inline ? 12 : 16),
         presetPicker,
+        const CastNextTrackHint(),
       ],
     );
   }

@@ -77,6 +77,21 @@ final castFeatureUnavailableProvider = Provider.family<bool, CastFeature>((
   };
 });
 
+/// True while the active session plays Navis-rendered audio: EQ, speed and
+/// ReplayGain changes then apply from the next track.
+final castRenderedProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(castActiveProvider) &&
+      ref.watch(castSessionProvider.select((s) => s.capabilities.rendered)),
+);
+
+/// True while rendered audio can be restarted now with the new processing.
+final castApplyNowProvider = Provider<bool>(
+  (ref) =>
+      ref.watch(castActiveProvider) &&
+      ref.watch(castSessionProvider.select((s) => s.capabilities.applyNow)),
+);
+
 /// Spinner for a pending cast state; a still icon under reduced motion. Always
 /// carries [semanticsLabel].
 class CastBusyIndicator extends StatelessWidget {

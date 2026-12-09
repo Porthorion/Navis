@@ -56,6 +56,7 @@ void main() {
     ),
     bool settle = true,
     bool casting = false,
+    bool rendered = false,
   }) async {
     final container = ProviderContainer(
       overrides: [
@@ -63,6 +64,7 @@ void main() {
         settingsRepositoryProvider.overrideWithValue(repository),
         audioHandlerProvider.overrideWithValue(null),
         if (casting) castActiveProvider.overrideWithValue(true),
+        if (rendered) castRenderedProvider.overrideWithValue(true),
         playbackAdjustmentCapabilitiesProvider.overrideWithValue(
           capabilities ??
               (pitchSupported
@@ -402,6 +404,16 @@ void main() {
       1.5,
     );
   });
+
+  testWidgets(
+    'rendered casting shows the next-track hint under the pitch note',
+    (tester) async {
+      await mount(tester, casting: true, rendered: true);
+      expect(find.text('Applies from the next track'), findsOneWidget);
+      await mount(tester, casting: true);
+      expect(find.text('Applies from the next track'), findsNothing);
+    },
+  );
 
   testWidgets('not casting keeps the local pitch controls and note', (
     tester,

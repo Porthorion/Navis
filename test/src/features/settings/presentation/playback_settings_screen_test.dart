@@ -15,6 +15,7 @@ import 'package:navis/src/features/player/presentation/playback_adjustment_panel
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
@@ -286,6 +287,19 @@ void main() {
               .onChanged,
           isNotNull,
         );
+      });
+
+      testWidgets('the next-track hint sits in the Volume section only while '
+          'rendering', (tester) async {
+        await pumpPlayback(tester);
+        expect(find.text('Applies from the next track'), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+        await pumpPlayback(
+          tester,
+          extra: <Override>[castRenderedProvider.overrideWithValue(true)],
+        );
+        // One under ReplayGain, one in the speed section.
+        expect(find.text('Applies from the next track'), findsNWidgets(2));
       });
 
       testWidgets('Cast Devices sit between Streaming and Lyrics', (

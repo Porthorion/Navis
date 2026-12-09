@@ -7,6 +7,7 @@ import 'package:navis/src/common_widgets/preset_picker.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/presentation/adjustment_ruler.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
@@ -271,6 +272,7 @@ class _PlaybackAdjustmentPanelState
                   ],
                 ),
               ),
+            const CastNextTrackHint(),
             if (data.failure != null)
               Padding(
                 padding: const EdgeInsets.only(top: 12),

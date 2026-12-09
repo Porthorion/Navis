@@ -7840,6 +7840,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get castPitchUnavailable => 'Pitch isn\'t available while casting.';
 
   @override
+  String get castNextTrackHint => 'Applies from the next track';
+
+  @override
+  String get castApplyNow => 'Apply now';
+
+  @override
+  String get castApplyNowHint => 'Restarts this track with the new settings';
+
+  @override
+  String get castAudioProcessingTitle => 'Navis audio processing';
+
+  @override
+  String get castAudioProcessingAuto => 'Auto';
+
+  @override
+  String get castAudioProcessingOff => 'Off';
+
+  @override
+  String get castAudioProcessingDescription =>
+      'Auto applies your equalizer, speed and ReplayGain while casting. Off plays the original file.';
+
+  @override
   String get castRadioUnavailable => 'This station can\'t be cast';
 
   @override

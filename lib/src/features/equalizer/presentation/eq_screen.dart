@@ -10,6 +10,7 @@ import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/app_logger.dart';
@@ -440,6 +441,7 @@ class EqualizerScreenState extends ConsumerState<EqualizerScreen> {
                   ),
                 ),
               ..._notices(value),
+              const CastNextTrackHint(),
               Expanded(
                 child: LayoutBuilder(
                   builder: (context, constraints) => sideBySide

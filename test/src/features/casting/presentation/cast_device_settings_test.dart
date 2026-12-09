@@ -302,6 +302,101 @@ void main() {
       expect(s.availableFlags, _flags);
     });
 
+    testWidgets('audio processing shows Auto by default and saves Off', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.text('Navis audio processing'), findsOneWidget);
+      expect(
+        tester
+            .widget<SegmentedButton<CastAudioProcessing>>(
+              key('castAudioProcessing'),
+            )
+            .selected,
+        {CastAudioProcessing.auto},
+      );
+      await tester.tap(
+        find.descendant(
+          of: key('castAudioProcessing'),
+          matching: find.text('Off'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect((await stored()).audioProcessing, CastAudioProcessing.off);
+      await tester.tap(
+        find.descendant(
+          of: key('castAudioProcessing'),
+          matching: find.text('Auto'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect((await stored()).audioProcessing, CastAudioProcessing.auto);
+    });
+
+    testWidgets('audio processing keeps the other settings when written', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(deviceId: 'tv', volumeStep: 10),
+      );
+      await tester.tap(
+        find.descendant(
+          of: key('castAudioProcessing'),
+          matching: find.text('Off'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final s = await stored();
+      expect(s.audioProcessing, CastAudioProcessing.off);
+      expect(s.volumeStep, 10);
+    });
+
+    testWidgets('audio processing is hidden for direct-mode devices', (
+      tester,
+    ) async {
+      for (final mode in [
+        CastStreamMode.directApiKey,
+        CastStreamMode.directToken,
+      ]) {
+        await pump(
+          tester,
+          settings: CastDeviceSettings(deviceId: 'tv', streamMode: mode),
+        );
+        expect(key('castAudioProcessing'), findsNothing);
+        expect(find.text('Navis audio processing'), findsNothing);
+      }
+    });
+
+    testWidgets('audio processing follows the stream mode segment', (
+      tester,
+    ) async {
+      await pump(tester);
+      await tester.tap(find.text('Direct (Password Token)'));
+      await tester.pumpAndSettle();
+      expect(key('castAudioProcessing'), findsNothing);
+      await tester.tap(find.text('Proxy'));
+      await tester.pumpAndSettle();
+      expect(key('castAudioProcessing'), findsOneWidget);
+    });
+
+    testWidgets('audio processing fits a narrow screen at large text', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(320, 640),
+        textScaler: const TextScaler.linear(2),
+      );
+      await tester.scrollUntilVisible(
+        key('castAudioProcessing'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(key('castAudioProcessing'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a flag write keeps audioProcessing off', (tester) async {
       await pump(
         tester,

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/src/features/equalizer/data/autoeq_catalogue.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
@@ -11,6 +12,7 @@ import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/fake_eq_controller.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
@@ -107,6 +109,38 @@ void main() {
       isFalse,
     );
   }, skip: !sqliteAvailable);
+  testWidgets('the next-track hint sits under the header while rendering', (
+    tester,
+  ) async {
+    Future<void> pump({required bool rendered}) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            audioHandlerProvider.overrideWithValue(null),
+            eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+            equalizerProvider.overrideWith(FakeEqController.new),
+            if (rendered) castRenderedProvider.overrideWithValue(true),
+          ],
+          child: MaterialApp(
+            theme: testTheme(),
+            localizationsDelegates: AppLocalizations.localizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            home: const EqualizerScreen(),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await pump(rendered: false);
+    expect(find.text('Applies from the next track'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await pump(rendered: true);
+    expect(find.text('Applies from the next track'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('unavailable backend has explanation and no editable controls', (
     tester,
   ) async {
