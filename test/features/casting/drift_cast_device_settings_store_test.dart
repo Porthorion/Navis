@@ -20,6 +20,8 @@ CastDevice _device(
   lastSeen: DateTime.fromMillisecondsSinceEpoch(seen),
 );
 
+const kReservedOff = 'audio_processing_off';
+
 void main() {
   if (!sqliteAvailable) return;
   late NavisDatabase db;
@@ -114,6 +116,50 @@ void main() {
           (await db.select(db.castDevicesTable).getSingle()).enabledFlags;
       expect(raw, containsAll(['gone_flag', 'no_volume']));
       expect(raw, isNot(contains('poll_only')));
+    });
+  });
+
+  group('audio processing', () {
+    Future<List<String>> raw() async =>
+        (await db.select(db.castDevicesTable).getSingle()).enabledFlags;
+
+    test('defaults to auto', () async {
+      expect((await store.read('a')).audioProcessing, CastAudioProcessing.auto);
+    });
+
+    test('off persists, stays out of the flag lists, auto clears it', () async {
+      await store.write(
+        const CastDeviceSettings(
+          deviceId: 'a',
+          enabledFlagIds: {'no_volume'},
+          audioProcessing: CastAudioProcessing.off,
+        ),
+      );
+      final s = await store.read('a');
+      expect(s.audioProcessing, CastAudioProcessing.off);
+      expect(s.enabledFlagIds, {'no_volume'});
+      expect(s.availableFlags.map((f) => f.id), isNot(contains(kReservedOff)));
+      expect(await raw(), contains(kReservedOff));
+
+      await store.write(const CastDeviceSettings(deviceId: 'a'));
+      expect((await store.read('a')).audioProcessing, CastAudioProcessing.auto);
+      expect(await raw(), isNot(contains(kReservedOff)));
+    });
+
+    test('other unknown ids survive an off round trip', () async {
+      await db.customStatement(
+        'INSERT INTO cast_devices (id, enabled_flags) '
+        "VALUES ('a', '[\"gone_flag\"]')",
+      );
+      await store.write(
+        const CastDeviceSettings(
+          deviceId: 'a',
+          audioProcessing: CastAudioProcessing.off,
+        ),
+      );
+      expect(await raw(), containsAll(['gone_flag', kReservedOff]));
+      await store.write(const CastDeviceSettings(deviceId: 'a'));
+      expect(await raw(), ['gone_flag']);
     });
   });
 

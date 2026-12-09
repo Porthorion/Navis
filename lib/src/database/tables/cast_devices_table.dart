@@ -28,6 +28,8 @@ class CastDevicesTable extends Table {
   BoolColumn get gapless => boolean().withDefault(const Constant(true))();
 
   /// Enabled compatibility flag ids, in the order the user enabled them.
+  /// Also holds the reserved id `audio_processing_off` (CastAudioProcessing.off);
+  /// it is not a compatibility flag and the store hides it from the flag lists.
   TextColumn get enabledFlags => text()
       .map(const StringListConverter())
       .withDefault(const Constant('[]'))();

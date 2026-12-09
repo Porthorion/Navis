@@ -36,6 +36,9 @@ class FakeCastController
   );
   CastStreamMode connectStreamMode = CastStreamMode.proxy;
 
+  /// How often [applyProcessingNow] ran while the session had `applyNow`.
+  int applyProcessingNowCalls = 0;
+
   /// Makes [connect] fail: back to idle with [HandedBackAfterFailure].
   bool failConnect = false;
 
@@ -428,6 +431,11 @@ class FakeCastController
   }
 
   @override
+  Future<void> applyProcessingNow() async {
+    if (_session.capabilities.applyNow) applyProcessingNowCalls++;
+  }
+
+  @override
   Future<void> setMemberVolume(String deviceId, double volume) async {
     if (fixedVolumeRooms.contains(deviceId)) return;
     // Only rooms in the session's group take a member volume.
@@ -452,6 +460,7 @@ class FakeCastController
       volumeStep: s.volumeStep.clamp(1, 25),
       streamMode: s.streamMode,
       supportsSetNext: s.supportsSetNext,
+      audioProcessing: s.audioProcessing,
       availableFlags: s.availableFlags.isNotEmpty || kind == null
           ? s.availableFlags
           : compatibilityFlagsFor(known?.kind ?? kind),

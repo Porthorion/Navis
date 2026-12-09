@@ -192,6 +192,7 @@ class _CastDeviceSettingsScreenState
     streamMode: streamMode ?? s.streamMode,
     supportsSetNext: s.supportsSetNext,
     availableFlags: s.availableFlags,
+    audioProcessing: s.audioProcessing,
   );
 
   /// The device from the session, then discovery, then the remembered list.

@@ -613,6 +613,17 @@ void main() {
     expect(r.controller.session.device?.id, _tv.udn);
   });
 
+  test('applyProcessingNow is a no-op: no SOAP, session unchanged', () async {
+    final r = await make();
+    await r.connect();
+    final before = r.controller.session;
+    expect(before.capabilities.applyNow, isFalse);
+    await r.controller.applyProcessingNow();
+    expect(r.controller.session.status, CastStatus.casting);
+    expect(r.controller.session.capabilities.rendered, isFalse);
+    expect(r.controller.session.capabilities.applyNow, isFalse);
+  });
+
   test('no_volume hides the volume capability', () async {
     final r = await make();
     await r.store.write(

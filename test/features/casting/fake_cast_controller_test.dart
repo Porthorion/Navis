@@ -34,6 +34,49 @@ void main() {
     await sub.cancel();
   });
 
+  group('render contract', () {
+    test('capability and settings defaults', () {
+      for (final c in [
+        const CastCapabilities(),
+        const CastCapabilities.local(),
+        const CastCapabilities.none(),
+      ]) {
+        expect(c.rendered, isFalse);
+        expect(c.applyNow, isFalse);
+      }
+      expect(
+        const CastDeviceSettings(deviceId: 'a').audioProcessing,
+        CastAudioProcessing.auto,
+      );
+    });
+
+    test('applyProcessingNow counts only while applyNow is true', () async {
+      fake.addDevice(device('a'));
+      await fake.connect('a');
+      await fake.applyProcessingNow();
+      expect(fake.applyProcessingNowCalls, 0);
+      fake.connectCapabilities = const CastCapabilities(
+        seek: true,
+        rendered: true,
+        applyNow: true,
+      );
+      await fake.connect('a');
+      expect(fake.session.capabilities.applyNow, isTrue);
+      await fake.applyProcessingNow();
+      expect(fake.applyProcessingNowCalls, 1);
+    });
+
+    test('audioProcessing round-trips through the fake store', () async {
+      await fake.write(
+        const CastDeviceSettings(
+          deviceId: 'a',
+          audioProcessing: CastAudioProcessing.off,
+        ),
+      );
+      expect((await fake.read('a')).audioProcessing, CastAudioProcessing.off);
+    });
+  });
+
   test('start/stopDiscovery toggle scanning', () async {
     await fake.startDiscovery();
     expect(fake.discovery.scanning, isTrue);

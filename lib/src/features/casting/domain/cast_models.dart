@@ -89,6 +89,8 @@ class CastCapabilities {
     this.speed = false,
     this.groups = false,
     this.memberVolume = false,
+    this.rendered = false,
+    this.applyNow = false,
   });
 
   /// Local playback supports everything.
@@ -101,7 +103,9 @@ class CastCapabilities {
       eq = true,
       speed = true,
       groups = false,
-      memberVolume = false;
+      memberVolume = false,
+      rendered = false,
+      applyNow = false;
 
   const new none()
     : seek = false,
@@ -112,7 +116,9 @@ class CastCapabilities {
       eq = false,
       speed = false,
       groups = false,
-      memberVolume = false;
+      memberVolume = false,
+      rendered = false,
+      applyNow = false;
 
   final bool seek;
   final bool gapless;
@@ -128,6 +134,15 @@ class CastCapabilities {
 
   /// Each group member has its own volume ([CastSessionState.members]).
   final bool memberVolume;
+
+  /// The current track is Navis-rendered (EQ, speed, ReplayGain applied by
+  /// Navis, so changes take effect from the next track). Always false until
+  /// rendering exists.
+  final bool rendered;
+
+  /// "Apply now" is offered: [CastController.applyProcessingNow] restarts the
+  /// current track with the new processing. Only while [rendered].
+  final bool applyNow;
 }
 
 /// One room of the casting group.
@@ -308,6 +323,10 @@ class CastCompatibilityFlag {
   final String labelKey;
 }
 
+/// "Navis audio processing" for a device: [auto] renders when possible,
+/// [off] is always passthrough.
+enum CastAudioProcessing { auto, off }
+
 class CastDeviceSettings {
   const new({
     required this.deviceId,
@@ -317,6 +336,7 @@ class CastDeviceSettings {
     this.streamMode = CastStreamMode.proxy,
     this.supportsSetNext,
     this.availableFlags = const [],
+    this.audioProcessing = CastAudioProcessing.auto,
   });
 
   final String deviceId;
@@ -328,6 +348,7 @@ class CastDeviceSettings {
   /// Null until the receiver has been probed.
   final bool? supportsSetNext;
   final List<CastCompatibilityFlag> availableFlags;
+  final CastAudioProcessing audioProcessing;
 }
 
 enum CastApiKeyState { unsupported, navisManaged, pasteRequired, rejected }

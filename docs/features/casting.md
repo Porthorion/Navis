@@ -29,6 +29,17 @@ holds every user's players; rows are matched on `userName`, case-insensitively, 
 another user's are never touched), and returns how many players it deleted. A failed delete keeps its name
 recorded. It never touches the stored `Navis cast <installId>` key.
 
+Render contract (shared, BE-owned; names final, behaviour is always passthrough
+until rendering lands): `CastCapabilities.rendered` (the current track is
+Navis-rendered, so EQ/speed/ReplayGain changes apply from the next track) and
+`applyNow` ("Apply now" is offered; only while `rendered`, never on Cast), both
+false by default; `CastController.applyProcessingNow()` (no-op unless `applyNow`,
+failures silent); `CastAudioProcessing { auto, off }` and
+`CastDeviceSettings.audioProcessing` (default `auto`; `off` = always
+passthrough). `off` is stored without a schema change as the reserved id
+`audio_processing_off` in `cast_devices.enabled_flags`; it never shows in
+`enabledFlagIds` or `availableFlags`, and writing `auto` removes it.
+
 Sonos contract (shared, BE-owned): `CastDeviceKind.sonos`; `CastDevice.group`
 (`CastGroupInfo`, a standalone room is a group of one) and `CastDevice.issue`
 (`CastDeviceIssue.upnpDisabled`, also `ManualDeviceResult.upnpDisabled`);
@@ -565,7 +576,7 @@ keys, passwords or full stream URLs.
 
 | Route | Body | Answer |
 |---|---|---|
-| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume, group, capabilities}, scanning, block, devices: [{id, name, kind, manual, group, issue}], transport, notices}`; `session.group` is null unless the device is a Sonos room, else `{id, coordinatorId, members: [{id, volume, fixed}]}`; `capabilities` has every `CastCapabilities` flag by name; `devices[].group` is `{coordinatorId, memberIds}` or null and `issue` a `CastDeviceIssue` name or null; `notices` is the last 50 notice class names, oldest first; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported, coordinatorChanges, topologyPolls}` |
+| `GET /v1/cast/state` | none | `{session: {status, deviceId, streamMode, volume, group, capabilities}, scanning, block, devices: [{id, name, kind, manual, group, issue}], transport, notices}`; `session.group` is null unless the device is a Sonos room, else `{id, coordinatorId, members: [{id, volume, fixed}]}`; `capabilities` has every `CastCapabilities` flag by name (incl. `rendered`, `applyNow`); `devices[].group` is `{coordinatorId, memberIds}` or null and `issue` a `CastDeviceIssue` name or null; `notices` is the last 50 notice class names, oldest first; `transport` is null when idle or with the fake, else `{advances, watchdogRecoveries, polls, notifies, wrongPeerDrops, setNextSupported, coordinatorChanges, topologyPolls}` |
 | `POST /v1/cast/discover` | none, or `{address}` | starts discovery, same body as state; with `address` a manual add comes first and never connects (409 `{error: <ManualDeviceResult name>}` when it fails) |
 | `POST /v1/cast/connect` | `{deviceId}` or `{address}`, optional `advertiseHost` | `address` is a manual add first (`deviceId` wins when both are given); `advertiseHost` applies to this connect only; 400 bad body, 404 unknown device, 409 `{error: <ManualDeviceResult name>}` when the add fails; else state after the connect |
 | `POST /v1/cast/disconnect` | none | hand-back, same body as state |

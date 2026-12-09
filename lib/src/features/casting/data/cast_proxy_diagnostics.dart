@@ -93,6 +93,8 @@ Map<String, Object?> castStateJson(CastController controller) {
         'speed': caps.speed,
         'groups': caps.groups,
         'memberVolume': caps.memberVolume,
+        'rendered': caps.rendered,
+        'applyNow': caps.applyNow,
       },
     },
     'scanning': controller.discovery.scanning,
