@@ -4698,7 +4698,18 @@ void main() {
         '(e) the Lyrics button swaps the cover for lyrics; the '
         'controls stay put',
         (tester) async {
-          await pump(tester, const Size(390, 844));
+          await pump(
+            tester,
+            const Size(390, 844),
+            overrides: <Override>[
+              lyricsProvider.overrideWith(
+                (ref, songId) async => const LyricsResolution(
+                  lyrics: LyricsList(value: 'First line'),
+                  source: LyricsSource.serverPlain,
+                ),
+              ),
+            ],
+          );
           final before = tester.getRect(transportPlay);
           expect(find.byType(PlaybackLyricsContent), findsNothing);
           await tester.tap(byKey('nowPlayingLyricsAction'));
