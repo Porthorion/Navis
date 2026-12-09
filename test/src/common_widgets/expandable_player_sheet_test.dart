@@ -995,6 +995,7 @@ void main() {
       expect(progress.value, closeTo(Easing.standard.transform(0.5), 1e-3));
       await tester.pump(ms(150));
       expect(progress.value, closeTo(1, 1e-3));
+      await tester.pump(ms(1000));
       expect(tester.binding.hasScheduledFrame, isFalse);
     },
   );

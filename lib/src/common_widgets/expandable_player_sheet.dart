@@ -71,6 +71,12 @@ class ExpandablePlayerSheet extends StatefulWidget {
   /// fades. The shell eases the bottom navigation bar over the same range.
   static const double edgeFade = 0.15;
 
+  /// The sheet's own progress (0 collapsed, 1 expanded) for widgets inside
+  /// [fullPlayer]; null outside a sheet and under [miniPlayer].
+  static Animation<double>? progressOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<_SheetProgressScope>()
+      ?.progress;
+
   /// Velocity threshold (px / s) for a fling gesture.
   static const double _flingThreshold = 300;
 
@@ -95,11 +101,8 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      reverseDuration: const Duration(milliseconds: 280),
-      vsync: this,
-    );
+    // Durations come from didChangeDependencies (MotionPolicy).
+    _controller = AnimationController(vsync: this);
 
     _controller.addStatusListener(_onAnimationStatusChanged);
     // Set the start value before listening: reporting it here would run
@@ -121,10 +124,10 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final duration = MotionPolicy.of(context).surface;
+    final motion = MotionPolicy.of(context);
     _controller
-      ..duration = duration
-      ..reverseDuration = duration;
+      ..duration = motion.surfaceOpen
+      ..reverseDuration = motion.surfaceClose;
   }
 
   void _onAnimationStatusChanged(AnimationStatus status) {
@@ -157,7 +160,7 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
           ? AnimationStatus.forward
           : AnimationStatus.reverse;
       if (_controller.isAnimating && _controller.status == status) return;
-      _settleTo(widget.isExpanded ? 1 : 0, velocity: 2.5);
+      _animateTapped(widget.isExpanded);
     }
   }
 
@@ -275,6 +278,21 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
     }
   }
 
+  /// Tap, Back or provider change: a timed settle on the standard curve, not
+  /// the drag release's spring. No explicit duration: the controller scales
+  /// [AnimationController.duration] / `reverseDuration` by the remaining
+  /// distance. Closing uses `animateBack` so it ends `dismissed`; `animateTo(0)`
+  /// would end `completed` and report an expand.
+  void _animateTapped(bool expand) {
+    if (MotionPolicy.of(context).reduceMotion) {
+      _settleTo(expand ? 1 : 0, velocity: 2.5);
+    } else if (expand) {
+      _controller.animateTo(1, curve: Easing.standard);
+    } else {
+      _controller.animateBack(0, curve: Easing.standard);
+    }
+  }
+
   void _settleTo(double target, {required double velocity}) {
     if (MotionPolicy.of(context).reduceMotion) {
       if (SchedulerBinding.instance.schedulerPhase ==
@@ -334,7 +352,12 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
               animation: _controller,
               child: _dragSurface(
                 behavior: HitTestBehavior.opaque,
-                child: RepaintBoundary(child: widget.fullPlayer),
+                child: RepaintBoundary(
+                  child: _SheetProgressScope(
+                    progress: _controller,
+                    child: widget.fullPlayer,
+                  ),
+                ),
               ),
               builder: (context, panel) {
                 final progress = _controller.value;
@@ -352,10 +375,15 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
                   offstage: progress == 0,
                   child: TickerMode(
                     enabled: progress > 0,
-                    child: ClipRRect(
-                      clipper: _PanelWindow(insets, radius),
-                      clipBehavior: clipped ? Clip.antiAlias : Clip.none,
-                      child: panel,
+                    // Collapsed, keep keyboard focus out of the pre-built (hidden)
+                    // player; Offstage alone leaves it focusable.
+                    child: ExcludeFocus(
+                      excluding: progress == 0,
+                      child: ClipRRect(
+                        clipper: _PanelWindow(insets, radius),
+                        clipBehavior: clipped ? Clip.antiAlias : Clip.none,
+                        child: panel,
+                      ),
                     ),
                   ),
                 );
@@ -388,6 +416,16 @@ class _ExpandablePlayerSheetState extends State<ExpandablePlayerSheet>
 }
 
 enum _SheetSlot { panel, mini }
+
+class _SheetProgressScope extends InheritedWidget {
+  const new({required this.progress, required super.child});
+
+  final Animation<double> progress;
+
+  @override
+  bool updateShouldNotify(_SheetProgressScope oldWidget) =>
+      !identical(progress, oldWidget.progress);
+}
 
 /// The panel's visible window while it grows out of the collapsed card.
 class _PanelWindow extends CustomClipper<RRect> {

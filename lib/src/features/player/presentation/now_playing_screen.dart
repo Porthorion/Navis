@@ -20,6 +20,7 @@ import 'package:navis/src/features/player/presentation/now_playing_artwork_scope
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover_first_layout.dart';
+import 'package:navis/src/features/player/presentation/now_playing_entrance.dart';
 import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
@@ -2898,6 +2899,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         void showQueue() =>
             (widget.onShowQueue ?? () => NavService.showQueue(context, ref))();
 
+        // Sheet entrance (N3). Wrapped here, at the sheet-hosted call sites,
+        // never on the shared locals above; outside a sheet it is the child.
+        Widget? entrance(NowPlayingEntranceGroup group, Widget? child) =>
+            child == null
+            ? null
+            : NowPlayingEntrance(group: group, child: child);
+
         // The wide controls column (Classic and Cover First). It only ever
         // shrinks, at extreme text scale on a short window. Never a scroll
         // view: that would take the swipe-down drag.
@@ -2910,10 +2918,19 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: <Widget>[
-                  ...metadataTopChildren,
-                  transportControls,
+                  ?entrance(
+                    NowPlayingEntranceGroup.meta,
+                    Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: metadataTopChildren,
+                    ),
+                  ),
+                  ?entrance(
+                    NowPlayingEntranceGroup.transport,
+                    transportControls,
+                  ),
                   const SizedBox(height: 8),
-                  ?actionRow,
+                  ?entrance(NowPlayingEntranceGroup.actions, actionRow),
                 ],
               ),
             ),
@@ -2940,10 +2957,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             scrim: scrim,
             overlap: overlap,
             fadeBottom: fadeBottom,
-            buildArt: (size) => buildArtOrLyrics(
-              0,
-              bleed: (band: size, overlap: fadeBottom ? overlap : 0),
-            ),
+            buildArt: (size) => entrance(
+              NowPlayingEntranceGroup.cover,
+              buildArtOrLyrics(
+                0,
+                bleed: (band: size, overlap: fadeBottom ? overlap : 0),
+              ),
+            )!,
           );
           late final Widget cfLayout;
           if (tablet && coverFirst.side) {
@@ -2978,26 +2998,39 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                             mainAxisSize: MainAxisSize.min,
                             children: <Widget>[
                               ?nowPlayingLabel,
-                              SizedBox(
-                                width: double.infinity,
-                                height: p.titleBlock,
-                                child: ClipRect(
-                                  child: OverflowBox(
-                                    alignment: Alignment.topCenter,
-                                    minHeight: 0,
-                                    maxHeight: double.infinity,
-                                    child: trackInfoSwitcher,
+                              ?entrance(
+                                NowPlayingEntranceGroup.meta,
+                                SizedBox(
+                                  width: double.infinity,
+                                  height: p.titleBlock,
+                                  child: ClipRect(
+                                    child: OverflowBox(
+                                      alignment: Alignment.topCenter,
+                                      minHeight: 0,
+                                      maxHeight: double.infinity,
+                                      child: trackInfoSwitcher,
+                                    ),
                                   ),
                                 ),
                               ),
                               SizedBox(height: p.afterTitle),
-                              if (p.showInfo) ?infoPanel,
+                              if (p.showInfo)
+                                ?entrance(
+                                  NowPlayingEntranceGroup.meta,
+                                  infoPanel,
+                                ),
                               SizedBox(height: p.afterInfo),
-                              ?seekBar,
+                              ?entrance(NowPlayingEntranceGroup.meta, seekBar),
                               SizedBox(height: p.afterSeek),
-                              transportControls,
+                              ?entrance(
+                                NowPlayingEntranceGroup.transport,
+                                transportControls,
+                              ),
                               SizedBox(height: p.afterTransport),
-                              ?actionRow,
+                              ?entrance(
+                                NowPlayingEntranceGroup.actions,
+                                actionRow,
+                              ),
                               SizedBox(height: p.bottom),
                             ],
                           ),
@@ -3084,24 +3117,30 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: <Widget>[
-                        Row(
-                          children: <Widget>[
-                            const SizedBox(width: 56),
-                            Expanded(child: quietTitle),
-                            SizedBox(
-                              width: 56,
-                              child: isRadio
-                                  ? null
-                                  : Center(child: _LikeAction(vm: vm)),
-                            ),
-                          ],
+                        ?entrance(
+                          NowPlayingEntranceGroup.meta,
+                          Row(
+                            children: <Widget>[
+                              const SizedBox(width: 56),
+                              Expanded(child: quietTitle),
+                              SizedBox(
+                                width: 56,
+                                child: isRadio
+                                    ? null
+                                    : Center(child: _LikeAction(vm: vm)),
+                              ),
+                            ],
+                          ),
                         ),
                         const SizedBox(height: 20),
-                        ?seekBar,
+                        ?entrance(NowPlayingEntranceGroup.meta, seekBar),
                         SizedBox(height: isRadio ? 24 : 28),
-                        quietTransport,
+                        ?entrance(
+                          NowPlayingEntranceGroup.transport,
+                          quietTransport,
+                        ),
                         const SizedBox(height: 24),
-                        quietRow,
+                        ?entrance(NowPlayingEntranceGroup.actions, quietRow),
                       ],
                     ),
                   ),
@@ -3122,7 +3161,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       final size = math.min(cc.maxHeight, coverCap);
                       return SizedBox.square(
                         dimension: size,
-                        child: buildArtOrLyrics(size),
+                        child: entrance(
+                          NowPlayingEntranceGroup.cover,
+                          buildArtOrLyrics(size),
+                        ),
                       );
                     },
                   ),
@@ -3160,7 +3202,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       children: <Widget>[
                         SizedBox.square(
                           dimension: g.cover,
-                          child: buildArtOrLyrics(g.cover),
+                          child: entrance(
+                            NowPlayingEntranceGroup.cover,
+                            buildArtOrLyrics(g.cover),
+                          ),
                         ),
                         SizedBox(width: g.gap),
                         quietControls(
@@ -3189,22 +3234,37 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         if (phoneLayout != null) {
           return _PhoneNowPlayingColumn(
             layout: phoneLayout,
-            art: SizedBox.square(
-              dimension: phoneLayout.artSize,
-              child: artOrLyrics,
+            art: entrance(
+              NowPlayingEntranceGroup.cover,
+              SizedBox.square(
+                dimension: phoneLayout.artSize,
+                child: artOrLyrics,
+              ),
+            )!,
+            titleBlock: entrance(
+              NowPlayingEntranceGroup.meta,
+              trackInfoSwitcher,
+            )!,
+            info: entrance(
+              NowPlayingEntranceGroup.meta,
+              phoneLayout.showInfo ? infoPanel : null,
             ),
-            titleBlock: trackInfoSwitcher,
-            info: phoneLayout.showInfo ? infoPanel : null,
-            seek: seekBar,
-            transport: transportControls,
-            actions: actionRow,
-            peek: upNextFit == null || upNextFit.rows == 0
-                ? null
-                : NowPlayingUpNextPeek(
-                    rows: upNextFit.rows,
-                    onOpenQueue: showQueue,
-                    bottomBleed: widget.bottomInset,
-                  ),
+            seek: entrance(NowPlayingEntranceGroup.meta, seekBar),
+            transport: entrance(
+              NowPlayingEntranceGroup.transport,
+              transportControls,
+            )!,
+            actions: entrance(NowPlayingEntranceGroup.actions, actionRow),
+            peek: entrance(
+              NowPlayingEntranceGroup.actions,
+              upNextFit == null || upNextFit.rows == 0
+                  ? null
+                  : NowPlayingUpNextPeek(
+                      rows: upNextFit.rows,
+                      onOpenQueue: showQueue,
+                      bottomBleed: widget.bottomInset,
+                    ),
+            ),
           );
         }
 
@@ -3216,12 +3276,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final upNext = widget.layout == _NpLayout.upNext && !isRadio;
           // The embedded host's drag detector below already opens the queue
           // on a swipe up; the peek's own listener would open it twice.
-          Widget wideUpNext({double topGap = 0}) => NowPlayingUpNextFit(
-            maxRows: g.side ? 6 : 2,
-            topGap: topGap,
-            onOpenQueue: showQueue,
-            swipeOpens: !widget.wideEmbeddedMode,
-          );
+          Widget wideUpNext({double topGap = 0}) => entrance(
+            NowPlayingEntranceGroup.actions,
+            NowPlayingUpNextFit(
+              maxRows: g.side ? 6 : 2,
+              topGap: topGap,
+              onOpenQueue: showQueue,
+              swipeOpens: !widget.wideEmbeddedMode,
+            ),
+          )!;
           Widget classicLayout = Padding(
             padding: const EdgeInsets.symmetric(
               horizontal: margin,
@@ -3233,7 +3296,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     children: <Widget>[
                       SizedBox.square(
                         dimension: g.cover,
-                        child: buildArtOrLyrics(g.cover),
+                        child: entrance(
+                          NowPlayingEntranceGroup.cover,
+                          buildArtOrLyrics(g.cover),
+                        ),
                       ),
                       SizedBox(width: g.gap),
                       upNext
@@ -3267,8 +3333,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         LayoutId(
                           id: NowPlayingUpNextStackDelegate.coverId,
                           child: LayoutBuilder(
-                            builder: (context, cc) =>
-                                buildArtOrLyrics(cc.maxHeight),
+                            builder: (context, cc) => entrance(
+                              NowPlayingEntranceGroup.cover,
+                              buildArtOrLyrics(cc.maxHeight),
+                            )!,
                           ),
                         ),
                         LayoutId(
@@ -3292,7 +3360,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                               final size = math.min(cc.maxHeight, g.cover);
                               return SizedBox.square(
                                 dimension: size,
-                                child: buildArtOrLyrics(size),
+                                child: entrance(
+                                  NowPlayingEntranceGroup.cover,
+                                  buildArtOrLyrics(size),
+                                ),
                               );
                             },
                           ),

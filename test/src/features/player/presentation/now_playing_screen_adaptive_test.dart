@@ -5276,7 +5276,10 @@ void main() {
             );
           }
           await g.up();
-          await tester.pumpAndSettle();
+          // Fixed pumps, not pumpAndSettle: Just the Music's larger title
+          // overflows its row and the marquee repeats forever (#569).
+          await tester.pump();
+          await tester.pump(const Duration(seconds: 1));
           expect(progress.value, 1);
           for (final grp in groups) {
             final list = opacities(tester, grp);

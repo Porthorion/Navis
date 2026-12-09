@@ -15785,6 +15785,9 @@ void main() {
       for (final g in entranceKeys) {
         expect(entranceKey(g), findsNothing, reason: 'rail, $g');
       }
+      // Let riverpod's dispose timers run before the binding checks for them.
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 1));
     },
   );
 

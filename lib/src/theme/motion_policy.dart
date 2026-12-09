@@ -33,6 +33,14 @@ class MotionPolicy {
   Duration get surface =>
       reduceMotion ? Duration.zero : const Duration(milliseconds: 180);
 
+  /// Tapped expand of the Now Playing sheet; drag release keeps [surface].
+  Duration get surfaceOpen =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 300);
+
+  /// Tapped collapse of the Now Playing sheet.
+  Duration get surfaceClose =>
+      reduceMotion ? Duration.zero : const Duration(milliseconds: 240);
+
   /// Cover/title swap and the mini player's arrival. The first token whose
   /// reduced value is a crossfade, not zero: consumers drop travel and scale
   /// under reduce and keep only the opacity change.
