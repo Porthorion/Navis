@@ -942,6 +942,7 @@ Future<void> _pumpHomeWithAppSettings(
       const <HomeRandomShowcaseItem>[],
   List<Album> recentlyAdded = const <Album>[],
   List<Override> overrides = const <Override>[],
+  Override? homeLikedSongsOverride,
   TextScaler? textScaler,
   AppNoticeController? notices,
   Widget Function(BuildContext context, Widget home)? wrapHome,
@@ -960,7 +961,10 @@ Future<void> _pumpHomeWithAppSettings(
           librarySyncControllerProvider.overrideWith(
             _StaticLibrarySyncController.new,
           ),
-          homeLikedSongsProvider.overrideWithValue(AsyncData(homeLikedSongs)),
+          homeLikedSongsOverride ??
+              homeLikedSongsProvider.overrideWithValue(
+                AsyncData(homeLikedSongs),
+              ),
           likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
           downloadedSongIdsProvider.overrideWithValue(
             const AsyncData(<String>{}),
@@ -6184,6 +6188,8 @@ void main() {
       Size size = const Size(390, 1400),
       TextScaler? textScaler,
       AsyncValue<List<AlbumsTableData>>? playedValue,
+      Override? homeLikedSongsOverride,
+      AsyncValue<List<PlaylistsTableData>>? playlistsValue,
       List<AlbumsTableData> downloaded = const <AlbumsTableData>[],
       AsyncValue<({Set<String> albumIds, Set<String> artistIds})>?
       downloadedIds,
@@ -6203,6 +6209,7 @@ void main() {
           homeSectionsHidden: _hiddenExcept(order),
         ),
         homeLikedSongs: likedSongs,
+        homeLikedSongsOverride: homeLikedSongsOverride,
         likedSongs: likedSongs,
         textScaler: textScaler,
         randomShowcase: randomShowcase,
@@ -6213,7 +6220,9 @@ void main() {
             downloadedIds ??
             const AsyncData((albumIds: <String>{}, artistIds: <String>{})),
         overrides: <Override>[
-          playlistListProvider.overrideWithValue(AsyncData(playlists)),
+          playlistListProvider.overrideWithValue(
+            playlistsValue ?? AsyncData(playlists),
+          ),
           likedArtistsProvider.overrideWith(
             (ref) => Stream.value(likedArtists),
           ),
@@ -6520,6 +6529,99 @@ void main() {
 
       expect(find.text('Quick Picks'), findsOneWidget);
       expect(anyPick(), findsNothing);
+    });
+
+    for (final (name, liked, playlists)
+        in <(String, Override?, AsyncValue<List<PlaylistsTableData>>?)>[
+          (
+            'liked songs',
+            homeLikedSongsProvider.overrideWithValue(
+              const AsyncLoading<List<SongsTableData>>(),
+            ),
+            null,
+          ),
+          ('playlists', null, const AsyncLoading<List<PlaylistsTableData>>()),
+        ]) {
+      testWidgets('Quick Picks keeps its shimmer while $name load', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          played: albums(9),
+          order: const <String>[qp],
+          homeLikedSongsOverride: liked,
+          playlistsValue: playlists,
+        );
+
+        expect(find.text('Quick Picks'), findsOneWidget);
+        expect(anyPick(), findsNothing);
+        expect(find.text('Retry'), findsNothing);
+      });
+    }
+
+    testWidgets('Quick Picks error shows Retry that invalidates the source', (
+      tester,
+    ) async {
+      var runs = 0;
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        homeLikedSongsOverride: homeLikedSongsProvider.overrideWith((ref) {
+          runs++;
+          return runs == 1
+              ? Stream<List<SongsTableData>>.error(StateError('boom'))
+              : Stream<List<SongsTableData>>.value(const <SongsTableData>[]);
+        }),
+      );
+      await tester.pumpAndSettle();
+
+      expect(anyPick(), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+      await tester.pumpAndSettle();
+
+      expect(runs, 2);
+      expect(find.text('Retry'), findsNothing);
+      expect(anyPick(), findsWidgets);
+    });
+
+    testWidgets('Jump Back In error shows Retry', (tester) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[jbi],
+        playedValue: AsyncError<List<AlbumsTableData>>(
+          StateError('boom'),
+          StackTrace.empty,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(card), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+    });
+
+    testWidgets('Downloaded filter shows an error when the ids fail to load', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(3),
+        order: const <String>[jbi, recent],
+        downloadedIds:
+            AsyncError<({Set<String> albumIds, Set<String> artistIds})>(
+              StateError('boom'),
+              StackTrace.empty,
+            ),
+      );
+      await tester.tap(find.byIcon(Icons.download_rounded));
+      await tester.pumpAndSettle();
+
+      // Jump Back In and Recently Played both offer Retry, not a shimmer.
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsNWidgets(2));
+      expect(find.byKey(card), findsNothing);
     });
 
     testWidgets('gaps: first uses firstGap, then 32 within pick-up, 48 after', (

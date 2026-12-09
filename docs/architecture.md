@@ -4801,8 +4801,32 @@ predecessor that is present; unknown and repeated ids are dropped. A saved
 hidden list decides every section the user has seen; a section hidden by
 default that is in neither saved list (added after 1.4.2) stays hidden.
 
-**Random Albums** (section id `random_album_list`, hidden by default, right
-after Recently Added; a saved hidden list that predates it leaves it hidden).
+**Home shelves.** The designed default order is Jump Back In, Quick Picks,
+You Might Like, New Releases, Random Albums, Recently Liked Albums, Liked Songs,
+Your Artists, Browse by Genre, Recently Added, Most Played, Recently Played,
+then the hidden-by-default Recently Played Tracks and Frequent Albums. The ids `jump_back_in`,
+`quick_picks`, `your_artists` and `browse_by_genre` are new in 1.6 and are not
+hidden by default; upgraders get each one next to its default neighbour.
+- **Page gate.** `HomeSectionIds.requiredPage` names the Library page a section
+  needs (Your Artists: Artists, Browse by Genre: Genres). While that page is
+  off, Home skips the section and its gap and persists nothing; the settings row
+  is greyed with a Turn On button, and turning the page back on restores the
+  section where it was.
+- **De-dup.** Jump Back In and Recently Played read one list
+  (`_homePlayedAlbums`), so the first album fills Jump Back In and Recently
+  Played leaves it out while Jump Back In is shown (a lone played album hides
+  Recently Played). Quick Picks skips that album too, and shows only unfiltered:
+  Liked and Downloaded hide it. Under the Downloaded filter a failed
+  downloaded-ids load is an error with Retry, not a shimmer.
+- **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own
+  playlists, then recently played albums, at most 8 tiles. It stays loading until
+  every source of a page that is on has a value, errors if one failed, and hides
+  under 4 tiles.
+- **Jump Back In** shows when the album was last played from
+  `HistoryDao.watchAlbumLastPlayedAt`.
+
+**Random Albums** (section id `random_album_list`, hidden by default, after
+New Releases; a saved hidden list that predates it leaves it hidden).
 A plain carousel of 20 albums: `homeRandomAlbumListProvider` is its own
 `getAlbumList2(random)` draw, separate from `homeRandomAlbumsProvider` (You Might
 Like falls back to that one), and `homeDownloadedRandomAlbumsProvider` is a

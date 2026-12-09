@@ -2211,9 +2211,13 @@ AsyncValue<List<AlbumsTableData>> _homePlayedAlbums(
   required bool likedOnly,
 }) {
   // The downloaded variant emits [] until the ids load; show the shimmer
-  // instead of hiding the section.
-  if (downloadedOnly && !ref.watch(downloadedContentIdsProvider).hasValue) {
-    return const AsyncLoading();
+  // instead of hiding the section, or the error if they failed to load.
+  if (downloadedOnly) {
+    final ids = ref.watch(downloadedContentIdsProvider);
+    if (ids.hasError && !ids.hasValue) {
+      return AsyncError(ids.error!, ids.stackTrace!);
+    }
+    if (!ids.hasValue) return const AsyncLoading();
   }
   return ref
       .watch(
@@ -2231,6 +2235,7 @@ AsyncValue<List<AlbumsTableData>> _homePlayedAlbums(
 void _invalidatePlayedAlbums(WidgetRef ref) {
   ref.invalidate(homeRecentlyPlayedAlbumsProvider);
   ref.invalidate(homeDownloadedRecentlyPlayedAlbumsProvider);
+  ref.invalidate(downloadedContentIdsProvider);
 }
 
 enum _HomeSectionTemplate { carousel, compactList }
