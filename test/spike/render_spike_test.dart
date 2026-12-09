@@ -54,7 +54,7 @@ void main() {
     spec: spec,
     sourceDuration: duration,
     cancel: cancel ?? Completer<void>().future,
-    timeout: const Duration(seconds: 60),
+    stallTimeout: const Duration(seconds: 60),
   );
 
   ByteData header(File f) => ByteData.sublistView(

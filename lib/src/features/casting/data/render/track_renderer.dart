@@ -113,9 +113,29 @@ void verifyFrames({
   required double speed,
 }) {
   final expected = sourceDuration.inMicroseconds / 1e6 * sampleRate / speed;
-  if ((frames - expected).abs() > math.max(expected * 0.01, sampleRate)) {
+  if (frames <= 0 ||
+      (frames - expected).abs() > math.max(expected * 0.01, sampleRate)) {
     throw RenderFailed('$frames frames, expected about ${expected.round()}');
   }
+}
+
+/// Calls [onStall] once when [kick] was not called for [timeout]: a render
+/// fails on no progress, not on total time (a 3 h track over a slow link is
+/// fine while it moves).
+class StallWatchdog {
+  new(this.timeout, this.onStall) {
+    kick();
+  }
+  final Duration timeout;
+  final void Function() onStall;
+  Timer? _timer;
+
+  void kick() {
+    _timer?.cancel();
+    _timer = Timer(timeout, onStall);
+  }
+
+  void stop() => _timer?.cancel();
 }
 
 /// Renders [input] (a path or http(s) URL) through a second, headless libmpv
@@ -124,7 +144,8 @@ void verifyFrames({
 /// [cancel] completing at ANY await stops the job and removes its files
 /// ([RenderCancelled]); every other failure is a [RenderFailed]. Temp names
 /// derive from [out], which is unique per job, so a cancelled job never
-/// touches a restarted one's files.
+/// touches a restarted one's files. No open, rate or position progress for
+/// [stallTimeout] is a [RenderFailed].
 Future<RenderedTrack> renderTrack({
   required String input,
   required File out,
@@ -133,7 +154,7 @@ Future<RenderedTrack> renderTrack({
   required Future<void> cancel,
   // Test hook: the exact `af` string set.
   @visibleForTesting void Function(String af)? onAf,
-  Duration timeout = const Duration(minutes: 10),
+  Duration stallTimeout = const Duration(seconds: 60),
 }) async {
   final part = File('${out.path}.part'); // ao=pcm output, 68-byte header
   final tmp = File('${out.path}.tmp'); // canonical copy, renamed to [out]
@@ -155,6 +176,9 @@ Future<RenderedTrack> renderTrack({
     }),
   );
   abort.future.ignore();
+  final watchdog = StallWatchdog(stallTimeout, () {
+    if (!abort.isCompleted) abort.completeError(const RenderFailed('stalled'));
+  });
   Future<T> raced<T>(Future<T> f) => Future.any([f, abort.future]);
 
   Future<void> set(String k, String v) => raced(setProperty(player!, k, v));
@@ -165,6 +189,7 @@ Future<RenderedTrack> renderTrack({
     final errors = player.stream.error.listen((e) {
       if (!abort.isCompleted) abort.completeError(RenderFailed('engine: $e'));
     });
+    final progress = player.stream.position.listen((_) => watchdog.kick());
     try {
       await raced(ready.future); // nativeSetPropertySync segfaults before
       // Pinned so the render is neutral: media_kit's init defaults keep-open=yes,
@@ -195,6 +220,7 @@ Future<RenderedTrack> renderTrack({
       );
       final params = Completer<AudioParams>();
       final sub = player.stream.audioParams.listen((a) {
+        watchdog.kick();
         if (!params.isCompleted && (a.sampleRate ?? 0) > 0) params.complete(a);
       });
       // Subscribed before open: a sub-second track must not finish unseen.
@@ -212,7 +238,7 @@ Future<RenderedTrack> renderTrack({
       ]);
       done.ignore(); // closes unseen on an early abort
       await raced(player.open(Media(input), play: false));
-      final audio = await raced(params.future.timeout(timeout));
+      final audio = await raced(params.future);
       await sub.cancel();
       if ((audio.channelCount ?? 0) > 2) throw const RenderFailed('channels');
       final inRate = audio.sampleRate!;
@@ -251,9 +277,11 @@ Future<RenderedTrack> renderTrack({
         ]),
       );
       await raced(player.play());
-      await raced(done.timeout(timeout));
+      await raced(done);
+      watchdog.stop(); // the dispose and the copy are not progress-driven
       await raced(dispose()); // closes the ao: finalises the header
     } finally {
+      await progress.cancel();
       await errors.cancel();
     }
     final info = await canonicalizePcmWav(
@@ -285,6 +313,7 @@ Future<RenderedTrack> renderTrack({
     if (cancelled) throw RenderCancelled();
     throw RenderFailed('$e');
   } finally {
+    watchdog.stop();
     if (player != null) {
       try {
         await dispose();

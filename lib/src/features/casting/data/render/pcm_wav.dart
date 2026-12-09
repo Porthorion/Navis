@@ -51,12 +51,15 @@ Future<({int channels, int sampleRate, int frames})> canonicalizePcmWav(
     if (channels == null ||
         channels < 1 ||
         rate == null ||
+        rate < 1 ||
         bits != 16 ||
         dataStart == null) {
       throw const FormatException('expected a 16-bit PCM WAV');
     }
     final blockAlign = channels * 2;
-    if (dataLen! != fileLen - dataStart || dataLen % blockAlign != 0) {
+    if (dataLen! != fileLen - dataStart ||
+        dataLen == 0 ||
+        dataLen % blockAlign != 0) {
       throw const FormatException('data size differs from the file size');
     }
     final header = ByteData(44)

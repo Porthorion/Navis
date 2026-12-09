@@ -34,6 +34,7 @@ class _Job {
   bool cancelled = false;
   RenderedTrack? track;
   int refs = 0;
+  bool urgent = false;
 
   /// `<key>-<id>`: every file of this job starts with it plus a dot.
   String get stem => p.basenameWithoutExtension(out.path);
@@ -64,7 +65,7 @@ class RenderCache {
   var _ids = 0;
   var _closed = false;
 
-  /// Above this a job runs alone (never two long jobs at once).
+  /// Above this a non-urgent job runs alone (never two long jobs at once).
   static const largeBytes = 512 << 20;
   static const _maxBytes = 0x7fffffff; // signed 32-bit RIFF readers
   static const _reserveBytes = 1 << 30;
@@ -91,50 +92,45 @@ class RenderCache {
     return h.toUnsigned(64).toRadixString(16).padLeft(16, '0');
   }
 
-  /// Whether this entry may be rendered: not live, duration known, stereo or
-  /// mono, `est < 2^31 - 1`, and free space for the copy window
-  /// (`2 x est`: the ao=pcm file plus the canonical copy) + 1 GB + that of the
-  /// jobs not finished yet. Unknown capacity allows (write errors still end in
-  /// [RenderFailed]).
-  Future<bool> admit({
+  /// The job for this render, or null when it is not admitted: live, duration
+  /// unknown, more than stereo, `est >= 2^31 - 1`, speed <= 0, no free space
+  /// for the copy window (`2 x est`: the ao=pcm file plus the canonical copy)
+  /// + 1 GB + that of the jobs not finished yet (unknown capacity allows:
+  /// write errors still end in [RenderFailed]), or the cache is closed. The
+  /// space check and the registration are one synchronous step after the
+  /// probe, so concurrent calls cannot both claim the same room. A job whose
+  /// key is already running or finished is shared (no new space needed).
+  /// [urgent] (the track being heard) never waits for the serialization: a
+  /// job above [largeBytes] holds back only non-urgent ones, and a non-urgent
+  /// pending job becomes urgent when asked for again. The result is
+  /// [RenderCancelled] or [RenderFailed] on failure; nothing is left on disk
+  /// then.
+  Future<({String key, Future<RenderedTrack> result})?> job({
+    required String songId,
+    required String input,
+    required RenderSpec spec,
     required Duration? duration,
-    double speed = 1,
+    int sampleRate = 0,
     int? channels,
     bool live = false,
+    bool urgent = false,
   }) async {
     if (live ||
         duration == null ||
         duration <= Duration.zero ||
-        speed <= 0 ||
+        spec.speed <= 0 ||
         (channels ?? 0) > 2) {
-      return false;
+      return null;
     }
-    final est = estimateBytes(duration, speed);
-    if (est >= _maxBytes) return false;
+    final est = estimateBytes(duration, spec.speed);
+    if (est >= _maxBytes) return null;
     try {
       await dir.create(recursive: true);
     } on FileSystemException catch (_) {
       // The job itself ends in RenderFailed.
     }
     final free = await freeBytes(dir.path);
-    if (free == null) return true;
-    final unfinished = _jobs.values
-        .where((j) => j.track == null)
-        .fold<int>(0, (sum, j) => sum + 2 * j.est);
-    return free >= 2 * est + _reserveBytes + unfinished;
-  }
-
-  /// The job for this render (shared if the key is already running or
-  /// finished). A job above [largeBytes] runs alone: it waits for the running
-  /// ones, and later ones wait for it. The result is [RenderCancelled] or
-  /// [RenderFailed] on failure; nothing is left on disk then.
-  ({String key, Future<RenderedTrack> result}) job({
-    required String songId,
-    required String input,
-    required RenderSpec spec,
-    required Duration duration,
-    int sampleRate = 0,
-  }) {
+    if (_closed) return null;
     final key = keyOf(
       songId: songId,
       input: input,
@@ -143,23 +139,18 @@ class RenderCache {
     );
     var j = _jobs[key];
     if (j == null) {
-      j = _Job(
-        key,
-        _freshFile(key),
-        input,
-        spec,
-        duration,
-        estimateBytes(duration, spec.speed),
-      );
-      j.result.future.ignore();
-      if (_closed) {
-        j.result.completeError(RenderCancelled());
-      } else {
-        _jobs[key] = j;
-        _pending.add(j);
-        _pump();
+      final unfinished = _jobs.values
+          .where((j) => j.track == null)
+          .fold<int>(0, (sum, j) => sum + 2 * j.est);
+      if (free != null && free < 2 * est + _reserveBytes + unfinished) {
+        return null;
       }
+      j = _jobs[key] = _Job(key, _freshFile(key), input, spec, duration, est);
+      j.result.future.ignore();
+      _pending.add(j);
     }
+    if (urgent) j.urgent = true;
+    _pump();
     return (key: key, result: j.result.future);
   }
 
@@ -169,14 +160,17 @@ class RenderCache {
     File f;
     do {
       f = File(p.join(dir.path, '$key-${_ids++}.wav'));
-    } while (f.existsSync() || File('${f.path}.part').existsSync());
+    } while (f.existsSync() ||
+        File('${f.path}.part').existsSync() ||
+        File('${f.path}.tmp').existsSync());
     return f;
   }
 
   void _pump() {
     for (final j in List.of(_pending)) {
       final alone =
-          j.est > largeBytes || _active.any((a) => a.est > largeBytes);
+          !j.urgent &&
+          (j.est > largeBytes || _active.any((a) => a.est > largeBytes));
       if (_active.isNotEmpty && alone) continue;
       _pending.remove(j);
       _active.add(j);
@@ -233,8 +227,14 @@ class RenderCache {
         if (j.track == null) _cancel(j) else if (j.refs == 0) _discard(j),
   ]);
 
-  /// One more user of a finished file (no-op for an unknown or deleted one).
-  void hold(File file) => _byFile[file.path]?.refs++;
+  /// One more user of a finished file. False when it is gone (released to 0,
+  /// deleted or unknown): the caller renders again or plays the original.
+  bool hold(File file) {
+    final j = _byFile[file.path];
+    if (j == null) return false;
+    j.refs++;
+    return true;
+  }
 
   /// A user is done; the last one deletes the file.
   Future<void> release(File file) async {
@@ -256,8 +256,13 @@ class RenderCache {
   Future<void> sweep() => _deleteWhere((_) => true);
 
   Future<void> _deleteWhere(bool Function(String path) test) async {
-    if (!dir.existsSync()) return;
-    for (final e in dir.listSync()) {
+    List<FileSystemEntity> entries;
+    try {
+      entries = dir.listSync();
+    } on FileSystemException catch (_) {
+      return; // the dir vanished: nothing left to delete
+    }
+    for (final e in entries) {
       if (e is! File || !test(e.path)) continue;
       try {
         await e.delete();
@@ -271,9 +276,10 @@ class RenderCache {
   /// cache serves nothing afterwards.
   Future<void> close() async {
     _closed = true;
+    // _active too: retain() already dropped its cancelled jobs from _jobs
+    // while their engines still unwind.
     await Future.wait([
-      for (final j in List.of(_jobs.values))
-        if (j.track == null) _cancel(j),
+      for (final j in {..._jobs.values, ..._active}) _cancel(j),
     ]);
     _jobs.clear();
     _byFile.clear();

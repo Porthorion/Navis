@@ -112,4 +112,82 @@ void main() {
       throwsStateError,
     );
   });
+
+  group('canonical header fields', () {
+    test('stereo and mono: channels, rate, byteRate, blockAlign', () async {
+      for (final (ch, rate) in [(2, 44100), (1, 22050)]) {
+        final r = await convert(
+          extensibleWav(List.filled(ch * 2 * 5, 3), channels: ch, rate: rate),
+        );
+        final h = ByteData.sublistView(r.dst.readAsBytesSync());
+        expect(h.getUint16(22, Endian.little), ch);
+        expect(h.getUint32(24, Endian.little), rate);
+        expect(h.getUint32(28, Endian.little), rate * ch * 2);
+        expect(h.getUint16(32, Endian.little), ch * 2);
+        expect(r.info, (channels: ch, sampleRate: rate, frames: 5));
+      }
+    });
+
+    test(
+      'an odd-sized chunk before data is skipped with its pad byte',
+      () async {
+        final b = BytesBuilder()
+          ..add('RIFF'.codeUnits)
+          ..add([0, 0, 0, 0])
+          ..add('WAVEfmt '.codeUnits)
+          ..add([
+            16,
+            0,
+            0,
+            0,
+            1,
+            0,
+            2,
+            0,
+            0x44,
+            0xac,
+            0,
+            0,
+            0x10,
+            0xb1,
+            2,
+            0,
+            4,
+            0,
+            16,
+            0,
+          ])
+          ..add('LIST'.codeUnits)
+          ..add([3, 0, 0, 0, 7, 7, 7, 0]) // 3 bytes + 1 pad
+          ..add('data'.codeUnits)
+          ..add([8, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]);
+        final wav = b.toBytes();
+        ByteData.sublistView(wav).setUint32(4, wav.length - 8, Endian.little);
+        final r = await convert(wav);
+        expect(r.dst.readAsBytesSync().sublist(44), [1, 2, 3, 4, 5, 6, 7, 8]);
+      },
+    );
+
+    test(
+      'data that is not whole frames, or empty, or 0 Hz / 0 channels fails',
+      () async {
+        await expectLater(
+          convert(extensibleWav(List.filled(6, 0))),
+          throwsFormatException,
+        );
+        await expectLater(
+          convert(extensibleWav(<int>[])),
+          throwsFormatException,
+        );
+        await expectLater(
+          convert(extensibleWav(List.filled(8, 0), rate: 0)),
+          throwsFormatException,
+        );
+        await expectLater(
+          convert(extensibleWav(List.filled(8, 0), channels: 0)),
+          throwsFormatException,
+        );
+      },
+    );
+  });
 }
