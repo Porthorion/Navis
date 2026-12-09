@@ -483,6 +483,41 @@ void main() {
       expect(player.capabilities.applyNow, isTrue);
       await player.seek(null, index: 1);
       expect(player.capabilities.rendered, isFalse);
+      expect(player.capabilities.applyNow, isTrue, reason: 'b is passthrough');
+    });
+
+    test(
+      'renderable while rendering; a live station is not applyNow',
+      () async {
+        final player = build();
+        expect(player.capabilities.renderable, isTrue);
+        await player.setAudioSources([_song('radio')]);
+        await until(() => transport.loads.isNotEmpty);
+        expect(player.capabilities.renderable, isTrue);
+        expect(player.capabilities.applyNow, isFalse);
+        expect(build(rendering: false).capabilities.renderable, isFalse);
+      },
+    );
+
+    test('applyNow on an identity passthrough current, off after '
+        'stopRendering', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await until(() => transport.loads.isNotEmpty);
+      expect(jobs, isEmpty);
+      expect(player.capabilities.rendered, isFalse);
+      expect(player.capabilities.applyNow, isTrue);
+      player.stopRendering();
+      expect(player.capabilities.renderable, isFalse);
+      expect(player.capabilities.applyNow, isFalse);
+    });
+
+    test('Cast: applyNow and renderable on a passthrough current', () async {
+      transport = FakeRateTransport();
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await until(() => transport.loads.isNotEmpty);
+      expect(player.capabilities.renderable, isTrue);
       expect(player.capabilities.applyNow, isFalse);
     });
 
@@ -886,6 +921,90 @@ void main() {
       expect(player.duration, _min3);
     });
 
+    Future<RemoteNavisPlayer> passthrough({bool paused = false}) async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 40)));
+      await settle();
+      if (paused) await player.pause();
+      await player.setSpeed(1.25);
+      return player;
+    }
+
+    test('from an identity passthrough current: renders with the new spec '
+        'and restarts on the rendered file', () async {
+      final player = await passthrough();
+      expect(jobs, isEmpty);
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.isNotEmpty);
+      expect(jobs.single.spec.speed, 1.25);
+      expect(transport.loads, hasLength(1), reason: 'plays on while rendering');
+      await finishJobOf('a', const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+      final load = transport.loads.last;
+      expect(load.current.media.renderedFile, jobs.single.out);
+      expect(load.position, const Duration(seconds: 32)); // 40 s / 1.25
+      expect(load.play, isTrue);
+    });
+
+    test('from a passthrough current: a paused deck stays paused', () async {
+      final player = await passthrough(paused: true);
+      unawaited(player.applyProcessingNow());
+      await finishJobOf('a', const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.play, isFalse);
+    });
+
+    test(
+      'from a passthrough with an identity new spec: restarts untouched',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a')]);
+        unawaited(player.play());
+        await until(() => transport.loads.isNotEmpty);
+        await settle();
+        unawaited(player.applyProcessingNow());
+        await until(() => transport.loads.length == 2);
+        expect(jobs, isEmpty);
+        expect(transport.loads.last.current.media.renderedFile, isNull);
+      },
+    );
+
+    test(
+      'from a refusal-retry current (no render entry) does not throw',
+      () async {
+        final player = await rendered();
+        final refused = transport.loads.single.current;
+        transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+        await until(() => transport.loads.length == 2);
+        expect(player.capabilities.applyNow, isTrue);
+        unawaited(player.applyProcessingNow());
+        await until(() => jobs.length == 3);
+        finishJob(2, const Duration(seconds: 144));
+        await until(() => transport.loads.length == 3);
+        expect(transport.loads.last.current.media.renderedFile, isNotNull);
+      },
+    );
+
+    test('from a deadline-fallback current does not throw', () async {
+      final player = build(renderDeadline: const Duration(milliseconds: 100));
+      await player.setSpeed(1.25);
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await until(() => transport.loads.isNotEmpty);
+      expect(transport.loads.single.current.media.renderedFile, isNull);
+      expect(player.capabilities.applyNow, isTrue);
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 2);
+      jobs[1].finish(const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, jobs[1].out);
+    });
+
     test('a paused deck stays paused', () async {
       final player = await rendered(paused: true);
       unawaited(player.applyProcessingNow());
@@ -1111,8 +1230,8 @@ void main() {
       expect(player.capabilities.rendered, isTrue);
     });
 
-    test('is a no-op unless the track is rendered on a transport without a '
-        'native rate', () async {
+    test('is a no-op on a transport with a native rate (Cast)', () async {
+      transport = FakeRateTransport();
       final player = build();
       await player.setAudioSources([_song('a')]);
       await until(() => transport.loads.isNotEmpty);

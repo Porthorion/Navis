@@ -4754,6 +4754,7 @@ void main() {
       ('POST', '/v1/cast/connect'),
       ('POST', '/v1/cast/disconnect'),
       ('POST', '/v1/cast/debug'),
+      ('POST', '/v1/cast/apply-now'),
       ('POST', '/v1/cast/group'),
     ];
 
@@ -4852,6 +4853,37 @@ void main() {
       reply = await clone.post('/v1/cast/connect', {'address': '10.0.0.8'});
       expect(reply.statusCode, HttpStatus.conflict);
       expect(reply.body['error'], 'unreachable');
+    });
+
+    test('apply-now: applied mirrors capabilities.applyNow', () async {
+      final clone = await _startFixture(SyncDiagnosticsMode.clone);
+      addTearDown(clone.close);
+      final fake =
+          clone.container.read(castControllerProvider) as FakeCastController;
+      fake.addDevice(
+        CastDevice(
+          id: 'uuid:a',
+          name: 'A',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+      );
+      await clone.post('/v1/cast/connect', {'deviceId': 'uuid:a'});
+      var reply = await clone.post('/v1/cast/apply-now', {});
+      expect(reply.statusCode, HttpStatus.ok);
+      expect(reply.body['applied'], isFalse);
+      expect(fake.applyProcessingNowCalls, 0);
+      fake.connectCapabilities = const CastCapabilities(
+        seek: true,
+        renderable: true,
+        applyNow: true,
+      );
+      await clone.post('/v1/cast/connect', {'deviceId': 'uuid:a'});
+      reply = await clone.post('/v1/cast/apply-now', {});
+      expect(reply.body['applied'], isTrue);
+      expect(fake.applyProcessingNowCalls, 1);
+      final caps = (reply.body['state'] as Map)['session']['capabilities'];
+      expect(caps['renderable'], isTrue);
     });
 
     test('debug: 400 on a bad action, 409 when not casting', () async {

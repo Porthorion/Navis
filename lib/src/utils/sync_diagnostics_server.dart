@@ -3646,6 +3646,7 @@ class SyncDiagnosticsServer {
             '/v1/cast/connect',
             '/v1/cast/disconnect',
             '/v1/cast/debug',
+            '/v1/cast/apply-now',
             '/v1/cast/group',
           }.contains(path)) {
         if (!allowsMutations) {
@@ -5164,6 +5165,13 @@ class SyncDiagnosticsServer {
         await _respond(request, HttpStatus.ok, castStateJson(controller));
       case '/v1/cast/connect' when post:
         await _castConnect(request, controller);
+      case '/v1/cast/apply-now' when post:
+        final applied = controller.session.capabilities.applyNow;
+        await controller.applyProcessingNow();
+        await _respond(request, HttpStatus.ok, <String, Object?>{
+          'applied': applied,
+          'state': castStateJson(controller),
+        });
       case '/v1/cast/debug' when post:
         await _castDebug(request, controller);
       default:

@@ -40,6 +40,7 @@ void main() {
       'memberVolume',
       'rendered',
       'applyNow',
+      'renderable',
     });
 
     final devices = (state['devices']! as List).cast<Map<String, Object?>>();

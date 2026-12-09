@@ -1440,7 +1440,11 @@ void main() {
       await deck.seek(Duration.zero, index: 1);
       await r.settle();
       expect(r.controller.session.capabilities.rendered, isFalse);
-      expect(r.controller.session.capabilities.applyNow, isFalse);
+      expect(
+        r.controller.session.capabilities.applyNow,
+        isTrue,
+        reason: 'b is a passthrough of a rendering session',
+      );
     });
 
     test('hand-back mid-render: jobs cancelled, dir empty, local resumes at '

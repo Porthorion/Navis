@@ -95,6 +95,7 @@ Map<String, Object?> castStateJson(CastController controller) {
         'memberVolume': caps.memberVolume,
         'rendered': caps.rendered,
         'applyNow': caps.applyNow,
+        'renderable': caps.renderable,
       },
     },
     'scanning': controller.discovery.scanning,

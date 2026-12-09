@@ -1457,6 +1457,7 @@ class UpnpCastController implements CastController {
           eq: caps?.eq ?? false,
           rendered: caps?.rendered ?? false,
           applyNow: caps?.applyNow ?? false,
+          renderable: caps?.renderable ?? false,
           groups: groups,
           memberVolume: groups,
         ),
@@ -1889,6 +1890,7 @@ class UpnpCastController implements CastController {
     bool? eq,
     bool? rendered,
     bool? applyNow,
+    bool? renderable,
   }) => CastCapabilities(
     seek: seek ?? c.seek,
     gapless: c.gapless,
@@ -1901,6 +1903,7 @@ class UpnpCastController implements CastController {
     memberVolume: c.memberVolume,
     rendered: rendered ?? c.rendered,
     applyNow: applyNow ?? c.applyNow,
+    renderable: renderable ?? c.renderable,
   );
 
   // ---- events -------------------------------------------------------------
@@ -2249,12 +2252,14 @@ class UpnpCastController implements CastController {
     final eq = d?.eq ?? c.eq;
     final rendered = d?.rendered ?? c.rendered;
     final applyNow = d?.applyNow ?? c.applyNow;
+    final renderable = d?.renderable ?? c.renderable;
     if (seek == c.seek &&
         speed == c.speed &&
         replayGain == c.replayGain &&
         eq == c.eq &&
         rendered == c.rendered &&
-        applyNow == c.applyNow) {
+        applyNow == c.applyNow &&
+        renderable == c.renderable) {
       return;
     }
     _emit(
@@ -2268,6 +2273,7 @@ class UpnpCastController implements CastController {
           eq: eq,
           rendered: rendered,
           applyNow: applyNow,
+          renderable: renderable,
         ),
       ),
     );

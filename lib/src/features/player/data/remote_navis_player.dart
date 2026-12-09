@@ -150,7 +150,8 @@ class RemoteNavisPlayer implements NavisPlayer {
   @override
   CastCapabilities get capabilities {
     final rendering = _rendering;
-    final rendered = _current?.media.renderedFile != null;
+    final current = _current;
+    final rendered = current?.media.renderedFile != null;
     final native = _transport is RemoteRateControl;
     return CastCapabilities(
       seek: _canSeek,
@@ -160,7 +161,8 @@ class RemoteNavisPlayer implements NavisPlayer {
       replayGain: rendering,
       eq: rendering,
       rendered: rendered,
-      applyNow: rendering && rendered && !native,
+      renderable: rendering,
+      applyNow: rendering && !native && current != null && _renderable(current),
     );
   }
 
@@ -622,7 +624,8 @@ class RemoteNavisPlayer implements NavisPlayer {
     final entry = RemoteEntry(
       token: ++_tokens,
       source: base.source,
-      media: _renders[base.token]!.plain,
+      // A retry or fallback current may have no entry: its media is plain.
+      media: _renders[base.token]?.plain ?? base.media,
     );
     _applying = entry;
     _startRender(entry, true);
