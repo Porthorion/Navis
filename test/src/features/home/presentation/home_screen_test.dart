@@ -7170,6 +7170,21 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('Made for You skips Trending until its chart has songs', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[madeForYou],
+        madeItems: const <PlaylistLibraryItem>[
+          PlaylistLibraryItem.trending(null),
+          PlaylistLibraryItem.trending(<ResolvedArtistTopTrack>[]),
+        ],
+      );
+      expect(find.text('Made for You'), findsNothing);
+      expect(gapKey(madeForYou), findsNothing);
+    });
+
     testWidgets('Made for You hides when empty and under both filters', (
       tester,
     ) async {
@@ -7204,7 +7219,9 @@ void main() {
         order: const <String>[madeForYou],
         madeItems: <PlaylistLibraryItem>[
           PlaylistLibraryItem.virtual(weekly()),
-          const PlaylistLibraryItem.trending(<ResolvedArtistTopTrack>[]),
+          const PlaylistLibraryItem.trending(<ResolvedArtistTopTrack>[
+            ResolvedArtistTopTrack(rank: 1, title: 'One', artist: 'A'),
+          ]),
         ],
         wrapHome: (context, home) =>
             InheritedGoRouter(goRouter: router, child: home),

@@ -315,8 +315,11 @@ List<Override> _overrides(
   NavisDatabase db,
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
+  List<InternetRadioStation> radioStations = const <InternetRadioStation>[],
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
+  // Home's Radio shelf reads these; a failing fetch would leave a retry timer.
+  radioStationsProvider.overrideWith((ref) async => radioStations),
   downloadServiceProvider.overrideWith((ref) => _IdleDownloads()),
   coverArtCacheManagerProvider.overrideWithValue(_NoCacheManager()),
   onboardingVersionProvider.overrideWithValue(
@@ -406,6 +409,7 @@ Future<ProviderContainer> _pumpApp(
   PlaybackSnapshot? playback = _playing,
   double textScale = 1,
   bool desktopRuntime = false,
+  List<InternetRadioStation> radioStations = const <InternetRadioStation>[],
   List<Override> extraOverrides = const <Override>[],
 }) async {
   _setView(tester, viewport);
@@ -417,7 +421,12 @@ Future<ProviderContainer> _pumpApp(
   final db = (await tester.runAsync(_seed))!;
   final container = ProviderContainer(
     overrides: <Override>[
-      ..._overrides(db, playback, desktopRuntime: desktopRuntime),
+      ..._overrides(
+        db,
+        playback,
+        desktopRuntime: desktopRuntime,
+        radioStations: radioStations,
+      ),
       ...extraOverrides,
     ],
   );
@@ -614,10 +623,6 @@ final _topResults = <SearchTopResult>[
 ];
 
 List<Override> _searchOverrides() => <Override>[
-  // Search matches stations; a failing fetch would leave a retry timer.
-  radioStationsProvider.overrideWith(
-    (ref) async => const <InternetRadioStation>[],
-  ),
   debouncedSearchProvider.overrideWith(
     (ref) => Stream.value(
       SearchResultsState(
@@ -1205,13 +1210,7 @@ void main() {
     }
 
     _testApp('D1 radio clears the strip on the Duo cover', (tester) async {
-      await _pumpApp(
-        tester,
-        _duoFolded,
-        extraOverrides: <Override>[
-          radioStationsProvider.overrideWith((ref) async => radioStations),
-        ],
-      );
+      await _pumpApp(tester, _duoFolded, radioStations: radioStations);
       await _go(tester, AppRoutes.librarySection('radio'));
 
       expect(tester.takeException(), isNull);
@@ -1513,11 +1512,7 @@ void main() {
       await _pumpApp(
         tester,
         _duoFolded,
-        extraOverrides: <Override>[
-          radioStationsProvider.overrideWith(
-            (ref) async => <InternetRadioStation>[],
-          ),
-        ],
+        radioStations: const <InternetRadioStation>[],
       );
       await _go(tester, AppRoutes.librarySection('playlists'));
       expect(

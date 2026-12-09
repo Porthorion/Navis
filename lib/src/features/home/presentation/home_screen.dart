@@ -1955,20 +1955,22 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             wideHome: wideHome,
             template: _HomeSectionTemplate.carousel,
             density: sectionDensity,
-            // Weekly mixes and Trending are neither liked nor downloaded.
+            // Weekly mixes and Trending are neither liked nor downloaded. The
+            // shelf has no loading or error state: it appears once there is
+            // something to show, so a library without mixes never flashes one.
             data: downloadedOnly || likedOnly
                 ? const AsyncData(<PlaylistLibraryItem>[])
-                : ref
-                      .watch(playlistLibraryItemsProvider)
-                      .whenData(
-                        (items) => items
-                            .where(
-                              (item) =>
-                                  item.section ==
-                                  PlaylistLibrarySection.madeForYou,
-                            )
-                            .toList(growable: false),
-                      ),
+                : AsyncData(<PlaylistLibraryItem>[
+                    for (final item
+                        in ref.watch(playlistLibraryItemsProvider).value ??
+                            const <PlaylistLibraryItem>[])
+                      // Trending waits for its chart: a card with no songs
+                      // says nothing.
+                      if (item.section == PlaylistLibrarySection.madeForYou &&
+                          (!item.isTrending ||
+                              (item.trendingTracks?.isNotEmpty ?? false)))
+                        item,
+                  ]),
             isEmpty: (items) => items.isEmpty,
             builder: (context, items) => _PlaylistCarousel(
               items: items,
@@ -1978,7 +1980,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                   !desktopMode &&
                   adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
             ),
-            onRetry: () => ref.invalidate(playlistListProvider),
           ),
         ];
 
@@ -2094,6 +2095,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                       station,
                 ].take(20).toList(growable: false),
               )
+            // A failed read shows Retry at once, not the shimmer of the
+            // automatic retry that follows it.
+            : serverStations.hasError
+            ? AsyncError(serverStations.error!, serverStations.stackTrace!)
             : serverStations;
         return <Widget>[
           _HomeSection<List<InternetRadioStation>>(
@@ -3050,9 +3055,7 @@ class _PlaylistCarousel extends ConsumerWidget {
                   l10n.weeklyPlaylistServiceName,
                   l10n.playlistsSongCount(virtual.totalCount),
                 ].join(' • ')
-              : tracks == null || tracks.isEmpty
-              ? l10n.trendingServiceName
-              : l10n.trendingPlaylistMeta(tracks.length),
+              : l10n.trendingPlaylistMeta(tracks!.length),
           size: AlbumCardSize.compact,
           extent: cardSize,
           artwork: LayoutBuilder(
