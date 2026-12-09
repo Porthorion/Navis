@@ -18,6 +18,7 @@ import 'package:navis/src/common_widgets/desktop/desktop_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/genre_chips.dart';
+import 'package:navis/src/common_widgets/liked_downloaded_filter_button.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/type_to_filter.dart';
 import 'package:navis/src/utils/search_text.dart';
@@ -57,6 +58,7 @@ import 'package:navis/src/utils/html_entities.dart';
 import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
@@ -147,6 +149,9 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   Timer? _hydrationTimeout;
   late bool _showLikedOnly = widget.likedOnly;
   bool _showDownloadedOnly = false;
+
+  /// The About card's disclosure; lives here so it survives a layout change.
+  bool _aboutExpanded = false;
 
   // Tracks the current visible (filtered) song list so _playNow can queue
   // the full album when the "queue full album on track tap" setting is on.
@@ -324,6 +329,8 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
         return _PaneWidthScope(
           floor: width >= 960
               ? 960
+              : width >= 800
+              ? 800
               : ContentLayout.wideDetail(width)
               ? 720
               : 0,
@@ -355,7 +362,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
         !desktopMode &&
         ((album.value?.songs.isNotEmpty ?? false) || _filterQuery.isNotEmpty);
     final searchTooltip = MaterialLocalizations.of(context).searchFieldLabel;
-    final searchingBar = showsAlbum && !desktopMode && _searching;
+    final windowSize = MediaQuery.sizeOf(context);
     // Layout (pane width): the cover-left header row. Platform (desktopMode):
     // DesktopFrame, height bands, row actions.
     final headerRow =
@@ -363,11 +370,22 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
         (!compactWideMode &&
             !adaptiveContext.isPhoneFormFactor &&
             ContentLayout.wideDetail(paneWidth));
+    // Landscape wide panes: a fixed info column beside scrolling songs. The
+    // header row keeps the cover-left header in portrait and narrow panes.
+    final split =
+        headerRow &&
+        windowSize.height < windowSize.width * 0.95 &&
+        paneWidth >= 800;
+    // With the header row the Songs toolbar owns search, filters and refresh.
+    final toolbarOwnsActions = showsAlbum && headerRow;
+    final searchingBar = showsAlbum && !desktopMode && _searching && !headerRow;
 
     return Scaffold(
       // AppBar is only shown with the header row or until the album can show.
       // The mobile data state uses a custom SliverAppBar with overlay nav buttons.
-      appBar: (headerRow || !showsAlbum)
+      appBar: (toolbarOwnsActions && desktopMode)
+          ? null
+          : (headerRow || !showsAlbum)
           ? AppBar(
               // The page always offers a way back, even when it was opened
               // without history while the album loads.
@@ -394,38 +412,17 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                           _nonBlank(widget.nameHint) ??
                           l10n.albumDetailTitle,
                     ),
-              backgroundColor: headerRow
-                  ? Theme.of(context).colorScheme.surfaceContainerHigh
-                  : null,
-              actions: <Widget>[
-                if (showsAlbum && showSearch && !_searching)
-                  IconButton(
-                    tooltip: searchTooltip,
-                    onPressed: _openSearch,
-                    icon: const Icon(Icons.search),
-                  ),
-                if (!searchingBar)
-                  IconButton(
-                    tooltip: l10n.detailRefreshAction,
-                    onPressed: _isRefreshingAlbum ? null : _refreshAlbum,
-                    icon: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 180),
-                      child: _isRefreshingAlbum
-                          ? const SizedBox(
-                              key: ValueKey<String>('album-refresh-loading'),
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2.2,
-                              ),
-                            )
-                          : const Icon(
-                              Icons.refresh,
-                              key: ValueKey<String>('album-refresh-idle'),
-                            ),
-                    ),
-                  ),
-              ],
+              actions: toolbarOwnsActions
+                  ? const <Widget>[]
+                  : <Widget>[
+                      if (showsAlbum && showSearch && !_searching)
+                        IconButton(
+                          tooltip: searchTooltip,
+                          onPressed: _openSearch,
+                          icon: const Icon(Icons.search),
+                        ),
+                      if (!searchingBar) _refreshAction(l10n),
+                    ],
             )
           : null,
       body: typeFilterFrame(
@@ -492,37 +489,34 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                   query: _filterQuery,
                                   onClear: _clearFilter,
                                 )
-                              : _showDownloadedOnly
+                              : _showDownloadedOnly || _showLikedOnly
                               ? EmptyState(
-                                  title: l10n.libraryDownloadedOnlyEmpty,
+                                  title: _showDownloadedOnly && _showLikedOnly
+                                      ? l10n.albumDetailFiltersEmptyTitle
+                                      : _showDownloadedOnly
+                                      ? l10n.libraryDownloadedOnlyEmpty
+                                      : l10n.albumDetailLikedTracksEmptyTitle,
                                   subtitle:
-                                      l10n.libraryDownloadedOnlyEmptySubtitle,
-                                  icon: Icons.download_done_outlined,
-                                )
-                              : _showLikedOnly
-                              ? Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: <Widget>[
-                                    EmptyState(
-                                      title:
-                                          l10n.albumDetailLikedTracksEmptyTitle,
-                                      subtitle: l10n
-                                          .albumDetailLikedTracksEmptySubtitle,
-                                      icon: Icons.favorite_border_outlined,
+                                      _showDownloadedOnly && _showLikedOnly
+                                      ? null
+                                      : _showDownloadedOnly
+                                      ? l10n.libraryDownloadedOnlyEmptySubtitle
+                                      : l10n.albumDetailLikedTracksEmptySubtitle,
+                                  icon: _showLikedOnly
+                                      ? Icons.favorite_border_outlined
+                                      : Icons.download_done_outlined,
+                                  action: FilledButton.tonal(
+                                    style: NavisColorStyleData.tonalStyleOf(
+                                      context,
                                     ),
-                                    const SizedBox(height: 12),
-                                    FilledButton.tonal(
-                                      style: NavisColorStyleData.tonalStyleOf(
-                                        context,
-                                      ),
-                                      onPressed: () => setState(
-                                        () => _showLikedOnly = false,
-                                      ),
-                                      child: Text(
-                                        l10n.albumDetailShowAllTracksAction,
-                                      ),
+                                    onPressed: () => setState(() {
+                                      _showLikedOnly = false;
+                                      _showDownloadedOnly = false;
+                                    }),
+                                    child: Text(
+                                      l10n.albumDetailShowAllTracksAction,
                                     ),
-                                  ],
+                                  ),
                                 )
                               : EmptyState(
                                   title: l10n.albumDetailTracksEmptyTitle,
@@ -601,13 +595,14 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                         }, childCount: renderItems.length + 1),
                       );
 
-                // ── Desktop layout: horizontal header + scrollable track panel ──
+                // ── Wide layouts: info column + songs (split), or cover-left
+                // header over the songs (portrait tablets, narrow panes) ──
                 if (headerRow) {
                   final desktopLayoutClass = resolveDesktopLayoutClass(
-                    MediaQuery.sizeOf(context).width,
+                    windowSize.width,
                   );
-                  // Touch has no window height bands: the compact header below
-                  // 960, the roomy one from 960 (cover 240 / 280).
+                  // Touch has no window height bands: the compact header
+                  // below 960.
                   final compactDesktop = desktopMode
                       ? desktopLayoutClass == DesktopLayoutClass.compactDesktop
                       : paneWidth < 960;
@@ -623,201 +618,283 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                           regular: 200,
                           tall: compactDesktop ? 208 : 260,
                         )
-                      : (compactDesktop ? 240.0 : 280.0);
+                      : (paneWidth < 800 ? 200.0 : 240.0);
                   final colors = Theme.of(context).colorScheme;
                   final textTheme = Theme.of(context).textTheme;
-                  final titleStyle = shortHeader
+                  final titleStyle = split
+                      ? textTheme.headlineMedium
+                      : shortHeader
                       ? (compactDesktop
                             ? textTheme.headlineMedium
                             : textTheme.headlineLarge)
                       : (compactDesktop
                             ? textTheme.headlineLarge
                             : textTheme.displaySmall);
-                  final albumInfoWidget = albumInfoAsync.when(
-                    data: (info) {
-                      if (info == null) return const SizedBox.shrink();
-                      final about = _aboutChildren(
-                        l10n,
-                        info,
-                        titleStyle: textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.bold,
-                        ),
-                        notesStyle: textTheme.bodyMedium?.copyWith(
-                          height: 1.6,
-                          color: colors.onSurface.withValues(alpha: 0.8),
-                        ),
-                      );
-                      if (about == null) return const SizedBox.shrink();
-                      return Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            const Divider(height: 1),
-                            const SizedBox(height: 14),
-                            ...about,
-                            const SizedBox(height: 12),
-                          ],
-                        ),
-                      );
-                    },
-                    loading: () => const SizedBox.shrink(),
-                    error: (_, _) => const SizedBox.shrink(),
+                  // Width class (window): info column, gap and side margin.
+                  final (colW, gap, margin) = windowSize.width < 1200
+                      ? (340.0, 40.0, 32.0)
+                      : windowSize.width < 1600
+                      ? (360.0, 48.0, 40.0)
+                      : (400.0, 64.0, 48.0);
+                  final aboutCard = albumInfoAsync.when<Widget?>(
+                    data: (info) => info == null ? null : _aboutCard(info),
+                    loading: () => null,
+                    error: (_, _) => null,
                   );
-                  final headerText = <Widget>[
-                    // Album title — large
-                    Text(
-                      details.name,
-                      style: titleStyle?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.5,
-                        height: 1.1,
-                      ),
-                      maxLines: shortHeader || !desktopMode ? 2 : 3,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    SizedBox(
-                      height: shortHeader ? 4 : (compactDesktop ? 8 : 10),
-                    ),
-                    // Artist, then Year · Count · Duration
-                    Wrap(
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      runSpacing: 4,
-                      children: <Widget>[
-                        ..._buildArtistChips(
-                          context: context,
-                          artists: _resolveArtists(details),
-                          textStyle: textTheme.titleMedium?.copyWith(
-                            color: colors.primary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                          dimStyle: textTheme.titleMedium?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        if (details.isExternal) ...<Widget>[
-                          const SizedBox(width: 8),
-                          const RemoteSourceIndicator(
-                            variant: RemoteSourceIndicatorVariant.chip,
-                          ),
-                        ],
-                      ],
-                    ),
-                    // The summary gets its own line so a
-                    // wrapped artist list never leaves a
-                    // line starting with a separator.
-                    const SizedBox(height: 2),
-                    Text(
-                      entityCollectionSummary(
-                        l10n,
-                        year: details.year,
-                        songCount: songs.length,
-                        totalSeconds: _totalDurationSeconds(songs),
-                      ),
-                      style: textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
+                  final genres = _albumGenres(songs);
+                  Widget cover(double extent) => InkWell(
+                    borderRadius: coverRadius,
+                    onTap: () => unawaited(
+                      showCoverArtViewer(
+                        context,
+                        coverArtId: details.coverArt,
+                        revision: details.coverArtRevision ?? 0,
+                        heroTag: coverArtHeroTag,
+                        previewSize: 300,
+                        isExternalSource: details.isExternal,
                       ),
                     ),
-                    _genreChips(songs, top: 8),
-                  ];
-                  final actionBar = EntityActionBar(
-                    onPlay: filteredSongs.isEmpty
-                        ? null
-                        : () => _queueAlbum(filteredSongs, shuffle: false),
-                    onShuffle: filteredSongs.isEmpty
-                        ? null
-                        : () => _queueAlbum(filteredSongs, shuffle: true),
-                    secondary: <Widget>[
-                      if (!details.isExternal)
-                        StarButton(
-                          isStarred: isStarred,
-                          onPressed: _isStarring
-                              ? null
-                              : () => _toggleStar(isStarred: isStarred),
-                          compact: shortHeader,
-                          tooltip: isStarred
-                              ? l10n.actionLiked
-                              : l10n.actionLike,
-                          label: l10n.actionLike,
-                          starredLabel: l10n.actionLiked,
-                        ),
-                      if (!details.isExternal)
-                        EntitySecondaryAction(
-                          compact: compactDesktop || shortHeader,
-                          icon: const Icon(Icons.download_outlined),
-                          label: l10n.albumDetailDownloadAction,
-                          onPressed: () =>
-                              unawaited(_downloadAlbumSongs(context)),
-                        ),
-                      _RatingButton(
-                        rating: albumRating,
-                        loading: _isUpdatingRating,
-                        onChanged: (next) =>
-                            unawaited(_updateAlbumRating(next)),
-                      ),
-                      _albumFilterButton(),
-                      // Touch has no row context menu: keep the mobile one.
-                      if (!desktopMode)
-                        IconButton(
-                          tooltip: MaterialLocalizations.of(context)
-                              .showMenuTooltip,
-                          icon: const Icon(Icons.more_vert),
-                          onPressed: () => unawaited(
-                            _showMobileAlbumContextMenu(
-                              details,
-                              songs,
-                              albumRating,
-                              coverArtHeroTag,
-                            ),
-                          ),
-                        ),
-                    ],
+                    child: HeroCoverArt(
+                      coverArtId: details.coverArt,
+                      revision: details.coverArtRevision ?? 0,
+                      heroTag: coverArtHeroTag,
+                      // Keep the same cache key as album cards after the Hero
+                      // lands. The logical layout is still [extent];
+                      // requesting a smaller image here can otherwise swap in
+                      // a cold 300 px placeholder at the end of flight.
+                      size: kCoverArtStandardSize,
+                      width: extent,
+                      height: extent,
+                      isExternalSource: details.isExternal,
+                      remoteSourceIndicatorPolicy:
+                          RemoteSourceIndicatorPolicy.hidden,
+                      borderRadius: coverRadius,
+                      placeholderIcon: Icons.album_outlined,
+                      loadPriority: CoverArtLoadPriority.critical,
+                    ),
                   );
-                  // Short and regular windows put the actions beside the title
-                  // when the pane fits a one-row action bar and a readable text
-                  // column; narrower panes stack them.
-                  Widget titleBlock() => _HeaderRise(
+                  // Album title, artists, then Year · Count · Duration.
+                  final titleBlock = _HeaderRise(
                     order: 0,
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       mainAxisSize: MainAxisSize.min,
-                      children: headerText,
+                      children: <Widget>[
+                        Text(
+                          details.name,
+                          style: titleStyle?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.5,
+                            height: 1.1,
+                          ),
+                          maxLines: split || shortHeader || !desktopMode
+                              ? 2
+                              : 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        SizedBox(
+                          height: shortHeader ? 4 : (compactDesktop ? 8 : 10),
+                        ),
+                        Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          runSpacing: 4,
+                          children: <Widget>[
+                            ..._buildArtistChips(
+                              context: context,
+                              artists: _resolveArtists(details),
+                              textStyle: textTheme.titleMedium?.copyWith(
+                                color: colors.primary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                              dimStyle: textTheme.titleMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            if (details.isExternal) ...<Widget>[
+                              const SizedBox(width: 8),
+                              const RemoteSourceIndicator(
+                                variant: RemoteSourceIndicatorVariant.chip,
+                              ),
+                            ],
+                          ],
+                        ),
+                        // The summary gets its own line so a wrapped artist
+                        // list never leaves a line starting with a separator.
+                        const SizedBox(height: 2),
+                        Text(
+                          entityCollectionSummary(
+                            l10n,
+                            year: details.year,
+                            songCount: songs.length,
+                            totalSeconds: _totalDurationSeconds(songs),
+                          ),
+                          style: textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
                     ),
                   );
-                  final riseActionBar = _HeaderRise(order: 1, child: actionBar);
-                  final headerDetails = LayoutBuilder(
-                    builder: (context, constraints) {
-                      if (desktopMode &&
-                          heightClass != DesktopHeightClass.tall &&
-                          constraints.maxWidth >= 900) {
-                        return Row(
-                          crossAxisAlignment: CrossAxisAlignment.end,
+                  // Play left, the icon group on the column edge, then the
+                  // genres with Rate.
+                  final actions = _HeaderRise(
+                    order: 1,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Wrap(
+                          alignment: WrapAlignment.spaceBetween,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          runSpacing: 8,
                           children: <Widget>[
-                            Expanded(child: titleBlock()),
-                            const SizedBox(width: 16),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 640),
-                              child: riseActionBar,
+                            EntityActionBar(
+                              showShuffle: false,
+                              onPlay: filteredSongs.isEmpty
+                                  ? null
+                                  : () => _queueAlbum(
+                                      filteredSongs,
+                                      shuffle: false,
+                                    ),
+                            ),
+                            EntityActionBar(
+                              showPlay: false,
+                              compact: true,
+                              onShuffle: filteredSongs.isEmpty
+                                  ? null
+                                  : () => _queueAlbum(
+                                      filteredSongs,
+                                      shuffle: true,
+                                    ),
+                              secondary: <Widget>[
+                                if (!details.isExternal)
+                                  StarButton(
+                                    isStarred: isStarred,
+                                    onPressed: _isStarring
+                                        ? null
+                                        : () =>
+                                              _toggleStar(isStarred: isStarred),
+                                    compact: true,
+                                    tooltip: isStarred
+                                        ? l10n.actionLiked
+                                        : l10n.actionLike,
+                                    label: l10n.actionLike,
+                                    starredLabel: l10n.actionLiked,
+                                  ),
+                                if (!details.isExternal)
+                                  EntitySecondaryAction(
+                                    compact: true,
+                                    icon: const Icon(Icons.download_outlined),
+                                    label: l10n.albumDetailDownloadAction,
+                                    onPressed: () =>
+                                        unawaited(_downloadAlbumSongs(context)),
+                                  ),
+                                // Touch has no row context menu: keep the
+                                // mobile one.
+                                if (!desktopMode)
+                                  IconButton(
+                                    tooltip: MaterialLocalizations.of(context)
+                                        .showMenuTooltip,
+                                    icon: const Icon(Icons.more_vert),
+                                    onPressed: () => unawaited(
+                                      _showMobileAlbumContextMenu(
+                                        details,
+                                        songs,
+                                        albumRating,
+                                        coverArtHeroTag,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
                           ],
-                        );
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          titleBlock(),
-                          SizedBox(
-                            height: shortHeader
-                                ? 8
-                                : (compactDesktop ? 16 : 20),
-                          ),
-                          riseActionBar,
-                        ],
-                      );
-                    },
+                        ),
+                        SizedBox(height: shortHeader ? 8 : 12),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            if (genres.isNotEmpty) GenreChips(genres: genres),
+                            _RatingButton(
+                              rating: albumRating,
+                              loading: _isUpdatingRating,
+                              onChanged: (next) =>
+                                  unawaited(_updateAlbumRating(next)),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   );
+                  // "Songs" with the text filter, Filters and Refresh above
+                  // the table.
+                  final searchingField = _searching && !desktopMode;
+                  final songsToolbar = Padding(
+                    padding: const EdgeInsetsDirectional.only(
+                      start: 12,
+                      end: 4,
+                    ),
+                    child: LayoutBuilder(
+                      builder: (context, toolbarConstraints) {
+                        final toolbarWidth = toolbarConstraints.maxWidth;
+                        return Row(
+                          children: <Widget>[
+                            if (searchingField) ...<Widget>[
+                              IconButton(
+                                tooltip: MaterialLocalizations.of(context)
+                                    .closeButtonTooltip,
+                                onPressed: _closeSearch,
+                                icon: const Icon(Icons.close),
+                              ),
+                              Expanded(child: _searchField(l10n)),
+                            ] else ...<Widget>[
+                              Expanded(
+                                child: Text(
+                                  l10n.searchSongsSection,
+                                  style: textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              // Up to 200 px; shrinks on narrow splits so the
+                              // title keeps room (title + 2 buttons + padding).
+                              if (desktopMode)
+                                SizedBox(
+                                  width: min<double>(
+                                    200,
+                                    max(0, toolbarWidth - 236),
+                                  ),
+                                  child: ListFilterField(
+                                    controller: search,
+                                    hint: l10n.albumDetailFilterHint,
+                                    onChanged: onSearchChanged,
+                                    onClear: _clearFilter,
+                                    dense: true,
+                                  ),
+                                ),
+                              if (showSearch)
+                                IconButton(
+                                  tooltip: searchTooltip,
+                                  onPressed: _openSearch,
+                                  icon: const Icon(Icons.search),
+                                ),
+                            ],
+                            _albumFilterButton(outlined: false),
+                            _refreshAction(l10n),
+                          ],
+                        );
+                      },
+                    ),
+                  );
+                  final tracksTail = <Widget>[
+                    tracksSliver,
+                    const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                  ];
                   Widget frame(Widget child) => desktopMode
                       ? DesktopFrame(
                           layoutClass: desktopLayoutClass,
@@ -825,122 +902,178 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                           child: child,
                         )
                       : child;
+
+                  if (split) {
+                    return SafeArea(
+                      bottom: false,
+                      child: frame(
+                        DockInsetBuilder(
+                          builder: (context, dockInset) => LayoutBuilder(
+                            builder: (context, constraints) {
+                              final tracksW = min<double>(
+                                1200,
+                                constraints.maxWidth - 2 * margin - colW - gap,
+                              );
+                              // Leaves the title and actions on screen on a
+                              // 720 px window.
+                              final coverSize = min<double>(
+                                colW,
+                                max<double>(180, constraints.maxHeight - 340),
+                              );
+                              return Align(
+                                alignment: Alignment.topCenter,
+                                child: SizedBox(
+                                  width: colW + gap + tracksW,
+                                  height: constraints.maxHeight,
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: <Widget>[
+                                      SizedBox(
+                                        width: colW,
+                                        child: SingleChildScrollView(
+                                          key: const ValueKey<String>(
+                                            'albumDetailDesktopHeader',
+                                          ),
+                                          padding: EdgeInsets.fromLTRB(
+                                            0,
+                                            16,
+                                            0,
+                                            16 + dockInset,
+                                          ),
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: <Widget>[
+                                              cover(coverSize),
+                                              const SizedBox(height: 16),
+                                              titleBlock,
+                                              const SizedBox(height: 16),
+                                              actions,
+                                              if (aboutCard != null) ...[
+                                                const SizedBox(height: 16),
+                                                aboutCard,
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                      SizedBox(width: gap),
+                                      Expanded(
+                                        child: Column(
+                                          children: <Widget>[
+                                            const SizedBox(height: 8),
+                                            songsToolbar,
+                                            Expanded(
+                                              child: CustomScrollView(
+                                                slivers: <Widget>[
+                                                  ...tracksTail,
+                                                  SliverToBoxAdapter(
+                                                    child: SizedBox(
+                                                      height: dockInset,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    );
+                  }
+
+                  final sidePad = compactDesktop || shortHeader ? 20.0 : 24.0;
                   return SafeArea(
                     bottom: false,
                     child: frame(
                       DockInsetBuilder(
-                        builder: (context, dockInset) => CustomScrollView(
-                          slivers: <Widget>[
-                            SliverToBoxAdapter(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: <Widget>[
-                                  // ── Spotify-style header: tinted background ──
-                                  ColoredBox(
+                        builder: (context, dockInset) => Align(
+                          alignment: Alignment.topCenter,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 1200),
+                            child: CustomScrollView(
+                              slivers: <Widget>[
+                                SliverToBoxAdapter(
+                                  child: Padding(
                                     key: const ValueKey<String>(
                                       'albumDetailDesktopHeader',
                                     ),
-                                    color: colors.surfaceContainerHigh,
-                                    child: Padding(
-                                      padding: shortHeader
-                                          ? const EdgeInsets.fromLTRB(
-                                              20,
-                                              12,
-                                              20,
-                                              12,
-                                            )
-                                          : EdgeInsets.fromLTRB(
-                                              compactDesktop ? 20 : 24,
-                                              compactDesktop ? 16 : 24,
-                                              compactDesktop ? 20 : 24,
-                                              compactDesktop ? 14 : 20,
-                                            ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: <Widget>[
-                                          InkWell(
-                                            borderRadius: coverRadius,
-                                            onTap: () => unawaited(
-                                              showCoverArtViewer(
-                                                context,
-                                                coverArtId: details.coverArt,
-                                                revision:
-                                                    details.coverArtRevision ??
-                                                    0,
-                                                heroTag: coverArtHeroTag,
-                                                previewSize: 300,
-                                                isExternalSource:
-                                                    details.isExternal,
+                                    padding: EdgeInsets.fromLTRB(
+                                      sidePad,
+                                      shortHeader ? 12 : 16,
+                                      sidePad,
+                                      12,
+                                    ),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.end,
+                                      children: <Widget>[
+                                        cover(artSize),
+                                        SizedBox(
+                                          width: shortHeader
+                                              ? 16
+                                              : (compactDesktop ? 20 : 28),
+                                        ),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: <Widget>[
+                                              titleBlock,
+                                              SizedBox(
+                                                height: shortHeader
+                                                    ? 8
+                                                    : (compactDesktop
+                                                          ? 16
+                                                          : 20),
                                               ),
-                                            ),
-                                            child: HeroCoverArt(
-                                              coverArtId: details.coverArt,
-                                              revision:
-                                                  details.coverArtRevision ?? 0,
-                                              heroTag: coverArtHeroTag,
-                                              // Keep the same cache key as album cards
-                                              // after the Hero lands. The logical layout
-                                              // is still [artSize]; requesting a smaller
-                                              // image here can otherwise swap in a cold
-                                              // 300 px placeholder at the end of flight.
-                                              size: kCoverArtStandardSize,
-                                              width: artSize,
-                                              height: artSize,
-                                              isExternalSource:
-                                                  details.isExternal,
-                                              remoteSourceIndicatorPolicy:
-                                                  RemoteSourceIndicatorPolicy
-                                                      .hidden,
-                                              borderRadius: coverRadius,
-                                              placeholderIcon:
-                                                  Icons.album_outlined,
-                                              loadPriority:
-                                                  CoverArtLoadPriority.critical,
-                                            ),
+                                              actions,
+                                            ],
                                           ),
-                                          SizedBox(
-                                            width: shortHeader
-                                                ? 16
-                                                : (compactDesktop ? 20 : 28),
-                                          ),
-                                          Expanded(child: headerDetails),
-                                        ],
-                                      ),
+                                        ),
+                                      ],
                                     ),
                                   ),
-                                  // ── Gradient fade from header into track list ──
-                                  Container(
-                                    height: 28,
-                                    // Flat: a hard step to the solid end colour.
-                                    decoration:
-                                        NavisColorStyleData.of(context)
-                                            .flatSurfaces
-                                        ? BoxDecoration(color: colors.surface)
-                                        : BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: <Color>[
-                                                colors.surfaceContainerHigh,
-                                                colors.surface,
-                                              ],
-                                            ),
-                                          ),
+                                ),
+                                if (aboutCard != null)
+                                  SliverToBoxAdapter(
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        sidePad,
+                                        0,
+                                        sidePad,
+                                        8,
+                                      ),
+                                      child: aboutCard,
+                                    ),
                                   ),
-                                ],
-                              ),
+                                SliverToBoxAdapter(
+                                  child: Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      sidePad - 12,
+                                      8,
+                                      sidePad - 12,
+                                      0,
+                                    ),
+                                    child: songsToolbar,
+                                  ),
+                                ),
+                                ...tracksTail,
+                                SliverToBoxAdapter(
+                                  child: SizedBox(height: dockInset),
+                                ),
+                              ],
                             ),
-                            // ── Track list — flat, no card ──
-                            SliverToBoxAdapter(child: albumInfoWidget),
-                            tracksSliver,
-                            const SliverToBoxAdapter(
-                              child: SizedBox(height: 16),
-                            ),
-                            SliverToBoxAdapter(
-                              child: SizedBox(height: dockInset),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
                     ),
@@ -953,29 +1086,12 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                   final albumInfoSliver = albumInfoAsync.when<Widget>(
                     data: (info) {
                       if (info == null) return const SliverToBoxAdapter();
-                      final about = _aboutChildren(
-                        l10n,
-                        info,
-                        titleStyle: textTheme.titleSmall?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                        notesStyle: textTheme.bodyMedium?.copyWith(
-                          height: 1.5,
-                          color: colors.onSurface.withValues(alpha: 0.82),
-                        ),
-                      );
+                      final about = _aboutCard(info);
                       if (about == null) return const SliverToBoxAdapter();
                       return SliverToBoxAdapter(
                         child: Padding(
                           padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              const Divider(height: 1),
-                              const SizedBox(height: 12),
-                              ...about,
-                            ],
-                          ),
+                          child: about,
                         ),
                       );
                     },
@@ -1697,32 +1813,18 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                     if (info == null) {
                                       return const SizedBox.shrink();
                                     }
-                                    final about = _aboutChildren(
-                                      l10n,
-                                      info,
-                                      titleStyle: mobileTextTheme.titleSmall,
-                                      notesStyle: mobileTextTheme.bodyMedium,
-                                    );
+                                    final about = _aboutCard(info);
                                     if (about == null) {
                                       return const SizedBox.shrink();
                                     }
                                     return Padding(
                                       padding: const EdgeInsets.fromLTRB(
-                                        12,
+                                        16,
                                         0,
-                                        12,
+                                        16,
                                         12,
                                       ),
-                                      child: Card(
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(12),
-                                          child: Column(
-                                            crossAxisAlignment:
-                                                CrossAxisAlignment.start,
-                                            children: about,
-                                          ),
-                                        ),
-                                      ),
+                                      child: about,
                                     );
                                   },
                                   loading: () => const SizedBox.shrink(),
@@ -1818,8 +1920,32 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   static int _totalDurationSeconds(List<SongsTableData> songs) =>
       songs.fold<int>(0, (total, song) => total + (song.duration ?? 0));
 
+  Widget _refreshAction(AppLocalizations l10n) {
+    return IconButton(
+      tooltip: l10n.detailRefreshAction,
+      onPressed: _isRefreshingAlbum ? null : _refreshAlbum,
+      icon: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 180),
+        child: _isRefreshingAlbum
+            ? const SizedBox(
+                key: ValueKey<String>('album-refresh-loading'),
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2.2),
+              )
+            : const Icon(
+                Icons.refresh,
+                key: ValueKey<String>('album-refresh-idle'),
+              ),
+      ),
+    );
+  }
+
   Widget _albumFilterButton({bool outlined = true}) {
-    return _AlbumFilterButton(
+    return LikedDownloadedFilterButton(
+      buttonKey: const ValueKey<String>('album-filter-button'),
+      likedKey: const ValueKey<String>('album-filter-liked'),
+      downloadedKey: const ValueKey<String>('album-filter-downloaded'),
       outlined: outlined,
       likedOnly: _showLikedOnly,
       downloadedOnly: _showDownloadedOnly,
@@ -1831,6 +1957,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
 
   /// The album's genres, taken from its songs, as chips; nothing when the
   /// songs carry no genres.
+  static List<String> _albumGenres(List<SongsTableData> songs) => albumGenres(
+    songs.where((song) => !song.isExternal).map((song) => song.genres),
+  );
+
   Widget _genreChips(
     List<SongsTableData> songs, {
     double top = 0,
@@ -1838,9 +1968,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     double right = 0,
     double bottom = 0,
   }) {
-    final genres = albumGenres(
-      songs.where((song) => !song.isExternal).map((song) => song.genres),
-    );
+    final genres = _albumGenres(songs);
     if (genres.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(left, top, right, bottom),
@@ -2334,51 +2462,23 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     }
   }
 
-  /// Heading, notes and link chips of the "about" block, or null when [info]
-  /// has neither notes nor links. Layouts differ only in text styles/wrapping.
-  List<Widget>? _aboutChildren(
-    AppLocalizations l10n,
-    AlbumInfo info, {
-    required TextStyle? titleStyle,
-    required TextStyle? notesStyle,
-  }) {
+  /// The collapsible About card, or null when [info] has neither notes nor a
+  /// valid link. Every layout shows the same card.
+  Widget? _aboutCard(AlbumInfo info) {
     final notes = _stripHtml(info.notes ?? '');
-    final hasNotes = notes.trim().isNotEmpty;
-    final hasLastFm = (info.lastFmUrl ?? '').trim().isNotEmpty;
-    final hasMusicBrainz = isMusicBrainzUuid(info.musicBrainzId);
-    if (!hasNotes && !hasLastFm && !hasMusicBrainz) return null;
-    return <Widget>[
-      Text(l10n.albumDetailAboutSection, style: titleStyle),
-      if (hasNotes) ...<Widget>[
-        const SizedBox(height: 8),
-        Text(notes, style: notesStyle),
-      ],
-      if (hasLastFm || hasMusicBrainz) ...<Widget>[
-        const SizedBox(height: 10),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: <Widget>[
-            if (hasLastFm)
-              ActionChip(
-                avatar: const Icon(Icons.open_in_new, size: 16),
-                label: Text(l10n.albumDetailLastFm),
-                onPressed: () => unawaited(_openExternalLink(info.lastFmUrl!)),
-              ),
-            if (hasMusicBrainz)
-              ActionChip(
-                avatar: const Icon(Icons.album_outlined, size: 16),
-                label: Text(l10n.albumDetailMusicBrainz),
-                onPressed: () => unawaited(
-                  _openExternalLink(
-                    'https://musicbrainz.org/release-group/${info.musicBrainzId}',
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ],
-    ];
+    final lastFm = (info.lastFmUrl ?? '').trim();
+    final musicBrainz = isMusicBrainzUuid(info.musicBrainzId)
+        ? 'https://musicbrainz.org/release-group/${info.musicBrainzId}'
+        : '';
+    if (notes.isEmpty && lastFm.isEmpty && musicBrainz.isEmpty) return null;
+    return _AlbumAboutCard(
+      notes: notes,
+      lastFmUrl: lastFm,
+      musicBrainzUrl: musicBrainz,
+      expanded: _aboutExpanded,
+      onToggle: () => setState(() => _aboutExpanded = !_aboutExpanded),
+      onOpen: (url) => unawaited(_openExternalLink(url)),
+    );
   }
 
   Future<void> _openExternalLink(String url) async {
@@ -2907,86 +3007,170 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
   }
 }
 
-// ── Rating button ───────────────────────────────────────────────────────────
+// ── About card ──────────────────────────────────────────────────────────────
 
-/// Collapsed: an outlined button showing a star icon with "Rate" or "n/5".
-/// Expanded: an inline row of 5 tappable stars with hover-fill on desktop.
-/// Filters the album's track list to liked and/or downloaded songs.
-///
-/// A single button replaces an always-visible filter row; a badge shows how
-/// many filters are active so a shortened track list is never unexplained.
-class _AlbumFilterButton extends StatelessWidget {
+/// The album's notes and source links behind one disclosure: collapsed it is
+/// the heading with a one-line preview, expanded the full notes, the credit
+/// line and the links. The whole header is the tap target.
+class _AlbumAboutCard extends StatelessWidget {
   const new({
-    required this.likedOnly,
-    required this.downloadedOnly,
-    required this.onLikedOnlyChanged,
-    required this.onDownloadedOnlyChanged,
-    this.outlined = true,
+    required this.notes,
+    required this.lastFmUrl,
+    required this.musicBrainzUrl,
+    required this.expanded,
+    required this.onToggle,
+    required this.onOpen,
   });
 
-  static const Key buttonKey = ValueKey<String>('album-filter-button');
-  static const Key likedKey = ValueKey<String>('album-filter-liked');
-  static const Key downloadedKey = ValueKey<String>('album-filter-downloaded');
-
-  final bool likedOnly;
-  final bool downloadedOnly;
-  final ValueChanged<bool> onLikedOnlyChanged;
-  final ValueChanged<bool> onDownloadedOnlyChanged;
-  final bool outlined;
+  /// Empty when the server sent no notes; likewise for the two links.
+  final String notes;
+  final String lastFmUrl;
+  final String musicBrainzUrl;
+  final bool expanded;
+  final VoidCallback onToggle;
+  final ValueChanged<String> onOpen;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final activeCount = (likedOnly ? 1 : 0) + (downloadedOnly ? 1 : 0);
-    return MenuAnchor(
-      menuChildren: <Widget>[
-        CheckboxMenuButton(
-          key: likedKey,
-          value: likedOnly,
-          closeOnActivate: false,
-          onChanged: (value) => onLikedOnlyChanged(value ?? false),
-          child: Text(l10n.libraryLikedOnlyFilter),
-        ),
-        CheckboxMenuButton(
-          key: downloadedKey,
-          value: downloadedOnly,
-          closeOnActivate: false,
-          onChanged: (value) => onDownloadedOnlyChanged(value ?? false),
-          child: Text(l10n.libraryDownloadedOnlyFilter),
-        ),
-      ],
-      builder: (context, controller, _) {
-        void toggle() =>
-            controller.isOpen ? controller.close() : controller.open();
-        final icon = Badge(
-          isLabelVisible: activeCount > 0,
-          label: Text('$activeCount'),
-          child: const Icon(Icons.filter_list),
-        );
-        final tooltip = l10n.albumDetailFilterLabel;
-        return outlined
-            ? IconButton.outlined(
-                key: buttonKey,
-                tooltip: tooltip,
-                isSelected: activeCount > 0,
-                onPressed: toggle,
-                icon: icon,
-              )
-            : IconButton(
-                key: buttonKey,
-                tooltip: tooltip,
-                isSelected: activeCount > 0,
-                onPressed: toggle,
-                icon: icon,
-              );
-      },
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasNotes = notes.isNotEmpty;
+    final minHeight = resolveAdaptiveContextFor(context).useDesktopShell
+        ? 40.0
+        : 48.0;
+    Widget link(String label, String url) => TextButton(
+      onPressed: () => onOpen(url),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Flexible(child: Text(label)),
+          const SizedBox(width: 4),
+          const Icon(Icons.open_in_new, size: 16),
+        ],
+      ),
+    );
+    return Material(
+      key: const ValueKey<String>('album-about-card'),
+      color: colors.surfaceContainerHigh,
+      shape: NavisShapeData.of(context).lgShape,
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Semantics(
+            key: const ValueKey<String>('album-about-header'),
+            container: true,
+            button: true,
+            expanded: expanded,
+            onTap: onToggle,
+            child: InkWell(
+              onTap: onToggle,
+              child: ConstrainedBox(
+                constraints: BoxConstraints(minHeight: minHeight),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              l10n.albumDetailAboutSection,
+                              style: theme.textTheme.titleSmall?.copyWith(
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 40,
+                            height: 40,
+                            child: Icon(
+                              expanded ? Icons.expand_less : Icons.expand_more,
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (hasNotes && !expanded)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: Text(
+                            notes,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          AnimatedSize(
+            duration: MotionPolicy.of(context).surface,
+            alignment: Alignment.topCenter,
+            child: !expanded
+                ? const SizedBox(width: double.infinity)
+                : Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        if (hasNotes) ...<Widget>[
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              maxWidth: ContentLayout.readingWidth,
+                            ),
+                            child: Text(
+                              notes,
+                              style: theme.textTheme.bodyMedium?.copyWith(
+                                height: 1.5,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            l10n.albumDetailAboutCredit,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: colors.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                        if (lastFmUrl.isNotEmpty || musicBrainzUrl.isNotEmpty)
+                          Wrap(
+                            spacing: 8,
+                            children: <Widget>[
+                              if (lastFmUrl.isNotEmpty)
+                                link(l10n.albumDetailLastFm, lastFmUrl),
+                              if (musicBrainzUrl.isNotEmpty)
+                                link(
+                                  l10n.albumDetailMusicBrainz,
+                                  musicBrainzUrl,
+                                ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ),
+          ),
+        ],
+      ),
     );
   }
 }
 
+// ── Rating button ───────────────────────────────────────────────────────────
+
 /// Matches the Material button height used by the surrounding actions.
 const double _kRatingHeight = 40;
 
+/// Collapsed: an outlined button showing a star icon with "Rate" or "n/5".
+/// Expanded: an inline row of 5 tappable stars with hover-fill on desktop.
 class _RatingButton extends StatefulWidget {
   const new({
     required this.rating,

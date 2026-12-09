@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Album page: About collapses with source links, Liked/Downloaded '
+        'filter, wide two-column layout.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'New Cover First layout for Now Playing: the album art fills the top '
         'of the screen. Pick it in Appearance › Layout.',
         type: ChangelogEntryType.newFeature,
