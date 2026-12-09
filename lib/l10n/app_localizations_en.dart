@@ -5356,6 +5356,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Classic, with the next songs under the controls.';
 
   @override
+  String get appearanceNowPlayingLayoutJustTheMusic => 'Just the Music';
+
+  @override
+  String get appearanceNowPlayingLayoutJustTheMusicShort => 'Just Music';
+
+  @override
+  String get appearanceNowPlayingLayoutJustTheMusicShorter => 'Music';
+
+  @override
+  String get appearanceNowPlayingLayoutJustTheMusicSub =>
+      'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.';
+
+  @override
   String get appearanceMiniPlayerStyleLabel => 'Mini Player Style';
 
   @override
@@ -6251,6 +6264,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nowPlayingSoundSection => 'Sound';
+
+  @override
+  String get nowPlayingQuickSpeed => 'Speed';
 
   @override
   String get eqTitle => 'Equalizer';

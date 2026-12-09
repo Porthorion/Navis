@@ -4294,9 +4294,8 @@ void main() {
     }
   });
 
-  // N2d: Just the Music. Red until the phases named by the tags land:
-  // n2d-p3 = dispatch, bodies, surface and long-press (D2); n2d-p4 = the
-  // settings-sheet quick row and Appearance (D3). Own pump because the N2b/N2c
+  // N2d: Just the Music (D2 = dispatch, bodies, surface and long-press; D3 =
+  // the settings-sheet quick row). Own pump because the N2b/N2c
   // ones are local to their groups; the file-level helpers are reused.
   group('N2d Just the Music', () {
     const item = MediaItem(
@@ -4470,70 +4469,60 @@ void main() {
     }
 
     group('D2 body', () {
-      const tag = 'n2d-p3';
-
-      testWidgets(
-        '(a) phone 390x844: cover, title with Like beside it, seek, '
-        'big transport, quiet row, nothing else',
-        (tester) async {
-          await pump(tester, const Size(390, 844));
-          expectQuiet(tester, tablet: false);
-          for (final f in <Finder>[
-            cover,
-            find.text('Midnight Drive'),
-            byKey('nowPlayingLikeAction'),
-            byKey('nowPlayingSeekSlider'),
-            find.byTooltip('Pause'),
-            find.byTooltip('Previous'),
-            find.byTooltip('Next'),
-            byKey('nowPlayingQueueAction'),
-            byKey('nowPlayingLyricsAction'),
-            byKey('nowPlayingSettingsAction'),
-          ]) {
-            expect(f.hitTestable(), findsOneWidget);
-          }
+      testWidgets('(a) phone 390x844: cover, title with Like beside it, seek, '
+          'big transport, quiet row, nothing else', (tester) async {
+        await pump(tester, const Size(390, 844));
+        expectQuiet(tester, tablet: false);
+        for (final f in <Finder>[
+          cover,
+          find.text('Midnight Drive'),
+          byKey('nowPlayingLikeAction'),
+          byKey('nowPlayingSeekSlider'),
+          find.byTooltip('Pause'),
+          find.byTooltip('Previous'),
+          find.byTooltip('Next'),
+          byKey('nowPlayingQueueAction'),
+          byKey('nowPlayingLyricsAction'),
+          byKey('nowPlayingSettingsAction'),
+        ]) {
+          expect(f.hitTestable(), findsOneWidget);
+        }
+        expect(
+          tester.getCenter(byKey('nowPlayingLikeAction')).dx,
+          greaterThan(tester.getCenter(find.text('Midnight Drive')).dx),
+        );
+        for (final k in const [
+          'nowPlayingEqualizerButton',
+          'nowPlayingMixButton',
+          'nowPlayingSpeedButton',
+        ]) {
           expect(
-            tester.getCenter(byKey('nowPlayingLikeAction')).dx,
-            greaterThan(tester.getCenter(find.text('Midnight Drive')).dx),
+            find.descendant(
+              of: find.byType(NowPlayingTransport),
+              matching: byKey(k),
+            ),
+            findsNothing,
+            reason: k,
           );
-          for (final k in const [
-            'nowPlayingEqualizerButton',
-            'nowPlayingMixButton',
-            'nowPlayingSpeedButton',
-          ]) {
-            expect(
-              find.descendant(
-                of: find.byType(NowPlayingTransport),
-                matching: byKey(k),
-              ),
-              findsNothing,
-              reason: k,
-            );
-          }
-          expect(find.byTooltip('Repeat Off'), findsNothing);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+        }
+        expect(find.byTooltip('Repeat Off'), findsNothing);
+      }, skip: !sqliteAvailable);
 
-      testWidgets(
-        '(a) the cover follows Now Playing Art Shape',
-        (tester) async {
-          final container = await pump(tester, const Size(390, 844));
-          await container
-              .read(navisDatabaseProvider)
-              .appSettingsDao
-              .updateNowPlayingArtShape('circle');
-          await tester.pump(const Duration(milliseconds: 300));
-          expectQuiet(tester, tablet: false);
-          final tile = tester.widget<Container>(
-            find.descendant(of: cover, matching: find.byType(Container)).first,
-          );
-          expect((tile.decoration! as BoxDecoration).shape, BoxShape.circle);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(a) the cover follows Now Playing Art Shape', (
+        tester,
+      ) async {
+        final container = await pump(tester, const Size(390, 844));
+        await container
+            .read(navisDatabaseProvider)
+            .appSettingsDao
+            .updateNowPlayingArtShape('circle');
+        await tester.pump(const Duration(milliseconds: 300));
+        expectQuiet(tester, tablet: false);
+        final tile = tester.widget<Container>(
+          find.descendant(of: cover, matching: find.byType(Container)).first,
+        );
+        expect((tile.decoration! as BoxDecoration).shape, BoxShape.circle);
+      }, skip: !sqliteAvailable);
 
       for (final (size, scale) in <(Size, double)>[
         (const Size(320, 568), 1.0),
@@ -4555,172 +4544,141 @@ void main() {
             expectOnScreen(tester, size, byKey('nowPlayingSettingsAction'));
             expectOnScreen(tester, size, byKey('nowPlayingQueueAction'));
           },
-          tags: tag,
           skip: !sqliteAvailable,
         );
       }
 
-      testWidgets(
-        '(b) phone, flag on: no top-bar cast; cast in the row',
-        (tester) async {
-          await pump(tester, const Size(390, 844));
-          expect(castAction, findsNothing);
-          expect(rowCast, findsOneWidget);
-          expect(
-            tester.getCenter(rowCast).dx,
-            greaterThan(tester.getCenter(byKey('nowPlayingSettingsAction')).dx),
-          );
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(b) phone, flag on: no top-bar cast; cast in the row', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844));
+        expect(castAction, findsNothing);
+        expect(rowCast, findsOneWidget);
+        expect(
+          tester.getCenter(rowCast).dx,
+          greaterThan(tester.getCenter(byKey('nowPlayingSettingsAction')).dx),
+        );
+      }, skip: !sqliteAvailable);
 
-      testWidgets(
-        '(b) casting: "Living Room" sits under the row cast, no '
-        'top pill',
-        (tester) async {
-          await pump(tester, const Size(390, 844), casting: true);
-          expect(castAction, findsNothing);
-          final caption = find.text('Living Room');
-          expect(caption, findsOneWidget);
-          expect(
-            tester.getCenter(caption).dx,
-            closeTo(tester.getCenter(rowCast).dx, 2),
-          );
-          expect(
-            tester.getCenter(caption).dy,
-            greaterThan(tester.getCenter(rowCast).dy),
-          );
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(b) casting: "Living Room" sits under the row cast, no '
+          'top pill', (tester) async {
+        await pump(tester, const Size(390, 844), casting: true);
+        expect(castAction, findsNothing);
+        final caption = find.text('Living Room');
+        expect(caption, findsOneWidget);
+        expect(
+          tester.getCenter(caption).dx,
+          closeTo(tester.getCenter(rowCast).dx, 2),
+        );
+        expect(
+          tester.getCenter(caption).dy,
+          greaterThan(tester.getCenter(rowCast).dy),
+        );
+      }, skip: !sqliteAvailable);
 
       for (final size in const <Size>[Size(390, 844), Size(320, 568)]) {
-        testWidgets(
-          '(c) radio ${size.width.toInt()}: Play + Stop, row = '
-          'Equalizer + Cast, no Like, seek or Settings',
-          (tester) async {
-            await pump(tester, size, playback: radio);
-            expectOnlyPlayStop(tester);
-            expect(rowEq, findsOneWidget);
-            expect(rowCast, findsOneWidget);
-            expect(byKey('nowPlayingLikeAction'), findsNothing);
-            expect(byKey('nowPlayingSeekSlider'), findsNothing);
-            expect(byKey('nowPlayingSettingsAction'), findsNothing);
-            expect(find.byType(NowPlayingInfoChip), findsNothing);
-            expect(castAction, findsNothing);
-          },
-          tags: tag,
-          skip: !sqliteAvailable,
-        );
+        testWidgets('(c) radio ${size.width.toInt()}: Play + Stop, row = '
+            'Equalizer + Cast, no Like, seek or Settings', (tester) async {
+          await pump(tester, size, playback: radio);
+          expectOnlyPlayStop(tester);
+          expect(rowEq, findsOneWidget);
+          expect(rowCast, findsOneWidget);
+          expect(byKey('nowPlayingLikeAction'), findsNothing);
+          expect(byKey('nowPlayingSeekSlider'), findsNothing);
+          expect(byKey('nowPlayingSettingsAction'), findsNothing);
+          expect(find.byType(NowPlayingInfoChip), findsNothing);
+          expect(castAction, findsNothing);
+        }, skip: !sqliteAvailable);
       }
 
-      testWidgets(
-        '(c) radio casting: "Living Room" under the row Cast',
-        (tester) async {
-          await pump(
-            tester,
-            const Size(390, 844),
-            playback: radio,
-            casting: true,
-          );
-          final caption = find.text('Living Room');
-          expect(caption, findsOneWidget);
-          expect(
-            tester.getCenter(caption).dx,
-            closeTo(tester.getCenter(rowCast).dx, 2),
-          );
-          expect(castAction, findsNothing);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(c) radio casting: "Living Room" under the row Cast', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          playback: radio,
+          casting: true,
+        );
+        final caption = find.text('Living Room');
+        expect(caption, findsOneWidget);
+        expect(
+          tester.getCenter(caption).dx,
+          closeTo(tester.getCenter(rowCast).dx, 2),
+        );
+        expect(castAction, findsNothing);
+      }, skip: !sqliteAvailable);
 
       for (final (name, eqSupported, blocked) in <(String, bool, bool)>[
         ('EQ unsupported', false, false),
         ('Cast blocks EQ', true, true),
       ]) {
-        testWidgets(
-          '(c) radio, $name: the row holds Cast only, centred',
-          (tester) async {
-            await pump(
-              tester,
-              const Size(390, 844),
-              playback: radio,
-              eqSupported: eqSupported,
-              overrides: <Override>[
-                if (blocked)
-                  castFeatureUnavailableProvider(CastFeature.eq)
-                      .overrideWithValue(true),
-              ],
-            );
-            expect(rowEq, findsNothing);
-            expect(rowCast, findsOneWidget);
-            expect(tester.getCenter(rowCast).dx, closeTo(195, 1));
-            final r = tester.getRect(rowCast);
-            expect(r.left, greaterThan(0));
-            expect(390 - r.right, closeTo(r.left, 1));
-          },
-          tags: tag,
-          skip: !sqliteAvailable,
-        );
-      }
-
-      testWidgets(
-        '(d) a long press on the title opens Track Info',
-        (tester) async {
-          await pump(tester, const Size(390, 844));
-          expect(find.byType(MediaInfoView), findsNothing);
-          await tester.longPress(find.text('Midnight Drive'));
-          await settle(tester);
-          expect(find.byType(MediaInfoView), findsOneWidget);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      testWidgets(
-        '(d) radio: a long press on the title does nothing',
-        (tester) async {
-          await pump(tester, const Size(390, 844), playback: radio);
-          expectOnlyPlayStop(tester);
-          await tester.longPress(find.text('Night Drive FM').first);
-          await settle(tester);
-          expect(find.byType(MediaInfoView), findsNothing);
-          expect(find.byType(NowPlayingInfoChip), findsNothing);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      testWidgets(
-        '(e) the Lyrics button swaps the cover for lyrics; the '
-        'controls stay put',
-        (tester) async {
+        testWidgets('(c) radio, $name: the row holds Cast only, centred', (
+          tester,
+        ) async {
           await pump(
             tester,
             const Size(390, 844),
+            playback: radio,
+            eqSupported: eqSupported,
             overrides: <Override>[
-              lyricsProvider.overrideWith(
-                (ref, songId) async => const LyricsResolution(
-                  lyrics: LyricsList(value: 'First line'),
-                  source: LyricsSource.serverPlain,
-                ),
-              ),
+              if (blocked)
+                castFeatureUnavailableProvider(CastFeature.eq)
+                    .overrideWithValue(true),
             ],
           );
-          final before = tester.getRect(transportPlay);
-          expect(find.byType(PlaybackLyricsContent), findsNothing);
-          await tester.tap(byKey('nowPlayingLyricsAction'));
-          await tester.pump(const Duration(milliseconds: 600));
-          expect(find.byType(PlaybackLyricsContent), findsOneWidget);
-          expect(tester.getRect(transportPlay), before);
-          expectQuiet(tester, tablet: false);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+          expect(rowEq, findsNothing);
+          expect(rowCast, findsOneWidget);
+          expect(tester.getCenter(rowCast).dx, closeTo(195, 1));
+          final r = tester.getRect(rowCast);
+          expect(r.left, greaterThan(0));
+          expect(390 - r.right, closeTo(r.left, 1));
+        }, skip: !sqliteAvailable);
+      }
+
+      testWidgets('(d) a long press on the title opens Track Info', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844));
+        expect(find.byType(MediaInfoView), findsNothing);
+        await tester.longPress(find.text('Midnight Drive'));
+        await settle(tester);
+        expect(find.byType(MediaInfoView), findsOneWidget);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(d) radio: a long press on the title does nothing', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), playback: radio);
+        expectOnlyPlayStop(tester);
+        await tester.longPress(find.text('Night Drive FM').first);
+        await settle(tester);
+        expect(find.byType(MediaInfoView), findsNothing);
+        expect(find.byType(NowPlayingInfoChip), findsNothing);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(e) the Lyrics button swaps the cover for lyrics; the '
+          'controls stay put', (tester) async {
+        await pump(
+          tester,
+          const Size(390, 844),
+          overrides: <Override>[
+            lyricsProvider.overrideWith(
+              (ref, songId) async => const LyricsResolution(
+                lyrics: LyricsList(value: 'First line'),
+                source: LyricsSource.serverPlain,
+              ),
+            ),
+          ],
+        );
+        final before = tester.getRect(transportPlay);
+        expect(find.byType(PlaybackLyricsContent), findsNothing);
+        await tester.tap(byKey('nowPlayingLyricsAction'));
+        await tester.pump(const Duration(milliseconds: 600));
+        expect(find.byType(PlaybackLyricsContent), findsOneWidget);
+        expect(tester.getRect(transportPlay), before);
+        expectQuiet(tester, tablet: false);
+      }, skip: !sqliteAvailable);
 
       for (final (size, wide) in <(Size, bool)>[
         (const Size(1280, 800), true),
@@ -4744,33 +4702,29 @@ void main() {
             );
             expectOnScreen(tester, size, byKey('nowPlayingSettingsAction'));
           },
-          tags: tag,
           skip: !sqliteAvailable,
         );
       }
 
-      testWidgets(
-        '(f) tablet 1280x800: swipe up on the body shows the queue',
-        (tester) async {
-          var queue = 0;
-          await pump(
-            tester,
-            const Size(1280, 800),
-            wide: true,
-            onShowQueue: () => queue++,
-          );
-          expectQuiet(tester, tablet: true);
-          await tester.fling(
-            find.text('Midnight Drive'),
-            const Offset(0, -300),
-            1500,
-          );
-          await settle(tester);
-          expect(queue, 1);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(f) tablet 1280x800: swipe up on the body shows the queue', (
+        tester,
+      ) async {
+        var queue = 0;
+        await pump(
+          tester,
+          const Size(1280, 800),
+          wide: true,
+          onShowQueue: () => queue++,
+        );
+        expectQuiet(tester, tablet: true);
+        await tester.fling(
+          find.text('Midnight Drive'),
+          const Offset(0, -300),
+          1500,
+        );
+        await settle(tester);
+        expect(queue, 1);
+      }, skip: !sqliteAvailable);
 
       for (final (name, desktop, compactWide, size)
           in <(String, bool, bool, Size)>[
@@ -4808,7 +4762,6 @@ void main() {
     });
 
     group('D3 settings sheet', () {
-      const tag = 'n2d-p4';
       final tiles = <String>[
         for (final t in const ['eq', 'mix', 'repeat', 'speed'])
           'nowPlayingQuickToggle-$t',
@@ -4847,26 +4800,23 @@ void main() {
         return container;
       }
 
-      testWidgets(
-        '(a) four tiles in order replace the Sound section',
-        (tester) async {
-          await openSheet(tester);
-          final xs = <double>[
-            for (final t in tiles) tester.getCenter(byKey(t)).dx,
-          ];
-          expect(xs, hasLength(4));
-          for (var i = 1; i < xs.length; i++) {
-            expect(xs[i], greaterThan(xs[i - 1]));
-          }
-          expect(find.text('Sound'), findsNothing);
-          expect(find.byType(EqQuickCard), findsNothing);
-          expect(find.text('Rating'), findsOneWidget);
-          expect(find.text('Track Info'), findsOneWidget);
-          expect(find.textContaining('Go to'), findsWidgets);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(a) four tiles in order replace the Sound section', (
+        tester,
+      ) async {
+        await openSheet(tester);
+        final xs = <double>[
+          for (final t in tiles) tester.getCenter(byKey(t)).dx,
+        ];
+        expect(xs, hasLength(4));
+        for (var i = 1; i < xs.length; i++) {
+          expect(xs[i], greaterThan(xs[i - 1]));
+        }
+        expect(find.text('Sound'), findsNothing);
+        expect(find.byType(EqQuickCard), findsNothing);
+        expect(find.text('Rating'), findsOneWidget);
+        expect(find.text('Track Info'), findsOneWidget);
+        expect(find.textContaining('Go to'), findsWidgets);
+      }, skip: !sqliteAvailable);
 
       testWidgets('(h) Classic at 320 keeps the Sound section, no tiles', (
         tester,
@@ -4879,79 +4829,68 @@ void main() {
         }
       }, skip: !sqliteAvailable);
 
-      testWidgets(
-        '(b) Repeat cycles off, all, one in place; the sheet stays '
-        'open',
-        (tester) async {
-          late ProviderContainer container;
-          final modes = <AudioServiceRepeatMode>[];
-          final handler = _RepeatSpyHandler((mode) {
-            modes.add(mode);
-            container.read(nowPlayingTestPlaybackProvider.notifier).state =
-                _songPlayback.copyWith(repeatMode: mode);
-          });
-          container = await openSheet(
-            tester,
-            overrides: <Override>[
-              audioHandlerProvider.overrideWithValue(handler),
-            ],
-          );
-          expect(
-            find.descendant(
-              of: tile('repeat'),
-              matching: find.text('Repeat Off'),
-            ),
-            findsOneWidget,
-          );
-          await tester.tap(tile('repeat'));
-          await settle(tester);
-          expect(modes, [AudioServiceRepeatMode.all]);
-          expect(
-            find.descendant(
-              of: tile('repeat'),
-              matching: find.text('Repeat All'),
-            ),
-            findsOneWidget,
-          );
-          await tester.tap(tile('repeat'));
-          await settle(tester);
-          expect(modes.last, AudioServiceRepeatMode.one);
-          expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(b) Repeat cycles off, all, one in place; the sheet stays '
+          'open', (tester) async {
+        late ProviderContainer container;
+        final modes = <AudioServiceRepeatMode>[];
+        final handler = _RepeatSpyHandler((mode) {
+          modes.add(mode);
+          container.read(nowPlayingTestPlaybackProvider.notifier).state =
+              _songPlayback.copyWith(repeatMode: mode);
+        });
+        container = await openSheet(
+          tester,
+          overrides: <Override>[
+            audioHandlerProvider.overrideWithValue(handler),
+          ],
+        );
+        expect(
+          find.descendant(
+            of: tile('repeat'),
+            matching: find.text('Repeat Off'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(tile('repeat'));
+        await settle(tester);
+        expect(modes, [AudioServiceRepeatMode.all]);
+        expect(
+          find.descendant(
+            of: tile('repeat'),
+            matching: find.text('Repeat All'),
+          ),
+          findsOneWidget,
+        );
+        await tester.tap(tile('repeat'));
+        await settle(tester);
+        expect(modes.last, AudioServiceRepeatMode.one);
+        expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
+      }, skip: !sqliteAvailable);
 
-      testWidgets(
-        '(c) Speed closes the sheet, then Speed & Pitch opens',
-        (tester) async {
-          await openSheet(
-            tester,
-            overrides: <Override>[
-              audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
-            ],
-          );
-          await tester.tap(tile('speed'));
-          await settle(tester);
-          expect(byKey('nowPlayingSettingsSheet'), findsNothing);
-          expect(byKey('playbackAdjustmentQuickPanel'), findsOneWidget);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(c) Speed closes the sheet, then Speed & Pitch opens', (
+        tester,
+      ) async {
+        await openSheet(
+          tester,
+          overrides: <Override>[
+            audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
+          ],
+        );
+        await tester.tap(tile('speed'));
+        await settle(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
+        expect(byKey('playbackAdjustmentQuickPanel'), findsOneWidget);
+      }, skip: !sqliteAvailable);
 
-      testWidgets(
-        '(c) Equalizer closes the sheet, then the EQ panel opens',
-        (tester) async {
-          await openSheet(tester);
-          await tester.tap(tile('eq'));
-          await settle(tester);
-          expect(byKey('nowPlayingSettingsSheet'), findsNothing);
-          expect(byKey('equalizerQuickPanel'), findsOneWidget);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+      testWidgets('(c) Equalizer closes the sheet, then the EQ panel opens', (
+        tester,
+      ) async {
+        await openSheet(tester);
+        await tester.tap(tile('eq'));
+        await settle(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
+        expect(byKey('equalizerQuickPanel'), findsOneWidget);
+      }, skip: !sqliteAvailable);
 
       void expectDisabled(WidgetTester tester, String t) {
         final node = tester.getSemantics(tile(t));
@@ -4972,192 +4911,203 @@ void main() {
         ('speed', CastFeature.speed, 'playbackAdjustmentQuickPanel'),
         ('eq', CastFeature.eq, 'equalizerQuickPanel'),
       ]) {
-        testWidgets(
-          '(d/e) cast blocks $t: disabled, same reason, tap inert',
-          (tester) async {
-            final handle = tester.ensureSemantics();
-            await openSheet(
-              tester,
-              overrides: <Override>[
-                castFeatureUnavailableProvider(feature).overrideWithValue(true),
-                audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
-              ],
-            );
-            expectDisabled(tester, t);
-            await tester.tap(tile(t), warnIfMissed: false);
-            await settle(tester);
-            expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
-            expect(byKey(panel), findsNothing);
-            handle.dispose();
-          },
-          tags: tag,
-          skip: !sqliteAvailable,
-        );
-      }
-
-      testWidgets(
-        '(f) casting, speed allowed and EQ blocked: speed enabled, '
-        'EQ disabled',
-        (tester) async {
+        testWidgets('(d/e) cast blocks $t: disabled, same reason, tap inert', (
+          tester,
+        ) async {
           final handle = tester.ensureSemantics();
           await openSheet(
             tester,
             overrides: <Override>[
-              castActiveProvider.overrideWithValue(true),
-              castFeatureUnavailableProvider(CastFeature.speed)
-                  .overrideWithValue(false),
-              castFeatureUnavailableProvider(CastFeature.eq)
-                  .overrideWithValue(true),
+              castFeatureUnavailableProvider(feature).overrideWithValue(true),
               audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
             ],
           );
-          expectDisabled(tester, 'eq');
-          await tester.tap(tile('speed'));
+          expectDisabled(tester, t);
+          await tester.tap(tile(t), warnIfMissed: false);
           await settle(tester);
-          expect(byKey('playbackAdjustmentQuickPanel'), findsOneWidget);
+          expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
+          expect(byKey(panel), findsNothing);
           handle.dispose();
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      testWidgets(
-        '(f2) EQ unsupported: disabled with the unsupported reason',
-        (tester) async {
-          final handle = tester.ensureSemantics();
-          await openSheet(tester, eqSupported: false);
-          expect(
-            tester.getSemantics(tile('eq')).getSemanticsData().hint,
-            contains('unavailable'),
-          );
-          await tester.tap(tile('eq'), warnIfMissed: false);
-          await settle(tester);
-          expect(byKey('equalizerQuickPanel'), findsNothing);
-          handle.dispose();
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      testWidgets(
-        '(f3) the sheet is open on a song and playback turns to '
-        'radio: the tiles go, nothing throws',
-        (tester) async {
-          final container = await openSheet(tester);
-          expect(tile('eq'), findsOneWidget);
-          container.read(nowPlayingTestPlaybackProvider.notifier).state = radio;
-          await tester.pump(const Duration(milliseconds: 300));
-          await tester.pump(const Duration(milliseconds: 300));
-          for (final t in tiles) {
-            expect(byKey(t), findsNothing);
-          }
-          expect(tester.takeException(), isNull);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      testWidgets(
-        '(g) Mix tile starts the mix from the current song',
-        (tester) async {
-          final spy = _SpyInstantMixNotifier();
-          await openSheet(
-            tester,
-            legacyMix: true,
-            overrides: <Override>[instantMixProvider.overrideWith(() => spy)],
-          );
-          await tester.tap(tile('mix'));
-          await tester.pump();
-          expect(spy.activations, <String>['song-1']);
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      testWidgets(
-        '(g) Mix tile on a remote song shows the notice',
-        (tester) async {
-          final spy = _SpyInstantMixNotifier();
-          final notices = AppNoticeController();
-          addTearDown(notices.dispose);
-          await openSheet(
-            tester,
-            legacyMix: true,
-            notices: notices,
-            playback: _songPlayback.copyWith(
-              queueSongIds: const <String>['ext-remote-1'],
-              currentSongId: 'ext-remote-1',
-            ),
-            overrides: <Override>[
-              instantMixProvider.overrideWith(() => spy),
-              subsonicApiProvider.overrideWithValue(
-                LibraryCopyApiClient(const {}),
-              ),
-            ],
-          );
-          await tester.tap(tile('mix'));
-          await tester.pump();
-          expect(spy.activations, isEmpty);
-          expect(
-            notices.notice?.message,
-            'Instant Mix requires a locally scanned track.',
-          );
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
-
-      for (final scale in const <double>[1.3, 2]) {
-        testWidgets(
-          '(i) 320 x$scale text: no overflow, labels <= 2 lines',
-          (tester) async {
-            await openSheet(
-              tester,
-              size: const Size(320, 844),
-              textScaler: TextScaler.linear(scale),
-            );
-            expect(tester.takeException(), isNull);
-            for (final t in tiles) {
-              expect(byKey(t), findsOneWidget);
-              final label = tester.renderObject<RenderParagraph>(
-                find.descendant(of: byKey(t), matching: find.byType(Text)).last,
-              );
-              final lines = TextPainter(
-                text: label.text,
-                textDirection: TextDirection.ltr,
-                textScaler: label.textScaler,
-              )..layout(maxWidth: label.size.width);
-              expect(lines.computeLineMetrics().length, lessThanOrEqualTo(2));
-              lines.dispose();
-            }
-          },
-          tags: tag,
-          skip: !sqliteAvailable,
-        );
+        }, skip: !sqliteAvailable);
       }
 
-      testWidgets(
-        'golden: the sheet with quick tiles, speed blocked',
-        (tester) async {
+      testWidgets('(f) casting, speed allowed and EQ blocked: speed enabled, '
+          'EQ disabled', (tester) async {
+        final handle = tester.ensureSemantics();
+        await openSheet(
+          tester,
+          overrides: <Override>[
+            castActiveProvider.overrideWithValue(true),
+            castFeatureUnavailableProvider(CastFeature.speed)
+                .overrideWithValue(false),
+            castFeatureUnavailableProvider(CastFeature.eq)
+                .overrideWithValue(true),
+            audioHandlerProvider.overrideWithValue(InertPlaybackHandler()),
+          ],
+        );
+        expectDisabled(tester, 'eq');
+        await tester.tap(tile('speed'));
+        await settle(tester);
+        expect(byKey('playbackAdjustmentQuickPanel'), findsOneWidget);
+        handle.dispose();
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(f2) EQ unsupported: disabled with the unsupported reason', (
+        tester,
+      ) async {
+        final handle = tester.ensureSemantics();
+        await openSheet(tester, eqSupported: false);
+        expect(
+          tester.getSemantics(tile('eq')).getSemanticsData().hint,
+          contains('unavailable'),
+        );
+        await tester.tap(tile('eq'), warnIfMissed: false);
+        await settle(tester);
+        expect(byKey('equalizerQuickPanel'), findsNothing);
+        handle.dispose();
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(f3) the sheet is open on a song and playback turns to '
+          'radio: the tiles go, nothing throws', (tester) async {
+        final container = await openSheet(tester);
+        expect(tile('eq'), findsOneWidget);
+        container.read(nowPlayingTestPlaybackProvider.notifier).state = radio;
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.pump(const Duration(milliseconds: 300));
+        for (final t in tiles) {
+          expect(byKey(t), findsNothing);
+        }
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(g) Mix tile starts the mix from the current song', (
+        tester,
+      ) async {
+        final spy = _SpyInstantMixNotifier();
+        await openSheet(
+          tester,
+          legacyMix: true,
+          overrides: <Override>[instantMixProvider.overrideWith(() => spy)],
+        );
+        await tester.tap(tile('mix'));
+        await tester.pump();
+        expect(spy.activations, <String>['song-1']);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(g) Mix tile on a remote song shows the notice', (
+        tester,
+      ) async {
+        final spy = _SpyInstantMixNotifier();
+        final notices = AppNoticeController();
+        addTearDown(notices.dispose);
+        await openSheet(
+          tester,
+          legacyMix: true,
+          notices: notices,
+          playback: _songPlayback.copyWith(
+            queueSongIds: const <String>['ext-remote-1'],
+            currentSongId: 'ext-remote-1',
+          ),
+          overrides: <Override>[
+            instantMixProvider.overrideWith(() => spy),
+            subsonicApiProvider.overrideWithValue(
+              LibraryCopyApiClient(const {}),
+            ),
+          ],
+        );
+        await tester.tap(tile('mix'));
+        await tester.pump();
+        expect(spy.activations, isEmpty);
+        expect(
+          notices.notice?.message,
+          'Instant Mix requires a locally scanned track.',
+        );
+      }, skip: !sqliteAvailable);
+
+      for (final scale in const <double>[1.3, 2]) {
+        testWidgets('(i) 320 x$scale text: no overflow, labels <= 2 lines', (
+          tester,
+        ) async {
           await openSheet(
             tester,
-            overrides: <Override>[
-              castFeatureUnavailableProvider(CastFeature.speed)
-                  .overrideWithValue(true),
-            ],
+            size: const Size(320, 844),
+            textScaler: TextScaler.linear(scale),
           );
-          expect(tile('speed'), findsOneWidget);
-          await expectLater(
-            find.byType(BottomSheet),
-            matchesGoldenFile(
-              'goldens/now_playing_settings_quick_toggles_390x844.png',
-            ),
-          );
-        },
-        tags: tag,
-        skip: !sqliteAvailable,
-      );
+          expect(tester.takeException(), isNull);
+          for (final t in tiles) {
+            expect(byKey(t), findsOneWidget);
+            final label = tester.renderObject<RenderParagraph>(
+              find.descendant(of: byKey(t), matching: find.byType(Text)).last,
+            );
+            final lines = TextPainter(
+              text: label.text,
+              textDirection: TextDirection.ltr,
+              textScaler: label.textScaler,
+            )..layout(maxWidth: label.size.width);
+            expect(lines.computeLineMetrics().length, lessThanOrEqualTo(2));
+            lines.dispose();
+          }
+        }, skip: !sqliteAvailable);
+      }
+
+      testWidgets('golden: the sheet with quick tiles, speed blocked', (
+        tester,
+      ) async {
+        await openSheet(
+          tester,
+          overrides: <Override>[
+            castFeatureUnavailableProvider(CastFeature.speed)
+                .overrideWithValue(true),
+          ],
+        );
+        expect(tile('speed'), findsOneWidget);
+        await expectLater(
+          find.byType(BottomSheet),
+          matchesGoldenFile(
+            'goldens/now_playing_settings_quick_toggles_390x844.png',
+          ),
+        );
+      }, skip: !sqliteAvailable);
     });
+
+    // Goldens of the Just the Music bodies (phase 4).
+    for (final (name, size, opts) in <(String, Size, Map<String, Object?>)>[
+      ('now_playing_just_the_music_phone_390x844', const Size(390, 844), {}),
+      (
+        'now_playing_just_the_music_phone_390x844_radio',
+        const Size(390, 844),
+        {'radio': true},
+      ),
+      (
+        'now_playing_just_the_music_phone_390x844_casting',
+        const Size(390, 844),
+        {'casting': true},
+      ),
+      (
+        'now_playing_just_the_music_1280x800',
+        const Size(1280, 800),
+        {'wide': true},
+      ),
+      (
+        'now_playing_just_the_music_800x1280',
+        const Size(800, 1280),
+        {'wide': true},
+      ),
+    ]) {
+      testWidgets('golden $name', (tester) async {
+        await pump(
+          tester,
+          size,
+          playback: opts['radio'] == true ? radio : null,
+          wide: opts['wide'] == true,
+          casting: opts['casting'] == true,
+        );
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !sqliteAvailable);
+    }
   });
 }
 

@@ -867,13 +867,10 @@ void main() {
     });
   });
 
-  // N2d D1 (phase tag n2d-p2): the quiet parts of Just the Music. Red until
-  // `NowPlayingTransport.quiet`, `NowPlayingActionRow.quiet`,
-  // `NowPlayingLikeButton` and `NowPlayingTitleBlock.onTitleLongPress` exist
-  // (these tests do not compile before that, so they also hide the rest of
-  // this file; phase 2 turns them green).
+  // N2d D1: the quiet parts of Just the Music (`NowPlayingTransport.quiet`,
+  // `NowPlayingActionRow.quiet`, `NowPlayingLikeButton`,
+  // `NowPlayingTitleBlock.onTitleLongPress`).
   group('N2d quiet parts', () {
-    const tag = 'n2d-p2';
     Finder byKey(String k) => find.byKey(ValueKey<String>(k));
 
     Future<List<String>> pumpTransport(
@@ -959,7 +956,6 @@ void main() {
           expect(play.width, greaterThanOrEqualTo(want));
           expect(play.height, play.width);
         },
-        tags: tag,
         skip: !sqliteAvailable,
       );
     }
@@ -977,7 +973,6 @@ void main() {
         await tester.tap(find.byTooltip('Stop Radio'));
         expect(calls, ['stopRadio']);
       },
-      tags: tag,
       skip: !sqliteAvailable,
     );
 
@@ -1049,7 +1044,6 @@ void main() {
               reason: 'centred, not left-bunched',
             );
           },
-          tags: tag,
           skip: !sqliteAvailable,
         );
       }
@@ -1076,7 +1070,6 @@ void main() {
           greaterThan(tester.getRect(cast).bottom - 8),
         );
       },
-      tags: tag,
       skip: !sqliteAvailable,
     );
 
@@ -1097,7 +1090,6 @@ void main() {
           closeTo(tester.getCenter(find.byType(CastButton)).dx, 1),
         );
       },
-      tags: tag,
       skip: !sqliteAvailable,
     );
 
@@ -1138,7 +1130,6 @@ void main() {
           await tester.tap(find.text('Midnight Drive'));
           expect(calls, ['hold', 'tap']);
         },
-        tags: tag,
       );
 
       testWidgets(
@@ -1161,7 +1152,6 @@ void main() {
           expect(calls, ['hold']);
           handle.dispose();
         },
-        tags: tag,
       );
 
       testWidgets(
@@ -1175,7 +1165,6 @@ void main() {
           expect(calls, ['tap']);
           handle.dispose();
         },
-        tags: tag,
       );
     });
 
@@ -1219,7 +1208,7 @@ void main() {
           find.byKey(const ValueKey('nowPlayingLikeAction')),
           findsOneWidget,
         );
-      }, tags: tag);
+      });
 
       testWidgets(
         'with motion: toggling isLiked animates the scale away from 1',
@@ -1230,7 +1219,6 @@ void main() {
           expect(tester.widget<ScaleTransition>(scale).scale.value, isNot(1.0));
           await tester.pumpAndSettle();
         },
-        tags: tag,
       );
     });
   });

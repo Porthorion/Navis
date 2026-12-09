@@ -210,9 +210,11 @@ const List<String> _builtNowPlayingLayouts = <String>[
   'classic',
   'coverFirst',
   'upNext',
+  'justTheMusic',
 ];
 
-/// Now Playing Layout: Classic, Cover First or Cover with What's Next.
+/// Now Playing Layout: Classic, Cover First, Cover with What's Next or Just
+/// the Music.
 class _NowPlayingLayoutOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
 
@@ -226,9 +228,10 @@ class _NowPlayingLayoutOption extends StatelessWidget {
     final sub = switch (shown) {
       'coverFirst' => l10n.appearanceNowPlayingLayoutCoverFirstSub,
       'upNext' => l10n.appearanceNowPlayingLayoutUpNextSub,
+      'justTheMusic' => l10n.appearanceNowPlayingLayoutJustTheMusicSub,
       _ => l10n.appearanceNowPlayingLayoutClassicSub,
     };
-    // Three segments: the long name clips on a narrow column or at large text.
+    // Four segments: the long names clips on a narrow column or at large text.
     // Measure the column the section gets (a settings pane can be narrower
     // than the window), not the window.
     return LayoutBuilder(
@@ -240,6 +243,11 @@ class _NowPlayingLayoutOption extends StatelessWidget {
             : room < 480
             ? l10n.appearanceNowPlayingLayoutUpNextShort
             : l10n.appearanceNowPlayingLayoutUpNext;
+        final justTheMusicLabel = room < 340
+            ? l10n.appearanceNowPlayingLayoutJustTheMusicShorter
+            : room < 480
+            ? l10n.appearanceNowPlayingLayoutJustTheMusicShort
+            : l10n.appearanceNowPlayingLayoutJustTheMusic;
         return AppearanceChoiceSection(
           title: l10n.appearanceNowPlayingLayoutLabel,
           description: '${l10n.appearanceNowPlayingLayoutSub} $sub',
@@ -259,6 +267,7 @@ class _NowPlayingLayoutOption extends StatelessWidget {
                 Icons.fit_screen_outlined,
               ),
               ('upNext', upNextLabel, Icons.queue_music),
+              ('justTheMusic', justTheMusicLabel, Icons.music_note),
             ],
             onChanged: onChanged,
           ),

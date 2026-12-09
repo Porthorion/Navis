@@ -78,6 +78,7 @@ import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/artist_utils.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/features/settings/domain/haptics_prefs.dart';
 
 part 'now_playing_metadata_panel.dart';
@@ -88,6 +89,7 @@ part 'now_playing_phone_body.dart';
 part 'now_playing_wide_panels.dart';
 part 'now_playing_desktop_stage.dart';
 part 'now_playing_settings_items.dart';
+part 'now_playing_quick_toggles.dart';
 
 /// The Now Playing layouts that are built; any other stored value is Classic.
 enum _NpLayout {
@@ -860,6 +862,7 @@ void _showNowPlayingSettingsSheet(
   WidgetRef ref,
   SongsTableData? song, {
   required ValueNotifier<bool> transportQuickActionsShown,
+  bool quickToggles = false,
   String? fullscreenLyricsSongId,
   String? fullscreenLyricsTitle,
 }) {
@@ -951,11 +954,21 @@ void _showNowPlayingSettingsSheet(
                   ),
                   const Divider(height: 1),
                 ],
+                if (quickToggles)
+                  _NowPlayingQuickToggles(
+                    actionRef: ref,
+                    onOpenEqualizer: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_SettingsSheetAction.equalizerQuick),
+                    onOpenSpeedPitch: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_SettingsSheetAction.speedPitch),
+                  ),
                 ..._nowPlayingSettingsItems(
                   context,
                   sheetRef,
                   actionRef: ref,
-                  showSound: !quickActionsShown,
+                  showSound: !quickActionsShown && !quickToggles,
                   song: song,
                   // The Speed & Pitch sheet opens once this one has closed,
                   // so two sheets never animate at the same time.
@@ -999,6 +1012,8 @@ void _showNowPlayingSettingsSheet(
           unawaited(showPlaybackAdjustmentQuickPanel(context));
         case _SettingsSheetAction.openEqualizer:
           NavService.openEqualizer(context, ref);
+        case _SettingsSheetAction.equalizerQuick:
+          unawaited(showEqualizerQuickPanel(context));
         case null:
           break;
       }
@@ -1007,7 +1022,7 @@ void _showNowPlayingSettingsSheet(
 }
 
 /// Follow-up actions the settings sheet hands back once it has closed.
-enum _SettingsSheetAction { speedPitch, openEqualizer }
+enum _SettingsSheetAction { speedPitch, openEqualizer, equalizerQuick }
 
 /// The settings sheet's volume level. Its slot is as wide as the widest
 /// value ("100%") at the current text size, so the level stays on one line
@@ -2116,6 +2131,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ref,
             song,
             transportQuickActionsShown: _transportQuickActionsShown,
+            quickToggles: widget.layout == _NpLayout.justTheMusic,
             fullscreenLyricsSongId: playback.currentSongId,
             fullscreenLyricsTitle: playback.currentSongId == null
                 ? null

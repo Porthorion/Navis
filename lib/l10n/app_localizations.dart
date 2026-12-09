@@ -8469,6 +8469,30 @@ abstract class AppLocalizations {
   /// **'Classic, with the next songs under the controls.'**
   String get appearanceNowPlayingLayoutUpNextSub;
 
+  /// No description provided for @appearanceNowPlayingLayoutJustTheMusic.
+  ///
+  /// In en, this message translates to:
+  /// **'Just the Music'**
+  String get appearanceNowPlayingLayoutJustTheMusic;
+
+  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicShort.
+  ///
+  /// In en, this message translates to:
+  /// **'Just Music'**
+  String get appearanceNowPlayingLayoutJustTheMusicShort;
+
+  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicShorter.
+  ///
+  /// In en, this message translates to:
+  /// **'Music'**
+  String get appearanceNowPlayingLayoutJustTheMusicShorter;
+
+  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicSub.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.'**
+  String get appearanceNowPlayingLayoutJustTheMusicSub;
+
   /// No description provided for @appearanceMiniPlayerStyleLabel.
   ///
   /// In en, this message translates to:
@@ -9980,6 +10004,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Sound'**
   String get nowPlayingSoundSection;
+
+  /// No description provided for @nowPlayingQuickSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed'**
+  String get nowPlayingQuickSpeed;
 
   /// No description provided for @eqTitle.
   ///
