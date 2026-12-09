@@ -4,6 +4,7 @@ import 'package:audio_service/audio_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
+import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
@@ -91,6 +92,12 @@ void main() {
     expect(n('audio/mp4', format: 'm4a'), isFalse);
     expect(n('audio/mpeg', format: 'mp3', bitRate: 320), isFalse);
     expect(n('audio/wav', format: 'wav', rate: 48000), isFalse);
+  });
+
+  test('castSinkProtocols matches audio/ogg; an Ogg song still goes MP3', () {
+    expect(matchFormat(castSinkProtocols, 'audio/ogg').transcode, isFalse);
+    expect(matchFormat(castSinkProtocols, 'audio/flac').transcode, isFalse);
+    expect(castNeedsMp3(mime: 'audio/ogg', format: 'ogg'), isTrue);
   });
 
   group('UpnpSourceBridge.map with cast', () {

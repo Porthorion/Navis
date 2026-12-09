@@ -1159,6 +1159,25 @@ RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
   );
 }
 
+/// A live station's mime from its origin `Content-Type` [type]: FLAC and Ogg
+/// keep their own label; anything else (MP3, AAC, unknown) stays [fallback].
+// ponytail: no `codecs=` for Ogg (needs the first pages); Opus/Vorbis alike.
+String _liveMime(String type, String fallback) {
+  final sub = type
+      .split(';')
+      .first
+      .trim()
+      .toLowerCase()
+      .split('/')
+      .last
+      .replaceFirst('x-', '');
+  return switch (sub) {
+    'flac' => 'audio/flac',
+    'ogg' || 'opus' || 'vorbis' => 'audio/ogg',
+    _ => fallback,
+  };
+}
+
 /// The proxy [UpnpPresenter]: registers the entry on the cast media [session]
 /// and describes it in DIDL for the renderer whose ConnectionManager sink list
 /// is [sink]. A format the renderer does not accept is refused with an
@@ -1182,12 +1201,17 @@ UpnpPresenter proxyPresenter(
       if (source is! UriAudioSource) {
         throw const StationNotCastable('not a uri source');
       }
-      final match = matchFormat(sink, entry.media.mime);
+      final station = await session.resolveStation(source.uri);
+      final mime = _liveMime(
+        await session.probeLiveType(station),
+        entry.media.mime,
+      );
+      final match = matchFormat(sink, mime);
       if (match.transcode) {
         throw const StationNotCastable('renderer rejects the format');
       }
       final url = session.registerLiveUpstream(
-        await session.resolveStation(source.uri),
+        station,
         onIcyTitle: onIcyTitle == null
             ? null
             : (title) => onIcyTitle(entry, title),
@@ -1195,7 +1219,7 @@ UpnpPresenter proxyPresenter(
       return (
         url: url,
         art: null,
-        served: null,
+        served: entry.media.copyWith(mime: mime),
         didl: buildTrackDidl(
           id: item?.id ?? '${entry.token}',
           uri: url.toString(),

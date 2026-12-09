@@ -76,6 +76,25 @@ void main() {
     });
   });
 
+  test('probeLiveType returns the origin type and cuts the upstream', () async {
+    handler = (r) async {
+      r.response.headers.set('content-type', 'application/ogg');
+      r.response.add(List.filled(8, 1));
+      await r.response.flush();
+      // Never finishes: the probe must not wait for the body.
+    };
+    expect(await session.probeLiveType(originUri()), 'application/ogg');
+    expect(requests.single.headers.value('icy-metadata'), '1');
+  });
+
+  test('probeLiveType of a playlist type returns empty', () async {
+    handler = (r) async {
+      r.response.headers.set('content-type', 'audio/x-scpls');
+      await r.response.close();
+    };
+    expect(await session.probeLiveType(originUri()), '');
+  });
+
   test(
     'renderer Range gets 200 full stream, ICY stripped, titles reported',
     () async {

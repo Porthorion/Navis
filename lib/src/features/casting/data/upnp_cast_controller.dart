@@ -342,7 +342,7 @@ bool sonosNeedsMp3({
 /// receiver has no ConnectionManager): anything else is served as MP3.
 // ponytail: `final`, not `const`: ProtocolInfo has no const constructor.
 final castSinkProtocols = [
-  for (final m in ['flac', 'mpeg', 'mp4', 'aac', 'wav'])
+  for (final m in ['flac', 'ogg', 'mpeg', 'mp4', 'aac', 'wav'])
     ProtocolInfo.fromString('http-get:*:audio/$m:*'),
 ];
 
@@ -389,25 +389,28 @@ extension on UpnpSourceBridge {
           },
         );
 
-  /// A Sonos station: the broadcast DIDL (it throws for anything but MP3 and
-  /// AAC before a relay is registered), the relay URL from the proxy.
-  // ponytail: live sources always map to audio/mpeg, so a FLAC or Opus
-  // station passes this gate and fails on the speaker (the watchdog hands
-  // back); an upstream Content-Type probe would refuse it here.
+  /// A Sonos station: the relay URL from the proxy first (it probes the real
+  /// type), then the broadcast DIDL, which throws for anything but MP3 and
+  /// AAC; a refused station's relay is unregistered.
   Future<UpnpPresentation> _presentStation(RemoteEntry entry) async {
     final source = entry.source;
     final tag = source is IndexedAudioSource ? source.tag : null;
-    final didl = buildBroadcastDidl(
-      title: tag is MediaItem ? tag.title : '',
-      mime: entry.media.mime,
-    );
     _latestLive = entry.token;
-    return (
-      url: (await _present!(entry)).url,
-      didl: didl,
-      art: null,
-      served: null,
-    );
+    final presented = await _present!(entry);
+    try {
+      return (
+        url: presented.url,
+        didl: buildBroadcastDidl(
+          title: tag is MediaItem ? tag.title : '',
+          mime: presented.served?.mime ?? entry.media.mime,
+        ),
+        art: null,
+        served: null,
+      );
+    } on StationNotCastable {
+      _lan?.unregister(presented.url);
+      rethrow;
+    }
   }
 
   UpnpPresentation _presentDirect(

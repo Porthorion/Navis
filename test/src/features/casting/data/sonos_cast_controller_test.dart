@@ -1885,30 +1885,33 @@ void main() {
       );
     }
 
-    test(
-      'g: a station gets the broadcast DIDL; FLAC never registers',
-      () async {
-        final session = _Session();
-        final b = UpnpSourceBridge(
-          session: session,
-          sink: sink,
-          alwaysTranscodeMp3: false,
-          plainProtocolInfo: true,
-          mp3Url: (_) => null,
-          sonos: (s1: false),
-        );
-        final p = await b.present(station('audio/mpeg'));
-        expect(p.didl, contains('id="R:0/0/0"'));
-        expect(p.didl, contains('object.item.audioItem.audioBroadcast'));
-        expect(p.didl, contains('Jazz &amp; Co'));
-        expect(session.liveRegistrations, 1);
-        await expectLater(
-          b.present(station('audio/flac')),
-          throwsA(isA<StationNotCastable>()),
-        );
-        expect(session.liveRegistrations, 1);
-      },
-    );
+    test('g: a station gets the broadcast DIDL; a FLAC station is refused and '
+        'unregistered', () async {
+      final session = _Session();
+      final b = UpnpSourceBridge(
+        session: session,
+        sink: sink,
+        alwaysTranscodeMp3: false,
+        plainProtocolInfo: true,
+        mp3Url: (_) => null,
+        sonos: (s1: false),
+      );
+      final p = await b.present(station('audio/mpeg'));
+      expect(p.didl, contains('id="R:0/0/0"'));
+      expect(p.didl, contains('object.item.audioItem.audioBroadcast'));
+      expect(p.didl, contains('Jazz &amp; Co'));
+      expect(session.liveRegistrations, 1);
+      // The origin's real type (probed) is what the gate sees.
+      session.liveType = 'audio/flac';
+      await expectLater(
+        b.present(station('audio/mpeg')),
+        throwsA(isA<StationNotCastable>()),
+      );
+      expect(session.liveRegistrations, 2);
+      expect(session.unregistered, [
+        session.registerUrl,
+      ], reason: 'the refused FLAC station leaves no relay behind');
+    });
 
     test('g: a Sonos room plays a station as mp3radio, no takeover', () async {
       final r = await make();

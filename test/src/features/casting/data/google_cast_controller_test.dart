@@ -732,6 +732,25 @@ void main() {
     expect(h.appStops, 1, reason: 'the app must not be left idle on the TV');
   }, preload: [_radio()]);
 
+  for (final (probed, wire) in [
+    ('audio/flac', 'audio/flac'),
+    ('application/ogg', 'audio/ogg'),
+    ('audio/aacp', 'audio/mpeg'),
+  ]) {
+    _t('G11 a $probed station LOADs live as $wire', (h) {
+      h.r.session
+        ..liveType = probed
+        // The real relay path of a station ends .bin.
+        ..registerUrl = Uri.parse('http://192.168.1.2:9/s/tok/live.bin');
+      h.discover();
+      unawaited(h.connect());
+      expect(h.s.status, CastStatus.casting);
+      final media = h.items.single['media'] as Map<String, dynamic>;
+      expect(media['contentType'], wire);
+      expect(media['streamType'], 'LIVE');
+    }, preload: [_radio()]);
+  }
+
   _t('D5 connecting to a second Cast device hands the first back', (h) {
     h.discover();
     h.addDevice('cast-2', 'Bedroom', '192.168.1.21');

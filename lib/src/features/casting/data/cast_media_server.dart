@@ -688,6 +688,28 @@ class CastMediaSession {
     );
   }
 
+  /// The `Content-Type` a live station [uri] answers (one upstream GET, the
+  /// body cut at once); `''` for a playlist type, an error or no answer in
+  /// 5 s, so the caller falls back to its default.
+  Future<String> probeLiveType(Uri uri) async {
+    final cancelled = Completer<void>();
+    try {
+      final r = await _fetchUpstream(
+        uri,
+        null,
+        null,
+        cancelled.future,
+        live: true,
+      ).timeout(const Duration(seconds: 5));
+      await r.stream.listen(null).cancel();
+      return r.contentType;
+    } on Exception {
+      return '';
+    } finally {
+      cancelled.complete();
+    }
+  }
+
   /// [uri] as a direct stream URL (a `.pls`/`.m3u` read through this
   /// session's client, so [close] aborts a hung playlist fetch); throws
   /// [StationNotCastable] for HLS or an unusable playlist.

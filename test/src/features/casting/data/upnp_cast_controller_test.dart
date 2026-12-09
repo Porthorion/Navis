@@ -140,6 +140,11 @@ class FakeSession extends Fake implements CastMediaSession {
   void Function(String title)? liveTitle;
   @override
   Future<Uri> resolveStation(Uri uri) async => uri;
+
+  /// What [probeLiveType] answers (the origin's Content-Type).
+  String liveType = '';
+  @override
+  Future<String> probeLiveType(Uri uri) async => liveType;
   @override
   Uri registerLiveUpstream(Uri uri, {void Function(String title)? onIcyTitle}) {
     liveTitle = onIcyTitle;
