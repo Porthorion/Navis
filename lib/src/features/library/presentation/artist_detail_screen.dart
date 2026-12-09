@@ -396,9 +396,9 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     final isStarred = _isStarred || currentArtist?.starred != null;
     if (!showsArtist && _heroGone.value) {
       // The pending body has no hero to scroll; start the next one clean.
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _heroGone.value = false,
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _heroGone.value = false;
+      });
     }
 
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
