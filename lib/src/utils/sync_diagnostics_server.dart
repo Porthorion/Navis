@@ -878,6 +878,7 @@ class SyncDiagnosticsServer {
           final sidePanelTab = body['desktopSidePanelTab'];
           final sidePanelStyle = body['desktopSidePanelStyle'];
           final lyricsStyle = body['lyricsModeStyle'];
+          final titleAlign = body['nowPlayingTitleAlign'];
           final choices = <String, Iterable<String>>{
             'themeMode': ['system', 'light', 'dark', 'oled'],
             'colorStyle': NavisColorStyle.values.map(
@@ -895,6 +896,7 @@ class SyncDiagnosticsServer {
             'desktopSidePanelTab': AppSettingsModel.desktopSidePanelTabs,
             'desktopSidePanelStyle': AppSettingsModel.desktopSidePanelStyles,
             'lyricsModeStyle': AppSettingsModel.lyricsModeStyles,
+            'nowPlayingTitleAlign': AppSettingsModel.nowPlayingTitleAligns,
           };
           for (final entry in choices.entries) {
             if (body.containsKey(entry.key) &&
@@ -1026,6 +1028,7 @@ class SyncDiagnosticsServer {
                   'desktopSidePanelTab',
                   'desktopSidePanelStyle',
                   'lyricsModeStyle',
+                  'nowPlayingTitleAlign',
                   'gridArtworkSize',
                   'homeRecommendationsAutoAdvance',
                   'homeRecommendationsIntervalSeconds',
@@ -1153,6 +1156,9 @@ class SyncDiagnosticsServer {
           if (lyricsStyle is String) {
             await dao.updateLyricsModeStyle(lyricsStyle);
           }
+          if (titleAlign is String) {
+            await dao.updateNowPlayingTitleAlign(titleAlign);
+          }
           if (coverShape is String) await dao.updateCoverArtShape(coverShape);
           if (nowPlayingShape is String) {
             await dao.updateNowPlayingArtShape(nowPlayingShape);
@@ -1246,6 +1252,7 @@ class SyncDiagnosticsServer {
           'desktopSidePanelTab': model.desktopSidePanelTab,
           'desktopSidePanelStyle': model.desktopSidePanelStyle,
           'lyricsModeStyle': model.lyricsModeStyle,
+          'nowPlayingTitleAlign': model.nowPlayingTitleAlign,
         });
         return;
       }

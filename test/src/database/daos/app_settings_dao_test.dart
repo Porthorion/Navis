@@ -121,6 +121,18 @@ void main() {
         expect((await dao.getSettings())!.lyricsModeStyle, 'immersive');
       }, skip: !sqliteAvailable);
 
+      test('updateNowPlayingTitleAlign writes only the alignment', () async {
+        final dao = database.appSettingsDao;
+        expect((await dao.getSettings())!.nowPlayingTitleAlign, 'center');
+        await dao.updateNowPlayingLayout('coverFirst');
+        await dao.updateNowPlayingTitleAlign('start');
+        final row = (await dao.getSettings())!;
+        expect(row.nowPlayingTitleAlign, 'start');
+        expect(row.nowPlayingLayout, 'coverFirst');
+        await dao.updateNowPlayingLayout('classic');
+        expect((await dao.getSettings())!.nowPlayingTitleAlign, 'start');
+      }, skip: !sqliteAvailable);
+
       test('the side panel open flag and tab are independent', () async {
         final dao = database.appSettingsDao;
         await dao.updateDesktopSidePanel(open: true, tab: 'info');

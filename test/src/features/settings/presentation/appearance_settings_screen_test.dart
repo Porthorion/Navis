@@ -2551,6 +2551,49 @@ void main() {
     );
   });
 
+  group('Title Alignment row', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final selector = find.byKey(
+      const ValueKey<String>('nowPlayingTitleAlignSelector'),
+    );
+
+    testWidgets('sits under the layout list; tapping Left writes start', (
+      tester,
+    ) async {
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      expect(find.text(l10n.appearanceNowPlayingTitleAlign), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.segments.map((s) => s.value), ['center', 'start']);
+      expect(button.selected, {'center'});
+      expect(
+        tester.getTopLeft(selector).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
+              )
+              .dy,
+        ),
+      );
+      await tester.tap(
+        find.descendant(
+          of: selector,
+          matching: find.text(l10n.appearanceNowPlayingTitleAlignStart),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingTitleAlign, 'start');
+    });
+  });
+
   group('Lyrics Style row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(

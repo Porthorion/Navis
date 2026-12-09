@@ -622,6 +622,7 @@ void main() {
         'desktopSidePanelTab': 'queue',
         'desktopSidePanelStyle': 'docked',
         'lyricsModeStyle': 'coverStays',
+        'nowPlayingTitleAlign': 'center',
       });
       final observed = await fixture.get('/v1/presentation/appearance');
       expect(observed.body, changed.body);
@@ -1005,6 +1006,7 @@ void main() {
       'desktopSidePanelTab': 'queue',
       'desktopSidePanelStyle': 'docked',
       'lyricsModeStyle': 'coverStays',
+      'nowPlayingTitleAlign': 'center',
     };
     Future<void> expectLayout(Map<String, Object?> expected) async {
       final observed = (await fixture.get(path)).body;
@@ -1021,6 +1023,7 @@ void main() {
       ('desktopSidePanelTab', AppSettingsModel.desktopSidePanelTabs),
       ('desktopSidePanelStyle', AppSettingsModel.desktopSidePanelStyles),
       ('lyricsModeStyle', AppSettingsModel.lyricsModeStyles),
+      ('nowPlayingTitleAlign', AppSettingsModel.nowPlayingTitleAligns),
     ]) {
       for (final value in values) {
         final changed = await fixture.post(path, {key: value});
@@ -1047,6 +1050,7 @@ void main() {
       'desktopSidePanelTab': 'info',
       'desktopSidePanelStyle': 'floating',
       'lyricsModeStyle': 'immersive',
+      'nowPlayingTitleAlign': 'start',
     };
     await expectLayout(stored);
     for (final invalid in <Map<String, Object?>>[
@@ -1059,6 +1063,8 @@ void main() {
       {'desktopSidePanelStyle': 1},
       {'lyricsModeStyle': 'sideways'},
       {'lyricsModeStyle': 1},
+      {'nowPlayingTitleAlign': 'left'},
+      {'nowPlayingTitleAlign': 1},
       {'desktopSidePanelOpen': 'true'},
       {'desktopSidePanelOpen': null},
       {'miniPlayerStyle': 'docked', 'nowPlayingLayout': 'sideways'},

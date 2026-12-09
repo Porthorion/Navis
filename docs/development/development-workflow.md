@@ -1216,7 +1216,8 @@ endpoint, so runtime checks can flip it), `miniPlayerProgress`
 `desktopSidePanelTab` (queue/info) and `desktopSidePanelStyle`
 (docked/floating; floating makes the desktop queue and info panel an overlay at
 every width), `lyricsModeStyle` (coverStays/immersive; the desktop stage's
-lyrics mode, desktop only). Colour tuning uses
+lyrics mode, desktop only), `nowPlayingTitleAlign` (center/start; the phone
+Now Playing title alignment). Colour tuning uses
 `colorVividness`, `surfaceDepthLight` and `surfaceDepthDark` (integers
 −5…+5, default 0), `surfaceTintLight` / `surfaceTintDark` (integers
 0…5, default 0), and `controlColor` (`accent` or `white`, default `accent`).

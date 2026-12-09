@@ -64,6 +64,16 @@ void main() {
     }
   });
 
+  test('title alignment finds Title Alignment on every shell', () {
+    for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
+      for (final query in ['title alignment', 'left aligned']) {
+        final hit = searchSettings(query, _entries(pages)).first;
+        expect(hit.entry.item, SettingsSearchItem.nowPlayingTitleAlign);
+        expect(hit.entry.title, 'Title Alignment');
+      }
+    }
+  });
+
   test('floating finds Mini Player Style on phones only', () {
     final hit = searchSettings('floating', _entries(_phone)).first;
     expect(hit.entry.item, SettingsSearchItem.miniPlayerStyle);

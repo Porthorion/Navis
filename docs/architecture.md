@@ -1434,7 +1434,7 @@ target-selection rules.
     and writes the redesign layout settings `nowPlayingLayout`,
     `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen`,
     `desktopSidePanelTab`, `desktopSidePanelStyle` (docked/floating) and
-    `lyricsModeStyle` (`coverStays`/`immersive`; targeted DAO writes; GET returns the model's normalised values).
+    `lyricsModeStyle` (`coverStays`/`immersive`) and `nowPlayingTitleAlign` (`center`/`start`; targeted DAO writes; GET returns the model's normalised values).
   - Colour and Brightness tuning (`ColorAdjustment`) layer on every style,
     including Neutral, in Light, Dark and OLED. Vividness and depth are integer
     steps −5…+5, default zero. `buildStyledColorScheme` runs the HCT
@@ -2759,6 +2759,15 @@ First and Cover with What's Next tiles use desktop subtitles
 (`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
 own sub per tile), not segments: four names clip on phones. Looks do not capture
 the setting.
+
+`AppSettings.nowPlayingTitleAlign` (`now_playing_title_align`; Appearance › Layout,
+Title Alignment, a Centred / Left segmented control right under the layout list)
+left-aligns the title block on the phone body in all four layouts: the phone
+`buildTrackInfo` calls in `now_playing_screen.dart` pass `startAligned` and wrap
+the block in a full-width `SizedBox` (the switcher's `Stack` would otherwise centre
+a shrink-wrapped block). Just the Music's phone title stays full width. Tablet,
+the desktop stage (which already starts its lyrics-mode title at the cover edge),
+compact-wide and the Mini Player ignore it. Centred is the default.
 
 Cover First (phone, and touch tablets from 760 dp) draws the cover edge to edge
 under the status bar, ignoring the artwork shape (`NowPlayingCover.ignoreArtShape`).
@@ -6268,6 +6277,12 @@ unknown values read as `coverStays`). No backfill; not part of a Look. Written
 by `updateLyricsModeStyle`; the desktop-only Appearance row (Lyrics Style, under
 Now Playing Layout) and the diagnostics `lyricsModeStyle` key are its only
 writers.
+
+Schema 128 (`from127To128`, guarded by `_columnExists`) adds
+`app_settings.now_playing_title_align` (`center`; `start` is the other value,
+unknown values read as `center`). No backfill; not part of a Look. Written by
+`updateNowPlayingTitleAlign`; the Appearance › Layout Title Alignment row and the
+diagnostics `nowPlayingTitleAlign` key are its only writers.
 
 Schema 126 (`from125To126`, guarded by `_columnExists`) adds
 `app_settings.cast_key_note_shown` (false), the once-per-install flag for the

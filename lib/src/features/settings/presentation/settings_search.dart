@@ -38,6 +38,7 @@ enum SettingsSearchItem {
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
   nowPlayingLayout(SettingsPage.appearance, AppearancePage.layout),
+  nowPlayingTitleAlign(SettingsPage.appearance, AppearancePage.layout),
   lyricsModeStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
@@ -194,6 +195,11 @@ enum SettingsSearchItem {
         title: l.appearanceNowPlayingLayoutLabel,
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: l.settingsSearchKeywordsNowPlayingLayout,
+      ),
+      nowPlayingTitleAlign => (
+        title: l.appearanceNowPlayingTitleAlign,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsNowPlayingTitleAlign,
       ),
       lyricsModeStyle => (
         title: l.appearanceLyricsModeStyleLabel,

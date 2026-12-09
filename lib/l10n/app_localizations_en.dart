@@ -526,6 +526,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'layout, cover, full screen, player, now playing';
 
   @override
+  String get settingsSearchKeywordsNowPlayingTitleAlign =>
+      'title left aligned centred center song name artist player now playing';
+
+  @override
   String get settingsSearchKeywordsLyricsModeStyle =>
       'lyrics style cover stays immersive karaoke full screen';
 
@@ -5347,6 +5351,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceNowPlayingLayoutJustTheMusicSub =>
       'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.';
+
+  @override
+  String get appearanceNowPlayingTitleAlign => 'Title Alignment';
+
+  @override
+  String get appearanceNowPlayingTitleAlignCenter => 'Centred';
+
+  @override
+  String get appearanceNowPlayingTitleAlignStart => 'Left';
 
   @override
   String get appearanceLyricsModeStyleLabel => 'Lyrics Style';

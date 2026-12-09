@@ -509,6 +509,10 @@ class SettingsRepository {
         row.lyricsModeStyle,
         AppSettingsModel.lyricsModeStyles,
       ),
+      nowPlayingTitleAlign: _choice(
+        row.nowPlayingTitleAlign,
+        AppSettingsModel.nowPlayingTitleAligns,
+      ),
       queueEndStartAgain: row.queueEndStartAgain,
       albumQueueEnabled: row.albumQueueEnabled,
       matchFlowEnabled: row.matchFlowEnabled,
