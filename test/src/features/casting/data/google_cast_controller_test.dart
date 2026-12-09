@@ -337,6 +337,27 @@ void main() {
     expect(h.s.capabilities.seek, isTrue);
   }, preload: [_song('1', rate: 96000), _song('2', rate: 192000)]);
 
+  _t('C7s a receiver without PLAYBACK_RATE turns session speed off silently', (
+    h,
+  ) {
+    h.fake.mask = 1 | 2 | 4; // no 8192
+    h.discover();
+    unawaited(h.connect());
+    h.pump(const Duration(seconds: 2));
+    expect(h.s.status, CastStatus.casting);
+    expect(h.s.capabilities.speed, isFalse);
+    expect(h.fake.count('SET_PLAYBACK_RATE'), 0);
+    expect(h.r.notices, isEmpty);
+  }, preload: [_song('1')]);
+
+  _t('C7t a receiver with PLAYBACK_RATE keeps session speed', (h) {
+    h.fake.mask = 1 | 2 | 4 | 8192;
+    h.discover();
+    unawaited(h.connect());
+    h.pump(const Duration(seconds: 2));
+    expect(h.s.capabilities.speed, isTrue);
+  }, preload: [_song('1')]);
+
   group('C3 takeover is silent and never stopped', () {
     void expectSilent(H h) {
       h.pump(const Duration(seconds: 2));

@@ -919,7 +919,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
 
   @override
   Future<void> setSpeed(double speed) {
-    _wantRate = speed;
+    _wantRate = RemoteRateControl.clamp(speed);
     _rateFixes = 0;
     return _queueRate();
   }
@@ -949,8 +949,10 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
   /// A status that lacks the PLAYBACK_RATE command, or reports another rate
   /// than wanted (a load or advance reset it), is acted on.
   void _checkRate(MediaStatusInfo status) {
-    if (_rateOff || _wantRate == 1 && status.playbackRate == 1) return;
+    // A stale or foreign session's status says nothing about our rate.
+    if (_rateOff || status.mediaSessionId != _reducer.mediaSessionId) return;
     if (!status.canSetRate) return _rateUnsupported();
+    if (_wantRate == 1 && status.playbackRate == 1) return;
     if (status.playbackRate == _wantRate) {
       _rateFixes = 0;
     } else if (_open == null && _ratesQueued == 0 && _rateFixes < _rateFixCap) {

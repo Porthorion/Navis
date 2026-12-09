@@ -109,6 +109,9 @@ class RemoteExternalTakeover extends RemoteTransportEvent {
 /// has no such control). Detected with `is`. Best-effort: a refusal reports
 /// [RemoteRateChanged] with 1 and never throws.
 abstract interface class RemoteRateControl {
+  /// The range a renderer takes; NaN means 1.
+  static double clamp(double rate) => rate.isNaN ? 1 : rate.clamp(0.5, 2.0);
+
   Future<void> setSpeed(double speed);
 }
 

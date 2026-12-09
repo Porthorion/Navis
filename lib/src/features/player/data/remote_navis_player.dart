@@ -450,10 +450,24 @@ class RemoteNavisPlayer implements NavisPlayer {
   // re-anchored so it never jumps. Pitch is never sent.
   @override
   Future<void> setSpeed(double speed) async {
-    if (!_canSpeed || speed == _speed) return;
-    final rate = _transport as RemoteRateControl;
-    _setRate(speed);
-    _run(() => rate.setSpeed(speed));
+    final rate = RemoteRateControl.clamp(speed);
+    if (!_canSpeed || rate == _speed) return;
+    final control = _transport as RemoteRateControl;
+    _setRate(rate);
+    _run(() => control.setSpeed(rate));
+  }
+
+  /// Rate 1 comes only from a refusal: speed is off for good, loaded or not,
+  /// and listeners re-read the capabilities.
+  void _onRate(double rate) {
+    final refused = rate == 1;
+    if (refused) _rateOff = true;
+    if (rate != _speed && _loaded) {
+      _setRate(rate);
+    } else {
+      _speed = rate;
+      if (refused) _emit();
+    }
   }
 
   void _setRate(double rate) {
@@ -700,6 +714,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   }
 
   void _onTransportEvent(RemoteTransportEvent event) {
+    if (event case RemoteRateChanged(:final rate)) return _onRate(rate);
     if (!_loaded) return; // after stop() the renderer is not ours to follow
     _settle();
     switch (event) {
@@ -730,9 +745,8 @@ class RemoteNavisPlayer implements NavisPlayer {
         _anchor(duration ?? position);
         _state = ProcessingState.completed;
         _emit();
-      case RemoteRateChanged(:final rate):
-        if (rate == 1 && _speed != 1) _rateOff = true; // a refusal
-        if (rate != _speed) _setRate(rate);
+      case RemoteRateChanged():
+        break; // handled before the loaded check
       case RemoteFailed() || RemoteExternalTakeover():
         break; // the cast controller hands playback back
     }

@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
 
 /// One entry of a receiver queue as MEDIA_STATUS reports it.
 class CastQueueItemInfo {
@@ -242,7 +243,7 @@ class CastMediaChannel {
   String buildSetPlaybackRate(double rate) => jsonEncode({
     'type': 'SET_PLAYBACK_RATE',
     'mediaSessionId': _session,
-    'playbackRate': rate.isNaN ? 1.0 : rate.clamp(0.5, 2.0),
+    'playbackRate': RemoteRateControl.clamp(rate),
     'requestId': ids.next(),
   });
 

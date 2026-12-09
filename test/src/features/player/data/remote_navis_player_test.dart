@@ -1015,6 +1015,61 @@ void main() {
     });
   });
 
+  group('speed clamp and refusal (C7 fix)', () {
+    const rateCaps = CastCapabilities(seek: true, speed: true);
+
+    test(
+      '3x is clamped to 2x, 0.2x to 0.5x; position runs at the clamp',
+      () async {
+        final t = FakeRateTransport();
+        transport = t;
+        final player = build(capabilities: rateCaps);
+        await player.setAudioSources([_song('a')]);
+        unawaited(player.play());
+        await Future<void>.delayed(_tick);
+        clock = clock.add(const Duration(seconds: 4));
+        await player.setSpeed(3);
+        await Future<void>.delayed(_tick);
+        expect(t.rates, [2.0]);
+        expect(player.speed, 2.0);
+        final at = player.position;
+        clock = clock.add(const Duration(seconds: 10));
+        expect(player.position, at + const Duration(seconds: 20));
+        await player.setSpeed(0.2);
+        expect(player.speed, 0.5);
+        expect(t.rates, [2.0, 0.5]);
+      },
+    );
+
+    test('a refusal at 1x drops the capability and emits an event', () async {
+      final t = FakeRateTransport();
+      transport = t;
+      final player = build(capabilities: rateCaps);
+      await player.setAudioSources([_song('a')]);
+      final events = <PlaybackEvent>[];
+      player.playbackEventStream.listen(events.add);
+      t.emit(const RemoteRateChanged(1));
+      await Future<void>.delayed(_tick);
+      expect(player.capabilities.speed, isFalse);
+      expect(events, isNotEmpty);
+      await player.setSpeed(1.5);
+      expect(player.speed, 1);
+      expect(t.rates, isEmpty);
+    });
+
+    test(
+      'a refusal before anything is loaded still drops the capability',
+      () async {
+        final t = FakeRateTransport();
+        transport = t;
+        final player = build(capabilities: rateCaps);
+        t.emit(const RemoteRateChanged(1));
+        await Future<void>.delayed(_tick);
+        expect(player.capabilities.speed, isFalse);
+      },
+    );
+  });
+
   group('icy titles', () {
     test('a relay title reaches icyMetadata and icyMetadataStream', () async {
       final titles = StreamController<String>.broadcast();

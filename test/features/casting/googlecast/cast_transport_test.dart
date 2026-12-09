@@ -1390,6 +1390,62 @@ void main() {
       expect(t.shown.where((e) => e.startsWith('rate')), ['rate:1.0']);
     });
 
+    _t('a receiver without the bit at 1x latches off and sends nothing', (t) {
+      t.fake.mask = 1 | 2 | 4;
+      t.load(entry(1), entry(2));
+      expect(t.shown.where((e) => e.startsWith('rate')), ['rate:1.0']);
+      t.fake.broadcast();
+      t.async.flushMicrotasks();
+      t.run(t.transport.setSpeed(1.5));
+      expect(sent(t), isEmpty);
+      expect(t.shown.where((e) => e.startsWith('rate')), ['rate:1.0']);
+    });
+
+    _t('a refusal at 1x then 1.5x sends nothing more', (t) {
+      t.load(entry(1), entry(2));
+      t.fake.refuse['SET_PLAYBACK_RATE'] = 5;
+      t.run(t.transport.setSpeed(1.2));
+      expect(t.shown.where((e) => e.startsWith('rate')), ['rate:1.0']);
+      final before = sent(t).length;
+      t.run(t.transport.setSpeed(1.5));
+      expect(sent(t).length, before);
+    });
+
+    _t('3x is clamped to the Cast 2x: one send, no resend loop', (t) {
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(3));
+      for (var i = 0; i < 4; i++) {
+        t.fake.broadcast();
+        t.async.flushMicrotasks();
+      }
+      expect(sent(t), [2.0]);
+      expect(t.fake.rate, 2.0);
+    });
+
+    _t('0.2x is clamped to 0.5x', (t) {
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(0.2));
+      expect(sent(t), [0.5]);
+    });
+
+    _t('a status of a stale media session is not acted on', (t) {
+      t.load(entry(1), entry(2));
+      t.run(t.transport.setSpeed(1.5));
+      final before = sent(t).length;
+      t.fake.push({
+        ...t.fake.status(0),
+        'status': [
+          {
+            ...(t.fake.status(0)['status'] as List).single as Map,
+            'mediaSessionId': t.fake.session - 1,
+            'playbackRate': 1,
+          },
+        ],
+      });
+      t.async.flushMicrotasks();
+      expect(sent(t).length, before);
+    });
+
     _t('a receiver with the bit keeps the rate', (t) {
       t.fake.mask = 1 | 2 | 4 | 8192;
       t.load(entry(1), entry(2));
