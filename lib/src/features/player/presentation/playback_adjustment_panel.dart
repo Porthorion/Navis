@@ -6,6 +6,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/preset_picker.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_switch.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/presentation/adjustment_ruler.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
@@ -22,11 +23,30 @@ String formatAdjustmentNumber(
   return '$prefix$sign$number';
 }
 
+/// What the sheet offers: the local backend's limits, or the Cast remote's
+/// while casting. Presentation only; stored settings are never rewritten.
+final _sheetCapabilitiesProvider = Provider<PlaybackAdjustmentCapabilities>(
+  (ref) => ref.watch(castActiveProvider)
+      // ponytail: mirrors RemoteRateControl.clamp (remote_transport.dart); move to CastCapabilities if devices differ
+      ? const PlaybackAdjustmentCapabilities(
+          pitchSupported: false,
+          minimumSpeed: 0.5,
+          maximumSpeed: 2,
+        )
+      : ref.watch(playbackAdjustmentCapabilitiesProvider),
+);
+
 String formatPlaybackAdjustments(
   AppLocalizations l10n,
-  PlaybackAdjustments values,
-) =>
-    '${l10n.playbackSpeedMultiplierValue(formatAdjustmentNumber(values.speed, signed: false))} · ${l10n.playbackPitchSemitonesValue(formatAdjustmentNumber(values.pitchSemitones, approximate: !values.lockPitchToSpeed))}${values.lockPitchToSpeed ? ' · ${l10n.playbackPitchLock}' : ''}';
+  PlaybackAdjustments values, {
+  bool includePitch = true,
+}) {
+  final speed = l10n.playbackSpeedMultiplierValue(
+    formatAdjustmentNumber(values.speed, signed: false),
+  );
+  if (!includePitch) return speed;
+  return '$speed · ${l10n.playbackPitchSemitonesValue(formatAdjustmentNumber(values.pitchSemitones, approximate: !values.lockPitchToSpeed))}${values.lockPitchToSpeed ? ' · ${l10n.playbackPitchLock}' : ''}';
+}
 
 class PlaybackAdjustmentSummary extends ConsumerWidget {
   const new({super.key});
@@ -36,7 +56,11 @@ class PlaybackAdjustmentSummary extends ConsumerWidget {
     return Text(
       values == null
           ? '…'
-          : formatPlaybackAdjustments(AppLocalizations.of(context)!, values),
+          : formatPlaybackAdjustments(
+              AppLocalizations.of(context)!,
+              values,
+              includePitch: !ref.watch(castActiveProvider),
+            ),
     );
   }
 }
@@ -94,7 +118,7 @@ class _PlaybackAdjustmentPanelState
     final state = ref.read(playbackAdjustmentsProvider).asData?.value;
     if (state == null) return false;
     final values = state.values;
-    final capabilities = ref.read(playbackAdjustmentCapabilitiesProvider);
+    final capabilities = ref.read(_sheetCapabilitiesProvider);
     final speed = keyName == 'speed';
     final current = speed ? values.speed : values.pitchSemitones;
     final range = speed
@@ -119,7 +143,8 @@ class _PlaybackAdjustmentPanelState
     final theme = Theme.of(context);
     final settings = ref.watch(playbackAdjustmentsProvider);
     _controller = ref.read(playbackAdjustmentsProvider.notifier);
-    final capabilities = ref.watch(playbackAdjustmentCapabilitiesProvider);
+    final capabilities = ref.watch(_sheetCapabilitiesProvider);
+    final casting = ref.watch(castActiveProvider);
     return settings.when(
       loading: () => const Center(child: CircularProgressIndicator()),
       error: (_, _) => Column(
@@ -232,7 +257,9 @@ class _PlaybackAdjustmentPanelState
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        l10n.playbackPitchUnavailable,
+                        casting
+                            ? l10n.castPitchUnavailable
+                            : l10n.playbackPitchUnavailable,
                         style: theme.textTheme.bodySmall,
                       ),
                     ),
@@ -311,7 +338,13 @@ class _PlaybackAdjustmentPanelState
           PresetPickerEntry(
             id: preset.id,
             label: preset.name,
-            enabled: capabilities.supports(preset.values),
+            // Casting ignores pitch, so a pitched preset still applies its
+            // speed; only the speed has to fit the cast range.
+            enabled: ref.watch(castActiveProvider)
+                ? capabilities
+                      .speedRange(preset.values)
+                      .contains(preset.values.speed)
+                : capabilities.supports(preset.values),
             disabledReason: l10n.playbackPresetUnsupported,
           ),
       ],
@@ -655,11 +688,12 @@ class _PlaybackAdjustmentPanelState
           final candidate = isSpeed
               ? current.copyWith(speed: parsed)
               : current.copyWith(pitchSemitones: parsed);
-          return ref
-                  .read(playbackAdjustmentCapabilitiesProvider)
-                  .supports(candidate)
-              ? null
-              : l10n.playbackAdjustmentUnsupported;
+          final capabilities = ref.read(_sheetCapabilitiesProvider);
+          // Casting ignores stored pitch, so only the speed bounds can fail.
+          final supported = isSpeed && ref.read(castActiveProvider)
+              ? capabilities.speedRange(current).contains(parsed)
+              : capabilities.supports(candidate);
+          return supported ? null : l10n.playbackAdjustmentUnsupported;
         },
       ),
     );

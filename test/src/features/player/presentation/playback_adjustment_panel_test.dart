@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/presentation/adjustment_ruler.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
@@ -54,12 +55,14 @@ void main() {
       AppSettingsModel.defaults(),
     ),
     bool settle = true,
+    bool casting = false,
   }) async {
     final container = ProviderContainer(
       overrides: [
         appSettingsProvider.overrideWithValue(settings),
         settingsRepositoryProvider.overrideWithValue(repository),
         audioHandlerProvider.overrideWithValue(null),
+        if (casting) castActiveProvider.overrideWithValue(true),
         playbackAdjustmentCapabilitiesProvider.overrideWithValue(
           capabilities ??
               (pitchSupported
@@ -317,6 +320,95 @@ void main() {
       find.text('Pitch control is unavailable on this audio backend.'),
       findsNothing,
     );
+  });
+
+  testWidgets('casting hides pitch and caps speed at the remote clamp', (
+    tester,
+  ) async {
+    final container = await mount(tester, casting: true);
+    expect(find.byKey(const ValueKey('adjustment-pitch-ruler')), findsNothing);
+    expect(find.byKey(const ValueKey('playback-pitch-lock')), findsNothing);
+    expect(find.text("Pitch isn't available while casting."), findsOneWidget);
+    expect(
+      find.text('Pitch control is unavailable on this audio backend.'),
+      findsNothing,
+    );
+    await container
+        .read(playbackAdjustmentsProvider.notifier)
+        .setValues(const PlaybackAdjustments(speed: 1.95));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-plus')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-plus')));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(playbackAdjustmentsProvider).requireValue.values.speed,
+      2,
+    );
+    expect(find.text('Maximum supported speed reached'), findsOneWidget);
+    await container
+        .read(playbackAdjustmentsProvider.notifier)
+        .setValues(const PlaybackAdjustments(speed: 0.55));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-minus')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-minus')));
+    await tester.pumpAndSettle();
+    expect(
+      container.read(playbackAdjustmentsProvider).requireValue.values.speed,
+      0.5,
+    );
+  });
+
+  testWidgets('casting leaves the stored pitch settings untouched', (
+    tester,
+  ) async {
+    final container = await mount(tester, casting: true);
+    await container
+        .read(playbackAdjustmentsProvider.notifier)
+        .setValues(const PlaybackAdjustments(pitchSemitones: 3));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('adjustment-speed-plus')));
+    await tester.pumpAndSettle();
+    final values = container
+        .read(playbackAdjustmentsProvider)
+        .requireValue
+        .values;
+    expect(values.pitchSemitones, 3);
+    expect(values.speed, 1.1);
+  });
+
+  testWidgets('casting still applies a pitched preset that fits the range', (
+    tester,
+  ) async {
+    final container = await mount(
+      tester,
+      casting: true,
+      settings: AsyncData(
+        const AppSettingsModel.defaults().copyWith(
+          playbackPresets: const [
+            PlaybackPreset(
+              id: 'nightcore',
+              name: 'Nightcore',
+              values: PlaybackAdjustments(speed: 1.5, pitchSemitones: 3),
+            ),
+          ],
+        ),
+      ),
+    );
+    await choosePreset(tester, 'Nightcore');
+    expect(
+      container.read(playbackAdjustmentsProvider).requireValue.values.speed,
+      1.5,
+    );
+  });
+
+  testWidgets('not casting keeps the local pitch controls and note', (
+    tester,
+  ) async {
+    await mount(tester);
+    expect(find.byKey(const ValueKey('playback-pitch-lock')), findsOneWidget);
+    expect(find.text("Pitch isn't available while casting."), findsNothing);
   });
 
   testWidgets('unsupported pitch hides pitch controls and keeps speed', (
