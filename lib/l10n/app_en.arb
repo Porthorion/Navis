@@ -2616,7 +2616,6 @@
       "decade": {"type": "String"}
     }
   },
-  "homeRadioLiveBadge": "LIVE",
   "homePlayedToday": "Today",
   "homePlayedYesterday": "Yesterday",
 

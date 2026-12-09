@@ -107,7 +107,7 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
   watchSongsPlayedAround(
     DateTime center, {
     Duration halfWindow = const Duration(days: 3),
-    int limit = 5,
+    int? limit = 5,
   }) {
     final query =
         select(playHistoryTable).join([
@@ -132,7 +132,7 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
         final song = row.readTable(songsTable);
         if (!seen.add(song.id)) continue;
         plays.add((song: song, playedAt: row.read(playHistoryTable.playedAt)!));
-        if (plays.length >= limit) break;
+        if (plays.length == limit) break;
       }
       return plays;
     });

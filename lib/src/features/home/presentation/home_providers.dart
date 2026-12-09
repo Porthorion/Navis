@@ -1951,7 +1951,7 @@ final homeAlbumLastPlayedAtProvider = StreamProvider.autoDispose
           .watchAlbumLastPlayedAt(albumId),
     );
 
-/// One By Decade chip: [decade] is the first year (2010 for "2010s").
+/// One By Decade chip: `decade` is the first year (2010 for "2010s").
 typedef HomeDecade = ({int decade, int count});
 
 /// The Home filters By Decade follows.
@@ -1964,7 +1964,7 @@ typedef HomeDecadeAlbumsKey = ({
   bool downloadedOnly,
 });
 
-/// [build] with the downloaded album ids. While they load the stream stays
+/// `build` with the downloaded album ids. While they load the stream stays
 /// open and silent, so the shelf shimmers instead of reading as empty; a
 /// failed read is an error.
 Stream<List<T>> _withDownloadedAlbumIds<T>(
@@ -2026,8 +2026,8 @@ final homeAlbumsInDecadeProvider = StreamProvider.autoDispose
       );
     });
 
-/// Songs played about a year ago, newest first; the shelf applies the Home
-/// filters and keeps five.
+/// Songs played about a year ago, newest first, all of the 7-day window so
+/// the Home filters can run before the shelf keeps five.
 // ponytail: centred on now at build, not ticking; a rebuild re-centres.
 final homeOnThisDayProvider =
     StreamProvider.autoDispose<
@@ -2038,9 +2038,24 @@ final homeOnThisDayProvider =
           .historyDao
           .watchSongsPlayedAround(
             DateTime.now().subtract(const Duration(days: 365)),
-            limit: 50,
+            limit: null,
           ),
     );
+
+/// On This Day's five: the Home filters run over every play in the window,
+/// then the newest five stay. [downloadedIds] is null unless Downloaded is on.
+List<({SongsTableData song, DateTime playedAt})> homeOnThisDayPicks(
+  List<({SongsTableData song, DateTime playedAt})> plays, {
+  required bool likedOnly,
+  Set<String>? downloadedIds,
+}) => plays
+    .where(
+      (play) =>
+          (downloadedIds == null || downloadedIds.contains(play.song.id)) &&
+          (!likedOnly || play.song.starred != null),
+    )
+    .take(5)
+    .toList(growable: false);
 
 enum HomeQuickPickKind { liked, playlist, album }
 

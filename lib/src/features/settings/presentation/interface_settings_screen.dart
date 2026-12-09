@@ -213,7 +213,10 @@ class _InterfaceSettingsScreenState
                               await dao.updateShowGenresPage(enabled: true);
                             case LibrarySection.radio:
                               await dao.updateShowRadioPage(enabled: true);
-                            default:
+                            case LibrarySection.artists ||
+                                LibrarySection.albums ||
+                                LibrarySection.liked ||
+                                LibrarySection.playlists:
                               await dao.updateShowArtistsPage(enabled: true);
                           }
                         },

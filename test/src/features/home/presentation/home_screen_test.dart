@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:ui' show Tristate;
+
+import 'package:flutter/semantics.dart' show SemanticsNode;
 
 import 'package:navis/src/features/settings/data/update_check_store.dart';
 
@@ -7078,6 +7081,7 @@ void main() {
     Future<void> pump(
       WidgetTester tester, {
       required List<String> order,
+      String? playingStationId,
       AppSettingsModel? settings,
       Size size = const Size(390, 1800),
       TextScaler? textScaler,
@@ -7086,6 +7090,7 @@ void main() {
       Map<int, List<AlbumsTableData>> inDecade =
           const <int, List<AlbumsTableData>>{},
       Stream<List<({int decade, int count})>>? decadeStream,
+      List<({int decade, int count})> Function(HomeDecadeFilters)? decadesFor,
       List<InternetRadioStation> server = const <InternetRadioStation>[],
       List<InternetRadioStation> local = const <InternetRadioStation>[],
       Object? serverError,
@@ -7116,7 +7121,8 @@ void main() {
           playlistLibraryItemsProvider.overrideWithValue(AsyncData(madeItems)),
           homeAlbumDecadesProvider.overrideWith((ref, key) {
             decadeKeys.add(key);
-            return decadeStream ?? Stream.value(decades);
+            return decadeStream ??
+                Stream.value(decadesFor == null ? decades : decadesFor(key));
           }),
           homeAlbumsInDecadeProvider.overrideWith((ref, key) {
             inDecadeKeys.add(key);
@@ -7132,7 +7138,7 @@ void main() {
           ),
         ],
         overrides: <Override>[
-          currentRadioStationIdProvider.overrideWithValue(null),
+          currentRadioStationIdProvider.overrideWithValue(playingStationId),
           audioHandlerProvider.overrideWithValue(handler),
           queueProvider.overrideWith(QueueReplaceSpy.new),
           ...overrides,
@@ -7279,6 +7285,32 @@ void main() {
       expect(find.text('Album mid'), findsNothing);
     });
 
+    testWidgets('By Decade forgets a chip whose decade left the list', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decadesFor: (key) => key.likedOnly
+            ? const <({int decade, int count})>[(decade: 2000, count: 1)]
+            : threeDecades,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeDecadeChip-2020')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('From the 2020s'), findsOneWidget);
+
+      await tester.tap(find.byIcon(likedIcon));
+      await tester.pumpAndSettle();
+      expect(find.text('From the 2000s'), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.favorite_rounded));
+      await tester.pumpAndSettle();
+      // Back to the biggest decade, not the 2020 picked earlier.
+      expect(find.text('From the 2010s'), findsOneWidget);
+    });
+
     testWidgets('By Decade ties go to the newest decade', (tester) async {
       await pump(
         tester,
@@ -7420,6 +7452,29 @@ void main() {
       expect(handler.startedUrl, 'https://radio.example/a');
     });
 
+    testWidgets('a Radio tile is one button node, selected while it plays', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await pump(
+        tester,
+        order: const <String>[radio],
+        server: <InternetRadioStation>[station('a'), station('b')],
+        playingStationId: 'a',
+      );
+
+      SemanticsNode node(String id) => tester.getSemantics(
+        find.byKey(ValueKey<String>('homeRadioStation-$id')),
+      );
+      final playing = node('a');
+      expect(playing.label, 'Station a');
+      expect(playing.flagsCollection.isButton, isTrue);
+      expect(playing.flagsCollection.isSelected, Tristate.isTrue);
+      expect(node('b').label, 'Station b');
+      expect(node('b').flagsCollection.isSelected, Tristate.isFalse);
+      semantics.dispose();
+    });
+
     testWidgets('Radio hides when empty', (tester) async {
       await pump(tester, order: const <String>[radio]);
       expect(find.text('Radio'), findsNothing);
@@ -7519,6 +7574,8 @@ void main() {
       expect(find.text('On This Day'), findsOneWidget);
       expect(find.text('Song s1'), findsOneWidget);
       expect(find.textContaining(dateText()), findsNWidgets(2));
+      // The date leads the artist, so a long artist name cannot cut it.
+      expect(find.textContaining('${dateText()} • Artist'), findsNWidgets(2));
 
       await tester.tap(find.text('Song s2'));
       await tester.pumpAndSettle();
@@ -7603,6 +7660,52 @@ void main() {
       for (var i = 1; i <= count; i++) albumIn('a$i', 2000 + i),
     ];
 
+    void expectPairGap(WidgetTester tester) {
+      // 24 between the columns' content: the list rows and the card.
+      expect(
+        tester
+                .getTopLeft(
+                  find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+                )
+                .dx -
+            tester
+                .getTopRight(
+                  find.byKey(
+                    const ValueKey<String>('homeRecentlyPlayedRow-a2'),
+                  ),
+                )
+                .dx,
+        24,
+      );
+    }
+
+    testWidgets('the desktop pair is 24 apart too', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.recentlyPlayed,
+        ],
+        size: const Size(1366, 900),
+        played: playedAlbums(5),
+        wrapHome: (context, home) => AdaptiveContextScope(
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: true,
+            viewportSize: MediaQuery.sizeOf(context),
+            safePadding: EdgeInsets.zero,
+          ),
+          child: home,
+        ),
+        overrides: <Override>[
+          homeAlbumLastPlayedAtProvider.overrideWith(
+            (ref, albumId) => Stream.value(pairNow),
+          ),
+        ],
+      );
+      expect(find.byKey(pairKey), findsOneWidget);
+      expectPairGap(tester);
+    });
+
     testWidgets('wide Home draws Recently Played and Jump Back In as one row', (
       tester,
     ) async {
@@ -7646,6 +7749,7 @@ void main() {
         tester.getSize(headers.first).width,
         tester.getSize(headers.last).width,
       );
+      expectPairGap(tester);
       expect(tester.takeException(), isNull);
     });
 

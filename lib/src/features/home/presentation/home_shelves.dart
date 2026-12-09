@@ -526,74 +526,88 @@ class _RadioTile extends StatelessWidget {
       colors,
       '${station.id}${station.name}',
     );
-    return SizedBox(
-      key: ValueKey<String>('homeRadioStation-${station.id}'),
-      width: extent,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          SizedBox.square(
-            dimension: extent,
-            child: Material(
-              color: background,
-              borderRadius: NavisRadius.lgAll,
-              clipBehavior: Clip.antiAlias,
-              child: InkWell(
-                onTap: onTap,
-                child: Stack(
-                  children: <Widget>[
-                    Center(
-                      child: Icon(
-                        playing ? Icons.radio : Icons.radio_outlined,
-                        size: extent * 0.4,
-                        color: foreground,
-                      ),
-                    ),
-                    PositionedDirectional(
-                      top: 8,
-                      start: 8,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          color: colors.surface.withValues(alpha: 0.7),
-                          borderRadius: NavisRadius.smAll,
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 2,
+    // One node: the station name, a button, selected while it plays.
+    return Semantics(
+      container: true,
+      button: true,
+      selected: playing,
+      label: station.name,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: SizedBox(
+          key: ValueKey<String>('homeRadioStation-${station.id}'),
+          width: extent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              SizedBox.square(
+                dimension: extent,
+                child: Material(
+                  color: background,
+                  borderRadius: NavisRadius.lgAll,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onTap,
+                    child: Stack(
+                      children: <Widget>[
+                        Center(
+                          child: Icon(
+                            playing ? Icons.radio : Icons.radio_outlined,
+                            size: extent * 0.4,
+                            color: foreground,
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: <Widget>[
-                              Icon(Icons.circle, size: 6, color: colors.error),
-                              const SizedBox(width: 4),
-                              Text(
-                                l10n.homeRadioLiveBadge,
-                                style: theme.textTheme.labelSmall,
+                        ),
+                        PositionedDirectional(
+                          top: 8,
+                          start: 8,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.surface.withValues(alpha: 0.7),
+                              borderRadius: NavisRadius.smAll,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
                               ),
-                            ],
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.circle,
+                                    size: 6,
+                                    color: colors.error,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    l10n.radioLive,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: HomeRadioRow._nameGap),
-          SizedBox(
-            height: nameHeight,
-            child: Text(
-              station.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleSmall?.copyWith(
-                color: playing ? colors.primary : colors.onSurface,
+              const SizedBox(height: HomeRadioRow._nameGap),
+              SizedBox(
+                height: nameHeight,
+                child: Text(
+                  station.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: playing ? colors.primary : colors.onSurface,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

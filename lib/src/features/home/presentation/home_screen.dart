@@ -24,7 +24,6 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:drift/drift.dart' show Value;
-import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/common_widgets/home_notice_card.dart';
@@ -1466,9 +1465,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       String title,
       _HomeSectionTemplate template,
       List<AlbumsTableData> albums,
-      Widget Function(BuildContext, List<AlbumsTableData>) builder,
-    ) => _HomeSection<List<AlbumsTableData>>(
+      Widget Function(BuildContext, List<AlbumsTableData>) builder, {
+      required bool left,
+    }) => _HomeSection<List<AlbumsTableData>>(
       title: title,
+      // 12 + 12 facing sides make the 24 gap on desktop.
+      desktopInset: EdgeInsetsDirectional.only(
+        start: left ? 16 : 12,
+        end: left ? 12 : 16,
+      ),
       desktopMode: desktopMode,
       adaptiveLayoutClass: adaptiveLayoutClass,
       compactWideLandscapeMode: compactWideLandscapeMode,
@@ -1479,8 +1484,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       isEmpty: (items) => items.isEmpty,
       builder: builder,
     );
-    // Each column carries its own section inset (16 on desktop, 2 on wide
-    // touch), so the gap between them is topped up to 24 on wide touch only.
+    // Each column carries its own section inset (12 facing sides on desktop,
+    // 2 on wide touch), so the gap is topped up to 24 on wide touch only.
     return Row(
       key: const ValueKey<String>('homeRecentlyPlayedJumpBackInPair'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -1491,6 +1496,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             _HomeSectionTemplate.compactList,
             played.sublist(1).take(3).toList(growable: false),
             (context, albums) => HomeRecentlyPlayedList(albums: albums),
+            left: true,
           ),
         ),
         SizedBox(width: desktopMode ? 0 : 20),
@@ -1501,6 +1507,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             played.take(1).toList(growable: false),
             (context, albums) =>
                 HomeJumpBackInCard(album: albums.single, horizontalPadding: 0),
+            left: false,
           ),
         ),
       ],
@@ -1990,6 +1997,16 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         );
         final decadesAsync = ref.watch(homeAlbumDecadesProvider(decadeFilters));
         final decadePick = _pickDecade(decadesAsync.value, _decadeChoice);
+        // A chip whose decade left the list is forgotten, so it does not come
+        // back when the decade does.
+        final decadeList = decadesAsync.value;
+        if (_decadeChoice != null &&
+            decadeList != null &&
+            !decadeList.any((entry) => entry.decade == _decadeChoice)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _decadeChoice = null);
+          });
+        }
         final decadePadding =
             desktopMode ||
                 adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
@@ -2154,17 +2171,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 : ref
                       .watch(homeOnThisDayProvider)
                       .whenData(
-                        (plays) => plays
-                            .where(
-                              (play) =>
-                                  (!downloadedOnly ||
-                                      downloadedIds.requireValue.contains(
-                                        play.song.id,
-                                      )) &&
-                                  (!likedOnly || play.song.starred != null),
-                            )
-                            .take(5)
-                            .toList(growable: false),
+                        (plays) => homeOnThisDayPicks(
+                          plays,
+                          likedOnly: likedOnly,
+                          downloadedIds: downloadedOnly
+                              ? downloadedIds.requireValue
+                              : null,
+                        ),
                       ),
             isEmpty: (items) => items.isEmpty,
             builder: (context, plays) {
@@ -2181,8 +2194,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
                 adaptiveLayoutClass: adaptiveLayoutClass,
                 compactWideLandscapeMode: compactWideLandscapeMode,
                 wideHome: wideHome,
-                // The date rides after the artist, as "Artist • Dec 5, 2025".
-                subtitleSuffix: (song) =>
+                // The date leads, as "Dec 5, 2025 • Artist".
+                subtitlePrefix: (song) =>
                     DateFormat.yMMMd(locale).format(playedAt[song.id]!),
                 onTap: (song) => playTableSongInCollection(
                   ref,
@@ -2685,9 +2698,13 @@ class _HomeSection<T> extends StatelessWidget {
     this.onSeeAll,
     this.caption,
     this.showcaseBackdrop = false,
+    this.desktopInset = const EdgeInsetsDirectional.symmetric(horizontal: 16),
   });
 
   final String title;
+
+  /// The desktop side inset; the wide pair narrows the sides facing each other.
+  final EdgeInsetsDirectional desktopInset;
 
   /// Paints the You Might Like colour wash behind the title and the body, to
   /// the page edges (see [_ShowcaseBackdrop]). The body reports its cover.
@@ -2817,7 +2834,7 @@ class _HomeSection<T> extends StatelessWidget {
     return backdrop(
       desktopMode
           ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: desktopInset,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -5075,7 +5092,7 @@ class _SongListSection extends ConsumerWidget {
     this.adaptiveLayoutClass = AdaptiveLayoutClass.phoneCompact,
     this.compactWideLandscapeMode = false,
     this.wideHome = false,
-    this.subtitleSuffix,
+    this.subtitlePrefix,
   });
 
   static const double _compactWideTwoColumnMinWidth = 900;
@@ -5091,8 +5108,9 @@ class _SongListSection extends ConsumerWidget {
   /// A wide touch pane: two columns at any width the pane allows.
   final bool wideHome;
 
-  /// Text shown after the artist on each row, such as a date.
-  final String Function(SongsTableData song)? subtitleSuffix;
+  /// Text shown before the artist on each row, such as a date, so a long artist
+  /// name never ellipsizes it away.
+  final String Function(SongsTableData song)? subtitlePrefix;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -5102,11 +5120,11 @@ class _SongListSection extends ConsumerWidget {
     Widget songTile(SongsTableData song) => TrackListTile(
       key: ValueKey(song.id),
       // Display only: taps and menus below use the stored song.
-      song: subtitleSuffix == null
+      song: subtitlePrefix == null
           ? song
           : song.copyWith(
               artistName: Value<String?>(
-                <String>[?song.artistName, subtitleSuffix!(song)].join(' • '),
+                <String>[subtitlePrefix!(song), ?song.artistName].join(' • '),
               ),
             ),
       // Shelves are sized from one-line rows.

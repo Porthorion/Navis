@@ -5595,9 +5595,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get homeRadioLiveBadge => 'LIVE';
-
-  @override
   String get homePlayedToday => 'Today';
 
   @override

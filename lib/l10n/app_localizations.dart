@@ -8853,12 +8853,6 @@ abstract class AppLocalizations {
   /// **'{decade}s'**
   String homeDecadeLabel(String decade);
 
-  /// No description provided for @homeRadioLiveBadge.
-  ///
-  /// In en, this message translates to:
-  /// **'LIVE'**
-  String get homeRadioLiveBadge;
-
   /// No description provided for @homePlayedToday.
   ///
   /// In en, this message translates to:

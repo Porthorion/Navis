@@ -4829,8 +4829,8 @@ upgraders get each one next to its default neighbour.
 - **Wide pair.** On wide touch panes and desktop, when Jump Back In and Recently
   Played both show and Recently Played still has albums after the de-dup,
   `_buildHome` draws one row at Jump Back In's slot: Recently Played (the next
-  three albums with the day each was played) beside the Jump Back In card, and
-  skips Recently Played's own slot. The decision is made once before the section
+  three albums with the day each was played) beside the Jump Back In card
+  (24 px apart on desktop and touch), and skips Recently Played's own slot. The decision is made once before the section
   loop; phones and any other case keep the two separate sections.
 - **Made for You** is `playlistLibraryItemsProvider` filtered to its Made for
   You section (ListenBrainz weekly mixes, Trending), shown as album-size cards
@@ -4845,8 +4845,10 @@ upgraders get each one next to its default neighbour.
   id, at most 20; both filters hide it and it needs the Radio page. A server
   error with no station shows Retry.
 - **On This Day** is `HistoryDao.watchSongsPlayedAround` centred on one year
-  ago (three days either side, edges included) with the date after the artist.
-  It is computed when the provider builds, so it does not tick.
+  ago (three days either side, edges included) with the date before the artist,
+  so a long artist name never cuts it. The provider returns every distinct song
+  of the window; `homeOnThisDayPicks` applies Liked/Downloaded first and keeps
+  five. It is computed when the provider builds, so it does not tick.
 
 **Random Albums** (section id `random_album_list`, hidden by default, after
 New Releases; a saved hidden list that predates it leaves it hidden).
