@@ -271,8 +271,8 @@ void main() {
           find.byKey(const ValueKey('nowPlayingQueueAction')),
           find.byKey(const ValueKey('nowPlayingLikeAction')),
           find.byKey(const ValueKey('nowPlayingLyricsAction')),
-          find.byKey(const ValueKey('nowPlayingSettingsAction')),
           if (vm.showCastButton) find.byType(CastButton),
+          find.byKey(const ValueKey('nowPlayingSettingsAction')),
         ])
           tester.getCenter(f).dx - left,
       ];
@@ -1011,7 +1011,7 @@ void main() {
       for (final cast in <bool>[false, true]) {
         testWidgets(
           '(c) quiet row at $width, cast=$cast: no Like, Queue < Lyrics < '
-          'Settings (< Cast), centred',
+          'Cast < Settings, centred',
           (tester) async {
             await pumpRow(
               tester,
@@ -1025,19 +1025,17 @@ void main() {
               for (final k in const [
                 'nowPlayingQueueAction',
                 'nowPlayingLyricsAction',
-                'nowPlayingSettingsAction',
               ])
                 tester.getCenter(byKey(k)).dx,
               if (cast) tester.getCenter(find.byType(CastButton)).dx,
+              tester.getCenter(byKey('nowPlayingSettingsAction')).dx,
             ];
             for (var i = 1; i < xs.length; i++) {
               expect(xs[i], greaterThan(xs[i - 1]));
             }
             final row = tester.getRect(find.byType(NowPlayingActionRow));
             final first = tester.getRect(byKey('nowPlayingQueueAction'));
-            final last = cast
-                ? tester.getRect(find.byType(CastButton))
-                : tester.getRect(byKey('nowPlayingSettingsAction'));
+            final last = tester.getRect(byKey('nowPlayingSettingsAction'));
             expect(
               first.left - row.left,
               closeTo(row.right - last.right, 1),

@@ -105,6 +105,8 @@ class NowPlayingPhoneLayout {
     NavisSpace.xs,
     NavisSpace.md,
   );
+  // Songs end on the action row, whose bottom is the safe area; radio has no
+  // row, so its transport keeps a small gap above it.
   static const (double, double) bottomRange = (NavisSpace.xs, NavisSpace.md);
   // Radio has no info line, seek bar or action row: title to transport.
   static const (double, double) radioAfterTitleRange = (
@@ -272,7 +274,7 @@ class NowPlayingPhoneLayout {
           if (!isRadio && withInfo) afterInfoRange else none,
           if (isRadio) none else afterSeekRange,
           if (isRadio) none else afterTransportRange,
-          bottomRange,
+          if (isRadio) bottomRange else none,
         ];
 
     var showInfo = !isRadio;

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show FlexParentData, RenderFlex;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -39,6 +40,7 @@ class NowPlayingTransport extends StatelessWidget {
     this.quickActionsShown,
     this.spanColumn = false,
     this.quiet = false,
+    this.outerHalfSpan,
   });
 
   final NowPlayingViewModel vm;
@@ -69,6 +71,27 @@ class NowPlayingTransport extends StatelessWidget {
   /// action row and the settings sheet, so [quickActionsShown] is not
   /// reported.
   final bool quiet;
+
+  /// Receives the distance from the row's centre to its outermost buttons'
+  /// centres, so the phone action row can put its outer slots under them. The
+  /// buttons' sizes follow the row's width, so it is measured after layout.
+  final ValueNotifier<double?>? outerHalfSpan;
+
+  void _reportOuterHalfSpan(BuildContext context) {
+    final notifier = outerHalfSpan;
+    if (notifier == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      final flex = context.findRenderObject();
+      if (flex is! RenderFlex || flex.firstChild == null) return;
+      double centre(RenderBox b) =>
+          (b.parentData! as FlexParentData).offset.dx + b.size.width / 2;
+      final span =
+          (centre(flex.lastChild!) - centre(flex.firstChild!)).abs() / 2;
+      final old = notifier.value;
+      if (old == null || (old - span).abs() > 0.01) notifier.value = span;
+    });
+  }
 
   // The row's width is only known during layout, so the value is published
   // after the frame.
@@ -302,108 +325,116 @@ class NowPlayingTransport extends StatelessWidget {
                     ? 0
                     : (compact ? 4 : 8),
               );
-        return Row(
-          mainAxisAlignment: spanColumn
-              ? MainAxisAlignment.spaceBetween
-              : MainAxisAlignment.center,
-          children: <Widget>[
-            if (showQuickActions)
-              slot(
-                0,
-                EqualizerQuickButton(
-                  key: const ValueKey<String>('nowPlayingEqualizerButton'),
-                  visualDensity: density,
-                  placeholderWhenUnsupported: true,
-                  dense: tight,
+        return Builder(
+          builder: (rowContext) {
+            _reportOuterHalfSpan(rowContext);
+            return Row(
+              mainAxisAlignment: spanColumn
+                  ? MainAxisAlignment.spaceBetween
+                  : MainAxisAlignment.center,
+              children: <Widget>[
+                if (showQuickActions)
+                  slot(
+                    0,
+                    EqualizerQuickButton(
+                      key: const ValueKey<String>('nowPlayingEqualizerButton'),
+                      visualDensity: density,
+                      placeholderWhenUnsupported: true,
+                      dense: tight,
+                    ),
+                  ),
+                slot(
+                  1,
+                  _NowPlayingMixButton(
+                    songId: vm.songId,
+                    visualDensity: density,
+                  ),
                 ),
-              ),
-            slot(
-              1,
-              _NowPlayingMixButton(songId: vm.songId, visualDensity: density),
-            ),
-            ?gap,
-            slot(
-              2,
-              IconButton(
-                icon: Icon(Icons.skip_previous, size: skipIconSize),
-                visualDensity: density,
-                tooltip: l10n.nowPlayingPrevious,
-                onPressed: onPrevious,
-              ),
-            ),
-            ?gap,
-            // Merged so VoiceOver gets one labelled button, not a bare button
-            // under a separate tooltip node.
-            slot(
-              3,
-              MergeSemantics(
-                child: Tooltip(
-                  message: isPlaying
-                      ? l10n.nowPlayingPause
-                      : l10n.nowPlayingPlay,
-                  child: _PressScale(
-                    child: FilledButton(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: playFill,
-                        foregroundColor: onPlayFill,
-                        side: playEdge == null
-                            ? null
-                            : BorderSide(color: playEdge),
-                        shape: const CircleBorder(),
-                        padding: EdgeInsets.all(playPadding),
-                      ),
-                      onPressed: onPlayPause,
-                      child: _playPauseChild(
-                        showLoading: showLoading,
-                        isPlaying: isPlaying,
-                        size: playIconSize,
-                        loadingColor: loadingColor,
-                        loadingLabel: l10n.commonLoading,
+                ?gap,
+                slot(
+                  2,
+                  IconButton(
+                    icon: Icon(Icons.skip_previous, size: skipIconSize),
+                    visualDensity: density,
+                    tooltip: l10n.nowPlayingPrevious,
+                    onPressed: onPrevious,
+                  ),
+                ),
+                ?gap,
+                // Merged so VoiceOver gets one labelled button, not a bare button
+                // under a separate tooltip node.
+                slot(
+                  3,
+                  MergeSemantics(
+                    child: Tooltip(
+                      message: isPlaying
+                          ? l10n.nowPlayingPause
+                          : l10n.nowPlayingPlay,
+                      child: _PressScale(
+                        child: FilledButton(
+                          style: FilledButton.styleFrom(
+                            backgroundColor: playFill,
+                            foregroundColor: onPlayFill,
+                            side: playEdge == null
+                                ? null
+                                : BorderSide(color: playEdge),
+                            shape: const CircleBorder(),
+                            padding: EdgeInsets.all(playPadding),
+                          ),
+                          onPressed: onPlayPause,
+                          child: _playPauseChild(
+                            showLoading: showLoading,
+                            isPlaying: isPlaying,
+                            size: playIconSize,
+                            loadingColor: loadingColor,
+                            loadingLabel: l10n.commonLoading,
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-            ?gap,
-            slot(
-              4,
-              IconButton(
-                icon: Icon(Icons.skip_next, size: skipIconSize),
-                visualDensity: density,
-                tooltip: l10n.nowPlayingNext,
-                onPressed: onNext,
-              ),
-            ),
-            ?gap,
-            slot(
-              5,
-              IconButton(
-                icon: Icon(
-                  repeatIcon,
-                  color: isRepeatActive
-                      ? Theme.of(context).colorScheme.primary
-                      : null,
+                ?gap,
+                slot(
+                  4,
+                  IconButton(
+                    icon: Icon(Icons.skip_next, size: skipIconSize),
+                    visualDensity: density,
+                    tooltip: l10n.nowPlayingNext,
+                    onPressed: onNext,
+                  ),
                 ),
-                visualDensity: density,
-                tooltip: repeatTooltip,
-                onPressed: onRepeat,
-              ),
-            ),
-            if (showQuickActions)
-              slot(
-                6,
-                PlaybackSpeedQuickButton(
-                  key: const ValueKey<String>('nowPlayingSpeedButton'),
-                  visualDensity: density,
-                  dense: tight,
+                ?gap,
+                slot(
+                  5,
+                  IconButton(
+                    icon: Icon(
+                      repeatIcon,
+                      color: isRepeatActive
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    visualDensity: density,
+                    tooltip: repeatTooltip,
+                    onPressed: onRepeat,
+                  ),
                 ),
-              ),
-            if (effectiveShowVolume) ...<Widget>[
-              SizedBox(width: compact ? 6 : 10),
-              _TransportVolume(compact: compact),
-            ],
-          ],
+                if (showQuickActions)
+                  slot(
+                    6,
+                    PlaybackSpeedQuickButton(
+                      key: const ValueKey<String>('nowPlayingSpeedButton'),
+                      visualDensity: density,
+                      dense: tight,
+                    ),
+                  ),
+                if (effectiveShowVolume) ...<Widget>[
+                  SizedBox(width: compact ? 6 : 10),
+                  _TransportVolume(compact: compact),
+                ],
+              ],
+            );
+          },
         );
       },
     );

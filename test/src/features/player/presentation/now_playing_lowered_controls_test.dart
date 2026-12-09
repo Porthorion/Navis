@@ -1,0 +1,407 @@
+import 'package:audio_service/audio_service.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/domain/cast_models.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
+import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
+import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
+import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
+import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
+import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/fake_eq_controller.dart';
+import '../../../../helpers/now_playing_harness.dart';
+import '../../../../helpers/test_database.dart';
+
+// NP-o1 phase A: on the phone the action row is five equal slots over the full
+// width (Queue, Like, Lyrics, Cast, Settings) on the same grid as the
+// transport's outer buttons, its bottom sits on the safe area (above the peek
+// for Cover with What's Next), Just the Music has no Like beside the title.
+
+const _playback = PlaybackSnapshot(
+  queueSongIds: <String>['song-1', 'song-2', 'song-3', 'song-4', 'song-5'],
+  currentSongId: 'song-1',
+  currentIndex: 0,
+  playing: true,
+  processingState: AudioProcessingState.ready,
+  position: Duration(seconds: 42),
+  duration: Duration(minutes: 3, seconds: 30),
+  bufferedPosition: Duration(minutes: 1),
+  shuffleMode: AudioServiceShuffleMode.none,
+  repeatMode: AudioServiceRepeatMode.none,
+);
+
+const _item = MediaItem(
+  id: 'song-1',
+  title: 'Midnight Drive',
+  artist: 'The Night Owls',
+  album: 'City Lights',
+);
+
+const _radio = RadioStationMetadata(
+  stationId: 'radio-1',
+  stationName: 'Night Drive FM',
+  streamUrl: 'https://example.com/radio',
+);
+
+class _QueueSpy extends QueueController {
+  @override
+  List<String> build() => _playback.queueSongIds;
+}
+
+const _layouts = <String>['classic', 'coverFirst', 'upNext', 'justTheMusic'];
+const _sizes = <Size>[Size(320, 640), Size(390, 844), Size(412, 915)];
+const _insets = <double>[34, 48];
+
+Finder _key(String key) => find.byKey(ValueKey<String>(key));
+Finder _button(String key) => _key(key);
+final _castButton = find.descendant(
+  of: find.byType(CastButton),
+  matching: find.byType(IconButton),
+);
+final _play = find.descendant(
+  of: find.byTooltip('Pause'),
+  matching: find.byType(FilledButton),
+);
+
+Future<void> _pump(
+  WidgetTester tester,
+  Size size, {
+  String layout = 'classic',
+  double inset = 34,
+  double textScale = 1,
+  bool radio = false,
+  bool cast = true,
+  bool casting = false,
+}) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(const Duration(milliseconds: 1));
+  setAdaptiveTestViewport(tester, size);
+  tester.view.viewPadding = FakeViewPadding(bottom: inset);
+  tester.view.padding = FakeViewPadding(bottom: inset);
+  addTearDown(tester.view.resetViewPadding);
+  addTearDown(tester.view.resetPadding);
+  final fake = FakeCastController();
+  addTearDown(fake.dispose);
+  if (casting) {
+    fake.forceSession(
+      CastSessionState(
+        status: CastStatus.casting,
+        device: CastDevice(
+          id: 'lr',
+          name: 'Living Room',
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
+        capabilities: const CastCapabilities(seek: true, volume: true),
+        volume: 0.4,
+        volumeStep: 5,
+        streamMode: CastStreamMode.proxy,
+        queueOnReceiver: false,
+      ),
+    );
+  }
+  final container = createNowPlayingContainer(
+    overrides: <Override>[
+      currentMediaItemProvider.overrideWithValue(const AsyncData(_item)),
+      songByIdProvider.overrideWith(
+        (ref, id) => Stream<SongsTableData?>.value(
+          SongsTableData(
+            id: id,
+            title: id == 'song-1' ? 'Midnight Drive' : 'Track $id',
+            artistName: 'The Night Owls',
+            albumName: 'City Lights',
+            duration: 210,
+            isProvisional: false,
+            isExternal: false,
+          ),
+        ),
+      ),
+      queueProvider.overrideWith(_QueueSpy.new),
+      playbackPositionProvider.overrideWith(
+        (ref) => Stream<Duration>.value(_playback.position),
+      ),
+      eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+      equalizerProvider.overrideWith(FakeEqController.new),
+      castingEnabledProvider.overrideWithValue(cast),
+      castControllerProvider.overrideWithValue(fake),
+    ],
+  );
+  container.read(nowPlayingTestPlaybackProvider.notifier).state = radio
+      ? _playback.copyWith(radioStation: _radio)
+      : _playback;
+  await container
+      .read(navisDatabaseProvider)
+      .appSettingsDao
+      .updateNowPlayingLayout(layout);
+  await tester.pumpWidget(
+    UncontrolledProviderScope(
+      container: container,
+      child: MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.android),
+        localizationsDelegates: navisLocalizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(context)
+              .copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
+        home: AdaptiveContextScope(
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: false,
+            viewportSize: tester.view.physicalSize,
+            safePadding: EdgeInsets.zero,
+          ),
+          child: Scaffold(body: NowPlayingScreen(onCollapse: () {})),
+        ),
+      ),
+    ),
+  );
+  for (var i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+  expect(tester.takeException(), isNull);
+}
+
+/// The leftmost and rightmost transport button centres (Mix and Repeat at 320,
+/// where the quick actions drop; Equalizer and Speed above that).
+(double, double) _transportOuter(WidgetTester tester) {
+  final xs = <double>[
+    for (final e
+        in find
+            .descendant(
+              of: find.byType(NowPlayingTransport),
+              matching: find.byType(IconButton),
+            )
+            .evaluate())
+      tester.getCenter(find.byWidget(e.widget)).dx,
+  ]..sort();
+  return (xs.first, xs.last);
+}
+
+void main() {
+  group('lowered controls', () {
+    for (final size in _sizes) {
+      for (final layout in _layouts) {
+        for (final inset in _insets) {
+          final name =
+              '${size.width.toInt()}x${size.height.toInt()} $layout '
+              'inset ${inset.toInt()}';
+
+          testWidgets('$name: row on the safe area, five slots on the grid', (
+            tester,
+          ) async {
+            await _pump(tester, size, layout: layout, inset: inset);
+            final settings = tester.getRect(
+              _button('nowPlayingSettingsAction'),
+            );
+            if (layout == 'upNext') {
+              final peekTop = tester
+                  .getTopLeft(find.byType(NowPlayingUpNextPeek))
+                  .dy;
+              expect(settings.bottom, closeTo(peekTop - 14, 1), reason: 'row');
+            } else {
+              expect(settings.bottom, closeTo(size.height - inset, 1));
+            }
+
+            // Queue, Like, Lyrics, Cast, Settings, equal steps.
+            final xs = <double>[
+              for (final f in <Finder>[
+                _button('nowPlayingQueueAction'),
+                _button('nowPlayingLikeAction'),
+                _button('nowPlayingLyricsAction'),
+                _castButton,
+                _button('nowPlayingSettingsAction'),
+              ])
+                tester.getCenter(f).dx,
+            ];
+            final step = xs[1] - xs[0];
+            for (var i = 1; i < xs.length; i++) {
+              expect(xs[i] - xs[i - 1], closeTo(step, 1), reason: 'step $i');
+            }
+            expect(xs[2], closeTo(size.width / 2, 1), reason: 'Lyrics axis');
+            expect(
+              tester.getCenter(_play).dx,
+              closeTo(size.width / 2, 1),
+              reason: 'Play axis',
+            );
+            // Quiet transport (Just the Music) has its own outer buttons.
+            if (layout != 'justTheMusic') {
+              final (left, right) = _transportOuter(tester);
+              expect(xs.first, closeTo(left, 1), reason: 'Queue on outer-left');
+              expect(
+                xs.last,
+                closeTo(right, 1),
+                reason: 'Settings on outer-right',
+              );
+            }
+            // One cast entry: in the row, none in the top bar.
+            expect(find.byType(CastButton), findsOneWidget);
+            expect(_key('nowPlayingCastAction'), findsNothing);
+          });
+        }
+      }
+    }
+
+    testWidgets('Just the Music: no dead band around the cover', (
+      tester,
+    ) async {
+      for (final size in _sizes) {
+        await _pump(tester, size, layout: 'justTheMusic');
+        final cover = tester.getRect(find.byType(NowPlayingCover).first);
+        final title = tester.getTopLeft(find.text('Midnight Drive').first).dy;
+        final bar = tester
+            .getBottomLeft(
+              find.byKey(const ValueKey<String>('nowPlayingHandle')),
+            )
+            .dy;
+        expect(
+          (cover.top - bar) - (title - cover.bottom),
+          closeTo(0, 24),
+          reason: '$size',
+        );
+        // Nothing but the safe inset below the row.
+        expect(
+          tester.getRect(_button('nowPlayingSettingsAction')).bottom,
+          closeTo(size.height - 34, 1),
+        );
+      }
+    });
+
+    testWidgets('Just the Music: title centred, Like only in the row', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), layout: 'justTheMusic');
+      expect(_key('nowPlayingLikeAction'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Midnight Drive').first).dx,
+        closeTo(195, 1),
+      );
+      final like = tester.getCenter(_button('nowPlayingLikeAction'));
+      expect(like.dy, greaterThan(tester.getCenter(_play).dy));
+    });
+  });
+
+  group('cast caption and slot', () {
+    testWidgets('390 casting: coral cast_connected and the device name', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), casting: true);
+      expect(
+        find.descendant(
+          of: find.byType(CastButton),
+          matching: find.byIcon(Icons.cast_connected),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Living Room'), findsOneWidget);
+    });
+
+    testWidgets('320 casting: icon only, no caption', (tester) async {
+      await _pump(tester, const Size(320, 640), casting: true);
+      expect(
+        find.descendant(
+          of: find.byType(CastButton),
+          matching: find.byIcon(Icons.cast_connected),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Living Room'), findsNothing);
+    });
+
+    testWidgets('casting off: slot 4 stays empty, the grid keeps its steps', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), cast: false);
+      expect(find.byType(CastButton), findsNothing);
+      final queue = tester.getCenter(_button('nowPlayingQueueAction')).dx;
+      final like = tester.getCenter(_button('nowPlayingLikeAction')).dx;
+      final settings = tester.getCenter(_button('nowPlayingSettingsAction')).dx;
+      expect(settings - queue, closeTo(4 * (like - queue), 1));
+    });
+  });
+
+  group('radio', () {
+    testWidgets('Classic radio has no row and keeps cast in the top bar', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), radio: true);
+      expect(_key('nowPlayingQueueAction'), findsNothing);
+      expect(_key('nowPlayingCastAction'), findsOneWidget);
+    });
+
+    testWidgets('Just the Music radio: cast and EQ on slots 4 and 5', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844), layout: 'justTheMusic');
+      final slot4 = tester.getCenter(_castButton).dx;
+      final slot5 = tester.getCenter(_button('nowPlayingSettingsAction')).dx;
+      await _pump(
+        tester,
+        const Size(390, 844),
+        layout: 'justTheMusic',
+        radio: true,
+      );
+      expect(tester.getCenter(_castButton).dx, closeTo(slot4, 1));
+      expect(
+        tester.getCenter(_key('nowPlayingEqualizerButton')).dx,
+        closeTo(slot5, 1),
+      );
+    });
+  });
+
+  group('accessibility and scale', () {
+    for (final layout in _layouts) {
+      testWidgets('$layout at 2.0x text: no overflow, row on the safe area', (
+        tester,
+      ) async {
+        await _pump(tester, const Size(390, 844), layout: layout, textScale: 2);
+        if (layout != 'upNext') {
+          expect(
+            tester.getRect(_button('nowPlayingSettingsAction')).bottom,
+            closeTo(844 - 34, 1),
+          );
+        }
+        expect(_key('nowPlayingSettingsAction'), findsOneWidget);
+      });
+    }
+
+    testWidgets('traversal order: Queue, Like, Lyrics, Cast, Settings', (
+      tester,
+    ) async {
+      await _pump(tester, const Size(390, 844));
+      // The row is a Row of the five slots: semantics follow the child order.
+      final all = tester.allWidgets.toList();
+      int at(bool Function(Widget) test) => all.indexWhere(test);
+      bool Function(Widget) keyed(String k) =>
+          (w) => w.key == ValueKey<String>(k);
+      final order = <int>[
+        at(keyed('nowPlayingQueueAction')),
+        at(keyed('nowPlayingLikeAction')),
+        at(keyed('nowPlayingLyricsAction')),
+        at((w) => w is CastButton),
+        at(keyed('nowPlayingSettingsAction')),
+      ];
+      expect(order.every((i) => i >= 0), isTrue);
+      expect(order, orderedEquals(<int>[...order]..sort()));
+    });
+
+    testWidgets('tablet keeps one cast entry (top bar)', (tester) async {
+      await _pump(tester, const Size(1024, 768));
+      expect(find.byType(CastButton), findsOneWidget);
+    });
+  });
+}
