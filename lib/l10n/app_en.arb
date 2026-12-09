@@ -2617,6 +2617,8 @@
     }
   },
   "homeRadioLiveBadge": "LIVE",
+  "homePlayedToday": "Today",
+  "homePlayedYesterday": "Yesterday",
 
   "cacheSettingsCoverArtSizeLabel": "Storage used: {size}",
   "@cacheSettingsCoverArtSizeLabel": {

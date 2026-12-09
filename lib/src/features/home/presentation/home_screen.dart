@@ -1241,28 +1241,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : (tabletMode ? 18.0 : 16.0);
     final sections = <Widget>[];
     HomeSectionGroup? previousGroup;
+    // Wide Home draws Recently Played beside Jump Back In as one row, when
+    // both show and Recently Played still has albums after the de-dup. It
+    // takes Jump Back In's slot; Recently Played's own slot is skipped.
+    final pairAlbums =
+        (wideHome || desktopMode) &&
+            !hidden.contains(HomeSectionIds.jumpBackIn) &&
+            !hidden.contains(HomeSectionIds.recentlyPlayed)
+        ? _homePlayedAlbums(
+            ref,
+            downloadedOnly: downloadedOnly,
+            likedOnly: likedOnly,
+          ).value
+        : null;
+    final pairApplies = pairAlbums != null && pairAlbums.length >= 2;
     for (final sectionId in order) {
       if (hidden.contains(sectionId)) continue;
       // A section whose Library page is off waits for it; nothing is saved.
       if (hiddenPages.contains(HomeSectionIds.requiredPage(sectionId))) {
         continue;
       }
+      if (pairApplies && sectionId == HomeSectionIds.recentlyPlayed) continue;
       final group = HomeSectionIds.groupOf(sectionId);
-      final built = _buildSection(
-        context,
-        ref,
-        sectionId,
-        downloadedOnly,
-        likedOnly,
-        syncRunning,
-        homeDensity,
-        desktopRuntime,
-        desktopMode,
-        adaptiveLayoutClass,
-        compactWideLandscapeMode,
-        wideHome,
-        jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
-      );
+      final built = pairApplies && sectionId == HomeSectionIds.jumpBackIn
+          ? <Widget>[
+              _buildRecentlyPlayedJumpBackInPair(
+                context,
+                pairAlbums,
+                homeDensity: homeDensity,
+                desktopRuntime: desktopRuntime,
+                desktopMode: desktopMode,
+                adaptiveLayoutClass: adaptiveLayoutClass,
+                compactWideLandscapeMode: compactWideLandscapeMode,
+                wideHome: wideHome,
+              ),
+            ]
+          : _buildSection(
+              context,
+              ref,
+              sectionId,
+              downloadedOnly,
+              likedOnly,
+              syncRunning,
+              homeDensity,
+              desktopRuntime,
+              desktopMode,
+              adaptiveLayoutClass,
+              compactWideLandscapeMode,
+              wideHome,
+              jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
+            );
       // A section that hides itself, here or as empty data, leaves no gap.
       if (built.isEmpty) continue;
       final section = built.single;
@@ -1415,6 +1443,68 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           );
 
     return refreshContainer;
+  }
+
+  /// Recently Played (a compact list of the next three albums) beside the
+  /// Jump Back In card, two equal columns. [played] is the de-duplicated
+  /// recently played list: its first album is Jump Back In's.
+  Widget _buildRecentlyPlayedJumpBackInPair(
+    BuildContext context,
+    List<AlbumsTableData> played, {
+    required String homeDensity,
+    required bool desktopRuntime,
+    required bool desktopMode,
+    required AdaptiveLayoutClass adaptiveLayoutClass,
+    required bool compactWideLandscapeMode,
+    required bool wideHome,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final density = homeDensity == 'compact'
+        ? _HomeSectionDensity.compact
+        : _HomeSectionDensity.comfortable;
+    _HomeSection<List<AlbumsTableData>> column(
+      String title,
+      _HomeSectionTemplate template,
+      List<AlbumsTableData> albums,
+      Widget Function(BuildContext, List<AlbumsTableData>) builder,
+    ) => _HomeSection<List<AlbumsTableData>>(
+      title: title,
+      desktopMode: desktopMode,
+      adaptiveLayoutClass: adaptiveLayoutClass,
+      compactWideLandscapeMode: compactWideLandscapeMode,
+      wideHome: wideHome,
+      template: template,
+      density: density,
+      data: AsyncData(albums),
+      isEmpty: (items) => items.isEmpty,
+      builder: builder,
+    );
+    // Each column carries its own section inset (16 on desktop, 2 on wide
+    // touch), so the gap between them is topped up to 24 on wide touch only.
+    return Row(
+      key: const ValueKey<String>('homeRecentlyPlayedJumpBackInPair'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          child: column(
+            l10n.homeSectionRecentlyPlayed,
+            _HomeSectionTemplate.compactList,
+            played.sublist(1).take(3).toList(growable: false),
+            (context, albums) => HomeRecentlyPlayedList(albums: albums),
+          ),
+        ),
+        SizedBox(width: desktopMode ? 0 : 20),
+        Expanded(
+          child: column(
+            l10n.homeSectionJumpBackIn,
+            _HomeSectionTemplate.carousel,
+            played.take(1).toList(growable: false),
+            (context, albums) =>
+                HomeJumpBackInCard(album: albums.single, horizontalPadding: 0),
+          ),
+        ),
+      ],
+    );
   }
 
   List<Widget> _buildSection(

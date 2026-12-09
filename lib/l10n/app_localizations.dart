@@ -8859,6 +8859,18 @@ abstract class AppLocalizations {
   /// **'LIVE'**
   String get homeRadioLiveBadge;
 
+  /// No description provided for @homePlayedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get homePlayedToday;
+
+  /// No description provided for @homePlayedYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get homePlayedYesterday;
+
   /// No description provided for @cacheSettingsCoverArtSizeLabel.
   ///
   /// In en, this message translates to:

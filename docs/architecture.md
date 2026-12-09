@@ -4826,6 +4826,12 @@ upgraders get each one next to its default neighbour.
   under 4 tiles.
 - **Jump Back In** shows when the album was last played from
   `HistoryDao.watchAlbumLastPlayedAt`.
+- **Wide pair.** On wide touch panes and desktop, when Jump Back In and Recently
+  Played both show and Recently Played still has albums after the de-dup,
+  `_buildHome` draws one row at Jump Back In's slot: Recently Played (the next
+  three albums with the day each was played) beside the Jump Back In card, and
+  skips Recently Played's own slot. The decision is made once before the section
+  loop; phones and any other case keep the two separate sections.
 - **Made for You** is `playlistLibraryItemsProvider` filtered to its Made for
   You section (ListenBrainz weekly mixes, Trending), shown as album-size cards
   that open the same pages as the Library rows. Any filter hides it.

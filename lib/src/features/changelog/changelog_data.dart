@@ -376,7 +376,8 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Home has new shelves: Jump Back In, Quick Picks, Made for You, Your '
         'Artists, Browse by Genre, By Decade, Radio and On This Day. Each one '
-        'follows your hidden pages and hides when it has nothing to show.',
+        'follows your hidden pages and hides when it has nothing to show. On '
+        'wide screens Recently Played sits beside Jump Back In.',
         type: ChangelogEntryType.newFeature,
       ),
     ],

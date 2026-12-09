@@ -5598,6 +5598,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeRadioLiveBadge => 'LIVE';
 
   @override
+  String get homePlayedToday => 'Today';
+
+  @override
+  String get homePlayedYesterday => 'Yesterday';
+
+  @override
   String cacheSettingsCoverArtSizeLabel(String size) {
     return 'Storage used: $size';
   }

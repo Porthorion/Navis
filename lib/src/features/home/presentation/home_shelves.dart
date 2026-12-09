@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
@@ -594,6 +595,111 @@ class _RadioTile extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// "Today", "Yesterday", the short weekday within the week, then the date.
+String homePlayedDay(
+  AppLocalizations l10n,
+  String locale,
+  DateTime playedAt,
+  DateTime now,
+) {
+  final days = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime(playedAt.year, playedAt.month, playedAt.day)).inDays;
+  return switch (days) {
+    <= 0 => l10n.homePlayedToday,
+    1 => l10n.homePlayedYesterday,
+    < 7 => DateFormat.E(locale).format(playedAt),
+    _ => DateFormat.yMMMd(locale).format(playedAt),
+  };
+}
+
+/// The compact album list beside Jump Back In on wide Home: a 40 px cover,
+/// title, artist and the day each was last played.
+class HomeRecentlyPlayedList extends ConsumerWidget {
+  const new({required this.albums, super.key});
+
+  final List<AlbumsTableData> albums;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final now = DateTime.now();
+    return Column(
+      children: <Widget>[
+        for (final album in albums)
+          InkWell(
+            key: ValueKey<String>('homeRecentlyPlayedRow-${album.id}'),
+            onTap: () => NavService.openAlbumDetail(context, ref, album.id),
+            enableFeedback: false,
+            onLongPress: withLongPressHaptic(
+              () => showAlbumContextMenu(context, ref, album.id),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+              child: Row(
+                children: <Widget>[
+                  CoverArtImage(
+                    coverArtId: album.coverArt,
+                    revision: album.coverArtRevision ?? 0,
+                    size: 80,
+                    width: 40,
+                    height: 40,
+                    shape: ArtworkShapeRole.cover,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          album.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        if (album.artistName != null)
+                          Text(
+                            album.artistName!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final playedAt = ref
+                          .watch(homeAlbumLastPlayedAtProvider(album.id))
+                          .value;
+                      if (playedAt == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: Text(
+                          homePlayedDay(l10n, locale, playedAt, now),
+                          maxLines: 1,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

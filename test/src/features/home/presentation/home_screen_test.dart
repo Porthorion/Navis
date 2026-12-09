@@ -42,6 +42,8 @@ import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/home/domain/new_releases.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
 import 'package:navis/src/features/home/presentation/home_screen.dart';
+import 'package:navis/src/features/home/presentation/home_shelves.dart'
+    show homePlayedDay;
 import 'package:navis/src/features/home/presentation/trending_detail_screen.dart';
 import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
@@ -7550,6 +7552,195 @@ void main() {
       expect(find.text('Song s1'), findsOneWidget);
       expect(find.text('Song s2'), findsNothing);
     });
+
+    // ---- Wide Recently Played | Jump Back In pair ----
+
+    const pairKey = ValueKey<String>('homeRecentlyPlayedJumpBackInPair');
+    final pairNow = DateTime.now();
+
+    Future<void> pumpPair(
+      WidgetTester tester, {
+      required List<AlbumsTableData> played,
+      Size size = const Size(1000, 1400),
+      List<String> order = const <String>[
+        HomeSectionIds.jumpBackIn,
+        HomeSectionIds.recentlyPlayed,
+      ],
+    }) => pump(
+      tester,
+      order: order,
+      size: size,
+      played: played,
+      overrides: <Override>[
+        homeAlbumLastPlayedAtProvider.overrideWith(
+          (ref, albumId) => Stream.value(switch (albumId) {
+            'a2' => pairNow,
+            'a3' => pairNow.subtract(const Duration(days: 1)),
+            _ => pairNow.subtract(const Duration(days: 20)),
+          }),
+        ),
+      ],
+    );
+
+    List<AlbumsTableData> playedAlbums(int count) => <AlbumsTableData>[
+      for (var i = 1; i <= count; i++) albumIn('a$i', 2000 + i),
+    ];
+
+    testWidgets('wide Home draws Recently Played and Jump Back In as one row', (
+      tester,
+    ) async {
+      await pumpPair(tester, played: playedAlbums(5));
+
+      expect(find.byKey(pairKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+        findsOneWidget,
+      );
+      // Jump Back In keeps the first album, the list shows the next three.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+          matching: find.text('Album a1'),
+        ),
+        findsOneWidget,
+      );
+      for (final id in <String>['a2', 'a3', 'a4']) {
+        expect(
+          find.byKey(ValueKey<String>('homeRecentlyPlayedRow-$id')),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('homeRecentlyPlayedRow-a5')),
+        findsNothing,
+      );
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text('Yesterday'), findsOneWidget);
+      // One header each, and no second Recently Played section below.
+      expect(find.text('Recently Played'), findsOneWidget);
+      expect(find.text('Jump Back In'), findsOneWidget);
+      expect(find.byType(AlbumCard), findsNothing);
+      expect(gapKey(HomeSectionIds.recentlyPlayed), findsNothing);
+      expect(gapKey(HomeSectionIds.jumpBackIn), findsOneWidget);
+      // Equal columns: both headers span the same width.
+      final headers = find.byType(NavisSectionHeader);
+      expect(headers, findsNWidgets(2));
+      expect(
+        tester.getSize(headers.first).width,
+        tester.getSize(headers.last).width,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a row opens its album', (tester) async {
+      final router = _RecordingRouter();
+      setAdaptiveTestViewport(tester, const Size(1000, 1400));
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.recentlyPlayed,
+        ],
+        size: const Size(1000, 1400),
+        played: playedAlbums(3),
+        wrapHome: (context, home) =>
+            InheritedGoRouter(goRouter: router, child: home),
+        overrides: <Override>[
+          homeAlbumLastPlayedAtProvider.overrideWith(
+            (ref, albumId) => Stream.value(pairNow),
+          ),
+        ],
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeRecentlyPlayedRow-a2')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(router.pushed, <String>[AppRoutes.album('a2')]);
+    });
+
+    testWidgets('phone keeps Jump Back In and Recently Played separate', (
+      tester,
+    ) async {
+      await pumpPair(
+        tester,
+        played: playedAlbums(5),
+        size: const Size(390, 1800),
+      );
+
+      expect(find.byKey(pairKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+        findsOneWidget,
+      );
+      expect(find.byType(AlbumCard), findsWidgets);
+      expect(gapKey(HomeSectionIds.recentlyPlayed), findsOneWidget);
+    });
+
+    testWidgets('wide Home with Jump Back In hidden keeps Recently Played '
+        'as it was', (tester) async {
+      await pumpPair(
+        tester,
+        played: playedAlbums(5),
+        order: const <String>[HomeSectionIds.recentlyPlayed],
+      );
+
+      expect(find.byKey(pairKey), findsNothing);
+      expect(find.byType(AlbumCard), findsNWidgets(5));
+    });
+
+    testWidgets('wide Home with one played album shows Jump Back In alone', (
+      tester,
+    ) async {
+      await pumpPair(tester, played: playedAlbums(1));
+
+      expect(find.byKey(pairKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+        findsOneWidget,
+      );
+      expect(find.text('Recently Played'), findsNothing);
+      expect(gapKey(HomeSectionIds.recentlyPlayed), findsNothing);
+    });
+
+    testWidgets('the pair does not overflow at text scale 1.3', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(1000, 1400));
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.jumpBackIn,
+          HomeSectionIds.recentlyPlayed,
+        ],
+        size: const Size(1000, 1400),
+        textScaler: const TextScaler.linear(1.3),
+        played: <AlbumsTableData>[
+          albumIn('a1', 2001, artist: 'An artist with a really long name'),
+          albumIn('a2', 2002, artist: 'An artist with a really long name'),
+        ],
+        overrides: <Override>[
+          homeAlbumLastPlayedAtProvider.overrideWith(
+            (ref, albumId) => Stream.value(pairNow),
+          ),
+        ],
+      );
+
+      expect(find.byKey(pairKey), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    test(
+      'homePlayedDay names today, yesterday, the weekday, then the date',
+      () async {
+        final l10n = await AppLocalizations.delegate.load(const Locale('en'));
+        final now = DateTime(2026, 12, 9, 15);
+        String day(DateTime at) => homePlayedDay(l10n, 'en', at, now);
+        expect(day(DateTime(2026, 12, 9, 1)), 'Today');
+        expect(day(DateTime(2026, 12, 8, 23)), 'Yesterday');
+        expect(day(DateTime(2026, 12, 5, 9)), 'Sat');
+        expect(day(DateTime(2026, 12, 2, 9)), 'Dec 2, 2026');
+      },
+    );
 
     // ---- Gaps and text scale ----
 
