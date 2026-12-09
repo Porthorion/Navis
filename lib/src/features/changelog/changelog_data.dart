@@ -361,6 +361,11 @@ const List<ChangelogVersion> changelogs = [
         'and the current lyric line lights up without jumping.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Home is calmer: sections group with more space between them, empty '
+        'sections hide, and Instant Radio is quieter.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

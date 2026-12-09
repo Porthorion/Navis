@@ -1,22 +1,5 @@
 part of 'home_screen.dart';
 
-/// Why an item appears in You Might Like.
-String _showcaseReasonLabel(
-  AppLocalizations l10n,
-  HomeRandomShowcaseItem item,
-) {
-  return switch (item) {
-    HomeRandomShowcaseAlbum(:final source) => switch (source) {
-      HomeRandomShowcaseSource.likedDiscovery =>
-        l10n.homeShowcaseReasonLikedDiscovery,
-      HomeRandomShowcaseSource.serverRandom => l10n.homeShowcaseReasonServer,
-      HomeRandomShowcaseSource.localFallback => l10n.homeShowcaseReasonLibrary,
-    },
-    HomeRandomShowcaseListenBrainz() => l10n.homeShowcaseReasonListenBrainz,
-    HomeRandomShowcaseTrending() => l10n.homeShowcaseReasonTrending,
-  };
-}
-
 /// Cover whose colours tint the section: an album's own cover, or the first
 /// cover in a playlist's mosaic.
 String? _showcaseWashCoverId(HomeRandomShowcaseItem item) {
@@ -32,21 +15,18 @@ int _showcaseWashCoverRevision(HomeRandomShowcaseItem item) => switch (item) {
   HomeRandomShowcasePlaylist() => 0,
 };
 
-/// "2023 • 12 songs · Similar to your likes": unknown parts are left out.
-String _showcaseMetaLine(AppLocalizations l10n, HomeRandomShowcaseItem item) {
-  final reason = _showcaseReasonLabel(l10n, item);
-  switch (item) {
-    case HomeRandomShowcasePlaylist():
-      return reason;
-    case HomeRandomShowcaseAlbum(:final year, :final songCount):
-      final summary = <String>[
+/// "2023 • 12 songs": unknown parts are left out. Playlists show their source
+/// (ListenBrainz, Deezer); albums no longer say why they were picked.
+String _showcaseMetaLine(AppLocalizations l10n, HomeRandomShowcaseItem item) =>
+    switch (item) {
+      HomeRandomShowcaseListenBrainz() => l10n.homeShowcaseReasonListenBrainz,
+      HomeRandomShowcaseTrending() => l10n.homeShowcaseReasonTrending,
+      HomeRandomShowcaseAlbum(:final year, :final songCount) => <String>[
         if (year != null && year > 0) '$year',
         if (songCount != null && songCount > 0)
           l10n.playlistsSongCount(songCount),
-      ].join(' • ');
-      return summary.isEmpty ? reason : '$summary · $reason';
-  }
-}
+      ].join(' • '),
+    };
 
 /// Opens a hero playlist's page; null while a weekly playlist is fetched.
 VoidCallback? _showcasePlaylistOpener(

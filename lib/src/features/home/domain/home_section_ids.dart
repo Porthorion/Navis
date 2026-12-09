@@ -1,6 +1,10 @@
 /// Stable section IDs used by the configurable home screen ordering.
 library;
 
+/// How Home sections cluster: more space opens between groups than inside one.
+/// [browse] gets its members with the Browse shelves.
+enum HomeSectionGroup { pickUp, discover, yours, browse, lately }
+
 class HomeSectionIds {
   new _();
 
@@ -21,6 +25,14 @@ class HomeSectionIds {
   /// Recent Deezer releases by the user's artists; hides itself until it
   /// has some.
   static const String newReleases = 'new_releases';
+
+  /// The group [id] belongs to; an unknown id is [HomeSectionGroup.lately].
+  static HomeSectionGroup groupOf(String id) => switch (id) {
+    quickActions => HomeSectionGroup.pickUp,
+    randomAlbums || newReleases || randomAlbumList => HomeSectionGroup.discover,
+    recentlyLikedAlbums || likedTracks => HomeSectionGroup.yours,
+    _ => HomeSectionGroup.lately,
+  };
 
   static const List<String> defaultOrder = <String>[
     randomAlbums,

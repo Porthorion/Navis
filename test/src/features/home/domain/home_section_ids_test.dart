@@ -2,6 +2,34 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
 
 void main() {
+  group('groupOf', () {
+    test('every default section and quick actions has its group', () {
+      const expected = <String, HomeSectionGroup>{
+        HomeSectionIds.quickActions: HomeSectionGroup.pickUp,
+        HomeSectionIds.randomAlbums: HomeSectionGroup.discover,
+        HomeSectionIds.newReleases: HomeSectionGroup.discover,
+        HomeSectionIds.randomAlbumList: HomeSectionGroup.discover,
+        HomeSectionIds.recentlyLikedAlbums: HomeSectionGroup.yours,
+        HomeSectionIds.likedTracks: HomeSectionGroup.yours,
+        HomeSectionIds.recentlyAdded: HomeSectionGroup.lately,
+        HomeSectionIds.mostPlayed: HomeSectionGroup.lately,
+        HomeSectionIds.recentlyPlayed: HomeSectionGroup.lately,
+        HomeSectionIds.recentlyPlayedTracks: HomeSectionGroup.lately,
+        HomeSectionIds.frequentAlbums: HomeSectionGroup.lately,
+      };
+      for (final id in <String>[
+        ...HomeSectionIds.defaultOrder,
+        HomeSectionIds.quickActions,
+      ]) {
+        expect(HomeSectionIds.groupOf(id), expected[id], reason: id);
+      }
+    });
+
+    test('an unknown id falls into lately', () {
+      expect(HomeSectionIds.groupOf('future'), HomeSectionGroup.lately);
+    });
+  });
+
   // A later default list with two sections the saved lists predate.
   const defaults = <String>['a', 'b', 'new_after_b', 'c', 'd', 'new_last'];
 
