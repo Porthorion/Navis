@@ -95,9 +95,11 @@ void main() {
     return player;
   }
 
-  /// Real async IO sits under the cache: wait for [ready] instead of one tick.
+  /// Real async IO sits under the cache (so fake async cannot drive these
+  /// tests): wait for [ready] instead of one tick, for up to ~3 s so a loaded
+  /// machine does not flake it.
   Future<void> until(bool Function() ready) async {
-    for (var i = 0; i < 400 && !ready(); i++) {
+    for (var i = 0; i < 1500 && !ready(); i++) {
       await Future<void>.delayed(const Duration(milliseconds: 2));
     }
     expect(ready(), isTrue, reason: 'condition never held');
@@ -667,6 +669,13 @@ void main() {
     if (!jobs[i].done.isCompleted) jobs[i].finish(d);
   }
 
+  /// Jobs register after real async work, in no fixed order: find by song.
+  Future<void> finishJobOf(String id, Duration d) async {
+    int find() => jobs.indexWhere((j) => j.input.contains('id=$id'));
+    await until(() => find() >= 0);
+    finishJob(find(), d);
+  }
+
   group('rate mapping (C2)', () {
     test('at 1.25 the renderer position is source time and extrapolates at '
         '1.25x', () async {
@@ -777,8 +786,22 @@ void main() {
   group('apply now (C2)', () {
     // a rendered at 1x and playing at 40 s; speed 1.25 pushed afterwards, so
     // next b renders (jobs[1]) and Apply now renders a at 1.25 (jobs[2]).
-    Future<RemoteNavisPlayer> rendered({bool paused = false}) async {
-      final player = build();
+    // [callTimeout]: tests that queue work behind a hung call need the hang to
+    // outlast real-time scheduling noise (the cache does real file IO, so
+    // fake async cannot drive these).
+    Future<RemoteNavisPlayer> rendered({
+      bool paused = false,
+      Duration callTimeout = const Duration(milliseconds: 50),
+      CastCapabilities capabilities = const CastCapabilities(
+        seek: true,
+        gapless: true,
+        volume: true,
+      ),
+    }) async {
+      final player = build(
+        callTimeout: callTimeout,
+        capabilities: capabilities,
+      );
       await player.setAudioSources([_song('a', rg: -6), _song('b')]);
       unawaited(player.play());
       await until(() => jobs.isNotEmpty);
@@ -790,6 +813,8 @@ void main() {
       await settle();
       if (paused) await player.pause();
       await player.setSpeed(1.25);
+      // Jobs register after real async work: b's must come before Apply's.
+      await until(() => jobs.length == 2);
       return player;
     }
 
@@ -854,14 +879,177 @@ void main() {
       expect(transport.loads, hasLength(1));
     });
 
-    test('a stop abandons the restart', () async {
+    test('a stop abandons the restart, cancels its job and frees the '
+        'caller', () async {
       final player = await rendered();
-      unawaited(player.applyProcessingNow());
+      var done = false;
+      unawaited(player.applyProcessingNow().then((_) => done = true));
       await until(() => jobs.length == 3);
       await player.stop();
+      await until(() => jobs[2].cancelled);
+      await until(() => done);
+      expect(transport.loads, hasLength(1));
+    });
+
+    test('a skip ends the restart: its job is cancelled and the caller is '
+        'freed', () async {
+      final player = await rendered();
+      var done = false;
+      unawaited(player.applyProcessingNow().then((_) => done = true));
+      await until(() => jobs.length == 3);
+      await player.seek(null, index: 1);
+      await until(() => jobs[2].cancelled);
+      await until(() => done);
+    });
+
+    test('a passthrough retry ends the restart too', () async {
+      final player = await rendered();
+      var done = false;
+      unawaited(player.applyProcessingNow().then((_) => done = true));
+      await until(() => jobs.length == 3);
+      final refused = transport.loads.single.current;
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await until(() => jobs[2].cancelled);
+      await until(() => done);
+      await until(() => transport.loads.length == 2);
+      await settle();
+      expect(transport.loads, hasLength(2), reason: 'the retry only');
+      expect(transport.loads.last.current.media.renderedFile, isNull);
+    });
+
+    test('after a stop, Apply now does nothing', () async {
+      final player = await rendered();
+      await player.stop();
+      unawaited(player.applyProcessingNow());
+      await settle();
+      expect(jobs, hasLength(2), reason: 'no render for a stopped deck');
+      if (jobs.length > 2) finishJob(2, const Duration(seconds: 144));
+      await settle();
+      expect(transport.loads, hasLength(1), reason: 'no second load');
+    });
+
+    test('a failed restart after a queued hand-over leaves the track '
+        'loaded', () async {
+      final player = await rendered(
+        callTimeout: const Duration(milliseconds: 400),
+      );
+      transport.hung = true;
+      await player.pause(); // holds the lane
+      transport.emit(const RemoteEnded());
+      await Future<void>.delayed(Duration.zero); // the event is delivered
+      await player.play(); // finished: queues a load of the same generation
+      transport.hung = false;
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      jobs[2].fail();
+      await until(() => transport.loads.length == 2);
+      expect(
+        transport.loads.last.current.token,
+        transport.loads.first.current.token,
+      );
+    });
+
+    test('a next upgrade queued behind a hung call survives a restart '
+        'request: the renderer still advances', () async {
+      final player = await rendered(
+        callTimeout: const Duration(milliseconds: 400),
+      );
+      transport.hung = true;
+      await player.pause(); // holds the lane
+      await until(() => jobs.length == 2); // next b renders at 1.25
+      finishJob(1, const Duration(seconds: 144)); // next b: setNext queued
+      await settle();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      transport.hung = false;
+      transport.emit(const RemoteEnded()); // the restart is abandoned
+      await until(() => transport.setNexts.any((e) => e != null));
+      expect(transport.setNexts.last?.media.renderedFile, jobs[1].out);
       finishJob(2, const Duration(seconds: 144));
       await settle();
       expect(transport.loads, hasLength(1));
+    });
+
+    test('a seek queued behind the restart converts with the rate of the '
+        'entry then held', () async {
+      final player = await rendered(
+        callTimeout: const Duration(milliseconds: 400),
+      );
+      transport.hung = true;
+      await player.pause(); // holds the lane
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      finishJob(2, const Duration(seconds: 144));
+      await settle(); // the restart is queued behind the hung call
+      await player.seek(const Duration(seconds: 100));
+      transport.hung = false;
+      await until(() => transport.loads.length == 2);
+      await until(() => transport.seeks.isNotEmpty);
+      expect(transport.loads.last.position, const Duration(seconds: 80));
+      expect(transport.seeks.single, const Duration(seconds: 80));
+      expect(player.position, const Duration(seconds: 100));
+    });
+
+    test('a plain load queued behind the restart hands the restarted entry, '
+        'not the stale one', () async {
+      final player = await rendered(
+        callTimeout: const Duration(milliseconds: 400),
+        capabilities: const CastCapabilities(gapless: true, volume: true),
+      );
+      transport.hung = true;
+      await player.pause(); // holds the lane
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      finishJob(2, const Duration(seconds: 144));
+      await settle();
+      await player.seek(Duration.zero); // no seek: reloads, queued after
+      transport.hung = false;
+      await until(() => transport.loads.length == 3);
+      final applied = transport.loads[1].current;
+      expect(applied.media.renderedFile, jobs[2].out);
+      expect(transport.loads.last.current.token, applied.token);
+      expect(player.speed, 1.25);
+    });
+
+    test('a DSP push during the render does not abort the restart', () async {
+      final player = await rendered();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      await player.setEqualizer(eqOn());
+      await settle();
+      expect(jobs[2].cancelled, isFalse);
+      finishJob(2, const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+    });
+
+    test('the restart hands over the upgraded next', () async {
+      final player = await rendered();
+      await until(() => jobs.length == 2); // next b renders at 1.25
+      finishJob(1, const Duration(seconds: 144));
+      await until(() => transport.next?.media.renderedFile != null);
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      finishJob(2, const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.next?.media.renderedFile, jobs[1].out);
+    });
+
+    test('an identity restart of a non-ranged track starts at zero', () async {
+      final tc = _song('tc', rg: -6);
+      final player = build();
+      await player.setAudioSources([tc]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      finishJob(0, _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      await player.seek(const Duration(seconds: 20));
+      await player.setReplayGainLevels(bySource: {tc: 0}); // identity now
+      await player.applyProcessingNow();
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNull);
+      expect(transport.loads.last.position, Duration.zero);
+      expect(player.position, Duration.zero);
     });
 
     test('a failed render leaves the track playing', () async {
@@ -894,8 +1082,7 @@ void main() {
       await player.setSpeed(1.25);
       await player.setAudioSources([_song('a'), _song('b', rg: -6)]);
       unawaited(player.play());
-      await until(() => jobs.isNotEmpty);
-      finishJob(0, const Duration(seconds: 144));
+      await finishJobOf('a', const Duration(seconds: 144));
       await until(() => transport.loads.isNotEmpty);
       await settle();
       return player;
@@ -937,6 +1124,52 @@ void main() {
       await until(() => transport.loads.length == 2);
       expect(transport.loads.last.play, isFalse);
       expect(retries.single.$2, RefusalKind.neverStarted);
+    });
+
+    test('a plain non-ranged media is retried from zero', () async {
+      final player = build();
+      await player.setSpeed(1.25);
+      await player.setAudioSources([_song('tc', rg: -6)]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      finishJob(0, const Duration(seconds: 144));
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      await player.seek(const Duration(seconds: 20));
+      final refused = transport.loads.single.current;
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.position, Duration.zero);
+      expect(player.position, Duration.zero);
+    });
+
+    test('the retry re-anchors the clock at the retry', () async {
+      final player = await loadedRendered([]);
+      clock = clock.add(const Duration(seconds: 5));
+      expect(player.processingState, ProcessingState.ready); // startup over
+      final events = <PlaybackEvent>[];
+      final sub = player.playbackEventStream.listen(events.add);
+      addTearDown(sub.cancel);
+      clock = clock.add(const Duration(seconds: 10));
+      final refused = transport.loads.single.current;
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await until(() => transport.loads.length == 2);
+      // The first event is the retry's own, before the hand-over re-anchors.
+      expect(events.first.updateTime, clock);
+    });
+
+    test('a throwing retry callback cannot skip the retry load', () async {
+      final player = build(onRetry: (a, k, b) => throw StateError('boom'));
+      await player.setSpeed(1.25);
+      await player.setAudioSources([_song('a'), _song('b', rg: -6)]);
+      unawaited(player.play());
+      await finishJobOf('a', const Duration(seconds: 144));
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      final refused = transport.loads.single.current;
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNull);
     });
 
     test('a refusal for a stale or unrendered token is ignored', () async {
@@ -1013,6 +1246,62 @@ void main() {
       expect(transport.loads.single.position, Duration.zero);
       expect(player.position, Duration.zero);
     });
+
+    test('a seek or cast hand-off onto a pending non-ranged track keeps its '
+        'start position', () async {
+      final player = build();
+      await player.setAudioSources([_song('x'), _song('tc', rg: -6)]);
+      unawaited(player.play());
+      await until(() => transport.loads.isNotEmpty);
+      await player.seek(const Duration(seconds: 20), index: 1);
+      expect(player.position, const Duration(seconds: 20));
+      await until(() => jobs.isNotEmpty); // the cache shares the next's job
+      finishJob(0, _min3);
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNotNull);
+      expect(transport.loads.last.position, const Duration(seconds: 20));
+    });
+
+    test('...but its passthrough fallback starts at zero', () async {
+      final player = build();
+      await player.setAudioSources([_song('x'), _song('tc', rg: -6)]);
+      unawaited(player.play());
+      await until(() => transport.loads.isNotEmpty);
+      await player.seek(const Duration(seconds: 20), index: 1);
+      await until(() => jobs.isNotEmpty);
+      jobs[0].fail();
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.current.media.renderedFile, isNull);
+      expect(transport.loads.last.position, Duration.zero);
+      expect(player.position, Duration.zero);
+    });
+
+    test('a level pushed for an unqueued source is dropped by the next '
+        'push', () async {
+      final x = _song('x');
+      final z = _song('z', rg: -6);
+      final player = build();
+      await player.setAudioSources([x]);
+      await player.setReplayGainLevels(bySource: {z: -2});
+      await player.setReplayGainLevels(bySource: {x: 0}); // z left no queue
+      await player.insertAudioSources(1, [z]);
+      await until(() => jobs.isNotEmpty);
+      expect(jobs.single.spec.rgDb, -6);
+    });
+
+    test(
+      'a new queue forgets the levels of sources it does not hold',
+      () async {
+        final x = _song('x');
+        final z = _song('z', rg: -6);
+        final player = build();
+        await player.setReplayGainLevels(bySource: {z: -2});
+        await player.setAudioSources([x]);
+        await player.insertAudioSources(1, [z]);
+        await until(() => jobs.isNotEmpty);
+        expect(jobs.single.spec.rgDb, -6);
+      },
+    );
 
     test(
       'pushed levels of sources that left the queue are forgotten',

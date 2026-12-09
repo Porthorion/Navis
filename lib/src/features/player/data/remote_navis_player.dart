@@ -433,7 +433,7 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   @override
   Future<void> stop() async {
-    _gen++; // a waiting render must not load after this
+    _bump(); // a waiting render must not load after this
     _anchor(position);
     _playing = false;
     _state = ProcessingState.idle;
@@ -467,8 +467,9 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (_loaded && (finished || !canSeek)) {
       _load(to);
     } else if (_loaded) {
-      final entry = _current;
-      _run(() => _transport.seek(_toRenderer(to, _rate(entry))));
+      // The rate is read in the lane: an Apply now ahead of this seek may
+      // have swapped the current entry (and its rate) by then.
+      _run(() => _transport.seek(_toRenderer(to, _rate(_current))));
     }
   }
 
@@ -598,8 +599,10 @@ class RemoteNavisPlayer implements NavisPlayer {
   Future<void> applyProcessingNow() async {
     final base = _current;
     if (base == null || _render == null || !capabilities.applyNow) return;
-    if (_detached || _closed) return;
-    final gen = ++_gen;
+    if (_detached || _closed || !_loaded) return;
+    // Only a current change, a stop or a retry bump _gen (and end _applying);
+    // a request must not kill the hand-overs queued for the same generation.
+    final gen = _gen;
     final older = _applying;
     if (older != null) _endApply(older); // the newer request wins
     final entry = RemoteEntry(
@@ -614,19 +617,17 @@ class RemoteNavisPlayer implements NavisPlayer {
     final identity = r.done;
     final track = identity ? null : await r.result.future;
     bool stale() =>
+        !identical(_applying, entry) ||
         gen != _gen ||
         _detached ||
         _closed ||
+        !_loaded ||
         !identical(_current, base) ||
         _state == ProcessingState.completed;
     if (stale()) return _endApply(entry);
     if (track == null && !identity) {
       AppLogger.warning('Apply now: render failed, the track plays on');
-      _endApply(entry);
-      // A next upgrade queued before the request died with its gen.
-      return _run(() async {
-        if (gen == _gen) await _transport.setNext(_handable(_next));
-      });
+      return _endApply(entry);
     }
     _run(() async {
       if (stale()) return _endApply(entry);
@@ -634,12 +635,21 @@ class RemoteNavisPlayer implements NavisPlayer {
       _current = loaded;
       _applying = null;
       _gc();
-      final at = position;
+      // A transcoded stream cannot start anywhere but at its beginning.
+      final at = loaded.media.ranged ? position : Duration.zero;
       _anchor(at);
       _startBuffering();
       _emit();
       await _handOver(loaded, _handable(_next), at, _playing);
     });
+  }
+
+  /// A new generation: queued hand-overs of the old one drop themselves, and
+  /// an Apply now render in flight is let go (its caller is released).
+  void _bump() {
+    _gen++;
+    final applying = _applying;
+    if (applying != null) _endApply(applying);
   }
 
   /// Lets go of an Apply now render that will not be used.
@@ -670,13 +680,20 @@ class RemoteNavisPlayer implements NavisPlayer {
       source: current.source,
       media: r.plain,
     );
-    _gen++; // an Apply now waiting would restart the refused file
+    _bump(); // an Apply now waiting would restart the refused file
     _current = retry;
     _gc();
-    _anchor(_anchorPosition); // the refused load never played
-    onPassthroughRetry?.call(token, kind, retry.token);
-    _load(_anchorPosition);
+    // The refused load never played; a transcoded stream starts at zero.
+    final at = retry.media.ranged ? _anchorPosition : Duration.zero;
+    _anchor(at);
+    _load(at);
     _emit();
+    // Last, so a throwing controller callback cannot skip the retry load.
+    try {
+      onPassthroughRetry?.call(token, kind, retry.token);
+    } on Object catch (error) {
+      AppLogger.warning('Passthrough retry callback failed: $error');
+    }
   }
 
   // -- Internals -----------------------------------------------------------
@@ -945,7 +962,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     bool ended = false,
   }) {
     final entry = index == null ? null : _entry(_sources[index], urgent: true);
-    _gen++;
+    _bump();
     // A station's title would otherwise outlive it until the next ICY block
     // (a new station's present() bumps the relay token, so a late title from
     // the old registration is dropped upstream); clear it on the stream too.
@@ -961,7 +978,9 @@ class RemoteNavisPlayer implements NavisPlayer {
     _anchor(
       ended
           ? _sourceDuration(entry) ?? Duration.zero
-          : entry != null && entry.media.ranged && _device.seek
+          : entry != null &&
+                (entry.media.ranged || _pending(entry)) &&
+                _device.seek
           ? to
           : Duration.zero,
     );
@@ -991,7 +1010,13 @@ class RemoteNavisPlayer implements NavisPlayer {
     _startBuffering();
     _run(() async {
       // A skip or stop queued behind a hung call wins.
-      if (gen == _gen) await _handOver(_swapped(current), next, position, play);
+      if (gen != _gen) return;
+      // An Apply now ahead of this call may have swapped the entry.
+      final held = _current;
+      final entry = held != null && identical(held.source, current.source)
+          ? held
+          : current;
+      await _handOver(_swapped(entry), next, position, play);
     });
   }
 
