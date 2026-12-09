@@ -7,7 +7,8 @@ import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 
 /// "Applies from the next track" with an optional "Apply now", shown only
-/// while the cast session plays Navis-rendered audio; empty otherwise.
+/// while processing reaches the receiver through Navis rendering
+/// ([castRenderedProvider]); empty otherwise.
 class CastNextTrackHint extends ConsumerStatefulWidget {
   const new({super.key});
 

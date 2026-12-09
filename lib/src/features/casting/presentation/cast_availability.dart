@@ -77,12 +77,17 @@ final castFeatureUnavailableProvider = Provider.family<bool, CastFeature>((
   };
 });
 
-/// True while the active session plays Navis-rendered audio: EQ, speed and
-/// ReplayGain changes then apply from the next track.
+/// True while EQ, speed and ReplayGain changes reach the receiver through
+/// Navis rendering: the current track is rendered, or the session can render
+/// and the change applies from the next track.
 final castRenderedProvider = Provider<bool>(
   (ref) =>
       ref.watch(castActiveProvider) &&
-      ref.watch(castSessionProvider.select((s) => s.capabilities.rendered)),
+      ref.watch(
+        castSessionProvider.select(
+          (s) => s.capabilities.rendered || s.capabilities.renderable,
+        ),
+      ),
 );
 
 /// True while rendered audio can be restarted now with the new processing.
