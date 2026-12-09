@@ -149,7 +149,9 @@ Future<T?> showDesktopAnchoredPopover<T>({
       );
     },
   );
-  return result.whenComplete(tailPointsDown.dispose);
+  // ponytail: tailPointsDown is left to the GC, not disposed: the exit
+  // animation can still relayout (and write it) after the route completes.
+  return result;
 }
 
 enum _PopoverSlot { card, tail }
@@ -180,7 +182,12 @@ class _DismissOnResizeState extends State<_DismissOnResize> {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         final route = ModalRoute.of(context);
-        if (route != null && route.isCurrent) Navigator.of(context).pop();
+        if (route != null && route.isCurrent) {
+          Navigator.of(context).pop();
+        } else {
+          // A route above it: try again on the next size change.
+          _popScheduled = false;
+        }
       });
     }
     return widget.child;

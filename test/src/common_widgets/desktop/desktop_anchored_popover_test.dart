@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
@@ -247,4 +248,73 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  testWidgets(
+    'the popover carries the anchor scopes (notices, adaptive) and its label',
+    (tester) async {
+      // Production installs these scopes inside the shell page, below the
+      // root navigator the popover is pushed on.
+      setAdaptiveTestViewport(tester, const Size(1024, 1366));
+      final notices = AppNoticeController();
+      addTearDown(notices.dispose);
+      AppNoticeController? seenNotices;
+      AdaptiveContext? seenAdaptive;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Builder(
+            builder: (context) => AdaptiveContextScope(
+              adaptiveContext: resolveAdaptiveContext(
+                desktopRuntime: false,
+                viewportSize: MediaQuery.sizeOf(context),
+                safePadding: EdgeInsets.zero,
+              ),
+              child: AppNoticeScope(
+                notifier: notices,
+                child: Scaffold(
+                  body: Center(
+                    child: Builder(
+                      builder: (anchorContext) => IconButton(
+                        key: _anchorKey,
+                        onPressed: () => showNavisModalSheet<void>(
+                          context: anchorContext,
+                          anchorContext: anchorContext,
+                          popoverSemanticsLabel: 'Menu',
+                          builder: (popoverContext) {
+                            seenNotices = AppNoticeScope.maybeOf(
+                              popoverContext,
+                            );
+                            seenAdaptive = AdaptiveContextScope.maybeOf(
+                              popoverContext,
+                            );
+                            return const SizedBox(key: _bodyKey, height: 120);
+                          },
+                        ),
+                        icon: const Icon(Icons.more_horiz),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(_anchorKey));
+      await tester.pumpAndSettle();
+
+      expect(_popover, findsOneWidget);
+      expect(seenNotices, same(notices));
+      expect(seenAdaptive, isNotNull);
+      expect(seenAdaptive!.isPhoneFormFactor, isFalse);
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is Semantics &&
+              w.properties.label == 'Menu' &&
+              (w.properties.scopesRoute ?? false),
+        ),
+        findsOneWidget,
+      );
+    },
+  );
 }
