@@ -99,6 +99,7 @@ class _Deck extends RemoteNavisPlayer {
     bool live = false,
   }) {
     replayGain.add('levels');
+    _calls.add('deck.replayGain');
     return super.setReplayGainLevels(bySource: bySource, live: live);
   }
 
@@ -109,6 +110,7 @@ class _Deck extends RemoteNavisPlayer {
     Map<IndexedAudioSource, int> durationMsBySource = const {},
   }) {
     replayGain.add('boost');
+    _calls.add('deck.replayGain');
     return super.setReplayGainBoost(
       currentDb: currentDb,
       bySource: bySource,
@@ -166,6 +168,7 @@ void main() {
     bool crossfade = false,
     bool Function()? readCrossfade,
     String replayGainMode = 'off',
+    bool? replayGainInPipeline,
     bool useDeckParameter = false,
     EqCapabilities? equalizerCapabilities,
     NavisPlaybackTimeouts timeouts = const NavisPlaybackTimeouts(),
@@ -195,6 +198,7 @@ void main() {
       crossfade: crossfade,
       readCrossfade: readCrossfade,
       replayGainMode: replayGainMode,
+      replayGainInPipeline: replayGainInPipeline,
       replayGainUntaggedDb: -6,
       equalizerCapabilities: equalizerCapabilities,
       timeouts: timeouts,
@@ -650,6 +654,39 @@ void main() {
       final plain = _Deck(transport);
       await handler.debugSendReplayGainBoostTo(plain);
       expect(plain.replayGain, isEmpty);
+    });
+
+    test('pipeline ReplayGain levels reach a rendering deck before its first '
+        'load', () async {
+      await make(replayGainMode: 'track', replayGainInPipeline: true);
+      await start();
+      final tmp = await Directory.systemTemp.createTemp('navis-render-');
+      addTearDown(() => tmp.delete(recursive: true));
+      final cache = RenderCache(
+        dir: tmp,
+        freeBytes: (_) async => null,
+        render: ({
+          required input,
+          required out,
+          required spec,
+          required sourceDuration,
+          required cancel,
+        }) async => (file: out, duration: sourceDuration, sampleRate: 44100),
+      );
+      addTearDown(cache.close);
+      transport.calls.clear();
+      await handler.switchOutput(() {
+        final built = _Deck(transport, render: cache);
+        decks.add(built);
+        return built;
+      });
+      for (var i = 0; i < 1500 && !transport.calls.contains('load'); i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 2));
+      }
+      final calls = transport.calls;
+      expect(calls, contains('load'));
+      expect(calls, contains('deck.replayGain'));
+      expect(calls.indexOf('deck.replayGain'), lessThan(calls.indexOf('load')));
     });
 
     test('hand-back restores the local speed and pitch (C7)', () async {

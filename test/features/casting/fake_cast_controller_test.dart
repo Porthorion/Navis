@@ -90,6 +90,16 @@ void main() {
     expect((await fake.read('a')).noRendered, isFalse);
   });
 
+  test(
+    'no_rendered: a caller-passed flag is ignored, like the real store',
+    () async {
+      await fake.write(
+        const CastDeviceSettings(deviceId: 'a', noRendered: true),
+      );
+      expect((await fake.read('a')).noRendered, isFalse);
+    },
+  );
+
   test('start/stopDiscovery toggle scanning', () async {
     await fake.startDiscovery();
     expect(fake.discovery.scanning, isTrue);

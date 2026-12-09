@@ -473,16 +473,17 @@ class FakeCastController
     final kept =
         settings.audioProcessing == CastAudioProcessing.auto &&
         (_settings[settings.deviceId]?.noRendered ?? false);
-    _settings[settings.deviceId] = kept ? _withNoRendered(settings) : settings;
+    // Like the real store: only the stored flag counts, never the caller's.
+    _settings[settings.deviceId] = _withNoRendered(settings, kept);
   }
 
   @override
   Future<void> markNoRendered(String deviceId) async {
     final s = _settings[deviceId] ?? CastDeviceSettings(deviceId: deviceId);
-    _settings[deviceId] = _withNoRendered(s);
+    _settings[deviceId] = _withNoRendered(s, true);
   }
 
-  CastDeviceSettings _withNoRendered(CastDeviceSettings s) =>
+  CastDeviceSettings _withNoRendered(CastDeviceSettings s, bool flag) =>
       CastDeviceSettings(
         deviceId: s.deviceId,
         gapless: s.gapless,
@@ -492,7 +493,7 @@ class FakeCastController
         supportsSetNext: s.supportsSetNext,
         availableFlags: s.availableFlags,
         audioProcessing: s.audioProcessing,
-        noRendered: true,
+        noRendered: flag,
       );
 
   @override

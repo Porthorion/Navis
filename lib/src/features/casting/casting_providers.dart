@@ -83,10 +83,8 @@ final castControllerProvider = Provider<CastController>((ref) {
       allowLoopback: castAllowsLoopbackCast,
     ),
     store: ref.watch(castDeviceSettingsStoreProvider),
-    makeRender: () async => RenderCache(
-      dir: Directory(
-        p.join((await getApplicationCacheDirectory()).path, 'render'),
-      ),
+    makeRender: () async => RenderCache.session(
+      Directory(p.join((await getApplicationCacheDirectory()).path, 'render')),
     ),
     host: ref.watch(castMediaServerProvider),
     sonosIo: io,

@@ -35,6 +35,7 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
+import 'package:path/path.dart' as p;
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
 final _tv = FoundRenderer(
@@ -99,6 +100,9 @@ class FakeSession extends Fake implements CastMediaSession {
   /// The URL each registered song gets (default: [registerUrl] for all).
   Uri Function(IndexedAudioSource source)? urlFor;
   var closes = 0;
+
+  /// Runs as the host session starts to close (what is on disk right then).
+  void Function()? onClosing;
   var registerUrl = Uri.parse('http://192.168.1.2:9/s/tok/a.mp3');
   @override
   InternetAddress get address => InternetAddress.loopbackIPv4;
@@ -116,6 +120,7 @@ class FakeSession extends Fake implements CastMediaSession {
   Future<void> close([
     CastMediaSessionEnd reason = CastMediaSessionEnd.closed,
   ]) async {
+    onClosing?.call();
     closes++;
     if (!endedC.isCompleted) endedC.complete(reason);
   }
@@ -202,6 +207,23 @@ class FakeTransport implements RemoteTransport {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+/// A transport that accepts a load (so the deck counts as loaded).
+class _LoadingTransport extends FakeTransport {
+  @override
+  Future<void> load(
+    RemoteEntry current,
+    RemoteEntry? next, {
+    Duration position = Duration.zero,
+    bool play = true,
+  }) async {}
+}
+
+/// A transport whose renderer changes the rate itself, like Cast.
+class _RateTransport extends FakeTransport implements RemoteRateControl {
+  @override
+  Future<void> setSpeed(double speed) async {}
+}
+
 /// Records the location each device was remembered with.
 class _LocationStore extends FakeCastController {
   final locations = <String, String?>{};
@@ -248,7 +270,10 @@ class Rig {
     FakeCastController? castStore,
     this.makeRender,
     this.renderOs = true,
-  }) : noteClaimed = shown ?? {},
+    this.settleCap = const Duration(seconds: 2),
+    FakeTransport? withTransport,
+  }) : transport = withTransport ?? FakeTransport(),
+       noteClaimed = shown ?? {},
        store =
            castStore ??
            (rememberError ? _FailingStore() : FakeCastController()) {
@@ -279,6 +304,7 @@ class Rig {
       store: store,
       makeRender: makeRender,
       renderOs: () => renderOs,
+      settleCap: settleCap,
       host: host,
       openRenderer: (location) async {
         opened.add(location);
@@ -367,6 +393,8 @@ class Rig {
     bool? play,
   ) async {
     switches.add((remote: remote != null, position: position, play: play));
+    if (remote == null) backPositions.add(decks.lastOrNull?.position);
+    if (remote != null) lastRemote = remote;
     if (remote == null) await backGate?.future;
     if (remote != null) await switchGate?.future;
     if (remote != null) {
@@ -413,7 +441,14 @@ class Rig {
   final io = FakeSsdpIo();
   var session = FakeSession();
   final renderer = FakeRenderer();
-  final transport = FakeTransport();
+  final FakeTransport transport;
+  final Duration settleCap;
+
+  /// The deck factory of the last switch to a remote (the handler calls it
+  /// again on every player rebuild) and the position the deck reported to the
+  /// handler when the output went back.
+  NavisPlayer Function()? lastRemote;
+  final backPositions = <Duration?>[];
   final FakeCastController store;
   final Future<RenderCache> Function()? makeRender;
   final bool renderOs;
@@ -1246,6 +1281,24 @@ void main() {
     final started =
         <({File out, RenderSpec spec, Completer<RenderedTrack> done})>[];
     final cancelled = <File>[];
+    late RenderFn current;
+    var unstick = Completer<void>();
+
+    /// An engine that ignores the cancel (a wedged mpv teardown) until
+    /// [unstick] completes.
+    Future<RenderedTrack> hung({
+      required String input,
+      required File out,
+      required RenderSpec spec,
+      required Duration sourceDuration,
+      required Future<void> cancel,
+    }) {
+      File('${out.path}.part').writeAsBytesSync([1]);
+      started.add((out: out, spec: spec, done: Completer()));
+      return unstick.future.then(
+        (_) => (file: out, duration: sourceDuration, sampleRate: 44100),
+      );
+    }
 
     Future<RenderedTrack> engine({
       required String input,
@@ -1269,6 +1322,11 @@ void main() {
     setUp(() {
       started.clear();
       cancelled.clear();
+      current = engine;
+      unstick = Completer<void>();
+      addTearDown(() {
+        if (!unstick.isCompleted) unstick.complete();
+      });
       final tmp = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
       dir = Directory(tmp).createTempSync('ctl_render_');
       addTearDown(() {
@@ -1277,10 +1335,27 @@ void main() {
     });
 
     Future<RenderCache> cacheOf() async =>
-        RenderCache(dir: dir, render: engine, freeBytes: (_) async => null);
+        RenderCache.session(dir, render: current, freeBytes: (_) async => null);
 
-    Future<Rig> rendering({bool renderOs = true}) =>
-        make(makeRender: cacheOf, renderOs: renderOs);
+    Future<Rig> rendering({
+      bool renderOs = true,
+      Duration settleCap = const Duration(milliseconds: 100),
+      FakeTransport? transport,
+    }) {
+      rig = Rig(
+        makeRender: cacheOf,
+        renderOs: renderOs,
+        settleCap: settleCap,
+        withTransport: transport,
+      );
+      addTearDown(rig.controller.dispose);
+      return Future.value(rig);
+    }
+
+    /// Every file left under the render root, whatever the session dir.
+    List<File> files() => dir.existsSync()
+        ? dir.listSync(recursive: true).whereType<File>().toList()
+        : <File>[];
 
     AudioSource song(String id, {double? rg}) {
       final source = AudioSource.uri(
@@ -1291,13 +1366,13 @@ void main() {
       return source;
     }
 
-    RemoteNavisPlayer deckOf(Rig r) => r.decks.single as RemoteNavisPlayer;
+    RemoteNavisPlayer deckOf(Rig r) => r.decks.last as RemoteNavisPlayer;
 
-    Future<void> until(bool Function() ready) async {
+    Future<void> until(bool Function() ready, [String what = '']) async {
       for (var i = 0; i < 1500 && !ready(); i++) {
         await Future<void>.delayed(const Duration(milliseconds: 2));
       }
-      expect(ready(), isTrue, reason: 'condition never held');
+      expect(ready(), isTrue, reason: 'condition never held $what');
     }
 
     test(
@@ -1376,8 +1451,12 @@ void main() {
       await until(() => started.isNotEmpty);
       await r.controller.disconnect();
       expect(cancelled, [started.single.out]);
-      expect(dir.existsSync() ? dir.listSync() : <FileSystemEntity>[], isEmpty);
+      expect(files(), isEmpty);
       expect(r.switches.last.remote, isFalse);
+      // The handler resumes at what the deck reports: source time, still 0
+      // since nothing of the render ever played.
+      expect(r.switches.last.position, isNull);
+      expect(r.backPositions.last, Duration.zero);
       expect(r.controller.session.status, CastStatus.idle);
     });
 
@@ -1388,8 +1467,171 @@ void main() {
       await until(() => started.isNotEmpty);
       await r.controller.disconnect(signOut: true);
       expect(cancelled, [started.single.out]);
-      expect(dir.existsSync() ? dir.listSync() : <FileSystemEntity>[], isEmpty);
+      expect(files(), isEmpty);
       expect(r.session.closes, greaterThan(0));
+    });
+
+    group('a render engine that ignores the cancel', () {
+      Future<Rig> stuck() async {
+        current = hung;
+        final r = await rendering();
+        await r.connect();
+        await deckOf(r).setAudioSources([song('a', rg: -6)]);
+        await until(() => started.isNotEmpty);
+        return r;
+      }
+
+      test('does not hang the hand-back: idle, local, a later connect '
+          'works', () async {
+        final r = await stuck();
+        await r.controller.disconnect().timeout(const Duration(seconds: 3));
+        expect(r.controller.session.status, CastStatus.idle);
+        expect(r.switches.last.remote, isFalse);
+        current = engine;
+        await r.connect().timeout(const Duration(seconds: 3));
+        expect(r.controller.session.status, CastStatus.casting);
+      });
+
+      test('does not hang a sign-out: host closed, local reload done, '
+          'idle', () async {
+        final r = await stuck();
+        await r.controller
+            .disconnect(signOut: true)
+            .timeout(const Duration(seconds: 3));
+        expect(r.controller.session.status, CastStatus.idle);
+        expect(r.session.closes, greaterThan(0));
+        expect(r.switches.last.remote, isFalse);
+        expect(r.transport.stops, 1);
+      });
+
+      test('closing late never touches the next session, nor does its '
+          'startup sweep touch the closing one', () async {
+        final r = await stuck();
+        final stuckOut = started.single.out;
+        await r.controller.disconnect().timeout(const Duration(seconds: 3));
+        current = engine;
+        await r.connect();
+        await deckOf(r).setAudioSources([song('b', rg: -6)]);
+        await until(() => started.length == 2);
+        final next = File('${started.last.out.path}.part');
+        expect(next.existsSync(), isTrue);
+        expect(
+          File('${stuckOut.path}.part').existsSync(),
+          isTrue,
+          reason: 'a closing cache is not a leftover',
+        );
+        unstick.complete();
+        for (var i = 0; i < 50; i++) {
+          await r.settle();
+        }
+        expect(next.existsSync(), isTrue, reason: 'late close hit session 2');
+        expect(File('${stuckOut.path}.part').existsSync(), isFalse);
+      });
+    });
+
+    test('leftovers of a dead session are swept at the next connect', () async {
+      final dead = Directory(p.join(dir.path, '${RenderCache.sessionPrefix}x'))
+        ..createSync(recursive: true);
+      File(p.join(dead.path, 'a.wav')).writeAsBytesSync([1]);
+      final other = Directory(p.join(dir.path, 'unrelated'))..createSync();
+      final r = await rendering();
+      await r.connect();
+      expect(dead.existsSync(), isFalse);
+      expect(other.existsSync(), isTrue);
+    });
+
+    test('sign-out empties the render dir before the host session closes, '
+        'a plain hand-back too', () async {
+      for (final signOut in [true, false]) {
+        started.clear();
+        final r = await rendering();
+        await r.connect();
+        await deckOf(r).setAudioSources([song('a', rg: -6)]);
+        await until(() => started.isNotEmpty);
+        int? leftAtHostClose;
+        r.session.onClosing = () => leftAtHostClose = files().length;
+        await r.controller.disconnect(signOut: signOut);
+        expect(leftAtHostClose, 0, reason: 'signOut: $signOut');
+      }
+    });
+
+    group('a deck the handler rebuilds', () {
+      RemoteNavisPlayer rebuild(Rig r) => r.lastRemote!() as RemoteNavisPlayer;
+
+      test(
+        'is adopted: capabilities, Apply now and the flags follow it',
+        () async {
+          final r = await rendering(transport: _LoadingTransport());
+          await r.connect();
+          final rebuilt = rebuild(r);
+          await rebuilt.setAudioSources([song('a', rg: -6)], preload: true);
+          await until(() => started.isNotEmpty);
+          started.single.done.complete((
+            file: started.single.out,
+            duration: const Duration(minutes: 3),
+            sampleRate: 44100,
+          ));
+          await until(
+            () => r.controller.session.capabilities.rendered,
+            'rendered',
+          );
+          expect(r.controller.session.capabilities.applyNow, isTrue);
+          // Today's processing differs from the rendered file's: Apply now
+          // (through the controller) renders it again on the live deck.
+          await rebuilt.setSpeed(1.25);
+          unawaited(r.controller.applyProcessingNow());
+          await until(() => started.length == 2, 'apply job');
+        },
+      );
+
+      test('after no_rendered renders nothing', () async {
+        final r = await rendering();
+        await r.connect();
+        for (var i = 1; i <= 3; i++) {
+          deckOf(r).onPassthroughRetry!(i, RefusalKind.refused, 10 + i);
+          r.transport.eventsC.add(RemoteStarted(10 + i));
+          await r.settle();
+        }
+        expect((await r.store.read('uuid:tv')).noRendered, isTrue);
+        final rebuilt = rebuild(r);
+        expect(rebuilt.capabilities.eq, isFalse);
+        await rebuilt.setAudioSources([song('a', rg: -6)]);
+        for (var i = 0; i < 30; i++) {
+          await r.settle();
+        }
+        expect(started, isEmpty);
+      });
+
+      test('a retry token of the old deck is not counted for the new '
+          'one', () async {
+        final r = await rendering();
+        await r.connect();
+        deckOf(r).onPassthroughRetry!(4, RefusalKind.refused, 5);
+        final rebuilt = rebuild(r);
+        rebuilt.onPassthroughRetry!(0, RefusalKind.refused, 21);
+        rebuilt.onPassthroughRetry!(1, RefusalKind.refused, 22);
+        for (final t in [21, 22, 5]) {
+          r.transport.eventsC.add(RemoteStarted(t));
+        }
+        await r.settle();
+        expect((await r.store.read('uuid:tv')).noRendered, isFalse);
+        expect(rebuilt.capabilities.eq, isTrue);
+      });
+    });
+
+    test('rendered flips alone on a renderer that sets the rate itself '
+        '(applyNow stays false)', () async {
+      final r = await rendering(transport: _RateTransport());
+      await r.connect();
+      await deckOf(r).setAudioSources([song('a', rg: -6)]);
+      await until(() => started.isNotEmpty);
+      started.single.done.complete((
+        file: started.single.out,
+        duration: const Duration(minutes: 3),
+        sampleRate: 44100,
+      ));
+      await until(() => r.controller.session.capabilities.rendered);
+      expect(r.controller.session.capabilities.applyNow, isFalse);
     });
 
     group('no_rendered counting', () {
@@ -1417,6 +1659,22 @@ void main() {
         expect(deckOf(r).capabilities.eq, isFalse);
         final c = r.controller.session.capabilities;
         expect((c.replayGain, c.eq), (false, false));
+      });
+
+      test('two counted refusals do not carry into the next session', () async {
+        final r = await rendering();
+        await r.connect();
+        for (var i = 1; i <= 2; i++) {
+          await refuse(r, 50 + i, RefusalKind.refused);
+          r.transport.eventsC.add(RemoteStarted(50 + i));
+        }
+        await r.settle();
+        await r.controller.disconnect();
+        await r.connect();
+        await refuse(r, 60, RefusalKind.refused);
+        r.transport.eventsC.add(const RemoteStarted(60));
+        await r.settle();
+        expect((await r.store.read('uuid:tv')).noRendered, isFalse);
       });
 
       test('neverStarted + started x3 is not counted', () async {

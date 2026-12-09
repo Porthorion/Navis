@@ -608,6 +608,10 @@ class UpnpCastController implements CastController {
   /// how many were confirmed this session (3 = the device rejects WAVs).
   final _retryTokens = <int>{};
   var _confirmedRefusals = 0;
+
+  /// The device rejects rendered files: a deck the handler rebuilds gets no
+  /// cache, so it never renders either.
+  var _renderStopped = false;
   // Station titles of this session's relay; closed with it so a late title
   // never reaches the next one.
   StreamController<String>? _icy;
@@ -1388,16 +1392,20 @@ class UpnpCastController implements CastController {
     final hasVolume = volume != null;
     _switchAttempted = true;
     RemoteNavisPlayer? deck;
-    await _switchOutput(
-      () => deck = RemoteNavisPlayer(
+    await _switchOutput(() {
+      // The handler calls this again on every player rebuild: the controller
+      // follows the live deck, and a rebuilt one renders only while allowed.
+      final built = deck = RemoteNavisPlayer(
         transport,
         map,
         capabilities: capabilities,
         icyTitles: icyTitles,
-        render: _render,
+        render: _renderStopped ? null : _render,
         onPassthroughRetry: _onPassthroughRetry,
-      ),
-    );
+      );
+      if (!overtaken()) _adoptDeck(built);
+      return built;
+    });
     if (overtaken()) return false;
     if (_lostEvent case final lost?) throw _LostWhileConnecting(lost);
     // A failed write must not end a cast that is already playing.
@@ -1431,8 +1439,6 @@ class UpnpCastController implements CastController {
     });
     // A transcode is not ranged: the deck refuses seeks in it, so the UI
     // must not offer them (its seek is `_deviceSeek && ranged`).
-    _trackSub = deck?.playbackEventStream.listen((_) => _syncCapabilities());
-    _deck = deck;
     final caps = deck?.capabilities;
     // Direct mode has no host session and never touches the Wi-Fi lock.
     if (hasHost) {
@@ -2073,8 +2079,9 @@ class UpnpCastController implements CastController {
         AppLogger.debug('Sonos restore still running; continuing');
       }
     }
-    // The rendered files go before the session that serves them closes.
-    await _closeRender(render);
+    // The rendered files go before the session that serves them closes (a
+    // sign-out did both above).
+    if (!stopped) await _closeRender(render);
     unawaited(_closeHost());
     if (_disposed) return;
     _emit(const CastSessionState.idle());
@@ -2137,13 +2144,20 @@ class UpnpCastController implements CastController {
     );
   }
 
-  /// Cancels the render jobs, waits for them and empties the cache dir.
+  /// Cancels the render jobs, waits for them and empties the cache dir, for
+  /// at most [_settleCap]: a wedged engine must not hold a hand-back. The
+  /// close then runs on by itself.
   Future<void> _closeRender(RenderCache? render) async {
-    try {
-      await render?.close();
-    } on Object catch (e) {
-      AppLogger.warning('Render cache close failed: $e');
-    }
+    if (render == null) return;
+    await render
+        .close()
+        .catchError(
+          (Object e) => AppLogger.warning('Render cache close failed: $e'),
+        )
+        .timeout(
+          _settleCap,
+          onTimeout: () => AppLogger.debug('Render cache close still running'),
+        );
   }
 
   /// The session's cache (D10): proxy mode with a host session, processing
@@ -2166,7 +2180,7 @@ class UpnpCastController implements CastController {
     RenderCache? cache;
     try {
       cache = await make();
-      await cache.sweep(); // leftovers of a crashed session
+      await cache.sweepStale(); // dirs of crashed sessions
     } on Object catch (e) {
       AppLogger.warning('Render cache unavailable, casting untouched: $e');
       unawaited(_closeRender(cache));
@@ -2198,7 +2212,18 @@ class UpnpCastController implements CastController {
             ),
       );
     }
+    _renderStopped = true;
     _deck?.stopRendering();
+    _syncCapabilities();
+  }
+
+  /// [d] is the session's deck from now on; tokens of the old one are void
+  /// (a new deck numbers its tokens from 0 again on the same transport).
+  void _adoptDeck(RemoteNavisPlayer d) {
+    unawaited(_trackSub?.cancel());
+    _trackSub = d.playbackEventStream.listen((_) => _syncCapabilities());
+    _deck = d;
+    _retryTokens.clear();
     _syncCapabilities();
   }
 
@@ -2273,6 +2298,7 @@ class UpnpCastController implements CastController {
     _render = _renderDevice = null;
     _retryTokens.clear();
     _confirmedRefusals = 0;
+    _renderStopped = false;
     _switchAttempted = false;
     _lostEvent = null;
     _reported = null;

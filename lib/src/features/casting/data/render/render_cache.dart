@@ -52,7 +52,37 @@ class RenderCache {
     required this.dir,
     this.render = renderTrack,
     this.freeBytes = downloadStorageFreeBytes,
-  });
+  }) {
+    _open.add(dir.path);
+  }
+
+  /// A session cache's dir is `<root>/session-…`.
+  static const sessionPrefix = 'session-';
+
+  /// The dirs of caches not closed yet in this process: a stale sweep never
+  /// touches them.
+  static final _open = <String>{};
+  static var _sessions = 0;
+
+  /// A cache in a dir of its own under [root], so one session's sweep or late
+  /// close can never touch another's files.
+  static RenderCache session(
+    Directory root, {
+    RenderFn render = renderTrack,
+    Future<int?> Function(String directory) freeBytes =
+        downloadStorageFreeBytes,
+  }) => RenderCache(
+    dir: Directory(
+      p.join(
+        root.path,
+        '$sessionPrefix${DateTime.now().microsecondsSinceEpoch}-${_sessions++}',
+      ),
+    ),
+    render: render,
+    freeBytes: freeBytes,
+  );
+
+  bool get _isSession => p.basename(dir.path).startsWith(sessionPrefix);
 
   final Directory dir;
   final RenderFn render;
@@ -255,6 +285,30 @@ class RenderCache {
   /// Deletes leftovers (a crashed run, a path whose delete failed earlier).
   Future<void> sweep() => _deleteWhere((_) => true);
 
+  /// Deletes the session dirs earlier (crashed) runs left next to this one,
+  /// never a cache still open or closing in this process.
+  Future<void> sweepStale() async {
+    if (!_isSession) return;
+    List<FileSystemEntity> entries;
+    try {
+      entries = dir.parent.listSync();
+    } on FileSystemException catch (_) {
+      return;
+    }
+    for (final e in entries) {
+      if (e is! Directory ||
+          !p.basename(e.path).startsWith(sessionPrefix) ||
+          _open.contains(e.path)) {
+        continue;
+      }
+      try {
+        await e.delete(recursive: true);
+      } on FileSystemException catch (_) {
+        // In use or read-only: the next session retries.
+      }
+    }
+  }
+
   Future<void> _deleteWhere(bool Function(String path) test) async {
     List<FileSystemEntity> entries;
     try {
@@ -284,6 +338,14 @@ class RenderCache {
     _jobs.clear();
     _byFile.clear();
     await sweep();
+    if (_isSession) {
+      try {
+        await dir.delete();
+      } on FileSystemException catch (_) {
+        // A file stays (Windows open handle): the next sweepStale takes it.
+      }
+    }
+    _open.remove(dir.path);
   }
 
   /// The input the local player would play, without re-resolving the source
