@@ -54,4 +54,44 @@ void main() {
     // The one token whose reduced value is a crossfade, not zero.
     expect(policy.track, const Duration(milliseconds: 120));
   });
+
+  // N3 (n3-p2). `dynamic`: the getters land in phase 2 and this file has to
+  // compile until then. Red today: NoSuchMethodError, the tokens do not exist.
+  for (final reduce in <bool>[false, true]) {
+    testWidgets(
+      'surfaceOpen is 300 and surfaceClose 240 (0 when reduced): $reduce',
+      tags: 'n3-p2',
+      (tester) async {
+        late dynamic policy;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: reduce),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (context) {
+                  policy = MotionPolicy.of(context);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(
+          policy.surfaceOpen,
+          reduce ? Duration.zero : const Duration(milliseconds: 300),
+        );
+        expect(
+          policy.surfaceClose,
+          reduce ? Duration.zero : const Duration(milliseconds: 240),
+        );
+        // Pins: the finger-driven settle, tint and track keep their values.
+        expect(
+          policy.surface,
+          reduce ? Duration.zero : const Duration(milliseconds: 180),
+        );
+        expect(policy.track, Duration(milliseconds: reduce ? 120 : 240));
+      },
+    );
+  }
 }

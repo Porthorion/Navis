@@ -120,18 +120,50 @@ void main() {
     Size(880, 1200),
     Size(1280, 800),
   ]) {
-    testWidgets('Reduce Motion zeroes every switcher at ${size.width.toInt()}x'
-        '${size.height.toInt()}', (tester) async {
-      await _pump(tester, size: size, disableAnimations: true);
-      final switchers = tester.widgetList<AnimatedSwitcher>(
-        find.byType(AnimatedSwitcher),
-      );
-      expect(switchers, isNotEmpty);
-      for (final s in switchers) {
-        expect(s.duration, Duration.zero);
-        expect(s.reverseDuration ?? Duration.zero, Duration.zero);
-      }
-    });
+    // N3 E7: the swap switchers crossfade on 120, everything else stays 0.
+    testWidgets(
+      'Reduce Motion: swap switchers crossfade on 120, others zero at '
+      '${size.width.toInt()}x${size.height.toInt()}',
+      tags: 'n3-p3',
+      (tester) async {
+        await _pump(tester, size: size, disableAnimations: true);
+        final switchers = tester.widgetList<AnimatedSwitcher>(
+          find.byType(AnimatedSwitcher),
+        );
+        expect(switchers, isNotEmpty);
+        final art = tester.widget<AnimatedSwitcher>(
+          find
+              .ancestor(
+                of: find.byWidgetPredicate(
+                  (w) =>
+                      w.key is ValueKey<String> &&
+                      (w.key! as ValueKey<String>).value.startsWith(
+                        'cover-song:',
+                      ),
+                ),
+                matching: find.byType(AnimatedSwitcher),
+              )
+              .first,
+        );
+        const swap = <String>{
+          'nowPlayingArtLyricsSwitcher',
+          'nowPlayingTrackInfoSwitcher',
+          'compactWideNowPlayingArtLyricsSwitcher',
+          'compactWideNowPlayingTrackInfoSwitcher',
+        };
+        for (final s in switchers) {
+          final key = s.key;
+          final crossfades =
+              identical(s, art) ||
+              (key is ValueKey<String> && swap.contains(key.value));
+          final want = crossfades
+              ? const Duration(milliseconds: 120)
+              : Duration.zero;
+          expect(s.duration, want, reason: '${s.key}');
+          expect(s.reverseDuration ?? want, want, reason: '${s.key} reverse');
+        }
+      },
+    );
   }
 
   for (final reduce in [true, false]) {

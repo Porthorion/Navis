@@ -3172,4 +3172,21 @@ void main() {
       expect(compactTile, findsOne);
     });
   });
+
+  // N3 E12 (pin, untagged; Decision 11): the real unfolded Duo (951x669, split)
+  // keeps Now Playing open across folded <-> unfolded.
+  testWidgets('N3 Duo folded <-> landscape switch keeps Now Playing open', (
+    tester,
+  ) async {
+    final container = await _pumpApp(tester, _duoFolded);
+    await _openNowPlaying(tester, container);
+    for (final v in <_Viewport>[_duoLandscape, _duoFolded, _duoLandscape]) {
+      await _resize(tester, v);
+      expect(container.read(playerSheetExpandedProvider), isTrue);
+      expect(tester.takeException(), isNull);
+      if (identical(v, _duoLandscape)) {
+        _expectNowPlayingControlsFit(tester, _duoLandscape);
+      }
+    }
+  });
 }
