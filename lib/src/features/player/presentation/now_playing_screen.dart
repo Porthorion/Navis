@@ -93,11 +93,13 @@ part 'now_playing_settings_items.dart';
 enum _NpLayout {
   classic,
   coverFirst,
-  upNext;
+  upNext,
+  justTheMusic;
 
   static _NpLayout parse(String value) => switch (value) {
     'coverFirst' => coverFirst,
     'upNext' => upNext,
+    'justTheMusic' => justTheMusic,
     _ => classic,
   };
 }
@@ -647,7 +649,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                         if (!adaptiveContext.desktopRuntime ||
                             widget.desktopStage)
                           _NowPlayingTopBar(
-                            showCast: showCast,
+                            // Just the Music keeps cast in the bottom row.
+                            showCast:
+                                showCast && layout != _NpLayout.justTheMusic,
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
@@ -2050,6 +2054,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
       required Key key,
       required bool compact,
       NowPlayingPhoneLayout? phone,
+      bool holdForInfo = false,
     }) => _TrackInfo(
       key: key,
       title: title,
@@ -2093,6 +2098,14 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           : null,
       onArtistTap: isRadio ? null : normalArtistTap,
       onAlbumTap: isRadio ? null : normalAlbumTap,
+      // Just the Music has no info chip: hold the title for Track Info.
+      onTitleLongPress:
+          holdForInfo && !isRadio && playback.currentSongId != null
+          ? () async {
+              NavisHaptics.tick(HapticCategory.playbackButtons);
+              unawaited(showMediaInfo(context));
+            }
+          : null,
     );
 
     VoidCallback? settingsSheetAction({required bool splitPanelOverlay}) =>
@@ -2750,6 +2763,31 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           onSkipPrevious: _handleManualPreviousButton,
           onSkipNext: _handleManualNextButton,
         );
+        final onLyricsToggle = playback.currentSongId == null
+            ? null
+            : () {
+                if (fullscreenLyricsMode) {
+                  unawaited(
+                    _openLyricsFullscreen(
+                      context,
+                      playback.currentSongId!,
+                      title,
+                    ),
+                  );
+                  return;
+                }
+                if (widget.wideEmbeddedMode &&
+                    _widePanel != _WideNowPlayingPanel.none) {
+                  _updateWideOverlayState(() {
+                    _widePanel = _WideNowPlayingPanel.none;
+                    _showLyrics = !_showLyrics;
+                  });
+                  return;
+                }
+                setState(() {
+                  _showLyrics = !_showLyrics;
+                });
+              };
         final actionRow = isRadio
             ? null
             : _ActionRow(
@@ -2769,31 +2807,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
                 ),
-                onLyricsToggle: playback.currentSongId == null
-                    ? null
-                    : () {
-                        if (fullscreenLyricsMode) {
-                          unawaited(
-                            _openLyricsFullscreen(
-                              context,
-                              playback.currentSongId!,
-                              title,
-                            ),
-                          );
-                          return;
-                        }
-                        if (widget.wideEmbeddedMode &&
-                            _widePanel != _WideNowPlayingPanel.none) {
-                          _updateWideOverlayState(() {
-                            _widePanel = _WideNowPlayingPanel.none;
-                            _showLyrics = !_showLyrics;
-                          });
-                          return;
-                        }
-                        setState(() {
-                          _showLyrics = !_showLyrics;
-                        });
-                      },
+                onLyricsToggle: onLyricsToggle,
                 wideEmbeddedMode: supportsSplitPanelOverlay,
                 onOpenQueuePanel: supportsSplitPanelOverlay
                     ? openWidePanelAction(_WideNowPlayingPanel.queue)
@@ -3005,6 +3019,154 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 _handleWideVerticalDragEnd(details, onSwipeUp: onSwipeUp),
             onVerticalDragCancel: _handleWideVerticalDragCancel,
             child: cfLayout,
+          );
+        }
+
+        if (widget.layout == _NpLayout.justTheMusic &&
+            (layoutMode == _NowPlayingLayoutMode.compact || classicWide)) {
+          // N2d: Just the Music. Its own title, transport and row instances;
+          // the shared ones above stay Classic's.
+          final tablet = classicWide;
+          final g = nowPlayingWideGeometry(constraints.biggest);
+          final column = math.min<double>(g.column, 440);
+          final quietTitle = AnimatedSwitcher(
+            key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
+            duration: trackInfoSwapDuration,
+            switchInCurve: Curves.easeOut,
+            switchOutCurve: Curves.easeIn,
+            transitionBuilder: songSwapTransitionBuilder,
+            child: buildTrackInfo(
+              key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
+              compact: false,
+              holdForInfo: true,
+            ),
+          );
+          final quietTransport = _TransportControls(
+            vm: vm,
+            spanColumn: tablet,
+            quiet: true,
+            onSkipPrevious: _handleManualPreviousButton,
+            onSkipNext: _handleManualNextButton,
+          );
+          final quietRow = _ActionRow(
+            vm: vm,
+            showLyrics: _showLyrics,
+            castCaption: true,
+            quiet: true,
+            onOpenSettingsSheet: settingsSheetAction(splitPanelOverlay: false),
+            onLyricsToggle: onLyricsToggle,
+            onOpenQueuePanel: tablet ? widget.onShowQueue : null,
+          );
+          // Like and the title share one row; radio has no Like.
+          Widget quietControls(double room, {required double width}) =>
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: math.max(room, 0)),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: SizedBox(
+                    width: width,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            const SizedBox(width: 56),
+                            Expanded(child: quietTitle),
+                            SizedBox(
+                              width: 56,
+                              child: isRadio
+                                  ? null
+                                  : Center(child: _LikeAction(vm: vm)),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        ?seekBar,
+                        SizedBox(height: isRadio ? 24 : 28),
+                        quietTransport,
+                        const SizedBox(height: 24),
+                        quietRow,
+                      ],
+                    ),
+                  ),
+                ),
+              );
+          // The cover takes what the controls leave; slack splits around it.
+          Widget stack({
+            required double coverCap,
+            required double gap,
+            required double width,
+          }) => LayoutBuilder(
+            builder: (context, c) => Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: <Widget>[
+                Flexible(
+                  child: LayoutBuilder(
+                    builder: (context, cc) {
+                      final size = math.min(cc.maxHeight, coverCap);
+                      return SizedBox.square(
+                        dimension: size,
+                        child: buildArtOrLyrics(size),
+                      );
+                    },
+                  ),
+                ),
+                SizedBox(height: gap),
+                quietControls(
+                  c.maxHeight - gap - NowPlayingPhoneLayout.artFloorMin,
+                  width: width,
+                ),
+              ],
+            ),
+          );
+          Widget quiet;
+          if (!tablet) {
+            const m = NowPlayingPhoneLayout.contentMargin;
+            quiet = Padding(
+              padding: const EdgeInsets.fromLTRB(m, 8, m, 0),
+              child: stack(
+                coverCap: constraints.maxWidth - 2 * m,
+                gap: 24,
+                width: constraints.maxWidth - 2 * m,
+              ),
+            );
+          } else {
+            const margin = nowPlayingWideMargin;
+            const pad = nowPlayingWideVerticalPad;
+            quiet = Padding(
+              padding: const EdgeInsets.symmetric(
+                horizontal: margin,
+                vertical: pad,
+              ),
+              child: g.side
+                  ? Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: <Widget>[
+                        SizedBox.square(
+                          dimension: g.cover,
+                          child: buildArtOrLyrics(g.cover),
+                        ),
+                        SizedBox(width: g.gap),
+                        quietControls(
+                          constraints.maxHeight - 2 * pad,
+                          width: column,
+                        ),
+                      ],
+                    )
+                  : stack(coverCap: g.cover, gap: g.gap, width: column),
+            );
+          }
+          if (!widget.wideEmbeddedMode) return quiet;
+          final onSwipeUp = tablet ? showQueue : null;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onVerticalDragStart: _handleWideVerticalDragStart,
+            onVerticalDragUpdate: (details) =>
+                _handleWideVerticalDragUpdate(details, onSwipeUp: onSwipeUp),
+            onVerticalDragEnd: (details) =>
+                _handleWideVerticalDragEnd(details, onSwipeUp: onSwipeUp),
+            onVerticalDragCancel: _handleWideVerticalDragCancel,
+            child: quiet,
           );
         }
 
