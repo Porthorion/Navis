@@ -1,6 +1,7 @@
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -85,12 +86,21 @@ Future<void> _pump(
   bool radio = false,
   bool cast = true,
   bool casting = false,
+  double sideInset = 0,
 }) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(milliseconds: 1));
   setAdaptiveTestViewport(tester, size);
-  tester.view.viewPadding = FakeViewPadding(bottom: inset);
-  tester.view.padding = FakeViewPadding(bottom: inset);
+  tester.view.viewPadding = FakeViewPadding(
+    left: sideInset,
+    right: sideInset,
+    bottom: inset,
+  );
+  tester.view.padding = FakeViewPadding(
+    left: sideInset,
+    right: sideInset,
+    bottom: inset,
+  );
   addTearDown(tester.view.resetViewPadding);
   addTearDown(tester.view.resetPadding);
   final fake = FakeCastController();
@@ -320,6 +330,32 @@ void main() {
       );
       expect(find.text('Living Room'), findsNothing);
     });
+
+    testWidgets(
+      '390 casting: the caption does not swallow taps on the button',
+      (tester) async {
+        await _pump(tester, const Size(390, 844), casting: true);
+        final rect = tester.getRect(find.byType(CastButton));
+        final hit = tester.hitTestOnBinding(
+          Offset(rect.center.dx, rect.bottom - 3),
+        );
+        expect(hit.path.first.target, isNot(isA<RenderParagraph>()));
+      },
+    );
+
+    for (final (size, side) in const <(Size, double)>[
+      (Size(800, 1000), 48),
+      (Size(844, 390), 59),
+      (Size(874, 402), 48),
+    ]) {
+      for (final layout in const <String>['classic', 'upNext']) {
+        testWidgets('$layout ${size.width.toInt()}x${size.height.toInt()} '
+            'with side insets $side: one cast entry', (tester) async {
+          await _pump(tester, size, layout: layout, sideInset: side);
+          expect(find.byType(CastButton), findsOneWidget);
+        });
+      }
+    }
 
     testWidgets('casting off: slot 4 stays empty, the grid keeps its steps', (
       tester,

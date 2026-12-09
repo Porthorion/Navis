@@ -570,7 +570,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         !effectiveWideMode &&
         !widget.compactWideLandscapeMode &&
         !adaptiveContext.desktopRuntime &&
-        MediaQuery.sizeOf(context).width < 760;
+        // The body gets the width inside the SafeArea's side insets.
+        MediaQuery.sizeOf(context).width -
+                MediaQuery.paddingOf(context).horizontal <
+            760;
 
     final lyricsStyle = ref.watch(
       appSettingsProvider.select(

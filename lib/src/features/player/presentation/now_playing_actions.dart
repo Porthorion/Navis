@@ -460,15 +460,19 @@ Widget _slotButton(
                 top: captionTop,
                 left: (48 - captionWidth) / 2,
                 width: captionWidth,
-                child: ExcludeSemantics(
-                  child: MediaQuery.withClampedTextScaling(
-                    maxScaleFactor: 1.3,
-                    child: Text(
-                      caption,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: captionStyle,
+                // The caption overlaps the button's lower edge: taps there
+                // must still reach the button.
+                child: IgnorePointer(
+                  child: ExcludeSemantics(
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.3,
+                      child: Text(
+                        caption,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: captionStyle,
+                      ),
                     ),
                   ),
                 ),
