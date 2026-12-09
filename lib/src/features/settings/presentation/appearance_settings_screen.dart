@@ -168,38 +168,32 @@ class _MiniPlayerStyleOption extends StatelessWidget {
       'compact' => l10n.appearanceMiniPlayerStyleCompactSub,
       _ => l10n.appearanceMiniPlayerStyleFloatingSub,
     };
-    ButtonSegment<String> segment(String key, String text, IconData icon) =>
-        ButtonSegment<String>(
-          value: key,
-          icon: Icon(icon),
-          label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
-        );
+    // One line: icons drop when the three labels are tight (360 dp phones).
     return AppearanceChoiceSection(
       title: l10n.appearanceMiniPlayerStyleLabel,
       description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
-      selector: SegmentedButton<String>(
-        key: const ValueKey<String>('miniPlayerStyleSelector'),
-        showSelectedIcon: false,
-        expandedInsets: EdgeInsets.zero,
-        segments: <ButtonSegment<String>>[
-          segment(
+      insetSelector: false,
+      selector: _FullWidthSegments(
+        selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
+        value: value,
+        segments: <(String, String, IconData)>[
+          (
             'floating',
             l10n.appearanceMiniPlayerStyleFloating,
             Icons.web_asset_outlined,
           ),
-          segment(
+          (
             'docked',
             l10n.appearanceMiniPlayerStyleDocked,
             Icons.call_to_action_outlined,
           ),
-          segment(
+          (
             'compact',
             l10n.appearanceMiniPlayerStyleCompact,
             Icons.horizontal_rule,
           ),
         ],
-        selected: <String>{value},
-        onSelectionChanged: (selection) => onChanged(selection.first),
+        onChanged: onChanged,
       ),
     );
   }
@@ -314,7 +308,15 @@ class _NowPlayingLayoutOption extends StatelessWidget {
                 contentPadding: EdgeInsets.zero,
                 value: key,
                 title: Text(copy[key]!.$1),
-                subtitle: Text(copy[key]!.$2),
+                subtitle: key == 'coverFirst'
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(copy[key]!.$2),
+                          Text(l10n.appearanceNowPlayingLayoutCoverFirstHint),
+                        ],
+                      )
+                    : Text(copy[key]!.$2),
               ),
           ],
         ),
@@ -392,16 +394,22 @@ class _AppearancePageBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final values = _appearanceValues(context, ref);
+    final sections = switch (page) {
+      AppearancePage.shape => _shape(context, ref, values),
+      AppearancePage.layout => _layout(context, ref, values),
+      AppearancePage.colors => null,
+    };
     final Widget content;
-    if (page == AppearancePage.shape) {
+    if (sections != null) {
       content = SectionPreviewScrollView(
-        sections: _shape(context, ref, values),
+        sections: sections,
+        // A search result opens at its row: build every section to find it.
+        scrollCacheExtent: focus != null
+            ? const ScrollCacheExtent.pixels(20000)
+            : null,
       );
     } else {
-      final children = switch (page) {
-        AppearancePage.colors => _colors(context, ref, values),
-        _ => _layout(context, ref, values),
-      };
+      final children = _colors(context, ref, values);
       content = DockInsetBuilder(
         builder: (context, dockInset) => ListView(
           scrollCacheExtent: focus != null
@@ -417,8 +425,8 @@ class _AppearancePageBody extends ConsumerWidget {
     }
     return AppearanceVisitScope(
       child: SettingsPageWidth(
-        // Shape's preview column takes the whole page column.
-        fill: page == AppearancePage.shape,
+        // The preview column takes the whole page column.
+        fill: sections != null,
         child: content,
       ),
     );
@@ -621,125 +629,132 @@ class _AppearancePageBody extends ConsumerWidget {
     ];
   }
 
-  List<Widget> _layout(
+  List<PreviewSection> _layout(
     BuildContext context,
     WidgetRef ref,
     _AppearanceValues values,
   ) {
     final _AppearanceValues(:l10n, :theme, :options) = values;
+    final dao = ref.read(navisDatabaseProvider).appSettingsDao;
+    final miniPlayer = showsMiniPlayerStyleRow(context);
 
-    return <Widget>[
-      AppearanceHeading(
-        title: l10n.appearanceSectionNowPlaying,
-        level: AppearanceHeadingLevel.section,
-        topPadding: 0,
-      ),
-      SettingsSearchTarget(
-        item: SettingsSearchItem.nowPlayingLayout,
-        child: _NowPlayingLayoutOption(
-          value: ref.watch(
-            appSettingsProvider.select(
-              (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+    return <PreviewSection>[
+      PreviewSection(
+        label: l10n.appearanceSectionNowPlaying,
+        // ponytail: the Cover stage until the layout schematic replaces it.
+        stage: const NowPlayingArtPreviewStage(),
+        children: <Widget>[
+          AppearanceHeading(
+            title: l10n.appearanceSectionNowPlaying,
+            level: AppearanceHeadingLevel.section,
+            topPadding: NavisSpace.md,
+          ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.nowPlayingLayout,
+            child: _NowPlayingLayoutOption(
+              value: ref.watch(
+                appSettingsProvider.select(
+                  (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+                ),
+              ),
+              onChanged: dao.updateNowPlayingLayout,
             ),
           ),
-          onChanged: ref
-              .read(navisDatabaseProvider)
-              .appSettingsDao
-              .updateNowPlayingLayout,
-        ),
-      ),
-      if (showsLyricsModeStyleRow(context))
-        SettingsSearchTarget(
-          item: SettingsSearchItem.lyricsModeStyle,
-          child: _LyricsModeStyleOption(
-            value: ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.lyricsModeStyle ?? 'coverStays',
+          if (showsLyricsModeStyleRow(context))
+            SettingsSearchTarget(
+              item: SettingsSearchItem.lyricsModeStyle,
+              child: _LyricsModeStyleOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.lyricsModeStyle ?? 'coverStays',
+                  ),
+                ),
+                onChanged: dao.updateLyricsModeStyle,
               ),
             ),
-            onChanged: ref
-                .read(navisDatabaseProvider)
-                .appSettingsDao
-                .updateLyricsModeStyle,
-          ),
-        ),
-      ...options.buildAll(const <AppearanceOptionKind>[
-        AppearanceOptionKind.nowPlayingBackground,
-      ]),
-      if (showsMiniPlayerStyleRow(context))
-        SettingsSearchTarget(
-          item: SettingsSearchItem.miniPlayerStyle,
-          child: _MiniPlayerStyleOption(
-            value: ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
-              ),
-            ),
-            onChanged: ref
-                .read(navisDatabaseProvider)
-                .appSettingsDao
-                .updateMiniPlayerStyle,
-          ),
-        ),
-      if (showsMiniPlayerStyleRow(context))
-        SettingsSearchTarget(
-          item: SettingsSearchItem.miniPlayerProgress,
-          child: _MiniPlayerProgressOption(
-            value: ref.watch(
-              appSettingsProvider.select(
-                (s) => s.asData?.value.miniPlayerProgress ?? 'ring',
-              ),
-            ),
-            onChanged: ref
-                .read(navisDatabaseProvider)
-                .appSettingsDao
-                .updateMiniPlayerProgress,
-          ),
-        ),
-      ...options.buildAll(const <AppearanceOptionKind>[
-        AppearanceOptionKind.density,
-      ]),
-      SettingsSearchTarget(
-        item: SettingsSearchItem.artworkSize,
-        child: AppearanceHeading(
-          title: l10n.appearanceArtworkSizeLabel,
-          topPadding: NavisSpace.md,
-        ),
-      ),
-      Padding(
-        padding: EdgeInsets.symmetric(
-          horizontal: AppearanceLayout.gutterOf(context),
-          vertical: 4,
-        ),
-        child: Text(
-          l10n.appearanceArtworkSizeSub,
-          style: theme.textTheme.bodySmall,
-        ),
-      ),
-      _ArtworkSizeSelector(
-        current: ref.watch(gridArtworkSizeProvider),
-        onChanged: (density) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateGridArtworkSize(density.name);
-        },
-      ),
-      SettingsSearchTarget(
-        item: SettingsSearchItem.artistView,
-        child: AppearanceHeading(
-          title: l10n.appearanceArtistViewModeLabel,
-          topPadding: NavisSpace.md,
-        ),
-      ),
-      _FullWidthSegments(
-        value: ref.watch(artistViewModeProvider),
-        segments: <(String, String, IconData)>[
-          ('list', l10n.appearanceArtistViewModeList, Icons.view_list),
-          ('grid', l10n.appearanceArtistViewModeGrid, Icons.grid_view),
+          ...options.buildAll(const <AppearanceOptionKind>[
+            AppearanceOptionKind.nowPlayingBackground,
+          ]),
         ],
-        onChanged: (mode) async {
-          final db = ref.read(navisDatabaseProvider);
-          await db.appSettingsDao.updateArtistViewMode(mode);
-        },
+      ),
+      if (miniPlayer)
+        PreviewSection(
+          label: l10n.appearanceMiniPlayerCaption,
+          stage: const MiniPlayerPreviewStage(),
+          children: <Widget>[
+            SettingsSearchTarget(
+              item: SettingsSearchItem.miniPlayerStyle,
+              child: _MiniPlayerStyleOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+                  ),
+                ),
+                onChanged: dao.updateMiniPlayerStyle,
+              ),
+            ),
+            SettingsSearchTarget(
+              item: SettingsSearchItem.miniPlayerProgress,
+              child: _MiniPlayerProgressOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.miniPlayerProgress ?? 'ring',
+                  ),
+                ),
+                onChanged: dao.updateMiniPlayerProgress,
+              ),
+            ),
+          ],
+        ),
+      PreviewSection(
+        label: l10n.appearanceDensityLabel,
+        stage: const DensityRowsPreviewStage(),
+        children: options.buildAll(const <AppearanceOptionKind>[
+          AppearanceOptionKind.density,
+        ]),
+      ),
+      PreviewSection(
+        label: l10n.appearanceSectionArtwork,
+        stage: const GridPreviewStage(),
+        children: <Widget>[
+          SettingsSearchTarget(
+            item: SettingsSearchItem.artworkSize,
+            child: AppearanceHeading(
+              title: l10n.appearanceArtworkSizeLabel,
+              topPadding: NavisSpace.md,
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: AppearanceLayout.gutterOf(context),
+              vertical: 4,
+            ),
+            child: Text(
+              l10n.appearanceArtworkSizeSub,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+          _ArtworkSizeSelector(
+            current: ref.watch(gridArtworkSizeProvider),
+            onChanged: (density) => dao.updateGridArtworkSize(density.name),
+          ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.artistView,
+            child: AppearanceHeading(
+              title: l10n.appearanceArtistViewModeLabel,
+              topPadding: NavisSpace.md,
+            ),
+          ),
+          _FullWidthSegments(
+            value: ref.watch(artistViewModeProvider),
+            segments: <(String, String, IconData)>[
+              ('list', l10n.appearanceArtistViewModeList, Icons.view_list),
+              ('grid', l10n.appearanceArtistViewModeGrid, Icons.grid_view),
+            ],
+            onChanged: dao.updateArtistViewMode,
+          ),
+          const SizedBox(height: NavisSpace.sm),
+        ],
       ),
     ];
   }
@@ -1885,9 +1900,13 @@ class _FullWidthSegments extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.selectorKey,
   });
 
   final List<(String value, String label, IconData icon)> segments;
+
+  /// Key of the [SegmentedButton], for tests and search targets.
+  final Key? selectorKey;
   final String value;
   final ValueChanged<String> onChanged;
 
@@ -1918,6 +1937,7 @@ class _FullWidthSegments extends StatelessWidget {
             return painter.width + _iconSegmentChrome <= room;
           });
           return SegmentedButton<String>(
+            key: selectorKey,
             expandedInsets: EdgeInsets.zero,
             showSelectedIcon: false,
             segments: <ButtonSegment<String>>[

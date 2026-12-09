@@ -90,9 +90,13 @@ class PreviewSection {
 /// ([kSettingsPreviewColumnHeight]), and the scroll view has no band to
 /// reserve.
 class SectionPreviewScrollView extends StatefulWidget {
-  const new({required this.sections, super.key});
+  const new({required this.sections, this.scrollCacheExtent, super.key});
 
   final List<PreviewSection> sections;
+
+  /// How far past the viewport sections are built. A page a search result
+  /// opens at one of its rows sets it wide, so that row is built to scroll to.
+  final ScrollCacheExtent? scrollCacheExtent;
 
   @override
   State<SectionPreviewScrollView> createState() =>
@@ -303,40 +307,44 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
           return false;
         },
         child: DockInsetBuilder(
-          builder: (context, dockInset) => CustomScrollView(
-            key: _scrollKey,
-            controller: _controller,
-            slivers: <Widget>[
-              if (banded)
-                SliverPersistentHeader(
-                  pinned: true,
-                  delegate: _BandDelegate(
-                    extent: _bandExtent,
-                    builder: (context) => _buildFrame(context, column: false),
+          builder: (context, dockInset) => SectionPreviewBand(
+            inset: _bandExtent,
+            child: CustomScrollView(
+              key: _scrollKey,
+              controller: _controller,
+              scrollCacheExtent: widget.scrollCacheExtent,
+              slivers: <Widget>[
+                if (banded)
+                  SliverPersistentHeader(
+                    pinned: true,
+                    delegate: _BandDelegate(
+                      extent: _bandExtent,
+                      builder: (context) => _buildFrame(context, column: false),
+                    ),
                   ),
-                ),
-              for (var i = 0; i < sections.length; i++)
-                SliverToBoxAdapter(
-                  // The key is on the outermost box: its parent is the sliver.
-                  child: Listener(
-                    key: _keys[i],
-                    onPointerDown: (_) => _touch(i),
-                    child: Focus(
-                      canRequestFocus: false,
-                      skipTraversal: true,
-                      includeSemantics: false,
-                      onFocusChange: (focused) {
-                        if (focused) _touch(i);
-                      },
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: sections[i].children,
+                for (var i = 0; i < sections.length; i++)
+                  SliverToBoxAdapter(
+                    // The key is on the outermost box: its parent is the sliver.
+                    child: Listener(
+                      key: _keys[i],
+                      onPointerDown: (_) => _touch(i),
+                      child: Focus(
+                        canRequestFocus: false,
+                        skipTraversal: true,
+                        includeSemantics: false,
+                        onFocusChange: (focused) {
+                          if (focused) _touch(i);
+                        },
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: sections[i].children,
+                        ),
                       ),
                     ),
                   ),
-                ),
-              SliverToBoxAdapter(child: SizedBox(height: dockInset)),
-            ],
+                SliverToBoxAdapter(child: SizedBox(height: dockInset)),
+              ],
+            ),
           ),
         ),
       ),
@@ -394,6 +402,21 @@ class _SectionPreviewScrollViewState extends State<SectionPreviewScrollView> {
       overlayIndicator: _dashes,
     );
   }
+}
+
+/// The height the pinned band covers at the top of the scroll view (0 in a
+/// column or a plain list), so a row scrolled into view can clear it.
+class SectionPreviewBand extends InheritedWidget {
+  const new({required this.inset, required super.child, super.key});
+
+  final double inset;
+
+  static double insetOf(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<SectionPreviewBand>()?.inset ?? 0;
+
+  @override
+  bool updateShouldNotify(SectionPreviewBand oldWidget) =>
+      inset != oldWidget.inset;
 }
 
 class _BandDelegate extends SliverPersistentHeaderDelegate {
