@@ -338,7 +338,13 @@ class _PlaybackAdjustmentPanelState
           PresetPickerEntry(
             id: preset.id,
             label: preset.name,
-            enabled: capabilities.supports(preset.values),
+            // Casting ignores pitch, so a pitched preset still applies its
+            // speed; only the speed has to fit the cast range.
+            enabled: ref.watch(castActiveProvider)
+                ? capabilities
+                      .speedRange(preset.values)
+                      .contains(preset.values.speed)
+                : capabilities.supports(preset.values),
             disabledReason: l10n.playbackPresetUnsupported,
           ),
       ],

@@ -378,6 +378,31 @@ void main() {
     expect(values.speed, 1.1);
   });
 
+  testWidgets('casting still applies a pitched preset that fits the range', (
+    tester,
+  ) async {
+    final container = await mount(
+      tester,
+      casting: true,
+      settings: AsyncData(
+        const AppSettingsModel.defaults().copyWith(
+          playbackPresets: const [
+            PlaybackPreset(
+              id: 'nightcore',
+              name: 'Nightcore',
+              values: PlaybackAdjustments(speed: 1.5, pitchSemitones: 3),
+            ),
+          ],
+        ),
+      ),
+    );
+    await choosePreset(tester, 'Nightcore');
+    expect(
+      container.read(playbackAdjustmentsProvider).requireValue.values.speed,
+      1.5,
+    );
+  });
+
   testWidgets('not casting keeps the local pitch controls and note', (
     tester,
   ) async {
