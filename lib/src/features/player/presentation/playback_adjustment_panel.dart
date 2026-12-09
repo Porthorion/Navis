@@ -27,7 +27,7 @@ String formatAdjustmentNumber(
 /// while casting. Presentation only; stored settings are never rewritten.
 final _sheetCapabilitiesProvider = Provider<PlaybackAdjustmentCapabilities>(
   (ref) => ref.watch(castActiveProvider)
-      // ponytail: mirrors the Cast remote clamp (cast_media_channel.dart); move to CastCapabilities if devices differ
+      // ponytail: mirrors RemoteRateControl.clamp (remote_transport.dart); move to CastCapabilities if devices differ
       ? const PlaybackAdjustmentCapabilities(
           pitchSupported: false,
           minimumSpeed: 0.5,
