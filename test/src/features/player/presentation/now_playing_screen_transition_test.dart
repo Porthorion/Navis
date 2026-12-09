@@ -56,19 +56,6 @@ Finder _findValueKeyPrefix(String prefix) {
   });
 }
 
-Finder _findNonZeroSlideTransitionAncestors(Finder target) {
-  return find.ancestor(
-    of: target,
-    matching: find.byWidgetPredicate((widget) {
-      if (widget is! SlideTransition) {
-        return false;
-      }
-      final dx = widget.position.value.dx;
-      return dx.abs() > 0.0001;
-    }),
-  );
-}
-
 Finder _findActiveHorizontalSlideTransitions() {
   return find.byWidgetPredicate((widget) {
     if (widget is! SlideTransition) {
@@ -426,7 +413,10 @@ void main() {
           }
 
           if (reduced) {
-            await at(60);
+            // AnimatedSwitcher's controller is AnimationBehavior.normal, which
+            // Flutter runs at 0.05x under disableAnimations: the 120 ms clock
+            // lasts 6 ms, so 60 ms is past the end. Observe mid-fade at 3 ms.
+            await at(3);
             expect(effOpacity(tester, inn.last), inExclusiveRange(0, 1));
             for (final tick in <int>[30, 60, 90]) {
               expect(
@@ -524,6 +514,9 @@ void main() {
             fromSongId: 'song-1',
           ),
         );
+        await tester.pump();
+        // The feedback ticker's first frame has zero elapsed time: start it,
+        // then observe 48 ms into the pulse.
         await tester.pump();
         await tester.pump(ms(48));
         expect(

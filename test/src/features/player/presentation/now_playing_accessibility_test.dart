@@ -137,7 +137,8 @@ void main() {
                 of: find.byWidgetPredicate(
                   (w) =>
                       w.key is ValueKey<String> &&
-                      (w.key! as ValueKey<String>).value.startsWith(
+                      // 'split-cover-song:' at 1280x800.
+                      (w.key! as ValueKey<String>).value.contains(
                         'cover-song:',
                       ),
                 ),
@@ -153,9 +154,15 @@ void main() {
         };
         for (final s in switchers) {
           final key = s.key;
+          // The split layout's two track-info switchers are unkeyed; their
+          // children are keyed (Decision 6: one clock in every branch).
+          final childKey = s.child?.key;
           final crossfades =
               identical(s, art) ||
-              (key is ValueKey<String> && swap.contains(key.value));
+              (key is ValueKey<String> && swap.contains(key.value)) ||
+              (childKey is ValueKey<String> &&
+                  (childKey.value.startsWith('split-top-info-') ||
+                      childKey.value.startsWith('split-track-info-')));
           final want = crossfades
               ? const Duration(milliseconds: 120)
               : Duration.zero;

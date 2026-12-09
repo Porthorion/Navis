@@ -11,6 +11,7 @@ import 'package:navis/src/features/player/presentation/playback_surface_presenta
 import 'package:navis/src/features/player/presentation/server_mix_seed_provider.dart';
 import 'package:navis/src/features/player/presentation/smart_queue_sheet.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/utils/app_logger.dart';
 
@@ -109,22 +110,24 @@ class NowPlayingTransport extends StatelessWidget {
       final play = MergeSemantics(
         child: Tooltip(
           message: isPlaying ? l10n.nowPlayingPause : l10n.nowPlayingPlay,
-          child: FilledButton(
-            style: FilledButton.styleFrom(
-              backgroundColor: playFill,
-              foregroundColor: onPlayFill,
-              side: playEdge == null ? null : BorderSide(color: playEdge),
-              shape: const CircleBorder(),
-              padding: EdgeInsets.zero,
-              fixedSize: Size.square(playOuter),
-            ),
-            onPressed: onPlayPause,
-            child: _playPauseChild(
-              showLoading: showLoading,
-              isPlaying: isPlaying,
-              size: playIcon,
-              loadingColor: loadingColor,
-              loadingLabel: l10n.commonLoading,
+          child: _PressScale(
+            child: FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: playFill,
+                foregroundColor: onPlayFill,
+                side: playEdge == null ? null : BorderSide(color: playEdge),
+                shape: const CircleBorder(),
+                padding: EdgeInsets.zero,
+                fixedSize: Size.square(playOuter),
+              ),
+              onPressed: onPlayPause,
+              child: _playPauseChild(
+                showLoading: showLoading,
+                isPlaying: isPlaying,
+                size: playIcon,
+                loadingColor: loadingColor,
+                loadingLabel: l10n.commonLoading,
+              ),
             ),
           ),
         ),
@@ -198,21 +201,25 @@ class NowPlayingTransport extends StatelessWidget {
             MergeSemantics(
               child: Tooltip(
                 message: isPlaying ? l10n.nowPlayingPause : l10n.nowPlayingPlay,
-                child: FilledButton(
-                  style: FilledButton.styleFrom(
-                    backgroundColor: playFill,
-                    foregroundColor: onPlayFill,
-                    side: playEdge == null ? null : BorderSide(color: playEdge),
-                    shape: const CircleBorder(),
-                    padding: EdgeInsets.all(playPadding),
-                  ),
-                  onPressed: onPlayPause,
-                  child: _playPauseChild(
-                    showLoading: showLoading,
-                    isPlaying: isPlaying,
-                    size: playIconSize,
-                    loadingColor: loadingColor,
-                    loadingLabel: l10n.commonLoading,
+                child: _PressScale(
+                  child: FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: playFill,
+                      foregroundColor: onPlayFill,
+                      side: playEdge == null
+                          ? null
+                          : BorderSide(color: playEdge),
+                      shape: const CircleBorder(),
+                      padding: EdgeInsets.all(playPadding),
+                    ),
+                    onPressed: onPlayPause,
+                    child: _playPauseChild(
+                      showLoading: showLoading,
+                      isPlaying: isPlaying,
+                      size: playIconSize,
+                      loadingColor: loadingColor,
+                      loadingLabel: l10n.commonLoading,
+                    ),
                   ),
                 ),
               ),
@@ -326,23 +333,25 @@ class NowPlayingTransport extends StatelessWidget {
                   message: isPlaying
                       ? l10n.nowPlayingPause
                       : l10n.nowPlayingPlay,
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(
-                      backgroundColor: playFill,
-                      foregroundColor: onPlayFill,
-                      side: playEdge == null
-                          ? null
-                          : BorderSide(color: playEdge),
-                      shape: const CircleBorder(),
-                      padding: EdgeInsets.all(playPadding),
-                    ),
-                    onPressed: onPlayPause,
-                    child: _playPauseChild(
-                      showLoading: showLoading,
-                      isPlaying: isPlaying,
-                      size: playIconSize,
-                      loadingColor: loadingColor,
-                      loadingLabel: l10n.commonLoading,
+                  child: _PressScale(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: playFill,
+                        foregroundColor: onPlayFill,
+                        side: playEdge == null
+                            ? null
+                            : BorderSide(color: playEdge),
+                        shape: const CircleBorder(),
+                        padding: EdgeInsets.all(playPadding),
+                      ),
+                      onPressed: onPlayPause,
+                      child: _playPauseChild(
+                        showLoading: showLoading,
+                        isPlaying: isPlaying,
+                        size: playIconSize,
+                        loadingColor: loadingColor,
+                        loadingLabel: l10n.commonLoading,
+                      ),
                     ),
                   ),
                 ),
@@ -563,6 +572,42 @@ class _NowPlayingMixButton extends ConsumerWidget {
                   ? colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
                   : null,
             ),
+    );
+  }
+}
+
+/// Shrinks the Play button to 0.96 while a pointer is down. A [Listener] stays
+/// out of the gesture arena, so taps, tooltips and long-press are unchanged.
+class _PressScale extends StatefulWidget {
+  const _PressScale({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_PressScale> createState() => _PressScaleState();
+}
+
+class _PressScaleState extends State<_PressScale> {
+  bool _pressed = false;
+
+  void _set(bool pressed) {
+    if (mounted && _pressed != pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final motion = MotionPolicy.of(context);
+    return Listener(
+      onPointerDown: (_) => _set(true),
+      onPointerUp: (_) => _set(false),
+      onPointerCancel: (_) => _set(false),
+      child: AnimatedScale(
+        key: const ValueKey<String>('nowPlayingPlayPressScale'),
+        scale: _pressed && !motion.reduceMotion ? 0.96 : 1,
+        duration: motion.feedback,
+        curve: Easing.standard,
+        child: widget.child,
+      ),
     );
   }
 }

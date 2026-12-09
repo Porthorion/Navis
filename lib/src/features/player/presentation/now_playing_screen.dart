@@ -113,84 +113,94 @@ enum _TrackNavigationFeedback {
   unavailablePrevious,
 }
 
-enum _TrackArtworkMotion { automatic, manual }
-
-Widget _songSwapMetadataTransitionBuilder(
+/// Skip-clock builders (`MotionPolicy.track`). AnimatedSwitcher builds a
+/// child's transition once, while it is still the incoming one, and only
+/// rebuilds it when the builder changes. So each builder re-reads the status
+/// every frame: the outgoing child's animation runs 1 -> 0 and its interval is
+/// applied to elapsed time (1 - value); the incoming one runs 0 -> 1.
+Widget _skipSwap(
   Widget child,
   Animation<double> animation, {
-  required _TrackArtworkMotion motion,
+  required bool reduced,
+  required double outgoingEnd,
+  required double incomingStart,
+  Curve incomingCurve = Easing.standard,
+  Widget Function(Widget child, double progress, bool outgoing)? decorate,
 }) {
-  final manual = motion == _TrackArtworkMotion.manual;
-  final curved = CurvedAnimation(
-    parent: animation,
-    // Manual skips intentionally hand metadata over after artwork has settled.
-    curve: manual
-        ? const Interval(0.68, 1, curve: Curves.easeOutCubic)
-        : Curves.easeOutCubic,
-    reverseCurve: Curves.easeInCubic,
-  );
-  return FadeTransition(
-    opacity: curved,
-    child: SlideTransition(
-      position: Tween<Offset>(
-        begin: manual ? const Offset(0, 0.055) : const Offset(0, 0.02),
-        end: Offset.zero,
-      ).animate(curved),
-      child: child,
-    ),
+  return AnimatedBuilder(
+    animation: animation,
+    child: child,
+    builder: (context, child) {
+      final outgoing =
+          animation.status == AnimationStatus.reverse ||
+          animation.status == AnimationStatus.dismissed;
+      final elapsed = outgoing ? 1 - animation.value : animation.value;
+      final progress = outgoing
+          ? Interval(
+              0,
+              outgoingEnd,
+              curve: reduced ? Curves.linear : Easing.standard,
+            ).transform(elapsed)
+          : Interval(
+              incomingStart,
+              1,
+              curve: reduced ? Curves.linear : incomingCurve,
+            ).transform(elapsed);
+      final faded = Opacity(
+        opacity: outgoing ? 1 - progress : progress,
+        child: child,
+      );
+      return decorate == null || outgoing || reduced
+          ? faded
+          : decorate(faded, progress, outgoing);
+    },
   );
 }
 
-Widget _songSwapArtTransitionBuilder(
+/// Cover art: the old cover fades out over the first 90 ms, the new one fades
+/// in and settles from 0.98 over the whole clock. Reduced: opacity only.
+Widget _skipArtTransitionBuilder(
   Widget child,
   Animation<double> animation, {
-  required _TrackArtworkMotion motion,
-}) {
-  if (motion == _TrackArtworkMotion.automatic) {
-    final curved = CurvedAnimation(
-      parent: animation,
-      curve: Curves.easeOutCubic,
-      reverseCurve: Curves.easeInCubic,
-    );
-    return FadeTransition(
-      opacity: curved,
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 0.985, end: 1).animate(curved),
-        child: child,
-      ),
-    );
-  }
+  required bool reduced,
+}) => _skipSwap(
+  child,
+  animation,
+  reduced: reduced,
+  outgoingEnd: 0.375,
+  incomingStart: 0,
+  incomingCurve: Easing.emphasizedDecelerate,
+  decorate: (faded, progress, _) =>
+      Transform.scale(scale: 0.98 + 0.02 * progress, child: faded),
+);
 
-  final isOutgoing =
-      animation.status == AnimationStatus.reverse ||
-      animation.status == AnimationStatus.dismissed;
+/// Title block: the old text fades first, the new one follows and rises 8 px.
+Widget _skipTitleTransitionBuilder(
+  Widget child,
+  Animation<double> animation, {
+  required bool reduced,
+}) => _skipSwap(
+  child,
+  animation,
+  reduced: reduced,
+  outgoingEnd: 0.4,
+  incomingStart: 0.3,
+  decorate: (faded, progress, _) =>
+      Transform.translate(offset: Offset(0, 8 * (1 - progress)), child: faded),
+);
 
-  if (isOutgoing) {
-    final curvedOut = CurvedAnimation(
-      parent: ReverseAnimation(animation),
-      curve: const Interval(0, 0.38, curve: Curves.easeInCubic),
-    );
-    return FadeTransition(
-      opacity: Tween<double>(begin: 1, end: 0.04).animate(curvedOut),
-      child: ScaleTransition(
-        scale: Tween<double>(begin: 1, end: 0.985).animate(curvedOut),
-        child: child,
-      ),
-    );
-  }
-
-  final curvedIn = CurvedAnimation(
-    parent: animation,
-    curve: const Interval(0.42, 1, curve: Curves.easeOutCubic),
-  );
-  return FadeTransition(
-    opacity: Tween<double>(begin: 0, end: 1).animate(curvedIn),
-    child: ScaleTransition(
-      scale: Tween<double>(begin: 0.985, end: 1).animate(curvedIn),
-      child: child,
-    ),
-  );
-}
+/// Art <-> lyrics toggle: a crossfade in place on the same clock, no travel.
+Widget _skipToggleTransitionBuilder(
+  Widget child,
+  Animation<double> animation, {
+  required bool reduced,
+}) => _skipSwap(
+  child,
+  animation,
+  reduced: reduced,
+  outgoingEnd: 0.4,
+  incomingStart: 0.3,
+);
 
 Widget _coverArtSwitcherLayoutBuilder(
   Widget? currentChild,
@@ -209,10 +219,6 @@ Widget _coverArtSwitcherLayoutBuilder(
       ],
     ),
   );
-}
-
-Widget _identityTransitionBuilder(Widget child, Animation<double> animation) {
-  return child;
 }
 
 final Map<String, Color> _nowPlayingTintColorCache = <String, Color>{};
@@ -1195,12 +1201,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   static const double _wideSwipeQueueDistance = 96;
   double _wideSwipeDistance = 0;
   bool _handledWideSwipe = false;
-  TransportVisualCue? _pendingTrackChangeCue;
   int _lastHandledTransportVisualCueToken = 0;
-  Timer? _pendingTrackChangeCueResetTimer;
   Timer? _trackNavigationFeedbackResetTimer;
-  String? _lastArtTransitionSongId;
-  _TrackArtworkMotion _latchedArtworkMotion = _TrackArtworkMotion.automatic;
   late final AnimationController _artSwipeController;
   late final AnimationController _trackNavigationFeedbackController;
   _TrackNavigationFeedback? _trackNavigationFeedback;
@@ -1301,7 +1303,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
   @override
   void dispose() {
-    _pendingTrackChangeCueResetTimer?.cancel();
     _trackNavigationFeedbackResetTimer?.cancel();
     _artSwipeController.dispose();
     _trackNavigationFeedbackController.dispose();
@@ -1323,26 +1324,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     _lastHandledTransportVisualCueToken = cue.token;
     switch (cue.intent) {
       case TransportVisualIntent.next || TransportVisualIntent.previous:
-        final fromSongId =
-            cue.fromSongId ?? ref.read(playerStateProvider).currentSongId;
-        if (fromSongId == null || !mounted) {
-          return;
-        }
-        final normalizedCue = cue.fromSongId == fromSongId
-            ? cue
-            : TransportVisualCue(
-                token: cue.token,
-                intent: cue.intent,
-                fromSongId: fromSongId,
-              );
-        _pendingTrackChangeCueResetTimer?.cancel();
-        setState(() => _pendingTrackChangeCue = normalizedCue);
-        // This guards a failed source load without coupling visuals to the
-        // crossfade preference or decode latency.
-        _pendingTrackChangeCueResetTimer = Timer(
-          const Duration(seconds: 5),
-          _clearPendingTrackChangeCue,
-        );
+        // Skips ride the track clock on the song change itself; no cue state.
+        break;
       case TransportVisualIntent.restartCurrent:
         _showTrackNavigationFeedback(_TrackNavigationFeedback.restartCurrent);
       case TransportVisualIntent.unavailableNext:
@@ -1352,37 +1335,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           _TrackNavigationFeedback.unavailablePrevious,
         );
     }
-  }
-
-  void _clearPendingTrackChangeCue() {
-    if (!mounted) return;
-    setState(() => _pendingTrackChangeCue = null);
-    _pendingTrackChangeCueResetTimer?.cancel();
-    _pendingTrackChangeCueResetTimer = null;
-  }
-
-  _TrackArtworkMotion _resolveArtworkMotion(PlaybackSnapshot playback) {
-    final previousSongId = _lastArtTransitionSongId;
-    final currentSongId = playback.currentSongId;
-    _lastArtTransitionSongId = currentSongId;
-    if (previousSongId == null || previousSongId == currentSongId) {
-      // AnimatedSwitcher can rebuild for timeline, metadata, and download
-      // updates while a handoff is in flight. Keep its original transition
-      // contract latched through those unrelated frames.
-      return _latchedArtworkMotion;
-    }
-    final cue = _pendingTrackChangeCue;
-    if (currentSongId != null && cue?.fromSongId == previousSongId) {
-      _pendingTrackChangeCue = null;
-      _pendingTrackChangeCueResetTimer?.cancel();
-      _pendingTrackChangeCueResetTimer = null;
-      return switch (cue!.intent) {
-        TransportVisualIntent.next ||
-        TransportVisualIntent.previous => _TrackArtworkMotion.manual,
-        _ => _TrackArtworkMotion.automatic,
-      };
-    }
-    return _TrackArtworkMotion.automatic;
   }
 
   _NowPlayingLayoutMode _resolveLayoutMode(
@@ -1657,7 +1609,11 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   }) {
     final enabled = swipeEnabled;
 
+    // A key on the root makes the cover AnimatedSwitcher see a new child (and
+    // crossfade) when the song changes. It differs from [key], which stays on
+    // the GestureDetector for finders.
     return LayoutBuilder(
+      key: ValueKey<Key>(key),
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
             ? constraints.maxWidth
@@ -1695,9 +1651,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 null => 0.0,
               };
               final reducedMotion = MotionPolicy.of(context).reduceMotion;
-              final feedbackOffset = reducedMotion
+              final feedbackPulse = reducedMotion
                   ? 0.0
-                  : feedbackDirection * 0.018 * feedbackProgress;
+                  : 0.02 * feedbackProgress;
               final l10n = AppLocalizations.of(context)!;
               final colorScheme = Theme.of(context).colorScheme;
               return ClipRect(
@@ -1705,12 +1661,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   alignment: Alignment.center,
                   clipBehavior: Clip.hardEdge,
                   children: <Widget>[
-                    FractionalTranslation(
-                      translation: Offset(feedbackOffset, 0),
-                      child: Transform.scale(
-                        scale: 1 - (0.015 * absSwipe),
-                        child: currentArt,
-                      ),
+                    Transform.scale(
+                      scale: (1 - (0.015 * absSwipe)) * (1 - feedbackPulse),
+                      child: currentArt,
                     ),
                     if (feedback != null)
                       Positioned.fill(
@@ -1935,50 +1888,30 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         _handleTransportVisualCue(cue);
       }
     });
-    _latchedArtworkMotion = _resolveArtworkMotion(playback);
-    Widget buildSongSwapTransition(Widget child, Animation<double> animation) =>
-        _songSwapMetadataTransitionBuilder(
-          child,
-          animation,
-          motion: _latchedArtworkMotion,
-        );
-    final songSwapTransitionBuilder = motion.reduceMotion
-        ? _identityTransitionBuilder
-        : buildSongSwapTransition;
-    final effectiveSongSwapArtDuration = motion.reduceMotion
-        ? Duration.zero
-        : _latchedArtworkMotion == _TrackArtworkMotion.automatic
-        ? const Duration(milliseconds: 160)
-        : const Duration(milliseconds: 220);
-    Widget buildSongSwapArtTransition(
+    final reduced = motion.reduceMotion;
+    Widget songSwapTransitionBuilder(
       Widget child,
       Animation<double> animation,
-    ) => _songSwapArtTransitionBuilder(
-      child,
-      animation,
-      motion: _latchedArtworkMotion,
-    );
-    final effectiveSongSwapArtTransitionBuilder = motion.reduceMotion
-        ? _identityTransitionBuilder
-        : buildSongSwapArtTransition;
+    ) => _skipTitleTransitionBuilder(child, animation, reduced: reduced);
+    Widget artLyricsToggleTransitionBuilder(
+      Widget child,
+      Animation<double> animation,
+    ) => _skipToggleTransitionBuilder(child, animation, reduced: reduced);
     // The cover-art switcher shared by the compact-wide, phone/tablet and split
     // layouts; only the keyed child differs.
     Widget songSwapArtSwitcher(Widget child) => AnimatedSwitcher(
-      duration: effectiveSongSwapArtDuration,
+      duration: motion.track,
       switchInCurve: Curves.linear,
       switchOutCurve: Curves.linear,
       layoutBuilder: _coverArtSwitcherLayoutBuilder,
-      transitionBuilder: effectiveSongSwapArtTransitionBuilder,
+      transitionBuilder: (child, animation) =>
+          _skipArtTransitionBuilder(child, animation, reduced: reduced),
       child: child,
     );
-    final artLyricsSwapDuration = motion.reduceMotion
+    // The two panel overlays keep their own slide timing (not the skip clock).
+    final artLyricsOverlayDuration = reduced
         ? Duration.zero
         : const Duration(milliseconds: 220);
-    final trackInfoSwapDuration = motion.reduceMotion
-        ? Duration.zero
-        : _latchedArtworkMotion == _TrackArtworkMotion.automatic
-        ? const Duration(milliseconds: 160)
-        : const Duration(milliseconds: 300);
 
     final (:title, :artist, :album) = nowPlayingTrackText(
       isRadio: isRadio,
@@ -2267,11 +2200,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   key: const ValueKey<String>(
                     'compactWideNowPlayingArtLyricsSwitcher',
                   ),
-                  duration: artLyricsSwapDuration,
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
+                  duration: motion.track,
                   layoutBuilder: _coverArtSwitcherLayoutBuilder,
-                  transitionBuilder: songSwapTransitionBuilder,
+                  transitionBuilder: artLyricsToggleTransitionBuilder,
                   child: showInlineLyrics
                       ? PlaybackLyricsContent(
                           key: ValueKey<String>(
@@ -2304,9 +2235,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     key: const ValueKey<String>(
                       'compactWideNowPlayingTrackInfoSwitcher',
                     ),
-                    duration: trackInfoSwapDuration,
-                    switchInCurve: Curves.easeOut,
-                    switchOutCurve: Curves.easeIn,
+                    duration: motion.track,
                     transitionBuilder: songSwapTransitionBuilder,
                     child: buildTrackInfo(
                       key: ValueKey<String>(
@@ -2435,8 +2364,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 child: IgnorePointer(
                   ignoring: compactOverlayPage == null,
                   child: AnimatedSwitcher(
-                    duration: artLyricsSwapDuration,
-                    reverseDuration: artLyricsSwapDuration,
+                    duration: artLyricsOverlayDuration,
+                    reverseDuration: artLyricsOverlayDuration,
                     switchInCurve: Curves.easeOut,
                     switchOutCurve: Curves.easeIn,
                     // _CompactWideOverlaySheet owns all its animation;
@@ -2694,11 +2623,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               ? (band != null ? bleedArt() : buildCurrentArt(size))
               : AnimatedSwitcher(
                   key: const ValueKey<String>('nowPlayingArtLyricsSwitcher'),
-                  duration: artLyricsSwapDuration,
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
+                  duration: motion.track,
                   layoutBuilder: _coverArtSwitcherLayoutBuilder,
-                  transitionBuilder: songSwapTransitionBuilder,
+                  transitionBuilder: artLyricsToggleTransitionBuilder,
                   child: showInlineLyrics
                       ? lyrics()
                       : KeyedSubtree(
@@ -2733,9 +2660,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
         final trackInfoSwitcher = AnimatedSwitcher(
           key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
-          duration: trackInfoSwapDuration,
-          switchInCurve: Curves.easeOut,
-          switchOutCurve: Curves.easeIn,
+          duration: motion.track,
           transitionBuilder: songSwapTransitionBuilder,
           child: buildTrackInfo(
             key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
@@ -3080,9 +3005,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final column = math.min<double>(g.column, 440);
           final quietTitle = AnimatedSwitcher(
             key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
-            duration: trackInfoSwapDuration,
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeIn,
+            duration: motion.track,
             transitionBuilder: songSwapTransitionBuilder,
             child: buildTrackInfo(
               key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
@@ -3483,9 +3406,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         final splitTopInfo = Padding(
           padding: const EdgeInsets.symmetric(horizontal: 2),
           child: AnimatedSwitcher(
-            duration: trackInfoSwapDuration,
-            switchInCurve: Curves.easeOut,
-            switchOutCurve: Curves.easeIn,
+            duration: motion.track,
             transitionBuilder: songSwapTransitionBuilder,
             child: _NowPlayingInfoGrid(
               key: ValueKey<String>('split-top-info-$nowPlayingVisualKey'),
@@ -3525,9 +3446,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ),
             const SizedBox(height: 12),
             AnimatedSwitcher(
-              duration: trackInfoSwapDuration,
-              switchInCurve: Curves.easeOut,
-              switchOutCurve: Curves.easeIn,
+              duration: motion.track,
               transitionBuilder: songSwapTransitionBuilder,
               child: buildTrackInfo(
                 key: ValueKey<String>('split-track-info-$nowPlayingVisualKey'),
@@ -3725,8 +3644,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                     ),
                     Positioned.fill(
                       child: AnimatedSwitcher(
-                        duration: artLyricsSwapDuration,
-                        reverseDuration: artLyricsSwapDuration,
+                        duration: artLyricsOverlayDuration,
+                        reverseDuration: artLyricsOverlayDuration,
                         switchInCurve: Curves.easeOut,
                         switchOutCurve: Curves.easeIn,
                         layoutBuilder: (currentChild, previousChildren) {

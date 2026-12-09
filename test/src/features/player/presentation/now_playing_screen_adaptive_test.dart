@@ -1585,7 +1585,7 @@ void main() {
             find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
           )
           .duration,
-      const Duration(milliseconds: 180),
+      const Duration(milliseconds: 240),
     );
   }, skip: !sqliteAvailable);
 
@@ -3935,6 +3935,8 @@ void main() {
         emitNowPlayingPlayback(h.container, snapshot);
         await tester.pump(const Duration(milliseconds: 100));
         await tester.pump(const Duration(milliseconds: 100));
+        // The outgoing cover leaves after the 240 ms skip clock.
+        await tester.pump(const Duration(milliseconds: 200));
         expect(tester.takeException(), isNull);
         // One panel height whatever the queue holds.
         expect(headerTop(tester), closeTo(top, 0.5));
