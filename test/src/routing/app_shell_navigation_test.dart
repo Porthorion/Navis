@@ -57,6 +57,7 @@ import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/utils/diagnostics_presentation_controller.dart';
+import 'package:navis/src/utils/sync_diagnostics_overrides.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
 import 'package:navis/src/features/downloads/data/download_service.dart';
@@ -87,7 +88,6 @@ import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:drift/drift.dart' show Value;
 import 'package:navis/src/common_widgets/cover_art_source.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
-import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_artwork_background.dart';
 import 'package:navis/src/features/settings/presentation/cache_settings_screen.dart';
@@ -302,6 +302,14 @@ ProviderContainer _createContainerWithDatabase({
 
 /// Settles at 60 Hz. `pumpAndSettle` steps by 100 ms, which skips the tiny
 /// final steps of a spring settle that a real device renders.
+// The stage title marquee repeats for as long as it shows (#569), so a long
+// title never lets pumpAndSettle finish; a bounded pump covers the motion.
+Future<void> pumpBounded(WidgetTester tester) async {
+  for (var i = 0; i < 30; i++) {
+    await tester.pump(const Duration(milliseconds: 50));
+  }
+}
+
 Future<void> _settleAtFrameRate(WidgetTester tester) async {
   for (var i = 0; i < 120; i++) {
     await tester.pump(const Duration(milliseconds: 16));
@@ -6289,6 +6297,8 @@ void main() {
       find.byKey(const ValueKey<String>('desktopPlayerLyricsButton')),
     );
     await tester.pumpAndSettle();
+    // N5a: Lyrics opens the stage with inline lyrics (no overlay header).
+    expect(find.byKey(const ValueKey<String>('desktopStage')), findsOneWidget);
     expect(find.text('Instrumental'), findsOneWidget);
     expect(find.text('No Lyrics Available'), findsNothing);
     expect(tester.takeException(), isNull);
@@ -6321,23 +6331,28 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey<String>('desktopPlayerLyricsButton')),
       );
-      await tester.pumpAndSettle();
+      await pumpBounded(tester);
 
-      final context = find.byKey(
-        const ValueKey<String>('desktopLyricsTrackContext'),
-      );
-      expect(context, findsOneWidget);
+      // N5a: the stage keeps the track context in its title block (the
+      // overlay's header and its golden are gone).
+      final stage = find.byKey(const ValueKey<String>('desktopStage'));
+      expect(stage, findsOneWidget);
       expect(
-        tester.getSemantics(context).getSemanticsData().label,
-        '${_longMetadataSong.title}, ${_longMetadataSong.artistName}',
+        find.descendant(
+          of: stage,
+          matching: find.textContaining(_longMetadataSong.artistName!),
+        ),
+        findsWidgets,
       );
-      expect(find.byTooltip('Close'), findsOneWidget);
-      await expectLater(
-        find.byKey(const ValueKey<String>('appShellScaffold')),
-        matchesGoldenFile('goldens/desktop_lyrics_header_context_800x600.png'),
+      expect(
+        find.byKey(const ValueKey<String>('nowPlayingCloseButton')),
+        findsOneWidget,
       );
-      await tester.tap(find.byTooltip('Close'));
-      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('nowPlayingCloseButton')),
+      );
+      await pumpBounded(tester);
+      expect(stage, findsNothing);
       expect(tester.takeException(), isNull);
       await tester.pump(const Duration(milliseconds: 201));
     },
@@ -6372,23 +6387,16 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpBounded(tester);
 
     await tester.tap(
       find.byKey(const ValueKey<String>('desktopPlayerLyricsButton')),
     );
-    await tester.pumpAndSettle();
+    await pumpBounded(tester);
 
-    expect(
-      find.byKey(const ValueKey<String>('desktopLyricsTrackContext')),
-      findsOneWidget,
-    );
-    await expectLater(
-      find.byKey(const ValueKey<String>('appShellScaffold')),
-      matchesGoldenFile(
-        'goldens/desktop_lyrics_header_context_800x600_text_scale_200.png',
-      ),
-    );
+    // N5a: the stage's title block replaces the overlay header and its
+    // golden; the 200 percent check is that nothing overflows.
+    expect(find.byKey(const ValueKey<String>('desktopStage')), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pump(const Duration(milliseconds: 201));
   });
@@ -9036,47 +9044,43 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'desktop lyrics overlay is Now Playing and closes on navigation and '
-    'Escape',
-    (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(1280, 1000);
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
-      });
-      final container = _createContainerWithDatabase(
-        overrides: _authenticatedShellOverrides(desktopRuntime: true),
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: testNavisApp),
-      );
-      await tester.pumpAndSettle();
-      final lyricsOverlay = find.byWidgetPredicate(
-        (widget) => widget.runtimeType.toString() == '_DesktopLyricsOverlay',
-      );
+  testWidgets('desktop stage (was lyrics overlay) is Now Playing and closes on navigation and '
+      'Escape', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1280, 1000);
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    final container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(desktopRuntime: true),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    // N5a: the overlay is replaced by the stage (`desktopStage` key).
+    final lyricsOverlay = find.byKey(const ValueKey<String>('desktopStage'));
 
-      container.read(playerOverlayStackProvider.notifier).expand();
-      await tester.pumpAndSettle();
-      expect(lyricsOverlay, findsOneWidget);
+    container.read(playerOverlayStackProvider.notifier).expand();
+    await tester.pumpAndSettle();
+    expect(lyricsOverlay, findsOneWidget);
 
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-      await tester.pumpAndSettle();
-      expect(lyricsOverlay, findsNothing);
-      expect(container.read(playerSheetExpandedProvider), isFalse);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.digit4);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+    expect(lyricsOverlay, findsNothing);
+    expect(container.read(playerSheetExpandedProvider), isFalse);
 
-      container.read(playerOverlayStackProvider.notifier).expand();
-      await tester.pumpAndSettle();
-      expect(lyricsOverlay, findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(lyricsOverlay, findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    container.read(playerOverlayStackProvider.notifier).expand();
+    await tester.pumpAndSettle();
+    expect(lyricsOverlay, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(lyricsOverlay, findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('re-selecting Settings scrolls its list back to the top', (
     tester,
@@ -10647,26 +10651,19 @@ void main() {
       await settle(tester);
       await settleImages(tester);
 
-      expect(find.byKey(desktopBackdropKey), findsOneWidget);
+      // N5a: the stage (not the lyrics overlay) draws the backdrop.
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('desktopStage')),
+          matching: find.byKey(desktopBackdropKey),
+        ),
+        findsOneWidget,
+      );
       expect(cache.debugRenderCount, 1);
       expect(cache.debugHitCount, greaterThanOrEqualTo(1));
       expect(
         find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
         findsOneWidget,
-      );
-      final header = tester.widget<DecoratedBox>(
-        find
-            .ancestor(
-              of: find.byKey(
-                const ValueKey<String>('desktopLyricsTrackContext'),
-              ),
-              matching: find.byType(DecoratedBox),
-            )
-            .first,
-      );
-      expect(
-        (header.decoration as BoxDecoration).color!.a,
-        closeTo(kNowPlayingArtworkPanelAlpha, 0.001),
       );
       await unmountShell(tester, container);
     });
@@ -14357,6 +14354,8 @@ void main() {
       double? textScale,
       TextDirection? direction,
       bool settle = true,
+      List<Override> extra = const <Override>[],
+      ValueNotifier<PlaybackSnapshot>? playing,
     }) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           FakeAccessibilityFeatures(disableAnimations: reduce);
@@ -14378,7 +14377,9 @@ void main() {
           ..._authenticatedShellOverrides(
             desktopRuntime: true,
             playback: playback,
+            playing: playing,
           ),
+          ...extra,
           songByIdProvider.overrideWith(
             (ref, songId) => Stream.value(_longMetadataSong),
           ),
@@ -15136,6 +15137,596 @@ void main() {
       await tester.pumpAndSettle();
       expect(panel, findsOneWidget);
       await goldenAfterRest(tester, 'desktop_side_panel_overlay_1024x768');
+    });
+    // ---- N5a: desktop Now Playing stage (T4). Every test is red until the
+    // stage host exists; Critique R1 overrides the brief body where it differs.
+    group('desktop stage (N5a)', () {
+      // The stage's title marquee repeats for as long as it shows (#569) and
+      // the long fixture title overflows, so pumpAndSettle would never end.
+      Future<void> settle(WidgetTester tester) async {
+        for (var i = 0; i < 30; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      final stage = byKey('desktopStage');
+      final bar = byKey('desktopPlayerBar');
+      final barCover = find.descendant(
+        of: bar,
+        matching: find.byTooltip('Now Playing'),
+      );
+      final inlineLyrics = find.byWidgetPredicate((w) {
+        final key = w.key;
+        return key is ValueKey<String> &&
+            key.value.startsWith('inline-lyrics-');
+      });
+
+      Future<void> esc(WidgetTester tester) async {
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await settle(tester);
+      }
+
+      Future<void> openStage(WidgetTester tester) async {
+        await tester.tap(barCover);
+        await settle(tester);
+        expect(stage, findsOneWidget);
+      }
+
+      Future<void> chord(WidgetTester tester, LogicalKeyboardKey key) async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.sendKeyEvent(key);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await settle(tester);
+      }
+
+      testWidgets('(a) cover opens the stage, the bar slides away, the '
+          'chevron closes it', (tester) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        expect(stage, findsNothing);
+        await openStage(tester);
+        expect(container.read(playerSheetExpandedProvider), isTrue);
+        expect(bar, findsNothing);
+        final r = tester.getRect(stage);
+        expect(r.bottom, 800);
+        expect(r.left, closeTo(241, 1));
+        await tester.tap(byKey('nowPlayingCloseButton'));
+        await settle(tester);
+        expect(stage, findsNothing);
+        expect(bar, findsOneWidget);
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('(b) bar Lyrics opens the stage on lyrics; Esc returns to '
+          'the cover, the next Esc closes', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(inlineLyrics, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsOneWidget);
+        expect(inlineLyrics, findsNothing);
+        await esc(tester);
+        expect(stage, findsNothing);
+        expect(bar, findsOneWidget);
+      });
+
+      testWidgets('(c) quick search over the stage: Esc closes only it', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await chord(tester, LogicalKeyboardKey.keyF);
+        final field = byKey('desktopQuickSearchField');
+        expect(field, findsOneWidget);
+        await esc(tester);
+        expect(field, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      });
+
+      testWidgets('(c) 1024x768: Esc closes the overlay panel, then the '
+          'stage', (tester) async {
+        final container = await pumpPanel(tester, const Size(1024, 768));
+        await openStage(tester);
+        await tester.tap(byKey('nowPlayingQueueAction'));
+        await settle(tester);
+        expect(panel, findsOneWidget);
+        expect(container.read(queueOverlayVisibleProvider), isTrue);
+        await esc(tester);
+        expect(panel, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      });
+
+      testWidgets('(c) 1280x800 docked panel: Esc closes the stage, the '
+          'panel stays', (tester) async {
+        final container = await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          open: true,
+          tab: 'queue',
+        );
+        expect(panel, findsOneWidget);
+        await openStage(tester);
+        await esc(tester);
+        expect(stage, findsNothing);
+        expect(panel, findsOneWidget);
+        expect(settings(container).desktopSidePanelOpen, isTrue);
+      });
+
+      testWidgets('(d) NP settings sheet over the stage: Esc closes only '
+          'the sheet', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await tester.tap(byKey('nowPlayingSettingsAction'));
+        await settle(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
+        await esc(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
+        expect(stage, findsOneWidget);
+      });
+
+      testWidgets('(d2) lyrics + NP settings sheet: Esc closes the sheet, '
+          'then lyrics, then the stage', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(inlineLyrics, findsOneWidget);
+        await tester.tap(byKey('nowPlayingSettingsAction'));
+        await settle(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
+        await esc(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
+        expect(inlineLyrics, findsOneWidget, reason: 'sheet took the Esc');
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(inlineLyrics, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      });
+
+      testWidgets('(d3) a lyrics open does not leak into a later open', (
+        tester,
+      ) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(inlineLyrics, findsOneWidget);
+        await esc(tester);
+        await esc(tester);
+        expect(stage, findsNothing);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(inlineLyrics, findsNothing);
+      });
+
+      testWidgets('(d4) the bar keeps its State across the slide back in', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await tester.tap(byKey('nowPlayingCloseButton'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        final barState = find.ancestor(
+          of: bar,
+          matching: find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_DesktopPlayerBar',
+          ),
+        );
+        expect(barState, findsOneWidget, reason: 'bar is mid-slide');
+        final during = tester.state(barState);
+        await settle(tester);
+        expect(identical(tester.state(barState), during), isTrue);
+      });
+
+      testWidgets('(d5) the outgoing stage ignores pointers while it fades', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await tester.tap(byKey('nowPlayingCloseButton'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(stage, findsOneWidget, reason: 'still fading out');
+        final ignoring = tester
+            .widgetList<IgnorePointer>(
+              find.ancestor(of: stage, matching: find.byType(IgnorePointer)),
+            )
+            .any((w) => w.ignoring);
+        expect(ignoring, isTrue);
+        await settle(tester);
+      });
+
+      testWidgets('(e) one Esc closes once and the stage stays closed', (
+        tester,
+      ) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        final changes = <bool>[];
+        final sub = container.listen<bool>(
+          playerSheetExpandedProvider,
+          (_, next) => changes.add(next),
+        );
+        addTearDown(sub.close);
+        await esc(tester);
+        // R1: never a toggle(): a single true -> false, no reopen.
+        expect(changes, <bool>[false]);
+        await settle(tester);
+        expect(stage, findsNothing);
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+      });
+
+      group('Mini Player (f)', () {
+        Future<(ProviderContainer, DesktopWindowController)> pumpMini(
+          WidgetTester tester,
+          Size size,
+        ) async {
+          final window = DesktopWindowController.fallback(desktopRuntime: true);
+          final container = await pumpPanel(tester, size, window: window);
+          return (container, window);
+        }
+
+        testWidgets('the stage button enters mini mode and closes the stage; '
+            'leaving restores the bar', (tester) async {
+          final (container, window) = await pumpMini(
+            tester,
+            const Size(1280, 800),
+          );
+          await openStage(tester);
+          await tester.tap(byKey('desktopStageMiniPlayerButton'));
+          await settle(tester);
+          expect(window.isMiniPlayerMode, isTrue);
+          tester.view.physicalSize = const Size(720, 405);
+          await settle(tester);
+          expect(byKey('desktopMiniPlayerSurface'), findsOneWidget);
+          expect(container.read(playerSheetExpandedProvider), isFalse);
+          expect(tester.takeException(), isNull);
+          await window.setMiniPlayerMode(false);
+          tester.view.physicalSize = const Size(1280, 800);
+          await settle(tester);
+          expect(bar, findsOneWidget);
+          expect(stage, findsNothing);
+        });
+
+        testWidgets('shrinking below 800x600 then Switch to Mini Player '
+            'closes the stage at once', (tester) async {
+          final (container, window) = await pumpMini(
+            tester,
+            const Size(1280, 800),
+          );
+          await openStage(tester);
+          tester.view.physicalSize = const Size(799, 599);
+          await tester.pump();
+          await tester.pump(
+            DesktopWindowController.resizeSettleInterval +
+                const Duration(milliseconds: 1),
+          );
+          await tester.pump();
+          expect(find.text('Switch to Mini Player'), findsOneWidget);
+          await tester.tap(find.text('Switch to Mini Player'));
+          await tester.pump();
+          // R1: the transition request itself closes it, before the resize.
+          expect(container.read(playerSheetExpandedProvider), isFalse);
+          tester.view.physicalSize = const Size(720, 405);
+          await settle(tester);
+          expect(window.isMiniPlayerMode, isTrue);
+          await window.setMiniPlayerMode(false);
+          tester.view.physicalSize = const Size(1280, 800);
+          await settle(tester);
+          expect(bar, findsOneWidget);
+          expect(stage, findsNothing);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('cancelling the resize gate keeps the stage up', (
+          tester,
+        ) async {
+          final (container, _) = await pumpMini(tester, const Size(1280, 800));
+          await openStage(tester);
+          tester.view.physicalSize = const Size(799, 599);
+          await tester.pump();
+          await tester.pump(
+            DesktopWindowController.resizeSettleInterval +
+                const Duration(milliseconds: 1),
+          );
+          await tester.pump();
+          expect(find.text('Restore Desktop Size'), findsOneWidget);
+          tester.view.physicalSize = const Size(1280, 800);
+          await settle(tester);
+          expect(stage, findsOneWidget);
+          expect(container.read(playerSheetExpandedProvider), isTrue);
+        });
+
+        testWidgets('with the diagnostics override set, mini mode clears '
+            'it', (tester) async {
+          final (container, window) = await pumpMini(
+            tester,
+            const Size(1280, 800),
+          );
+          container
+              .read(desktopNowPlayingDiagnosticsProvider.notifier)
+              .setVisible(true);
+          await settle(tester);
+          expect(stage, findsOneWidget);
+          await tester.tap(byKey('desktopStageMiniPlayerButton'));
+          await settle(tester);
+          expect(container.read(desktopNowPlayingDiagnosticsProvider), isNull);
+          tester.view.physicalSize = const Size(720, 405);
+          await settle(tester);
+          await window.setMiniPlayerMode(false);
+          tester.view.physicalSize = const Size(1280, 800);
+          await settle(tester);
+          expect(stage, findsNothing);
+          expect(bar, findsOneWidget);
+        });
+      });
+
+      testWidgets('(g) panel toggle docks beside the stage without a '
+          'remount', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        final before = tester.state(find.byType(NowPlayingScreen));
+        await tester.tap(byKey('desktopStageSidePanelButton'));
+        await settle(tester);
+        expect(panel, findsOneWidget);
+        expect(tester.getRect(stage).right, closeTo(1280 - 360, 1));
+        // New expectation (no existing "panel bottom == bar top" test for the
+        // stage): the bar is gone, so the panel runs to the window bottom.
+        expect(tester.getRect(panel).bottom, closeTo(800, 0.5));
+        expect(tester.state(find.byType(NowPlayingScreen)), same(before));
+        await tester.tap(byKey('desktopStageSidePanelButton'));
+        await settle(tester);
+        expect(panel, findsNothing);
+      });
+
+      testWidgets('(g) 1024: the panel toggle opens the overlay over the '
+          'stage', (tester) async {
+        await pumpPanel(tester, const Size(1024, 768));
+        await openStage(tester);
+        await tester.tap(byKey('desktopStageSidePanelButton'));
+        await settle(tester);
+        expect(panel, findsOneWidget);
+        expect(tester.getRect(panel).right, 1024);
+        expect(stage, findsOneWidget);
+      });
+
+      testWidgets('(h) the stage Queue action docks, never the overlay', (
+        tester,
+      ) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        var overlayShown = false;
+        final sub = container.listen<bool>(
+          queueOverlayVisibleProvider,
+          (_, next) => overlayShown |= next,
+        );
+        addTearDown(sub.close);
+        await tester.tap(byKey('nowPlayingQueueAction'));
+        await settle(tester);
+        expect(panel, findsOneWidget);
+        expect(overlayShown, isFalse);
+      });
+
+      testWidgets('(i) resizing while open keeps the same screen state and '
+          'its lyrics flag', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        final before = tester.state(find.byType(NowPlayingScreen));
+        expect(inlineLyrics, findsOneWidget);
+        // The shared resize() settles, which the marquee never allows here.
+        tester.view.physicalSize = const Size(1100, 800);
+        await settle(tester);
+        tester.view.physicalSize = const Size(1280, 800);
+        await settle(tester);
+        expect(tester.state(find.byType(NowPlayingScreen)), same(before));
+        expect(inlineLyrics, findsOneWidget);
+        tester.view.physicalSize = const Size(800, 600);
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('(i) text scale 2.0 at 800x600 does not overflow', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(800, 600), textScale: 2);
+        await openStage(tester);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('(j) Cmd+4 closes the stage and shows the page', (
+        tester,
+      ) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await chord(tester, LogicalKeyboardKey.digit4);
+        expect(stage, findsNothing);
+        expect(bar, findsOneWidget);
+        expect(container.read(playerSheetExpandedProvider), isFalse);
+      });
+
+      testWidgets('(j) the album link in the title block closes the stage', (
+        tester,
+      ) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await tester.tap(
+          find.descendant(
+            of: stage,
+            matching: find.textContaining(_longMetadataSong.albumName!),
+          ),
+        );
+        await settle(tester);
+        expect(stage, findsNothing);
+        expect(bar, findsOneWidget);
+        // The album page's failed fetch keeps a Riverpod retry timer alive;
+        // dropping the tree and the container ends it.
+        await tester.pumpWidget(const SizedBox.shrink());
+        container.dispose();
+      });
+
+      testWidgets('(k) reduced motion: one pump swaps bar for stage at full '
+          'opacity', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800), reduce: true);
+        await tester.tap(barCover);
+        await tester.pump();
+        expect(stage, findsOneWidget);
+        expect(bar, findsNothing);
+        final fades = tester
+            .widgetList<FadeTransition>(
+              find.ancestor(of: stage, matching: find.byType(FadeTransition)),
+            )
+            .toList();
+        expect(fades, isNotEmpty);
+        for (final f in fades) {
+          expect(f.opacity.value, 1);
+        }
+      });
+
+      testWidgets('(l) after Esc focus is not lost: Space toggles play', (
+        tester,
+      ) async {
+        final handler = _TransportRecordingHandler();
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          extra: <Override>[audioHandlerProvider.overrideWithValue(handler)],
+        );
+        await openStage(tester);
+        await esc(tester);
+        expect(stage, findsNothing);
+        final focus = FocusManager.instance.primaryFocus;
+        expect(focus, isNotNull);
+        expect(focus!.context, isNotNull, reason: 'a focused widget exists');
+        // The shell route's own modal scope: past the stage, below the root.
+        expect(focus, isNot(FocusManager.instance.rootScope));
+        expect(
+          focus.context!.findAncestorStateOfType<NavigatorState>(),
+          isNotNull,
+          reason: 'focus sits inside the shell navigator',
+        );
+        expect(focus.ancestors, contains(FocusManager.instance.rootScope));
+        await tester.sendKeyEvent(LogicalKeyboardKey.space);
+        await tester.pump();
+        expect(handler.calls, contains('pause'));
+      });
+
+      testWidgets('(m) no playback: no cover entry, and the stage closes '
+          'when playback ends', (tester) async {
+        final playing = ValueNotifier<PlaybackSnapshot>(_activePlayback);
+        addTearDown(playing.dispose);
+        await pumpPanel(tester, const Size(1280, 800), playing: playing);
+        expect(barCover, findsOneWidget);
+        await openStage(tester);
+        // copyWith cannot clear the current song id.
+        playing.value = const PlaybackSnapshot(
+          queueSongIds: <String>[],
+          currentSongId: null,
+          currentIndex: null,
+          playing: false,
+          processingState: AudioProcessingState.idle,
+          position: Duration.zero,
+          duration: Duration.zero,
+          bufferedPosition: Duration.zero,
+          shuffleMode: AudioServiceShuffleMode.none,
+          repeatMode: AudioServiceRepeatMode.none,
+        );
+        await settle(tester);
+        expect(stage, findsNothing);
+        expect(barCover, findsNothing);
+      });
+
+      const radioStage = PlaybackSnapshot(
+        queueSongIds: <String>[],
+        currentSongId: null,
+        currentIndex: null,
+        playing: true,
+        processingState: AudioProcessingState.ready,
+        position: Duration.zero,
+        duration: Duration.zero,
+        bufferedPosition: Duration.zero,
+        shuffleMode: AudioServiceShuffleMode.none,
+        repeatMode: AudioServiceRepeatMode.none,
+        radioStation: RadioStationMetadata(
+          stationId: 'radio-1',
+          stationName: 'Test Radio',
+          streamUrl: 'https://example.com/radio',
+          nowPlayingTitle: 'A Very Long Radio Track Title',
+          nowPlayingArtist: 'First Credited Artist; Second Credited Artist',
+        ),
+      );
+
+      for (final (name, size, playback, casting, tab)
+          in <(String, Size, PlaybackSnapshot, bool, String?)>[
+            (
+              'classic_1280x800',
+              const Size(1280, 800),
+              _activePlayback,
+              false,
+              null,
+            ),
+            (
+              'classic_960x720',
+              const Size(960, 720),
+              _activePlayback,
+              false,
+              null,
+            ),
+            (
+              'docked_queue_1920x1080',
+              const Size(1920, 1080),
+              _activePlayback,
+              false,
+              'queue',
+            ),
+            ('radio_1280x800', const Size(1280, 800), radioStage, false, null),
+            (
+              'casting_1280x800',
+              const Size(1280, 800),
+              _activePlayback,
+              true,
+              null,
+            ),
+          ]) {
+        testWidgets('golden: stage $name', (tester) async {
+          await pumpPanel(
+            tester,
+            size,
+            playback: playback,
+            casting: casting,
+            open: tab == null ? null : true,
+            tab: tab,
+          );
+          await openStage(tester);
+          expect(bar, findsNothing);
+          expect(tester.takeException(), isNull);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile('goldens/desktop_stage_$name.png'),
+          );
+        });
+      }
+
+      testWidgets('(n) a notice over the stage rests at the window bottom', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        AppNoticeScope.maybeOf(tester.element(stage))!
+            .show(message: 'N5a stage notice', level: AppNoticeLevel.info);
+        await settle(tester);
+        final gap = 800 - tester.getRect(find.text('N5a stage notice')).bottom;
+        expect(gap, greaterThanOrEqualTo(16));
+        expect(gap, lessThan(72), reason: 'not above a missing bar');
+      });
     });
   });
 }

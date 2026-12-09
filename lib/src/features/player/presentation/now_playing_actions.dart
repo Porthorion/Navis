@@ -26,9 +26,15 @@ class NowPlayingActionRow extends StatefulWidget {
     this.onSlotGrid = false,
     this.includeCast = true,
     this.castCaption = false,
+    this.trailing,
   });
 
   final NowPlayingViewModel vm;
+
+  /// The desktop stage's volume: the actions sit at the start and this takes
+  /// the rest of the row (at least 164 wide), else its own full-width row
+  /// under them. [onSlotGrid] is ignored.
+  final Widget? trailing;
   final bool showLyrics;
   final VoidCallback onQueue;
 
@@ -171,6 +177,48 @@ class _NowPlayingActionRowState extends State<NowPlayingActionRow>
               ),
         ),
     ];
+
+    final trailing = widget.trailing;
+    if (trailing != null) {
+      final actionsW =
+          actionButtons.length * 48.0 + (actionButtons.length - 1) * 12;
+      final actions = Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: 12,
+        children: <Widget>[
+          for (var i = 0; i < actionButtons.length; i++)
+            if (i == 4 && widget.castCaption && vm.castDeviceName != null)
+              _slotButton(
+                actionButtons[i],
+                caption: vm.castDeviceName,
+                captionStyle: captionStyle,
+              )
+            else
+              actionButtons[i],
+        ],
+      );
+      return LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= actionsW + 16 + 164
+            ? Row(
+                children: <Widget>[
+                  actions,
+                  const SizedBox(width: 16),
+                  Expanded(child: trailing),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: actions,
+                  ),
+                  const SizedBox(height: 4),
+                  trailing,
+                ],
+              ),
+      );
+    }
 
     if (widget.onSlotGrid) {
       // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).

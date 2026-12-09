@@ -39,7 +39,6 @@ import 'package:navis/src/common_widgets/cover_art_source.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/common_widgets/external_artwork_image.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
-import 'package:navis/src/common_widgets/cover_art_viewer.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
@@ -64,7 +63,6 @@ import 'package:navis/src/features/player/presentation/queue_provider.dart';
 import 'package:navis/src/features/player/presentation/recommendation_session_coordinator.dart';
 import 'package:navis/src/features/player/presentation/playback_recovery_sheet.dart';
 import 'package:navis/src/features/player/presentation/same_vibes_notifier.dart';
-import 'package:navis/src/features/player/presentation/now_playing_artwork_scope.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_lyrics_screen.dart';
@@ -75,7 +73,6 @@ import 'package:navis/src/features/player/presentation/playback_adjustment_contr
 import 'package:navis/src/features/player/presentation/playback_adjustment_panel.dart';
 import 'package:navis/src/features/player/presentation/playback_quick_actions.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
-import 'package:navis/src/common_widgets/lyrics_display_widget.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/features/player/presentation/player_sheet_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_sheet.dart';
@@ -125,7 +122,6 @@ part 'app_shell_queue_overlay.dart';
 part 'app_shell_side_panel.dart';
 part 'app_shell_navigation_widgets.dart';
 part 'app_shell_mini_player.dart';
-part 'app_shell_desktop_lyrics_overlay.dart';
 part 'app_shell_desktop_mini_player.dart';
 
 class AppShell extends ConsumerStatefulWidget {
@@ -183,6 +179,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   String? _lastNowPlayingLyricsPrewarmSongId;
   FocusNode? _queueReturnFocusNode;
   bool _restoreQueueFocusOnDismiss = false;
+  bool _desktopStageLyrics = false;
   bool _showQuickSearchOverlay = false;
   Timer? _queueCoverArtPrefetchDebounce;
   int _queueCoverArtPrefetchToken = 0;
@@ -707,18 +704,25 @@ class _AppShellState extends ConsumerState<AppShell> {
     _requestShellFocus();
   }
 
-  /// Desktop View presents Now Playing as the lyrics overlay, so the
-  /// overlay is the [PlayerOverlayRoute.nowPlaying] entry: navigation,
-  /// Escape, back and playback teardown all close it through the stack.
-  void _toggleDesktopLyricsOverlay() {
-    final overlay = ref.read(playerOverlayStackProvider.notifier);
-    final diagnosticsOverride = ref.read(desktopNowPlayingDiagnosticsProvider);
-    if (diagnosticsOverride != null) {
+  /// Desktop View presents Now Playing as the stage, which is the
+  /// [PlayerOverlayRoute.nowPlaying] entry: navigation, Escape, back and
+  /// playback teardown all close it through the stack.
+  ///
+  /// Closing never toggles: Escape reaches this twice (the global key handler
+  /// and the stage's own shortcut), and a toggle would reopen it.
+  void _closeDesktopStage() {
+    _desktopStageLyrics = false;
+    if (ref.read(desktopNowPlayingDiagnosticsProvider) != null) {
       ref.read(desktopNowPlayingDiagnosticsProvider.notifier).clear();
-      overlay.collapse();
-      return;
     }
-    overlay.toggle();
+    ref.read(playerOverlayStackProvider.notifier).collapse();
+  }
+
+  /// Opens the stage, on lyrics when [lyrics]; the flag is read when the
+  /// stage mounts and reset by [_closeDesktopStage].
+  void _openDesktopStage({bool lyrics = false}) {
+    _desktopStageLyrics = lyrics;
+    ref.read(playerOverlayStackProvider.notifier).expand();
   }
 
   @override
@@ -1124,8 +1128,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final desktopNowPlayingDiagnosticsOverride = ref.watch(
       desktopNowPlayingDiagnosticsProvider,
     );
-    final showDesktopLyricsOverlay =
-        desktopNowPlayingDiagnosticsOverride ?? isExpanded;
+    final showDesktopStage = desktopNowPlayingDiagnosticsOverride ?? isExpanded;
     final mediaPadding = MediaQuery.paddingOf(context);
     final mediaViewPadding = MediaQuery.viewPaddingOf(context);
     final adaptiveContext = resolveAdaptiveContext(
@@ -1190,6 +1193,22 @@ class _AppShellState extends ConsumerState<AppShell> {
         );
     if (useDesktopShell && !isMiniPlayerMode) {
       _lastDesktopViewSize = mediaSize;
+    }
+    // Entering Mini Player closes the stage: the transition has begun (the
+    // gate's button, the stage's or the bar's button, the menu) or the mode
+    // has flipped. Cancelling the resize gate never starts one. Listeners
+    // run on the controller's notification, never during build.
+    if (desktopRuntime) {
+      ref.listen<bool>(
+        desktopWindowControllerProvider.select(
+          (c) => c.isMiniPlayerMode || c.isApplyingMode,
+        ),
+        (previous, next) {
+          if (next && previous != true) {
+            _closeDesktopStage();
+          }
+        },
+      );
     }
     final (open: sidePanelOpen, tab: sidePanelTab, style: sidePanelStyle) = ref
         .watch(
@@ -1690,7 +1709,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     }
 
     Future<void> executeDesktopCommand(DesktopCommandAction action) async {
-      final overlay = ref.read(playerOverlayStackProvider.notifier);
       final hasPlayback = ref.read(playerStateProvider).hasActivePlayback;
       final expanded = ref.read(playerSheetExpandedProvider);
       final queueVisible = ref.read(queueOverlayVisibleProvider);
@@ -1725,6 +1743,16 @@ class _AppShellState extends ConsumerState<AppShell> {
           await toggleSidePanel('queue');
           return;
         case DesktopCommandAction.toggleNowPlaying:
+          // A modal above the stage, quick search or queue (settings sheet,
+          // dialog) takes this Escape itself and closes alone; nothing
+          // beneath it is dismissed.
+          final modalOnTop = !(ModalRoute.of(context)?.isCurrent ?? true);
+          if (modalOnTop &&
+              (expanded ||
+                  _showQuickSearchOverlay ||
+                  ref.read(queueOverlayVisibleProvider))) {
+            return;
+          }
           // Escape: close the top-most surface without leaving the page.
           if (_dismissTopShellSurface()) {
             return;
@@ -1733,7 +1761,7 @@ class _AppShellState extends ConsumerState<AppShell> {
             AppLogger.debug(
               '[ACP_INPUT] desktopCommand escape collapsed now-playing',
             );
-            overlay.collapse();
+            _closeDesktopStage();
             return;
           }
           // Dismiss any Navigator-pushed modal (dialog, bottom sheet, etc.)
@@ -1869,6 +1897,49 @@ class _AppShellState extends ConsumerState<AppShell> {
     _cachedInputPolicy = adaptiveInputPolicy;
     _executeDesktopCommand = executeDesktopCommand;
 
+    // The desktop Now Playing stage: the page area's Now Playing, built on the
+    // rail host's pattern. The panel toggle goes through toggleSidePanel, so
+    // the stage never takes the queue route's overlay-then-dock path.
+    Widget? desktopStage;
+    if (useDesktopShell &&
+        showPlayer &&
+        showDesktopStage &&
+        !isMiniPlayerMode) {
+      final stageL10n = AppLocalizations.of(context)!;
+      final stageColors = Theme.of(context).colorScheme;
+      desktopStage = NowPlayingScreen(
+        key: const ValueKey<String>('desktopStage'),
+        wideEmbeddedMode: true,
+        desktopStage: true,
+        initialShowLyrics: _desktopStageLyrics,
+        artworkFailedKey: _nowPlayingArtworkFailedKey,
+        onShowQueue: () => unawaited(toggleSidePanel('queue')),
+        onCollapse: _closeDesktopStage,
+        onBackInterceptorChanged: _setNowPlayingBackInterceptor,
+        topBarTrailing: <Widget>[
+          IconButton(
+            key: const ValueKey<String>('desktopStageSidePanelButton'),
+            tooltip: stageL10n.desktopSidePanelSectionLabel,
+            icon: const Icon(Icons.view_sidebar_outlined),
+            color: shownSidePanelTab != null ? stageColors.primary : null,
+            onPressed: playback.isRadioMode
+                ? null
+                : () => unawaited(
+                    toggleSidePanel(shownSidePanelTab ?? sidePanelTab),
+                  ),
+          ),
+          IconButton(
+            key: const ValueKey<String>('desktopStageMiniPlayerButton'),
+            tooltip: stageL10n.desktopMiniPlayerOpen,
+            icon: const Icon(Icons.picture_in_picture_alt_rounded),
+            onPressed: () => unawaited(
+              ref.read(desktopWindowControllerProvider).setMiniPlayerMode(true),
+            ),
+          ),
+        ],
+      );
+    }
+
     // The sidebar shows Library sections only in these layouts; auto-hide
     // counts as hidden so the Library page does not reflow on hover.
     final sidebarAllowsLibrarySections =
@@ -2002,8 +2073,10 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 ),
                                 queueToggleFocusNode:
                                     _desktopQueueToggleFocusNode,
-                                showLyricsOverlay: showDesktopLyricsOverlay,
-                                onToggleLyrics: _toggleDesktopLyricsOverlay,
+                                stage: desktopStage,
+                                onOpenStage: _openDesktopStage,
+                                onOpenStageOnLyrics: () =>
+                                    _openDesktopStage(lyrics: true),
                                 onSystemBack: _handleShellBack,
                                 onToggleAutohide: () async {
                                   final db = ref.read(navisDatabaseProvider);
@@ -2895,9 +2968,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                               // Desktop pages put their titles and actions at the
                               // top; rest notices above the player bar instead.
                               bottomOffset: useDesktopShell && !isMiniPlayerMode
-                                  ? DesktopPlaybackProgress.playerHeight(
-                                          context,
-                                        ) +
+                                  // The bar slides away under the stage, so
+                                  // notices rest at the window bottom then.
+                                  ? (desktopStage != null
+                                            ? 0
+                                            : DesktopPlaybackProgress.playerHeight(
+                                                context,
+                                              )) +
                                         12
                                   : null,
                             ),

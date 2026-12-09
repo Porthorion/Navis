@@ -47,3 +47,26 @@ NowPlayingWideGeometry nowPlayingWideGeometry(Size body) {
     gap: 32,
   );
 }
+
+/// The desktop stage is always Side by side (TD3Stage `split()`). [body] is
+/// the size below the 56 px top bar's row. Keeps `cover + gap + column <= w`.
+NowPlayingWideGeometry desktopStageGeometry(Size body) {
+  final h = body.height - 56;
+  final w = body.width;
+  final narrow = w < 1000;
+  final gap = narrow ? 48.0 : 64.0;
+  var column = narrow
+      ? 400.0
+      : w >= 1300
+      ? 560.0
+      : 440.0;
+  var cover = math.min<double>(math.min<double>(h, w - 96 - gap - column), 960);
+  if (cover < 320) {
+    // Trade column for cover, but never grow it past its form's width (a
+    // very short wide body is height-bound, more column would not help).
+    column = math.min(column, math.max<double>(360, w - 96 - gap - 320));
+    cover = math.max<double>(200, math.min<double>(h, w - 96 - gap - column));
+  }
+  cover = math.max<double>(0, math.min<double>(cover, w - gap - column));
+  return (side: true, cover: cover, column: column, gap: gap);
+}

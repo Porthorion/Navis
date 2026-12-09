@@ -156,10 +156,12 @@ class _ActionRow extends ConsumerWidget {
     this.onSlotGrid = false,
     this.includeCast = true,
     this.castCaption = false,
+    this.trailing,
   });
 
   final NowPlayingViewModel vm;
   final bool showLyrics;
+  final Widget? trailing;
   final VoidCallback? onLyricsToggle;
   final bool wideEmbeddedMode;
   final VoidCallback? onOpenQueuePanel;
@@ -176,6 +178,7 @@ class _ActionRow extends ConsumerWidget {
     onSlotGrid: onSlotGrid,
     includeCast: includeCast,
     castCaption: castCaption,
+    trailing: trailing,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () {
       if (vm.isLiked) {

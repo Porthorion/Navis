@@ -32,7 +32,6 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
     required this.coverArtRevision,
     required this.artUrl,
     required this.child,
-    this.textAcrossCover = false,
     this.drawsSurface = true,
     this.previewTint,
     this.artworkFailedKey,
@@ -47,11 +46,6 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
 
   /// Art URL of the playing item (radio art or media-item art).
   final String? artUrl;
-
-  /// Text runs across the whole cover (the desktop lyrics view), so the
-  /// Artwork veil keeps a higher floor than on Now Playing, where text sits
-  /// below the cover art.
-  final bool textAcrossCover;
 
   /// False when another layer (the compact-wide shell backdrop) already draws
   /// the background behind this one: no surface, tint or artwork is painted,
@@ -250,9 +244,6 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
                   onSurfaceColor: colors.onSurface,
                   accentColor: colors.primary,
                   onSurfaceVariantColor: colors.onSurfaceVariant,
-                  minVeilAlpha: widget.textAcrossCover
-                      ? nowPlayingTextAcrossCoverVeilFloor(colorStyle)
-                      : null,
                   fadeDuration: fadeDuration,
                 )
               : const SizedBox.shrink(),
@@ -267,9 +258,6 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
                   onSurface: colors.onSurface,
                   accent: colors.primary,
                   average: average,
-                  minAlpha: widget.textAcrossCover
-                      ? nowPlayingTextAcrossCoverVeilFloor(colorStyle)
-                      : null,
                 ),
           child: child,
         ),
@@ -410,11 +398,6 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
     );
   }
 }
-
-/// Veil floor for views with text across the whole cover: dark 0.6, OLED
-/// 0.8, light 0.6.
-double nowPlayingTextAcrossCoverVeilFloor(NavisColorStyleData style) =>
-    !style.dark ? 0.6 : (style.oled ? 0.8 : 0.6);
 
 /// Matches prewarming and visible layers, including durable-source/revision changes.
 String nowPlayingArtworkImageKey({

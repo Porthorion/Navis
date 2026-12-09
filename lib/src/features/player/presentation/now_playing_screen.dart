@@ -86,6 +86,7 @@ part 'now_playing_live_parts.dart';
 part 'now_playing_lyrics.dart';
 part 'now_playing_phone_body.dart';
 part 'now_playing_wide_panels.dart';
+part 'now_playing_desktop_stage.dart';
 part 'now_playing_settings_items.dart';
 
 /// The Now Playing layouts that are built; any other stored value is Classic.
@@ -402,11 +403,25 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
+    this.desktopStage = false,
+    this.initialShowLyrics = false,
+    this.topBarTrailing = const <Widget>[],
   });
 
   final VoidCallback? onCollapse;
   final VoidCallback? onShowQueue;
   final bool wideEmbeddedMode;
+
+  /// The desktop Now Playing stage (N5a): always Side by side (whatever
+  /// layout is stored), the chevron at the start, cast and [topBarTrailing]
+  /// at the end, the volume in the action row and no drag-to-collapse.
+  final bool desktopStage;
+
+  /// Opens with the lyrics showing in the cover square (read once).
+  final bool initialShowLyrics;
+
+  /// Buttons after the cast entry at the end of the top bar.
+  final List<Widget> topBarTrailing;
   final bool compactWideLandscapeMode;
 
   /// The sheet's open progress (the shell's notifier). In compact wide the
@@ -495,7 +510,9 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
     );
     // Desktop and compact-wide landscape always render Classic.
     final layout =
-        adaptiveContext.desktopRuntime || widget.compactWideLandscapeMode
+        adaptiveContext.desktopRuntime ||
+            widget.compactWideLandscapeMode ||
+            widget.desktopStage
         ? _NpLayout.classic
         : _NpLayout.parse(layoutSetting);
     final mediaQuery = MediaQuery.of(context);
@@ -561,6 +578,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     widget.onCompactWideOverlayActiveChanged,
                 onCompactWideQueueRequestChanged:
                     widget.onCompactWideQueueRequestChanged,
+                desktopStage: widget.desktopStage,
+                initialShowLyrics: widget.initialShowLyrics,
               );
 
           final platform = Theme.of(context).platform;
@@ -571,7 +590,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
           // N2a: on the rail host the chevron moves to the start (music-app
           // convention), the cast entry sits at the end of the top bar.
           final chevronAtStart =
-              embeddedWithoutSheet && !adaptiveContext.desktopRuntime;
+              embeddedWithoutSheet &&
+              (!adaptiveContext.desktopRuntime || widget.desktopStage);
 
           final surface = widget.compactWideLandscapeMode
               ? buildBody()
@@ -624,11 +644,14 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     padding: EdgeInsets.only(bottom: resolvedBottomSafeInset),
                     child: Column(
                       children: <Widget>[
-                        if (!adaptiveContext.desktopRuntime)
+                        if (!adaptiveContext.desktopRuntime ||
+                            widget.desktopStage)
                           _NowPlayingTopBar(
                             showCast: showCast,
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
+                            showHandle: !widget.desktopStage,
+                            trailing: widget.topBarTrailing,
                           ),
                         Expanded(child: buildBody()),
                       ],
@@ -703,6 +726,8 @@ class _NowPlayingTopBar extends StatelessWidget {
     this.onArt = false,
     this.castOnArt = false,
     this.handleOverStartHalf = false,
+    this.showHandle = true,
+    this.trailing = const <Widget>[],
   });
 
   final bool showCast;
@@ -718,24 +743,47 @@ class _NowPlayingTopBar extends StatelessWidget {
   /// Tablet side form: the handle is centred over the cover (start) half.
   final bool handleOverStartHalf;
 
+  /// False on the desktop stage (no sheet to drag).
+  final bool showHandle;
+
+  /// Buttons after the cast entry (the stage's panel and Mini Player).
+  final List<Widget> trailing;
+
   @override
   Widget build(BuildContext context) => SizedBox(
-    height: showCast || chevronAtStart ? 56 : 18,
+    height: showCast || chevronAtStart || trailing.isNotEmpty ? 56 : 18,
     child: LayoutBuilder(
       builder: (context, box) => Stack(
         children: <Widget>[
-          Align(
-            alignment: handleOverStartHalf
-                ? AlignmentDirectional.topStart
-                : Alignment.topCenter,
-            child: handleOverStartHalf
-                ? SizedBox(
-                    width: box.maxWidth / 2,
-                    child: _NowPlayingHandle(onArt: onArt),
-                  )
-                : _NowPlayingHandle(onArt: onArt),
-          ),
-          if (showCast)
+          if (showHandle)
+            Align(
+              alignment: handleOverStartHalf
+                  ? AlignmentDirectional.topStart
+                  : Alignment.topCenter,
+              child: handleOverStartHalf
+                  ? SizedBox(
+                      width: box.maxWidth / 2,
+                      child: _NowPlayingHandle(onArt: onArt),
+                    )
+                  : _NowPlayingHandle(onArt: onArt),
+            ),
+          if (trailing.isNotEmpty)
+            PositionedDirectional(
+              top: 4,
+              end: 8,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  if (showCast)
+                    NowPlayingCastAction(
+                      deviceName: castDeviceName,
+                      onArt: castOnArt,
+                    ),
+                  ...trailing,
+                ],
+              ),
+            )
+          else if (showCast)
             PositionedDirectional(
               top: 4,
               end: 8,
@@ -1075,9 +1123,13 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
+    this.desktopStage = false,
+    this.initialShowLyrics = false,
   });
 
   final _NpLayout layout;
+  final bool desktopStage;
+  final bool initialShowLyrics;
 
   /// The bottom safe inset the surface pads the body with; the Up Next panel
   /// paints under it.
@@ -1188,6 +1240,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
   @override
   void initState() {
     super.initState();
+    _showLyrics = widget.initialShowLyrics;
     _artSwipeController = AnimationController(
       vsync: this,
       lowerBound: -1,
@@ -2100,8 +2153,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         // N2a: touch tablets show Classic (side or stack) from 760 up; the
         // split and standard forms below are desktop runtime only.
         final classicWide =
-            !resolveAdaptiveContextFor(context).desktopRuntime &&
-            layoutMode != _NowPlayingLayoutMode.compact;
+            widget.desktopStage ||
+            (!resolveAdaptiveContextFor(context).desktopRuntime &&
+                layoutMode != _NowPlayingLayoutMode.compact);
         // N2b: Cover First covers the phone and the touch tablet bodies; the
         // compact-wide landscape branch below returns before it matters.
         final coverFirst = widget.layout == _NpLayout.coverFirst
@@ -2705,9 +2759,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                 // N2a: the touch top bar owns cast; desktop keeps it here.
                 // Cover First puts it in the row, with the device caption.
                 includeCast:
-                    resolveAdaptiveContextFor(context).desktopRuntime ||
+                    (resolveAdaptiveContextFor(context).desktopRuntime &&
+                        !widget.desktopStage) ||
                     coverFirst != null,
                 castCaption: coverFirst != null,
+                trailing: widget.desktopStage
+                    ? const _NowPlayingEmbeddedVolumeControl()
+                    : null,
                 onOpenSettingsSheet: settingsSheetAction(
                   splitPanelOverlay: supportsSplitPanelOverlay,
                 ),
@@ -2831,6 +2889,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ),
           ),
         );
+
+        if (widget.desktopStage) {
+          return _desktopStageBody(
+            constraints: constraints,
+            buildArtOrLyrics: buildArtOrLyrics,
+            metadataTopChildren: metadataTopChildren,
+            transportControls: transportControls,
+            actionRow: actionRow,
+          );
+        }
 
         if (coverFirst != null) {
           final tablet = classicWide;

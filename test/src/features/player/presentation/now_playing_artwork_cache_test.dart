@@ -122,13 +122,12 @@ void main() {
     await tester.runAsync(
       () => cache.prewarm('shared', source, ImageConfiguration.empty),
     );
-    Widget layer({required bool lyrics}) => NowPlayingArtworkBackground(
+    Widget layer() => NowPlayingArtworkBackground(
       imageKey: 'shared',
       image: source,
       colorStyle: NavisColorStyleData.neutralDark,
       surfaceColor: const Color(0xFF101418),
       onSurfaceColor: Colors.white,
-      minVeilAlpha: lyrics ? 0.6 : null,
       fadeDuration: Duration.zero,
     );
     await tester.pumpWidget(
@@ -139,10 +138,7 @@ void main() {
           child: MediaQuery(
             data: const MediaQueryData(disableAnimations: true),
             child: Row(
-              children: [
-                for (final lyrics in [false, false, true])
-                  Expanded(child: layer(lyrics: lyrics)),
-              ],
+              children: [for (var i = 0; i < 3; i++) Expanded(child: layer())],
             ),
           ),
         ),
