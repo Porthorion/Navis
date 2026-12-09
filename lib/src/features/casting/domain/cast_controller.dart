@@ -35,6 +35,10 @@ abstract interface class CastController {
 
   /// Sonos: sets one room's volume, 0..1 (clamped).
   Future<void> setMemberVolume(String deviceId, double volume);
+
+  /// Re-renders and restarts the current track at its position with the new
+  /// processing. No-op unless [CastCapabilities.applyNow]; failures are silent.
+  Future<void> applyProcessingNow();
   void dispose();
 }
 

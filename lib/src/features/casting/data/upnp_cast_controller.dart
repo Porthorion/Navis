@@ -1367,6 +1367,7 @@ class UpnpCastController implements CastController {
         volumeStep: s.volumeStep,
         streamMode: s.streamMode,
         supportsSetNext: supported,
+        audioProcessing: s.audioProcessing,
       ),
     );
   }
@@ -1781,6 +1782,8 @@ class UpnpCastController implements CastController {
     speed: speed ?? c.speed,
     groups: c.groups,
     memberVolume: c.memberVolume,
+    rendered: c.rendered,
+    applyNow: c.applyNow,
   );
 
   // ---- events -------------------------------------------------------------
@@ -2314,6 +2317,10 @@ class UpnpCastController implements CastController {
   @override
   Future<void> stepVolume(int direction) =>
       setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
+
+  // No rendering exists yet: applyNow is never true, so nothing to apply.
+  @override
+  Future<void> applyProcessingNow() async {}
 
   @override
   void dispose() {

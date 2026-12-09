@@ -38,6 +38,8 @@ void main() {
       'speed',
       'groups',
       'memberVolume',
+      'rendered',
+      'applyNow',
     });
 
     final devices = (state['devices']! as List).cast<Map<String, Object?>>();

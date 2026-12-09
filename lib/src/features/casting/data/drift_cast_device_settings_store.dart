@@ -40,6 +40,11 @@ List<CastCompatibilityFlag> compatibilityFlagsFor(CastDeviceKind? kind) =>
     ? kSonosCompatibilityFlags
     : kUpnpCompatibilityFlags;
 
+/// Stored in `enabledFlags` as the `off` state of [CastAudioProcessing], so no
+/// schema change: [CastDeviceSettingsStore.write] already keeps ids it does
+/// not know.
+const _audioProcessingOffId = 'audio_processing_off';
+
 final _knownFlagIds = {for (final f in kUpnpCompatibilityFlags) f.id};
 
 int _clampStep(int step) => step.clamp(1, 25);
@@ -81,6 +86,10 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
           CastStreamMode.proxy,
       supportsSetNext: row?.supportsSetNext,
       availableFlags: compatibilityFlagsFor(stored ?? kind),
+      audioProcessing:
+          (row?.enabledFlags.contains(_audioProcessingOffId) ?? false)
+          ? CastAudioProcessing.off
+          : CastAudioProcessing.auto,
     );
   }
 
@@ -94,7 +103,12 @@ class DriftCastDeviceSettingsStore implements CastDeviceSettingsStore {
             id: settings.deviceId,
             gapless: Value(settings.gapless),
             enabledFlags: Value([
-              ...stored.where((id) => !_knownFlagIds.contains(id)),
+              ...stored.where(
+                (id) =>
+                    !_knownFlagIds.contains(id) && id != _audioProcessingOffId,
+              ),
+              if (settings.audioProcessing == CastAudioProcessing.off)
+                _audioProcessingOffId,
               ...settings.enabledFlagIds,
             ]),
             volumeStep: Value(_clampStep(settings.volumeStep)),

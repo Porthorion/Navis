@@ -592,6 +592,21 @@ void main() {
     expect((await r.store.read('uuid:tv')).supportsSetNext, isFalse);
   });
 
+  test('persisting the set-next probe keeps audioProcessing off', () async {
+    final r = await make();
+    await r.store.write(
+      const CastDeviceSettings(
+        deviceId: 'uuid:tv',
+        audioProcessing: CastAudioProcessing.off,
+      ),
+    );
+    await r.connect();
+    await r.factoryArgs!.persist(supported: true);
+    final s = await r.store.read('uuid:tv');
+    expect(s.supportsSetNext, isTrue);
+    expect(s.audioProcessing, CastAudioProcessing.off);
+  });
+
   test(
     'a renderer without RenderingControl has no volume capability',
     () async {
@@ -611,6 +626,17 @@ void main() {
     await r.controller.leaveGroup(_tv.udn);
     expect(r.controller.session.status, CastStatus.casting);
     expect(r.controller.session.device?.id, _tv.udn);
+  });
+
+  test('applyProcessingNow is a no-op: no SOAP, session unchanged', () async {
+    final r = await make();
+    await r.connect();
+    final before = r.controller.session;
+    expect(before.capabilities.applyNow, isFalse);
+    await r.controller.applyProcessingNow();
+    expect(r.controller.session.status, CastStatus.casting);
+    expect(r.controller.session.capabilities.rendered, isFalse);
+    expect(r.controller.session.capabilities.applyNow, isFalse);
   });
 
   test('no_volume hides the volume capability', () async {

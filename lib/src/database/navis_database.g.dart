@@ -17111,6 +17111,8 @@ class CastDevicesTableData extends DataClass
   final bool gapless;
 
   /// Enabled compatibility flag ids, in the order the user enabled them.
+  /// Also holds the reserved id `audio_processing_off` (CastAudioProcessing.off);
+  /// it is not a compatibility flag and the store hides it from the flag lists.
   final List<String> enabledFlags;
   final int volumeStep;
 
