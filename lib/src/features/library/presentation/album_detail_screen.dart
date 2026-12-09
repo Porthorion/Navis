@@ -641,11 +641,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                     loading: () => null,
                     error: (_, _) => null,
                   );
-                  final genres = albumGenres(
-                    songs
-                        .where((song) => !song.isExternal)
-                        .map((song) => song.genres),
-                  );
+                  final genres = _albumGenres(songs);
                   Widget cover(double extent) => InkWell(
                     borderRadius: coverRadius,
                     onTap: () => unawaited(
@@ -841,48 +837,58 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                       start: 12,
                       end: 4,
                     ),
-                    child: Row(
-                      children: <Widget>[
-                        if (searchingField) ...<Widget>[
-                          IconButton(
-                            tooltip: MaterialLocalizations.of(context)
-                                .closeButtonTooltip,
-                            onPressed: _closeSearch,
-                            icon: const Icon(Icons.close),
-                          ),
-                          Expanded(child: _searchField(l10n)),
-                        ] else ...<Widget>[
-                          Expanded(
-                            child: Text(
-                              l10n.searchSongsSection,
-                              style: textTheme.titleLarge?.copyWith(
-                                fontWeight: FontWeight.w600,
+                    child: LayoutBuilder(
+                      builder: (context, toolbarConstraints) {
+                        final toolbarWidth = toolbarConstraints.maxWidth;
+                        return Row(
+                          children: <Widget>[
+                            if (searchingField) ...<Widget>[
+                              IconButton(
+                                tooltip: MaterialLocalizations.of(context)
+                                    .closeButtonTooltip,
+                                onPressed: _closeSearch,
+                                icon: const Icon(Icons.close),
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          if (desktopMode)
-                            SizedBox(
-                              width: 200,
-                              child: ListFilterField(
-                                controller: search,
-                                hint: l10n.albumDetailFilterHint,
-                                onChanged: onSearchChanged,
-                                onClear: _clearFilter,
-                                dense: true,
+                              Expanded(child: _searchField(l10n)),
+                            ] else ...<Widget>[
+                              Expanded(
+                                child: Text(
+                                  l10n.searchSongsSection,
+                                  style: textTheme.titleLarge?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
-                            ),
-                          if (showSearch)
-                            IconButton(
-                              tooltip: searchTooltip,
-                              onPressed: _openSearch,
-                              icon: const Icon(Icons.search),
-                            ),
-                        ],
-                        _albumFilterButton(outlined: false),
-                        _refreshAction(l10n),
-                      ],
+                              // Up to 200 px; shrinks on narrow splits so the
+                              // title keeps room (title + 2 buttons + padding).
+                              if (desktopMode)
+                                SizedBox(
+                                  width: min<double>(
+                                    200,
+                                    max(0, toolbarWidth - 236),
+                                  ),
+                                  child: ListFilterField(
+                                    controller: search,
+                                    hint: l10n.albumDetailFilterHint,
+                                    onChanged: onSearchChanged,
+                                    onClear: _clearFilter,
+                                    dense: true,
+                                  ),
+                                ),
+                              if (showSearch)
+                                IconButton(
+                                  tooltip: searchTooltip,
+                                  onPressed: _openSearch,
+                                  icon: const Icon(Icons.search),
+                                ),
+                            ],
+                            _albumFilterButton(outlined: false),
+                            _refreshAction(l10n),
+                          ],
+                        );
+                      },
                     ),
                   );
                   final tracksTail = <Widget>[
@@ -1951,6 +1957,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
 
   /// The album's genres, taken from its songs, as chips; nothing when the
   /// songs carry no genres.
+  static List<String> _albumGenres(List<SongsTableData> songs) => albumGenres(
+    songs.where((song) => !song.isExternal).map((song) => song.genres),
+  );
+
   Widget _genreChips(
     List<SongsTableData> songs, {
     double top = 0,
@@ -1958,9 +1968,7 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     double right = 0,
     double bottom = 0,
   }) {
-    final genres = albumGenres(
-      songs.where((song) => !song.isExternal).map((song) => song.genres),
-    );
+    final genres = _albumGenres(songs);
     if (genres.isEmpty) return const SizedBox.shrink();
     return Padding(
       padding: EdgeInsets.fromLTRB(left, top, right, bottom),

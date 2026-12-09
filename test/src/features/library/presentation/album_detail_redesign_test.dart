@@ -180,7 +180,8 @@ void main() {
     await tester.ensureVisible(find.byKey(_aboutHeader));
     await tester.pump();
     await tester.tap(find.byKey(_aboutHeader));
-    await tester.pump(const Duration(milliseconds: 400));
+    // Let AnimatedSize finish so the expanded links have their final extent.
+    await tester.pump(const Duration(milliseconds: 600));
   }
 
   final notesFinder = find.text(_notes);
@@ -228,8 +229,15 @@ void main() {
         expect(find.byType(ActionChip), findsNothing);
         expect(find.textContaining('Deezer'), findsNothing);
 
-        final musicBrainz = find.widgetWithText(TextButton, 'MusicBrainz');
-        tester.widget<TextButton>(musicBrainz).onPressed!();
+        final musicBrainz = find.text('MusicBrainz');
+        // A user drag (not ensureVisible, which jumps the phone hero list)
+        // keeps the expanded card mounted; then the link sits on screen.
+        await tester.drag(
+          find.byType(CustomScrollView).first,
+          const Offset(0, -120),
+        );
+        await tester.pump(const Duration(milliseconds: 300));
+        await tester.tap(musicBrainz);
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 100));
         expect(launcher.launched, <String>[
