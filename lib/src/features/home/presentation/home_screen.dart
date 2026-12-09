@@ -41,6 +41,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_discovery_card.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/features/home/domain/new_releases.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
@@ -1216,6 +1217,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ref.watch(homeSectionsHiddenProvider),
       persistedOrder: persistedOrder,
     );
+    final hiddenPages = <LibrarySection>{
+      if (!ref.watch(showArtistsPageProvider)) LibrarySection.artists,
+      if (!ref.watch(showGenresPageProvider)) LibrarySection.genres,
+    };
 
     // 32 between sections of a group, 48 where the group changes, none extra
     // before the first one shown.
@@ -1228,6 +1233,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     HomeSectionGroup? previousGroup;
     for (final sectionId in order) {
       if (hidden.contains(sectionId)) continue;
+      // A section whose Library page is off waits for it; nothing is saved.
+      if (hiddenPages.contains(HomeSectionIds.requiredPage(sectionId))) {
+        continue;
+      }
       final group = HomeSectionIds.groupOf(sectionId);
       final built = _buildSection(
         context,

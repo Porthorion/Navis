@@ -5505,6 +5505,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSectionQuickActions => 'Quick Actions';
 
   @override
+  String get homeSectionJumpBackIn => 'Jump Back In';
+
+  @override
+  String get homeSectionQuickPicks => 'Quick Picks';
+
+  @override
+  String get homeSectionYourArtists => 'Your Artists';
+
+  @override
+  String get homeSectionBrowseByGenre => 'Browse by Genre';
+
+  @override
+  String get homeSectionNeedsGenresPage => 'Needs the Genres page.';
+
+  @override
+  String get homeSectionNeedsArtistsPage => 'Needs the Artists page.';
+
+  @override
+  String get homeSectionTurnOnPage => 'Turn On';
+
+  @override
   String cacheSettingsCoverArtSizeLabel(String size) {
     return 'Storage used: $size';
   }

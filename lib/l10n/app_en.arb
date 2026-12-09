@@ -2558,6 +2558,13 @@
   "homeSectionFrequentAlbums": "Frequent Albums",
   "homeSectionNewReleases": "New Releases",
   "homeSectionQuickActions": "Quick Actions",
+  "homeSectionJumpBackIn": "Jump Back In",
+  "homeSectionQuickPicks": "Quick Picks",
+  "homeSectionYourArtists": "Your Artists",
+  "homeSectionBrowseByGenre": "Browse by Genre",
+  "homeSectionNeedsGenresPage": "Needs the Genres page.",
+  "homeSectionNeedsArtistsPage": "Needs the Artists page.",
+  "homeSectionTurnOnPage": "Turn On",
 
   "cacheSettingsCoverArtSizeLabel": "Storage used: {size}",
   "@cacheSettingsCoverArtSizeLabel": {

@@ -8745,6 +8745,48 @@ abstract class AppLocalizations {
   /// **'Quick Actions'**
   String get homeSectionQuickActions;
 
+  /// No description provided for @homeSectionJumpBackIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump Back In'**
+  String get homeSectionJumpBackIn;
+
+  /// No description provided for @homeSectionQuickPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Picks'**
+  String get homeSectionQuickPicks;
+
+  /// No description provided for @homeSectionYourArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Artists'**
+  String get homeSectionYourArtists;
+
+  /// No description provided for @homeSectionBrowseByGenre.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse by Genre'**
+  String get homeSectionBrowseByGenre;
+
+  /// No description provided for @homeSectionNeedsGenresPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Genres page.'**
+  String get homeSectionNeedsGenresPage;
+
+  /// No description provided for @homeSectionNeedsArtistsPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Artists page.'**
+  String get homeSectionNeedsArtistsPage;
+
+  /// No description provided for @homeSectionTurnOnPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn On'**
+  String get homeSectionTurnOnPage;
+
   /// No description provided for @cacheSettingsCoverArtSizeLabel.
   ///
   /// In en, this message translates to:

@@ -6094,8 +6094,8 @@ void main() {
       );
     });
 
-    test('random albums is first in defaultOrder', () {
-      expect(HomeSectionIds.defaultOrder.first, HomeSectionIds.randomAlbums);
+    test('jump back in is first in defaultOrder', () {
+      expect(HomeSectionIds.defaultOrder.first, HomeSectionIds.jumpBackIn);
     });
 
     test('defaultOrder has no duplicates', () {

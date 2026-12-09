@@ -1,11 +1,16 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 
 void main() {
   group('groupOf', () {
     test('every default section and quick actions has its group', () {
       const expected = <String, HomeSectionGroup>{
         HomeSectionIds.quickActions: HomeSectionGroup.pickUp,
+        HomeSectionIds.jumpBackIn: HomeSectionGroup.pickUp,
+        HomeSectionIds.quickPicks: HomeSectionGroup.pickUp,
+        HomeSectionIds.yourArtists: HomeSectionGroup.yours,
+        HomeSectionIds.browseByGenre: HomeSectionGroup.browse,
         HomeSectionIds.randomAlbums: HomeSectionGroup.discover,
         HomeSectionIds.newReleases: HomeSectionGroup.discover,
         HomeSectionIds.randomAlbumList: HomeSectionGroup.discover,
@@ -23,6 +28,25 @@ void main() {
       ]) {
         expect(HomeSectionIds.groupOf(id), expected[id], reason: id);
       }
+    });
+
+    test('the default order is the designed one', () {
+      expect(HomeSectionIds.defaultOrder, const <String>[
+        'jump_back_in',
+        'quick_picks',
+        'random_albums',
+        'new_releases',
+        'random_album_list',
+        'recently_liked_albums',
+        'liked_tracks',
+        'your_artists',
+        'browse_by_genre',
+        'recently_added',
+        'most_played',
+        'recently_played',
+        'frequent_albums',
+        'recently_played_tracks',
+      ]);
     });
 
     test('an unknown id falls into lately', () {
@@ -130,28 +154,73 @@ void main() {
         HomeSectionIds.frequentAlbums,
         HomeSectionIds.newReleases,
       ];
-      expect(HomeSectionIds.resolveOrder(saved), saved);
-    });
-
-    test('Random Albums follows Recently Added by default', () {
-      final order = HomeSectionIds.defaultOrder;
       expect(
-        order.indexOf(HomeSectionIds.randomAlbumList),
-        order.indexOf(HomeSectionIds.recentlyAdded) + 1,
+        HomeSectionIds.resolveOrder(saved).where(saved.contains).toList(),
+        saved,
       );
     });
 
-    test('a saved order that predates Random Albums gets it after Recently '
-        'Added', () {
+    test('Random Albums follows New Releases by default', () {
+      final order = HomeSectionIds.defaultOrder;
+      expect(
+        order.indexOf(HomeSectionIds.randomAlbumList),
+        order.indexOf(HomeSectionIds.newReleases) + 1,
+      );
+    });
+
+    test('a saved order that predates Random Albums gets it after New '
+        'Releases', () {
       const saved = <String>[
+        HomeSectionIds.newReleases,
         HomeSectionIds.recentlyAdded,
         HomeSectionIds.likedTracks,
       ];
       final resolved = HomeSectionIds.resolveOrder(saved);
       expect(
         resolved.indexOf(HomeSectionIds.randomAlbumList),
-        resolved.indexOf(HomeSectionIds.recentlyAdded) + 1,
+        resolved.indexOf(HomeSectionIds.newReleases) + 1,
       );
+    });
+
+    test('a 1.5 custom order keeps its order and gains the new sections', () {
+      const saved = <String>[
+        HomeSectionIds.recentlyAdded,
+        HomeSectionIds.likedTracks,
+        HomeSectionIds.randomAlbums,
+        HomeSectionIds.newReleases,
+        HomeSectionIds.randomAlbumList,
+        HomeSectionIds.recentlyLikedAlbums,
+        HomeSectionIds.recentlyPlayed,
+        HomeSectionIds.mostPlayed,
+        HomeSectionIds.recentlyPlayedTracks,
+        HomeSectionIds.frequentAlbums,
+      ];
+      expect(HomeSectionIds.resolveOrder(saved), <String>[
+        HomeSectionIds.jumpBackIn,
+        HomeSectionIds.quickPicks,
+        HomeSectionIds.recentlyAdded,
+        HomeSectionIds.likedTracks,
+        HomeSectionIds.yourArtists,
+        HomeSectionIds.browseByGenre,
+        HomeSectionIds.randomAlbums,
+        HomeSectionIds.newReleases,
+        HomeSectionIds.randomAlbumList,
+        HomeSectionIds.recentlyLikedAlbums,
+        HomeSectionIds.recentlyPlayed,
+        HomeSectionIds.mostPlayed,
+        HomeSectionIds.recentlyPlayedTracks,
+        HomeSectionIds.frequentAlbums,
+      ]);
+    });
+
+    test('a saved order holding a new id keeps its position', () {
+      const saved = <String>[
+        HomeSectionIds.recentlyAdded,
+        HomeSectionIds.browseByGenre,
+        HomeSectionIds.jumpBackIn,
+      ];
+      final resolved = HomeSectionIds.resolveOrder(saved);
+      expect(resolved.where(saved.contains).toList(), saved);
     });
 
     test('a saved order of the shipped sections keeps every default', () {
@@ -159,6 +228,29 @@ void main() {
       final resolved = HomeSectionIds.resolveOrder(saved);
       expect(resolved.toSet(), HomeSectionIds.defaultOrder.toSet());
       expect(resolved.first, saved.first);
+    });
+  });
+
+  group('requiredPage', () {
+    test('Your Artists and Browse by Genre need their pages', () {
+      expect(
+        HomeSectionIds.requiredPage(HomeSectionIds.yourArtists),
+        LibrarySection.artists,
+      );
+      expect(
+        HomeSectionIds.requiredPage(HomeSectionIds.browseByGenre),
+        LibrarySection.genres,
+      );
+    });
+
+    test('every other section needs no page', () {
+      for (final id in HomeSectionIds.defaultOrder) {
+        if (id == HomeSectionIds.yourArtists ||
+            id == HomeSectionIds.browseByGenre) {
+          continue;
+        }
+        expect(HomeSectionIds.requiredPage(id), isNull, reason: id);
+      }
     });
   });
 
@@ -225,6 +317,24 @@ void main() {
           hiddenByDefault: const <String>[],
         ),
         <String>['a'],
+      );
+    });
+
+    test('the new sections show for a 1.5 saved list and hide when saved', () {
+      const legacy = <String>[HomeSectionIds.mostPlayed];
+      final shown = HomeSectionIds.resolveHidden(legacy);
+      for (final id in <String>[
+        HomeSectionIds.jumpBackIn,
+        HomeSectionIds.quickPicks,
+        HomeSectionIds.yourArtists,
+        HomeSectionIds.browseByGenre,
+      ]) {
+        expect(HomeSectionIds.defaultHidden, isNot(contains(id)), reason: id);
+        expect(shown, isNot(contains(id)), reason: id);
+      }
+      expect(
+        HomeSectionIds.resolveHidden(<String>[HomeSectionIds.browseByGenre]),
+        contains(HomeSectionIds.browseByGenre),
       );
     });
 
