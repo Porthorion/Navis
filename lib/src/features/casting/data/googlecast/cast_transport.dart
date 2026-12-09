@@ -283,7 +283,11 @@ class CastTransport implements RemoteTransport {
   /// answered the load (it applies the item's autoplay at the reply), so
   /// media commands wait for the load to settle: at most the reply timeout.
   // ponytail: a receiver still BUFFERING when that timeout fires may drop the
-  // command again; add a re-assert only if a device shows it.
+  // command again; add a re-assert only if a device shows it. A link lost
+  // after the ack keeps the gate until the next PLAYING/PAUSED status (or a
+  // newer load, stop, hand-back or dispose), and any such status releases it,
+  // also another sender's pause (N3: the receiver's autoplay may then still
+  // overwrite the command; the reducer filters most foreign statuses).
   Future<void> _loadSettled() => _open?.settled.future ?? Future.value();
 
   /// A best-effort command: a refusal is logged and swallowed.
@@ -469,7 +473,6 @@ class CastTransport implements RemoteTransport {
   }
 
   void _failAck() {
-    _release(_open);
     final ack = _ack;
     _ack = null;
     _ackTimer?.cancel();
@@ -650,8 +653,10 @@ class CastTransport implements RemoteTransport {
       currentTime: seconds,
     );
 
-    // A load the receiver acknowledged is never re-sent after a link drop.
-    bool acked() => ack.done.isCompleted;
+    // A load the receiver acknowledged is never re-sent after a link drop;
+    // its reply is gone, so the gate then waits for a status (see below).
+    var lostAfterAck = false;
+    bool acked() => lostAfterAck = ack.done.isCompleted;
 
     // True when the receiver refused the load for good.
     Future<bool> wire() async {
@@ -674,7 +679,9 @@ class CastTransport implements RemoteTransport {
     }
 
     // The first BUFFERING acknowledges the load, usually before the reply.
-    final sent = wire().whenComplete(() => _release(ack))..ignore();
+    final sent = wire().whenComplete(() {
+      if (!lostAfterAck) _release(ack);
+    })..ignore();
     await Future.any<void>([ack.done.future, sent]);
     if (ack.done.isCompleted) {
       await ack.done.future; // rethrows a failure
@@ -907,9 +914,11 @@ class CastTransport implements RemoteTransport {
   }
 
   @override
-  Future<void> setVolume(double volume) => _serial(() async {
-    await _session.setVolume(level: volume);
-  });
+  // Receiver namespace, independent of the media lane: never waits behind a
+  // media command deferred by the load gate.
+  Future<void> setVolume(double volume) async {
+    if (!_disposed) await _session.setVolume(level: volume);
+  }
 
   @override
   Future<void> dispose() async {
