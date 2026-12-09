@@ -6,6 +6,7 @@ import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mouse_drag_scroll.dart';
+import 'package:navis/src/common_widgets/navis_haptics.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
@@ -13,6 +14,7 @@ import 'package:navis/src/features/library/presentation/library_scroll_provider.
 import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
+import 'package:navis/src/theme/navis_tokens.dart';
 
 /// "Played 2 hours ago" for [playedAt]; null once it is over five weeks old.
 // ponytail: computed at build, not ticking; the next Home rebuild refreshes it.
@@ -53,11 +55,14 @@ class HomeJumpBackInCard extends ConsumerWidget {
           child: Material(
             key: const ValueKey<String>('homeJumpBackInCard'),
             color: colors.surfaceContainer,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: NavisRadius.lgAll,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () => NavService.openAlbumDetail(context, ref, album.id),
-              onLongPress: () => showAlbumContextMenu(context, ref, album.id),
+              enableFeedback: false,
+              onLongPress: withLongPressHaptic(
+                () => showAlbumContextMenu(context, ref, album.id),
+              ),
               child: Padding(
                 padding: const EdgeInsets.all(12),
                 child: Row(
@@ -176,7 +181,7 @@ class _QuickPickTile extends ConsumerWidget {
         child: DecoratedBox(
           decoration: BoxDecoration(
             color: colors.primaryContainer,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: NavisRadius.smAll,
           ),
           child: Icon(
             Icons.favorite_rounded,
@@ -200,7 +205,7 @@ class _QuickPickTile extends ConsumerWidget {
     return Material(
       key: ValueKey<String>('homeQuickPick-${pick.kind.name}-${pick.id}'),
       color: colors.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: NavisRadius.mdAll,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => switch (pick.kind) {
@@ -358,7 +363,7 @@ class _GenreTile extends ConsumerWidget {
     return Material(
       key: ValueKey<String>('homeGenre-${genre.key}'),
       color: background,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: NavisRadius.mdAll,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => NavService.openGenreDetail(context, ref, genre.key),
