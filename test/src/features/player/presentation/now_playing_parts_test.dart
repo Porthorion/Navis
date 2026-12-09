@@ -1153,10 +1153,10 @@ void main() {
             ids.map((id) => CustomSemanticsAction.getAction(id)!.label),
             contains('Track Info'),
           );
-          tester.binding.rootPipelineOwner.semanticsOwner!.performAction(
-            node.id,
+          tester.semantics.performAction(
+            find.semantics.byPredicate((n) => n.id == node.id),
             SemanticsAction.customAction,
-            ids.first,
+            args: ids.first,
           );
           expect(calls, ['hold']);
           handle.dispose();
@@ -1171,7 +1171,8 @@ void main() {
           final calls = await pumpTitle(tester, withHold: false);
           expect(holdNode, findsNothing);
           await tester.longPress(find.text('Midnight Drive'));
-          expect(calls, isEmpty);
+          // No hold handler: the tap recognizer still fires on release.
+          expect(calls, ['tap']);
           handle.dispose();
         },
         tags: tag,

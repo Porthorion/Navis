@@ -37,6 +37,7 @@ class NowPlayingTransport extends StatelessWidget {
     this.showVolumeControl = false,
     this.quickActionsShown,
     this.spanColumn = false,
+    this.quiet = false,
   });
 
   final NowPlayingViewModel vm;
@@ -61,6 +62,12 @@ class NowPlayingTransport extends StatelessWidget {
   /// radio on slots 1, 4 and 7). The column is always wide enough for the
   /// quick buttons, so [showVolumeControl] is ignored.
   final bool spanColumn;
+
+  /// Just the Music: songs get only Previous, a big Play and Next (88, or 96
+  /// when [spanColumn]); a radio gets Play and Stop. Quick actions live in the
+  /// action row and the settings sheet, so [quickActionsShown] is not
+  /// reported.
+  final bool quiet;
 
   // The row's width is only known during layout, so the value is published
   // after the frame.
@@ -94,6 +101,70 @@ class NowPlayingTransport extends StatelessWidget {
             child: Center(child: child),
           )
         : child;
+
+    if (quiet) {
+      final playOuter = spanColumn ? 96.0 : 88.0;
+      final playIcon = spanColumn ? 44.0 : 34.0;
+      final skipIcon = spanColumn ? 40.0 : 36.0;
+      final play = MergeSemantics(
+        child: Tooltip(
+          message: isPlaying ? l10n.nowPlayingPause : l10n.nowPlayingPlay,
+          child: FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: playFill,
+              foregroundColor: onPlayFill,
+              side: playEdge == null ? null : BorderSide(color: playEdge),
+              shape: const CircleBorder(),
+              padding: EdgeInsets.zero,
+              fixedSize: Size.square(playOuter),
+            ),
+            onPressed: onPlayPause,
+            child: _playPauseChild(
+              showLoading: showLoading,
+              isPlaying: isPlaying,
+              size: playIcon,
+              loadingColor: loadingColor,
+              loadingLabel: l10n.commonLoading,
+            ),
+          ),
+        ),
+      );
+      if (vm.isRadio) {
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: <Widget>[
+            play,
+            const SizedBox(width: 48),
+            IconButton.filledTonal(
+              style: IconButton.styleFrom(fixedSize: const Size.square(64)),
+              icon: const Icon(Icons.stop, size: 26),
+              tooltip: l10n.radioStopStation,
+              onPressed: onStopRadio,
+            ),
+          ],
+        );
+      }
+      Widget skip(IconData icon, String tooltip, VoidCallback onPressed) =>
+          IconButton(
+            style: IconButton.styleFrom(fixedSize: const Size.square(64)),
+            icon: Icon(icon, size: skipIcon),
+            tooltip: tooltip,
+            onPressed: onPressed,
+          );
+      return LayoutBuilder(
+        builder: (context, constraints) => Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: ((constraints.maxWidth - (spanColumn ? 232 : 216)) / 2)
+              .clamp(0, 40)
+              .toDouble(),
+          children: <Widget>[
+            skip(Icons.skip_previous, l10n.nowPlayingPrevious, onPrevious),
+            play,
+            skip(Icons.skip_next, l10n.nowPlayingNext, onNext),
+          ],
+        ),
+      );
+    }
 
     if (vm.isRadio) {
       // Simplified radio transport: EQ, play/pause and stop. Both side slots
@@ -407,6 +478,41 @@ class _TransportVolume extends ConsumerWidget {
   }
 }
 
+/// What the Instant Mix / Same Vibes control shows and does for `songId`:
+/// the transport button and the settings-sheet tile share it. No seed song
+/// leaves `onPressed` null; a remote seed in legacy mode (`unavailable`)
+/// explains instead of toggling.
+({
+  String label,
+  bool active,
+  bool loading,
+  bool unavailable,
+  VoidCallback? onPressed,
+})
+nowPlayingMixAction(BuildContext context, WidgetRef ref, String? songId) {
+  final l10n = AppLocalizations.of(context)!;
+  final mix = ref.watch(preferredMixViewProvider);
+  final unavailable =
+      songId != null && mix.legacyMode && !serverMixSeedAvailable(ref, songId);
+  return (
+    label: mix.legacyMode
+        ? l10n.nowPlayingInstantMixLabel
+        : l10n.nowPlayingSameVibesLabel,
+    active: mix.active,
+    loading: mix.loading,
+    unavailable: unavailable,
+    onPressed: songId == null
+        ? null
+        : unavailable
+        ? () => showAppNotice(
+            context,
+            message: l10n.remoteSourceInstantMixUnavailable,
+            level: AppNoticeLevel.error,
+          )
+        : () => unawaited(togglePreferredMixMode(ref, seedSongId: songId)),
+  );
+}
+
 /// Instant Mix / Same Vibes toggle for the transport row.
 ///
 /// It sits where Shuffle used to be; Shuffle now lives in the queue header
@@ -421,37 +527,17 @@ class _NowPlayingMixButton extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final l10n = AppLocalizations.of(context)!;
     final colorScheme = Theme.of(context).colorScheme;
-    final mix = ref.watch(preferredMixViewProvider);
-    final legacyMode = mix.legacyMode;
+    final mix = nowPlayingMixAction(context, ref, songId);
     final mixActive = mix.active;
-    final mixLoading = mix.loading;
-    final seedSongId = songId;
-    final legacyMixUnavailable =
-        seedSongId != null &&
-        legacyMode &&
-        !serverMixSeedAvailable(ref, seedSongId);
-    final label = legacyMode
-        ? l10n.nowPlayingInstantMixLabel
-        : l10n.nowPlayingSameVibesLabel;
 
     return IconButton(
       key: buttonKey,
       visualDensity: visualDensity,
-      tooltip: label,
+      tooltip: mix.label,
       isSelected: mixActive,
-      onPressed: seedSongId == null
-          ? null
-          : legacyMixUnavailable
-          ? () => showAppNotice(
-              context,
-              message: l10n.remoteSourceInstantMixUnavailable,
-              level: AppNoticeLevel.error,
-            )
-          : () =>
-                unawaited(togglePreferredMixMode(ref, seedSongId: seedSongId)),
-      icon: mixLoading
+      onPressed: mix.onPressed,
+      icon: mix.loading
           ? SizedBox(
               width: 20,
               height: 20,
@@ -466,7 +552,7 @@ class _NowPlayingMixButton extends ConsumerWidget {
               mixActive ? Icons.explore : Icons.explore_outlined,
               color: mixActive
                   ? colorScheme.primary
-                  : legacyMixUnavailable
+                  : mix.unavailable
                   ? colorScheme.onSurfaceVariant.withValues(alpha: 0.42)
                   : null,
             ),

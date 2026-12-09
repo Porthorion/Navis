@@ -97,6 +97,7 @@ class _TransportControls extends ConsumerWidget {
     this.onSkipPrevious,
     this.onSkipNext,
     this.spanColumn = false,
+    this.quiet = false,
   });
 
   final NowPlayingViewModel vm;
@@ -104,6 +105,7 @@ class _TransportControls extends ConsumerWidget {
   final bool large;
   final bool showVolumeControl;
   final bool spanColumn;
+  final bool quiet;
   final ValueNotifier<bool>? quickActionsShown;
   final VoidCallback? onSkipPrevious;
   final VoidCallback? onSkipNext;
@@ -115,6 +117,7 @@ class _TransportControls extends ConsumerWidget {
     large: large,
     showVolumeControl: showVolumeControl,
     spanColumn: spanColumn,
+    quiet: quiet,
     quickActionsShown: quickActionsShown,
     onPlayPause: () => unawaited(togglePlayPause(ref, isPlaying: vm.playing)),
     onPrevious:
@@ -157,6 +160,7 @@ class _ActionRow extends ConsumerWidget {
     this.includeCast = true,
     this.castCaption = false,
     this.trailing,
+    this.quiet = false,
   });
 
   final NowPlayingViewModel vm;
@@ -170,6 +174,7 @@ class _ActionRow extends ConsumerWidget {
   final bool onSlotGrid;
   final bool includeCast;
   final bool castCaption;
+  final bool quiet;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) => NowPlayingActionRow(
@@ -178,16 +183,10 @@ class _ActionRow extends ConsumerWidget {
     onSlotGrid: onSlotGrid,
     includeCast: includeCast,
     castCaption: castCaption,
+    quiet: quiet,
     trailing: trailing,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
-    onLike: () {
-      if (vm.isLiked) {
-        NavisHaptics.tick(HapticCategory.likesAndAlerts);
-      } else {
-        NavisHaptics.confirm(HapticCategory.likesAndAlerts);
-      }
-      unawaited(ref.read(audioHandlerProvider)?.toggleLike());
-    },
+    onLike: () => _toggleLike(ref, vm),
     onLyrics: onLyricsToggle,
     onSettings: () {
       if (wideEmbeddedMode && onOpenSettingsPanel != null) {
@@ -197,4 +196,25 @@ class _ActionRow extends ConsumerWidget {
       onOpenSettingsSheet?.call();
     },
   );
+}
+
+/// Like or unlike the current song, with the haptic of the new state.
+void _toggleLike(WidgetRef ref, NowPlayingViewModel vm) {
+  if (vm.isLiked) {
+    NavisHaptics.tick(HapticCategory.likesAndAlerts);
+  } else {
+    NavisHaptics.confirm(HapticCategory.likesAndAlerts);
+  }
+  unawaited(ref.read(audioHandlerProvider)?.toggleLike());
+}
+
+/// The Like beside the Just the Music title.
+class _LikeAction extends ConsumerWidget {
+  const new({required this.vm});
+
+  final NowPlayingViewModel vm;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) =>
+      NowPlayingLikeButton(vm: vm, onLike: () => _toggleLike(ref, vm));
 }
