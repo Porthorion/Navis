@@ -2156,10 +2156,10 @@ class _HomeSection<T> extends StatelessWidget {
   final bool Function(T value) isEmpty;
 
   /// An empty section shows nothing at all: no header, no gap, no message.
-  bool get hidesEmpty {
-    final loaded = data.asData;
-    return loaded != null && isEmpty(loaded.value);
-  }
+  // hasValue, not asData: a reload that keeps an empty previous value must
+  // stay hidden too.
+  bool get hidesEmpty =>
+      data.hasValue && !data.hasError && isEmpty(data.requireValue);
 
   final bool desktopMode;
   final AdaptiveLayoutClass adaptiveLayoutClass;

@@ -2064,6 +2064,20 @@ captions, veils and theme brand roles (the latter compare raw RGB as before).
 SQL literals. `NavisShapeData.xl` owns panel radii, including desktop panels and
 anchored popovers; `NavisTokens` no longer duplicates that shape value.
 
+### Home rhythm (1.6)
+
+- **Groups:** `HomeSectionIds.groupOf` puts each section in one of five
+  groups (pick up, discover, yours, browse, lately). `_HomeScreenState`
+  spaces visible sections 32 apart within a group and 48 where the group
+  changes; the first shown section keeps the header spacing.
+- **Empty sections hide:** a `_HomeSection` whose loaded data is empty
+  (including under the Liked/Downloaded filters) renders nothing and takes
+  no gap. Loading keeps its shimmer slot; errors keep Retry. A quiet footer
+  ("More shelves appear as you listen.") ends the page.
+- **Header:** touch Home is one row: the sync logo (pull progress and
+  refresh ring), a quiet outlined Instant Radio pill, and the Liked and
+  Downloaded toggles. Desktop keeps its brand row.
+
 ### Home: You Might Like
 
 `you_might_like_widgets.dart` (a part of `home_screen.dart`) renders the
@@ -2080,9 +2094,9 @@ recommendation showcase.
   `playAlbumById` in `album_context_menu.dart`. ListenBrainz picks open
   their weekly playlist instead.
 - **Info panel:** `_ShowcaseInfoPanel` under the carousel crossfades the
-  title (tap to open), the artist, and a line such as
-  "2023 • 12 songs · Similar to your likes". `_showcaseReasonLabel` maps
-  each `HomeRandomShowcaseSource` or ListenBrainz item to its reason.
+  title (tap to open), the artist, and a line such as "2023 • 12 songs".
+  Albums carry no reason line (1.6); ListenBrainz and Deezer playlists keep
+  their source credit.
 - **Height is script-independent:** the panel is always three
   `_ShowcaseLine`s (artist line reserved even when empty), each a one-line
   `Text` in a `SizedBox` of its style's line height with a forced strut
