@@ -21,6 +21,8 @@ import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:navis/src/features/home/presentation/home_shelves.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/common_widgets/home_notice_card.dart';
@@ -1770,6 +1772,80 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               ref.invalidate(homeLikedSongsProvider);
               ref.invalidate(playlistListProvider);
             },
+          ),
+        ];
+
+      case HomeSectionIds.yourArtists:
+        return <Widget>[
+          _HomeSection<List<ArtistsTableData>>(
+            title: l10n.homeSectionYourArtists,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Liked artists have no downloaded form, so that filter hides it.
+            data: downloadedOnly
+                ? const AsyncData(<ArtistsTableData>[])
+                : ref
+                      .watch(likedArtistsProvider)
+                      .whenData(
+                        (artists) => artists.take(20).toList(growable: false),
+                      ),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, artists) => HomeArtistsRow(
+              artists: artists,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onSeeAll: () => NavService.openLikedArtists(context, ref),
+            onRetry: () => ref.invalidate(likedArtistsProvider),
+          ),
+        ];
+
+      case HomeSectionIds.browseByGenre:
+        return <Widget>[
+          _HomeSection<List<GenreSummary>>(
+            title: l10n.homeSectionBrowseByGenre,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Genres are a whole-library view, so any filter hides them.
+            data: downloadedOnly || likedOnly
+                ? const AsyncData(<GenreSummary>[])
+                : ref
+                      .watch(
+                        genreListProvider((
+                          query: '',
+                          sort: GenreSortOrder.songs,
+                          downloadedOnly: false,
+                        )),
+                      )
+                      .whenData(
+                        (genres) => genres.take(12).toList(growable: false),
+                      ),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, genres) => HomeGenreGrid(
+              genres: genres,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onSeeAll: () => NavService.openLibrarySection(
+              context,
+              ref,
+              LibrarySection.genres,
+            ),
+            onRetry: () => ref.invalidate(genreListProvider),
           ),
         ];
 

@@ -2,8 +2,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
+import 'package:navis/src/common_widgets/artist_card.dart';
+import 'package:navis/src/common_widgets/artist_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mouse_drag_scroll.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
@@ -232,6 +235,155 @@ class _QuickPickTile extends ConsumerWidget {
             ),
             const SizedBox(width: 8),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Your Artists: liked artists in one horizontal row, a fixed width per item.
+class HomeArtistsRow extends ConsumerWidget {
+  const new({
+    required this.artists,
+    required this.horizontalPadding,
+    super.key,
+  });
+
+  final List<ArtistsTableData> artists;
+  final double horizontalPadding;
+
+  static const double _itemWidth = 96;
+  static const double _gap = 12;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // ArtistCard.grid fills its cell, so the row needs a finite height: the
+    // avatar, its gap and up to two lines of name at the current text scale.
+    final height = _itemWidth + 6 + MediaQuery.textScalerOf(context).scale(34);
+    return SizedBox(
+      height: height,
+      child: MouseDragScroll(
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          itemCount: artists.length,
+          separatorBuilder: (context, index) => const SizedBox(width: _gap),
+          itemBuilder: (context, index) {
+            final artist = artists[index];
+            return SizedBox(
+              width: _itemWidth,
+              child: ArtistCard.grid(
+                key: ValueKey<String>('homeArtist-${artist.id}'),
+                artist: artist,
+                onTap: () =>
+                    NavService.openArtistDetail(context, ref, artist.id),
+                onLongPress: () =>
+                    showArtistContextMenu(context, ref, artist.id),
+                onSecondaryTapDown: (details) => showArtistContextMenu(
+                  context,
+                  ref,
+                  artist.id,
+                  anchor: details.globalPosition,
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Browse by Genre: a two-row horizontal grid of tinted genre tiles.
+class HomeGenreGrid extends ConsumerWidget {
+  const new({required this.genres, required this.horizontalPadding, super.key});
+
+  final List<GenreSummary> genres;
+  final double horizontalPadding;
+
+  static const double _tileWidth = 150;
+  static const double _gap = 8;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Name line plus count line at the current text scale, plus padding.
+    final tileHeight = [
+      56.0,
+      MediaQuery.textScalerOf(context).scale(36) + 16,
+    ].reduce((a, b) => a > b ? a : b);
+    return SizedBox(
+      height: tileHeight * 2 + _gap,
+      child: MouseDragScroll(
+        child: GridView.builder(
+          scrollDirection: Axis.horizontal,
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisExtent: _tileWidth,
+            mainAxisSpacing: _gap,
+            crossAxisSpacing: _gap,
+          ),
+          itemCount: genres.length,
+          itemBuilder: (context, index) => _GenreTile(genre: genres[index]),
+        ),
+      ),
+    );
+  }
+}
+
+/// The tile tint for [genreKey]: one of three container colours, picked from
+/// the key alone so it never changes between rebuilds or launches.
+(Color, Color) homeGenreTint(ColorScheme colors, String genreKey) {
+  final sum = genreKey.codeUnits.fold<int>(0, (total, unit) => total + unit);
+  return switch (sum % 3) {
+    0 => (colors.primaryContainer, colors.onPrimaryContainer),
+    1 => (colors.secondaryContainer, colors.onSecondaryContainer),
+    _ => (colors.tertiaryContainer, colors.onTertiaryContainer),
+  };
+}
+
+class _GenreTile extends ConsumerWidget {
+  const new({required this.genre});
+
+  final GenreSummary genre;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final (background, foreground) = homeGenreTint(
+      theme.colorScheme,
+      genre.key,
+    );
+    return Material(
+      key: ValueKey<String>('homeGenre-${genre.key}'),
+      color: background,
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => NavService.openGenreDetail(context, ref, genre.key),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Text(
+                genre.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(color: foreground),
+              ),
+              Text(
+                l10n.playlistsSongCount(genre.songCount),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: foreground.withValues(alpha: 0.8),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
