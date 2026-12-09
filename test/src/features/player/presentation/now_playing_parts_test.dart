@@ -1,4 +1,5 @@
 import 'package:audio_service/audio_service.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -37,6 +38,7 @@ NowPlayingViewModel _vm({
   bool playing = false,
   bool canSeek = true,
   bool likeUnavailableRemote = false,
+  bool isLiked = false,
   bool showCastButton = false,
   String? castDeviceName,
 }) => NowPlayingViewModel(
@@ -48,7 +50,7 @@ NowPlayingViewModel _vm({
   duration: const Duration(minutes: 3),
   repeatMode: AudioServiceRepeatMode.none,
   canSeek: canSeek,
-  isLiked: false,
+  isLiked: isLiked,
   likeUnavailableRemote: likeUnavailableRemote,
   shuffleOn: false,
   showCastButton: showCastButton,
@@ -862,6 +864,373 @@ void main() {
 
     test('no media item and no station art is null', () {
       expect(nowPlayingArtUrl(playback: snapshot), isNull);
+    });
+  });
+
+  // N2d D1 (phase tag n2d-p2): the quiet parts of Just the Music. Red until
+  // `NowPlayingTransport.quiet`, `NowPlayingActionRow.quiet`,
+  // `NowPlayingLikeButton` and `NowPlayingTitleBlock.onTitleLongPress` exist
+  // (these tests do not compile before that, so they also hide the rest of
+  // this file; phase 2 turns them green).
+  group('N2d quiet parts', () {
+    const tag = 'n2d-p2';
+    Finder byKey(String k) => find.byKey(ValueKey<String>(k));
+
+    Future<List<String>> pumpTransport(
+      WidgetTester tester,
+      NowPlayingViewModel vm, {
+      double width = 390,
+      double scale = 1,
+      bool spanColumn = false,
+    }) async {
+      final calls = <String>[];
+      final container = createNowPlayingContainer();
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: ThemeData(platform: TargetPlatform.android),
+            localizationsDelegates: navisLocalizationsDelegates,
+            supportedLocales: AppLocalizations.supportedLocales,
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context)
+                  .copyWith(textScaler: TextScaler.linear(scale)),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: Center(
+                child: SizedBox(
+                  width: width,
+                  child: NowPlayingTransport(
+                    quiet: true,
+                    spanColumn: spanColumn,
+                    vm: vm,
+                    onPlayPause: () => calls.add('playPause'),
+                    onPrevious: () => calls.add('previous'),
+                    onNext: () => calls.add('next'),
+                    onRepeat: () => calls.add('repeat'),
+                    onStopRadio: () => calls.add('stopRadio'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      return calls;
+    }
+
+    final playButton = find.descendant(
+      of: find.byType(NowPlayingTransport),
+      matching: find.byType(FilledButton),
+    );
+
+    for (final (width, scale, span) in <(double, double, bool)>[
+      (390, 1, false),
+      (320, 1, false),
+      (320, 2, false),
+      (440, 1, true),
+    ]) {
+      testWidgets(
+        '(a) quiet song transport at $width x$scale span=$span: Previous, '
+        'Play, Next only; Play is big',
+        (tester) async {
+          await pumpTransport(
+            tester,
+            _vm(),
+            width: width,
+            scale: scale,
+            spanColumn: span,
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byTooltip('Previous'), findsOneWidget);
+          expect(find.byTooltip('Play'), findsOneWidget);
+          expect(find.byTooltip('Next'), findsOneWidget);
+          for (final k in const [
+            'nowPlayingEqualizerButton',
+            'nowPlayingMixButton',
+            'nowPlayingSpeedButton',
+          ]) {
+            expect(byKey(k), findsNothing, reason: k);
+          }
+          expect(find.byTooltip('Repeat Off'), findsNothing);
+          final play = tester.getSize(playButton);
+          final want = span ? 96.0 : 88.0;
+          expect(play.width, greaterThanOrEqualTo(want));
+          expect(play.height, play.width);
+        },
+        tags: tag,
+        skip: !sqliteAvailable,
+      );
+    }
+
+    testWidgets(
+      '(b) quiet radio transport: Play and Stop only, Stop stops the radio',
+      (tester) async {
+        final calls = await pumpTransport(tester, _vm(isRadio: true));
+        expect(find.byTooltip('Play'), findsOneWidget);
+        expect(find.byTooltip('Stop Radio'), findsOneWidget);
+        expect(byKey('nowPlayingEqualizerButton'), findsNothing);
+        expect(find.byTooltip('Previous'), findsNothing);
+        expect(find.byTooltip('Next'), findsNothing);
+        expect(tester.getSize(playButton).width, greaterThanOrEqualTo(88));
+        await tester.tap(find.byTooltip('Stop Radio'));
+        expect(calls, ['stopRadio']);
+      },
+      tags: tag,
+      skip: !sqliteAvailable,
+    );
+
+    Future<void> pumpRow(
+      WidgetTester tester,
+      NowPlayingViewModel vm, {
+      required bool quiet,
+      double width = 390,
+    }) async {
+      final container = createNowPlayingContainer(
+        overrides: [castingEnabledProvider.overrideWith((ref) => true)],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: _app(
+            SizedBox(
+              width: width,
+              child: NowPlayingActionRow(
+                quiet: quiet,
+                includeCast: true,
+                castCaption: true,
+                vm: vm,
+                onQueue: () {},
+                onLike: () {},
+                onLyrics: () {},
+                onSettings: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    for (final width in <double>[390, 320]) {
+      for (final cast in <bool>[false, true]) {
+        testWidgets(
+          '(c) quiet row at $width, cast=$cast: no Like, Queue < Lyrics < '
+          'Settings (< Cast), centred',
+          (tester) async {
+            await pumpRow(
+              tester,
+              _vm(showCastButton: cast),
+              quiet: true,
+              width: width,
+            );
+            expect(tester.takeException(), isNull);
+            expect(byKey('nowPlayingLikeAction'), findsNothing);
+            final xs = <double>[
+              for (final k in const [
+                'nowPlayingQueueAction',
+                'nowPlayingLyricsAction',
+                'nowPlayingSettingsAction',
+              ])
+                tester.getCenter(byKey(k)).dx,
+              if (cast) tester.getCenter(find.byType(CastButton)).dx,
+            ];
+            for (var i = 1; i < xs.length; i++) {
+              expect(xs[i], greaterThan(xs[i - 1]));
+            }
+            final row = tester.getRect(find.byType(NowPlayingActionRow));
+            final first = tester.getRect(byKey('nowPlayingQueueAction'));
+            final last = cast
+                ? tester.getRect(find.byType(CastButton))
+                : tester.getRect(byKey('nowPlayingSettingsAction'));
+            expect(
+              first.left - row.left,
+              closeTo(row.right - last.right, 1),
+              reason: 'centred, not left-bunched',
+            );
+          },
+          tags: tag,
+          skip: !sqliteAvailable,
+        );
+      }
+    }
+
+    testWidgets(
+      '(c) quiet row while casting: the device name sits under the cast '
+      'glyph (caption by identity, not slot 4)',
+      (tester) async {
+        await pumpRow(
+          tester,
+          _vm(showCastButton: true, castDeviceName: 'Living Room'),
+          quiet: true,
+        );
+        final caption = find.text('Living Room');
+        expect(caption, findsOneWidget);
+        final cast = find.byType(CastButton);
+        expect(
+          tester.getCenter(caption).dx,
+          closeTo(tester.getCenter(cast).dx, 1),
+        );
+        expect(
+          tester.getCenter(caption).dy,
+          greaterThan(tester.getRect(cast).bottom - 8),
+        );
+      },
+      tags: tag,
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets(
+      '(d) Classic row (not quiet) still captions the cast button, which '
+      'is at index 4',
+      (tester) async {
+        await pumpRow(
+          tester,
+          _vm(showCastButton: true, castDeviceName: 'Living Room'),
+          quiet: false,
+        );
+        expect(byKey('nowPlayingLikeAction'), findsOneWidget);
+        final caption = find.text('Living Room');
+        expect(caption, findsOneWidget);
+        expect(
+          tester.getCenter(caption).dx,
+          closeTo(tester.getCenter(find.byType(CastButton)).dx, 1),
+        );
+      },
+      tags: tag,
+      skip: !sqliteAvailable,
+    );
+
+    group('(e) title long press', () {
+      Future<List<String>> pumpTitle(
+        WidgetTester tester, {
+        required bool withHold,
+      }) async {
+        final calls = <String>[];
+        await tester.pumpWidget(
+          _app(
+            NowPlayingTitleBlock(
+              title: 'Midnight Drive',
+              artist: 'The Night Owls',
+              album: 'City Lights',
+              onTitleTap: () => calls.add('tap'),
+              onTitleLongPress: withHold
+                  ? () async {
+                      calls.add('hold');
+                    }
+                  : null,
+            ),
+          ),
+        );
+        return calls;
+      }
+
+      final holdNode = find.byWidgetPredicate(
+        (w) => w is Semantics && w.properties.hint == 'Hold for track info',
+      );
+
+      testWidgets(
+        'a long press calls the spy once, a tap still calls onTitleTap',
+        (tester) async {
+          final calls = await pumpTitle(tester, withHold: true);
+          await tester.longPress(find.text('Midnight Drive'));
+          expect(calls, ['hold']);
+          await tester.tap(find.text('Midnight Drive'));
+          expect(calls, ['hold', 'tap']);
+        },
+        tags: tag,
+      );
+
+      testWidgets(
+        'semantics carry the hint and a Track Info action that calls the spy',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final calls = await pumpTitle(tester, withHold: true);
+          expect(holdNode, findsOneWidget);
+          final node = tester.getSemantics(holdNode);
+          final ids = node.getSemanticsData().customSemanticsActionIds!;
+          expect(
+            ids.map((id) => CustomSemanticsAction.getAction(id)!.label),
+            contains('Track Info'),
+          );
+          tester.binding.rootPipelineOwner.semanticsOwner!.performAction(
+            node.id,
+            SemanticsAction.customAction,
+            ids.first,
+          );
+          expect(calls, ['hold']);
+          handle.dispose();
+        },
+        tags: tag,
+      );
+
+      testWidgets(
+        'with a null callback there is no hint and a long press is inert',
+        (tester) async {
+          final handle = tester.ensureSemantics();
+          final calls = await pumpTitle(tester, withHold: false);
+          expect(holdNode, findsNothing);
+          await tester.longPress(find.text('Midnight Drive'));
+          expect(calls, isEmpty);
+          handle.dispose();
+        },
+        tags: tag,
+      );
+    });
+
+    group('(f) NowPlayingLikeButton bounce', () {
+      Future<void> pumpLike(
+        WidgetTester tester, {
+        required bool liked,
+        required bool reduceMotion,
+      }) => tester.pumpWidget(
+        MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context)
+                .copyWith(disableAnimations: reduceMotion),
+            child: child!,
+          ),
+          home: Scaffold(
+            body: Center(
+              child: NowPlayingLikeButton(
+                vm: _vm(isLiked: liked),
+                onLike: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final scale = byKey('nowPlayingLikeFeedbackScale');
+
+      testWidgets('reduce motion: toggling isLiked never scales the heart', (
+        tester,
+      ) async {
+        await pumpLike(tester, liked: false, reduceMotion: true);
+        await pumpLike(tester, liked: true, reduceMotion: true);
+        await tester.pump(const Duration(milliseconds: 60));
+        if (scale.evaluate().isNotEmpty) {
+          expect(tester.widget<ScaleTransition>(scale).scale.value, 1.0);
+        }
+        expect(
+          find.byKey(const ValueKey('nowPlayingLikeAction')),
+          findsOneWidget,
+        );
+      }, tags: tag);
+
+      testWidgets(
+        'with motion: toggling isLiked animates the scale away from 1',
+        (tester) async {
+          await pumpLike(tester, liked: false, reduceMotion: false);
+          await pumpLike(tester, liked: true, reduceMotion: false);
+          await tester.pump(const Duration(milliseconds: 60));
+          expect(tester.widget<ScaleTransition>(scale).scale.value, isNot(1.0));
+          await tester.pumpAndSettle();
+        },
+        tags: tag,
+      );
     });
   });
 }

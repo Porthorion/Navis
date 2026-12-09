@@ -2341,9 +2341,10 @@ void main() {
         'classic',
         'coverFirst',
         'upNext',
+        'justTheMusic', // N2d
       ]);
       expect(button.selected, {'classic'});
-    });
+    }, tags: 'n2d-p4');
 
     testWidgets('tapping Cover First writes coverFirst', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
@@ -2415,7 +2416,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments, hasLength(3));
+      expect(button.segments, hasLength(4)); // N2d
       // Long name, "What's Next" or (narrowest) "Up Next": whichever is
       // shown is whole.
       final label = find.descendant(
@@ -2428,7 +2429,113 @@ void main() {
       // measurement; assert the narrowest tier and that it stays on screen.
       expect(tester.widget<Text>(label).data, 'Up Next');
       expect(tester.getRect(label).right, lessThanOrEqualTo(320));
-    });
+    }, tags: 'n2d-p4');
+
+    // N2d D4 (phase tag n2d-p4): the fourth segment. The widget tests above run
+    // in Ahem (a full em per glyph), so the width checks here use Inter.
+    testWidgets('tapping Just the Music writes justTheMusic', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      final label = find.descendant(
+        of: selector,
+        matching: find.textContaining('Music'),
+      );
+      expect(label, findsOneWidget);
+      await tester.tap(label);
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingLayout, 'justTheMusic');
+    }, tags: 'n2d-p4');
+
+    testWidgets('a stored justTheMusic is selected and its description names '
+        'what moved', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        nowPlayingLayout: 'justTheMusic',
+      );
+      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
+        'justTheMusic',
+      });
+      for (final word in const [
+        'Equalizer',
+        'Instant Mix',
+        'Repeat',
+        'Speed',
+      ]) {
+        expect(find.textContaining(word), findsWidgets, reason: word);
+      }
+      expect(find.textContaining('hold the title for track info'), findsOneWidget);
+    }, tags: 'n2d-p4');
+
+    for (final (width, scale) in <(double, double)>[
+      (320, 1),
+      (320, 1.3),
+      (360, 1),
+      (360, 1.3),
+      (375, 1),
+      (375, 1.3),
+      (320, 2),
+    ]) {
+      testWidgets('${width.toInt()} x$scale: the Just the Music label for the room is '
+          'used and none is clipped', (tester) async {
+        await tester.runAsync(
+          (FontLoader(
+            'TestInter',
+          )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load,
+        );
+        setAdaptiveTestViewport(tester, Size(width, 1800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          textScaler: TextScaler.linear(scale),
+          theme: ThemeData(fontFamily: 'TestInter'),
+        );
+        expect(tester.takeException(), isNull);
+        final button = tester.widget<SegmentedButton<String>>(selector);
+        expect(button.segments, hasLength(4));
+        // The room rule of the row: the section's column over the text scale.
+        final room = tester.getSize(selector).width / scale;
+        final expected = room < 340
+            ? 'Music'
+            : room < 480
+            ? 'Just Music'
+            : 'Just the Music';
+        final label = find.descendant(
+          of: selector,
+          matching: find.text(expected),
+        );
+        expect(label, findsOneWidget);
+        if (scale >= 2) return; // "no exception" only at 2.0 (brief).
+        for (final text
+            in find
+                .descendant(of: selector, matching: find.byType(Text))
+                .evaluate()) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.byWidget(text.widget),
+          );
+          final natural = TextPainter(
+            text: paragraph.text,
+            textDirection: TextDirection.ltr,
+            textScaler: paragraph.textScaler,
+          )..layout();
+          expect(
+            natural.width,
+            lessThanOrEqualTo(paragraph.size.width + 0.5),
+            reason: '"${paragraph.text.toPlainText()}" is clipped',
+          );
+          natural.dispose();
+        }
+      }, tags: 'n2d-p4');
+    }
 
     testWidgets('desktop runtime has no row', (tester) async {
       setAdaptiveTestViewport(tester, const Size(1280, 1800));
