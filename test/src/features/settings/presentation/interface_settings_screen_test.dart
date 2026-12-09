@@ -46,11 +46,15 @@ void main() {
     List<String>? homeSectionOrder,
     Set<SetupHighlight> highlights = const <SetupHighlight>{},
     bool focusLibraryPages = false,
+    bool showGenresPage = true,
+    bool showArtistsPage = true,
   }) async {
     final database = createTestDatabase();
     await tester.runAsync(database.appSettingsDao.getSettings);
     final settings = const AppSettingsModel.defaults().copyWith(
       homeSectionOrder: homeSectionOrder,
+      showGenresPage: showGenresPage,
+      showArtistsPage: showArtistsPage,
     );
     final container = ProviderContainer(
       overrides: withTestDatabase(
@@ -251,6 +255,74 @@ void main() {
       top(l10n.appearancePagesSectionLabel),
       greaterThan(top(l10n.appearanceHomeSectionsLabel)),
     );
+  });
+
+  group('Home sections that need a page', () {
+    Finder switchOf(String id) => find.descendant(
+      of: find.byKey(ValueKey<String>(id)),
+      matching: find.byType(NavisSwitch),
+    );
+
+    testWidgets('with the page on, the row is a normal row', (tester) async {
+      tallView(tester);
+      await pumpInterface(tester);
+      expect(find.text(l10n.homeSectionBrowseByGenre), findsOneWidget);
+      expect(find.text(l10n.homeSectionYourArtists), findsOneWidget);
+      expect(find.text(l10n.homeSectionJumpBackIn), findsOneWidget);
+      expect(find.text(l10n.homeSectionQuickPicks), findsOneWidget);
+      expect(find.text(l10n.homeSectionNeedsGenresPage), findsNothing);
+      expect(find.text(l10n.homeSectionNeedsArtistsPage), findsNothing);
+      expect(
+        tester.widget<NavisSwitch>(switchOf('browse_by_genre')).onChanged,
+        isNotNull,
+      );
+    });
+
+    testWidgets('with Genres off, the row is disabled and Turn On brings the '
+        'page back', (tester) async {
+      tallView(tester);
+      final container = await pumpInterface(tester, showGenresPage: false);
+      expect(find.text(l10n.homeSectionNeedsGenresPage), findsOneWidget);
+      expect(find.text(l10n.homeSectionNeedsArtistsPage), findsNothing);
+      final toggle = tester.widget<NavisSwitch>(switchOf('browse_by_genre'));
+      expect(toggle.onChanged, isNull);
+      // The stored value stays: the section is not hidden.
+      expect(toggle.value, isTrue);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeSectionTurnOn-browse_by_genre')),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final settings = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(settings?.showGenresPage, isTrue);
+    });
+
+    testWidgets('with Artists off, Your Artists says so and Turn On turns '
+        'Artists on', (tester) async {
+      tallView(tester);
+      final container = await pumpInterface(tester, showArtistsPage: false);
+      expect(find.text(l10n.homeSectionNeedsArtistsPage), findsOneWidget);
+      expect(find.text(l10n.homeSectionNeedsGenresPage), findsNothing);
+      expect(
+        tester.widget<NavisSwitch>(switchOf('your_artists')).onChanged,
+        isNull,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeSectionTurnOn-your_artists')),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final settings = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(settings?.showArtistsPage, isTrue);
+    });
   });
 
   testWidgets('fits a phone at 2.0x text without overflow', (tester) async {

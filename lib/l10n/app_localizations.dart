@@ -8745,6 +8745,78 @@ abstract class AppLocalizations {
   /// **'Quick Actions'**
   String get homeSectionQuickActions;
 
+  /// No description provided for @homeSectionJumpBackIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump Back In'**
+  String get homeSectionJumpBackIn;
+
+  /// No description provided for @homeSectionQuickPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Picks'**
+  String get homeSectionQuickPicks;
+
+  /// No description provided for @homeSectionYourArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Artists'**
+  String get homeSectionYourArtists;
+
+  /// No description provided for @homeSectionBrowseByGenre.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse by Genre'**
+  String get homeSectionBrowseByGenre;
+
+  /// No description provided for @homeSectionNeedsGenresPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Genres page.'**
+  String get homeSectionNeedsGenresPage;
+
+  /// No description provided for @homeSectionNeedsArtistsPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Artists page.'**
+  String get homeSectionNeedsArtistsPage;
+
+  /// No description provided for @homeJumpBackInPlayedJustNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Played just now'**
+  String get homeJumpBackInPlayedJustNow;
+
+  /// No description provided for @homeJumpBackInPlayedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 minute} other{{count} minutes}} ago'**
+  String homeJumpBackInPlayedMinutes(int count);
+
+  /// No description provided for @homeJumpBackInPlayedHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 hour} other{{count} hours}} ago'**
+  String homeJumpBackInPlayedHours(int count);
+
+  /// No description provided for @homeJumpBackInPlayedDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 day} other{{count} days}} ago'**
+  String homeJumpBackInPlayedDays(int count);
+
+  /// No description provided for @homeJumpBackInPlayedWeeks.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 week} other{{count} weeks}} ago'**
+  String homeJumpBackInPlayedWeeks(int count);
+
+  /// No description provided for @homeSectionTurnOnPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn On'**
+  String get homeSectionTurnOnPage;
+
   /// No description provided for @cacheSettingsCoverArtSizeLabel.
   ///
   /// In en, this message translates to:

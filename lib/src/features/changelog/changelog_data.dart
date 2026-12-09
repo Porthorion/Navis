@@ -373,6 +373,12 @@ const List<ChangelogVersion> changelogs = [
         'sections hide, and Instant Radio is quieter.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Home has new shelves: Jump Back In, Quick Picks, Your Artists and '
+        'Browse by Genre. Each one follows your hidden pages and hides when '
+        'it has nothing to show.',
+        type: ChangelogEntryType.newFeature,
+      ),
     ],
   ),
   ChangelogVersion(

@@ -21,6 +21,10 @@ import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/features/library/presentation/genre_providers.dart';
+import 'package:navis/src/features/home/presentation/home_shelves.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/common_widgets/home_notice_card.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -41,6 +45,7 @@ import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/changelog/presentation/changelog_discovery_card.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/home/presentation/cover_colour_field.dart';
 import 'package:navis/src/features/home/domain/new_releases.dart';
 import 'package:navis/src/features/home/presentation/home_deezer_providers.dart';
@@ -1216,6 +1221,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
       ref.watch(homeSectionsHiddenProvider),
       persistedOrder: persistedOrder,
     );
+    final hiddenPages = <LibrarySection>{
+      if (!ref.watch(showArtistsPageProvider)) LibrarySection.artists,
+      if (!ref.watch(showGenresPageProvider)) LibrarySection.genres,
+    };
 
     // 32 between sections of a group, 48 where the group changes, none extra
     // before the first one shown.
@@ -1228,6 +1237,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     HomeSectionGroup? previousGroup;
     for (final sectionId in order) {
       if (hidden.contains(sectionId)) continue;
+      // A section whose Library page is off waits for it; nothing is saved.
+      if (hiddenPages.contains(HomeSectionIds.requiredPage(sectionId))) {
+        continue;
+      }
       final group = HomeSectionIds.groupOf(sectionId);
       final built = _buildSection(
         context,
@@ -1242,6 +1255,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         adaptiveLayoutClass,
         compactWideLandscapeMode,
         wideHome,
+        jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
       );
       // A section that hides itself, here or as empty data, leaves no gap.
       if (built.isEmpty) continue;
@@ -1409,8 +1423,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     bool desktopMode,
     AdaptiveLayoutClass adaptiveLayoutClass,
     bool compactWideLandscapeMode,
-    bool wideHome,
-  ) {
+    bool wideHome, {
+    required bool jumpBackInShown,
+  }) {
     // Quick actions are shown inline in the desktop brand row instead.
     if (desktopMode && sectionId == HomeSectionIds.quickActions) {
       return const <Widget>[];
@@ -1701,6 +1716,139 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
         ];
 
+      case HomeSectionIds.jumpBackIn:
+        return <Widget>[
+          _HomeSection<List<AlbumsTableData>>(
+            title: l10n.homeSectionJumpBackIn,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            data: _homePlayedAlbums(
+              ref,
+              downloadedOnly: downloadedOnly,
+              likedOnly: likedOnly,
+            ).whenData((albums) => albums.take(1).toList(growable: false)),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, albums) => HomeJumpBackInCard(
+              album: albums.single,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onRetry: () => _invalidatePlayedAlbums(ref),
+          ),
+        ];
+
+      case HomeSectionIds.quickPicks:
+        return <Widget>[
+          _HomeSection<List<HomeQuickPick>>(
+            title: l10n.homeSectionQuickPicks,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Quick Picks is a Home-wide mix, so any filter hides it.
+            data: downloadedOnly || likedOnly
+                ? const AsyncData(<HomeQuickPick>[])
+                : ref.watch(homeQuickPicksProvider(jumpBackInShown)),
+            isEmpty: (picks) => picks.length < kHomeQuickPicksMin,
+            builder: (context, picks) => HomeQuickPicksGrid(
+              picks: picks,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onRetry: () {
+              _invalidatePlayedAlbums(ref);
+              ref.invalidate(homeLikedSongsProvider);
+              ref.invalidate(playlistListProvider);
+            },
+          ),
+        ];
+
+      case HomeSectionIds.yourArtists:
+        return <Widget>[
+          _HomeSection<List<ArtistsTableData>>(
+            title: l10n.homeSectionYourArtists,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Liked artists have no downloaded form, so that filter hides it.
+            data: downloadedOnly
+                ? const AsyncData(<ArtistsTableData>[])
+                : ref
+                      .watch(likedArtistsProvider)
+                      .whenData(
+                        (artists) => artists.take(20).toList(growable: false),
+                      ),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, artists) => HomeArtistsRow(
+              artists: artists,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onSeeAll: () => NavService.openLikedArtists(context, ref),
+            onRetry: () => ref.invalidate(likedArtistsProvider),
+          ),
+        ];
+
+      case HomeSectionIds.browseByGenre:
+        return <Widget>[
+          _HomeSection<List<GenreSummary>>(
+            title: l10n.homeSectionBrowseByGenre,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Genres are a whole-library view, so any filter hides them.
+            data: downloadedOnly || likedOnly
+                ? const AsyncData(<GenreSummary>[])
+                : ref
+                      .watch(
+                        genreListProvider((
+                          query: '',
+                          sort: GenreSortOrder.songs,
+                          downloadedOnly: false,
+                        )),
+                      )
+                      .whenData(
+                        (genres) => genres.take(12).toList(growable: false),
+                      ),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, genres) => HomeGenreGrid(
+              genres: genres,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onSeeAll: () => NavService.openLibrarySection(
+              context,
+              ref,
+              LibrarySection.genres,
+            ),
+            onRetry: () => ref.invalidate(genreListProvider),
+          ),
+        ];
+
       case HomeSectionIds.recentlyPlayed:
         return <Widget>[
           _HomeSection<List<AlbumsTableData>>(
@@ -1711,17 +1859,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             wideHome: wideHome,
             template: _HomeSectionTemplate.carousel,
             density: sectionDensity,
-            data: ref
-                .watch(
-                  downloadedOnly
-                      ? homeDownloadedRecentlyPlayedAlbumsProvider
-                      : homeRecentlyPlayedAlbumsProvider,
-                )
-                .whenData(
-                  (albums) => likedOnly
-                      ? albums
-                            .where((album) => album.starred != null)
-                            .toList(growable: false)
+            // Jump Back In shows the first album; this row does not repeat it.
+            data:
+                _homePlayedAlbums(
+                  ref,
+                  downloadedOnly: downloadedOnly,
+                  likedOnly: likedOnly,
+                ).whenData(
+                  (albums) => jumpBackInShown && albums.isNotEmpty
+                      ? albums.sublist(1)
                       : albums,
                 ),
             isEmpty: (items) => items.isEmpty,
@@ -1737,7 +1883,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            onRetry: () => ref.invalidate(homeRecentlyPlayedAlbumsProvider),
+            onRetry: () => _invalidatePlayedAlbums(ref),
           ),
         ];
 
@@ -2056,6 +2202,41 @@ class _HomeSyncLogo extends ConsumerWidget {
 }
 
 enum _HomeSectionDensity { comfortable, compact }
+
+/// The recently played albums as the Home filters show them. Jump Back In and
+/// Recently Played both read this, so they agree on which album is first.
+AsyncValue<List<AlbumsTableData>> _homePlayedAlbums(
+  WidgetRef ref, {
+  required bool downloadedOnly,
+  required bool likedOnly,
+}) {
+  // The downloaded variant emits [] until the ids load; show the shimmer
+  // instead of hiding the section, or the error if they failed to load.
+  if (downloadedOnly) {
+    final ids = ref.watch(downloadedContentIdsProvider);
+    if (ids.hasError && !ids.hasValue) {
+      return AsyncError(ids.error!, ids.stackTrace!);
+    }
+    if (!ids.hasValue) return const AsyncLoading();
+  }
+  return ref
+      .watch(
+        downloadedOnly
+            ? homeDownloadedRecentlyPlayedAlbumsProvider
+            : homeRecentlyPlayedAlbumsProvider,
+      )
+      .whenData(
+        (albums) => likedOnly
+            ? albums.where((album) => album.starred != null).toList()
+            : albums,
+      );
+}
+
+void _invalidatePlayedAlbums(WidgetRef ref) {
+  ref.invalidate(homeRecentlyPlayedAlbumsProvider);
+  ref.invalidate(homeDownloadedRecentlyPlayedAlbumsProvider);
+  ref.invalidate(downloadedContentIdsProvider);
+}
 
 enum _HomeSectionTemplate { carousel, compactList }
 

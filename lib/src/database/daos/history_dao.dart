@@ -86,6 +86,21 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
+  /// When [albumId] was last played (its newest play-history row), or null.
+  Stream<DateTime?> watchAlbumLastPlayedAt(String albumId) {
+    final newest = playHistoryTable.playedAt.max();
+    final query =
+        selectOnly(playHistoryTable).join([
+            innerJoin(
+              songsTable,
+              songsTable.id.equalsExp(playHistoryTable.songId),
+            ),
+          ])
+          ..addColumns([newest])
+          ..where(songsTable.albumId.equals(albumId));
+    return query.map((row) => row.read(newest)).watchSingle();
+  }
+
   Stream<List<RecentSearchesTableData>> watchRecentSearches({int limit = 20}) {
     final query = select(recentSearchesTable)
       ..orderBy([(table) => OrderingTerm.desc(table.searchedAt)])

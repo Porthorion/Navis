@@ -23,6 +23,8 @@ import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/data/song_identity_cache_epoch.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/catalog_source.dart';
@@ -1939,6 +1941,95 @@ final homeRecentlyPlayedAlbumsProvider = StreamProvider<List<AlbumsTableData>>((
   final dao = ref.watch(navisDatabaseProvider).historyDao;
   return dao.watchRecentlyPlayedAlbums(limit: 20);
 });
+
+/// When an album was last played, for Jump Back In's "Played 2 hours ago".
+final homeAlbumLastPlayedAtProvider = StreamProvider.autoDispose
+    .family<DateTime?, String>(
+      (ref, albumId) => ref
+          .watch(navisDatabaseProvider)
+          .historyDao
+          .watchAlbumLastPlayedAt(albumId),
+    );
+
+enum HomeQuickPickKind { liked, playlist, album }
+
+/// One Quick Picks tile.
+class HomeQuickPick {
+  const new({
+    required this.kind,
+    required this.id,
+    required this.title,
+    this.coverArt,
+    this.playlist,
+  });
+
+  final HomeQuickPickKind kind;
+  final String id;
+  final String title;
+  final String? coverArt;
+
+  /// The row behind a playlist tile, for its cover.
+  final PlaylistsTableData? playlist;
+}
+
+const int kHomeQuickPicksMax = 8;
+const int kHomeQuickPicksMin = 4;
+
+/// Quick Picks tiles: Liked Songs, up to three of the user's playlists, then
+/// recently played albums (without the Jump Back In one when it is shown), to
+/// [kHomeQuickPicksMax]. Loading until every source of a shown page has a
+/// value; an error if one failed.
+final homeQuickPicksProvider = Provider.autoDispose
+    .family<AsyncValue<List<HomeQuickPick>>, bool>((ref, jumpBackInShown) {
+      final played = ref.watch(homeRecentlyPlayedAlbumsProvider);
+      final liked = ref.watch(showLikedPageProvider)
+          ? ref.watch(homeLikedSongsProvider)
+          : null;
+      final playlists = ref.watch(showPlaylistsPageProvider)
+          ? ref.watch(playlistListProvider)
+          : null;
+      final sources = <AsyncValue<Object?>>[played, ?liked, ?playlists];
+      for (final source in sources) {
+        if (source.hasError && !source.hasValue) {
+          return AsyncError(source.error!, source.stackTrace!);
+        }
+      }
+      if (sources.any((source) => !source.hasValue)) {
+        return const AsyncLoading();
+      }
+      final albums = played.requireValue.skip(jumpBackInShown ? 1 : 0);
+      final yours = playlists == null
+          ? const <PlaylistsTableData>[]
+          : splitPlaylistsByOwnership(
+              playlists.requireValue,
+              ref.watch(playlistViewerProvider),
+            ).yours.take(3);
+      return AsyncData(
+        <HomeQuickPick>[
+          if (liked != null && liked.requireValue.isNotEmpty)
+            const HomeQuickPick(
+              kind: HomeQuickPickKind.liked,
+              id: 'songs',
+              title: '',
+            ),
+          for (final playlist in yours)
+            HomeQuickPick(
+              kind: HomeQuickPickKind.playlist,
+              id: playlist.id,
+              title: playlist.name,
+              coverArt: playlist.coverArt,
+              playlist: playlist,
+            ),
+          for (final album in albums)
+            HomeQuickPick(
+              kind: HomeQuickPickKind.album,
+              id: album.id,
+              title: album.name,
+              coverArt: album.coverArt,
+            ),
+        ].take(kHomeQuickPicksMax).toList(growable: false),
+      );
+    });
 
 /// Re-picks the calling random row once each library sync finishes (never
 /// mid-sync). Deferred so a sync transition cannot invalidate it while Home is

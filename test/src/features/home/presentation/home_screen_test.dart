@@ -20,6 +20,9 @@ import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/common_widgets/artist_card.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/features/library/presentation/genre_providers.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -46,6 +49,7 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
@@ -924,7 +928,21 @@ Future<void> _pumpHomeWithAppSettings(
   List<SongsTableData> likedSongs = const <SongsTableData>[],
   List<SongsTableData> mostPlayedSongs = const <SongsTableData>[],
   List<SongsTableData> recentlyPlayedSongs = const <SongsTableData>[],
+  AsyncValue<List<AlbumsTableData>> recentlyPlayedAlbums = const AsyncData(
+    <AlbumsTableData>[],
+  ),
+  AsyncValue<List<AlbumsTableData>> downloadedRecentlyPlayedAlbums =
+      const AsyncData(<AlbumsTableData>[]),
+  AsyncValue<({Set<String> albumIds, Set<String> artistIds})>
+  downloadedContentIds = const AsyncData((
+    albumIds: <String>{},
+    artistIds: <String>{},
+  )),
+  List<HomeRandomShowcaseItem> randomShowcase =
+      const <HomeRandomShowcaseItem>[],
+  List<Album> recentlyAdded = const <Album>[],
   List<Override> overrides = const <Override>[],
+  Override? homeLikedSongsOverride,
   TextScaler? textScaler,
   AppNoticeController? notices,
   Widget Function(BuildContext context, Widget home)? wrapHome,
@@ -943,25 +961,24 @@ Future<void> _pumpHomeWithAppSettings(
           librarySyncControllerProvider.overrideWith(
             _StaticLibrarySyncController.new,
           ),
-          homeLikedSongsProvider.overrideWithValue(AsyncData(homeLikedSongs)),
+          homeLikedSongsOverride ??
+              homeLikedSongsProvider.overrideWithValue(
+                AsyncData(homeLikedSongs),
+              ),
           likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
           downloadedSongIdsProvider.overrideWithValue(
             const AsyncData(<String>{}),
           ),
-          downloadedContentIdsProvider.overrideWithValue(
-            const AsyncData((albumIds: <String>{}, artistIds: <String>{})),
-          ),
-          homeRecentlyAddedProvider.overrideWithValue(
-            const AsyncData(<Album>[]),
-          ),
+          downloadedContentIdsProvider.overrideWithValue(downloadedContentIds),
+          homeRecentlyAddedProvider.overrideWithValue(AsyncData(recentlyAdded)),
           homeDownloadedRecentlyAddedAlbumsProvider.overrideWithValue(
             const AsyncData(<AlbumsTableData>[]),
           ),
           homeRecentlyPlayedAlbumsProvider.overrideWithValue(
-            const AsyncData(<AlbumsTableData>[]),
+            recentlyPlayedAlbums,
           ),
           homeDownloadedRecentlyPlayedAlbumsProvider.overrideWithValue(
-            const AsyncData(<AlbumsTableData>[]),
+            downloadedRecentlyPlayedAlbums,
           ),
           homeRandomAlbumsProvider.overrideWithValue(
             const AsyncData(<Album>[]),
@@ -970,7 +987,7 @@ Future<void> _pumpHomeWithAppSettings(
             const AsyncData(<AlbumsTableData>[]),
           ),
           homeRandomShowcaseProvider.overrideWith(
-            (ref, filters) => const AsyncData(<HomeRandomShowcaseItem>[]),
+            (ref, filters) => AsyncData(randomShowcase),
           ),
           homeMostPlayedSongsProvider.overrideWithValue(
             AsyncData(mostPlayedSongs),
@@ -6094,8 +6111,8 @@ void main() {
       );
     });
 
-    test('random albums is first in defaultOrder', () {
-      expect(HomeSectionIds.defaultOrder.first, HomeSectionIds.randomAlbums);
+    test('jump back in is first in defaultOrder', () {
+      expect(HomeSectionIds.defaultOrder.first, HomeSectionIds.jumpBackIn);
     });
 
     test('defaultOrder has no duplicates', () {
@@ -6117,6 +6134,839 @@ void main() {
         HomeSectionIds.defaultHidden,
         isNot(contains(HomeSectionIds.quickActions)),
       );
+    });
+  });
+
+  group('Home shelves (Jump Back In, Quick Picks, Your Artists, Genres)', () {
+    const jbi = HomeSectionIds.jumpBackIn;
+    const qp = HomeSectionIds.quickPicks;
+    const recent = HomeSectionIds.recentlyPlayed;
+    const card = ValueKey<String>('homeJumpBackInCard');
+
+    AlbumsTableData album(String id, {DateTime? starred, String? name}) =>
+        AlbumsTableData(
+          isProvisional: false,
+          isExternal: false,
+          id: id,
+          name: name ?? 'Album $id',
+          artistName: 'Artist $id',
+          coverArt: 'cover-$id',
+          songsHydrated: false,
+          artists: const <ArtistRef>[],
+          starred: starred,
+        );
+
+    List<AlbumsTableData> albums(int count) => <AlbumsTableData>[
+      for (var i = 1; i <= count; i++) album('a$i'),
+    ];
+
+    PlaylistsTableData playlist(String id) =>
+        PlaylistsTableData(id: id, name: 'List $id', isLocal: true);
+
+    Finder pick(String kind, String id) =>
+        find.byKey(ValueKey<String>('homeQuickPick-$kind-$id'));
+
+    Finder anyPick() => find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('homeQuickPick-'),
+    );
+
+    double gapOf(WidgetTester tester, String id) => tester
+        .widget<Padding>(find.byKey(ValueKey<String>('home-gap-$id')))
+        .padding
+        .resolve(TextDirection.ltr)
+        .top;
+
+    Future<void> pump(
+      WidgetTester tester, {
+      required List<AlbumsTableData> played,
+      List<String> order = const <String>[jbi, qp, recent],
+      AppSettingsModel? settings,
+      List<SongsTableData> likedSongs = const <SongsTableData>[],
+      List<PlaylistsTableData> playlists = const <PlaylistsTableData>[],
+      Size size = const Size(390, 1400),
+      TextScaler? textScaler,
+      AsyncValue<List<AlbumsTableData>>? playedValue,
+      Override? homeLikedSongsOverride,
+      AsyncValue<List<PlaylistsTableData>>? playlistsValue,
+      List<AlbumsTableData> downloaded = const <AlbumsTableData>[],
+      AsyncValue<({Set<String> albumIds, Set<String> artistIds})>?
+      downloadedIds,
+      List<HomeRandomShowcaseItem> randomShowcase =
+          const <HomeRandomShowcaseItem>[],
+      List<ArtistsTableData> likedArtists = const <ArtistsTableData>[],
+      List<GenreSummary> genres = const <GenreSummary>[],
+      List<Album> recentlyAdded = const <Album>[],
+      List<Override> overrides = const <Override>[],
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
+          homeSectionOrder: order,
+          homeSectionsHidden: _hiddenExcept(order),
+        ),
+        homeLikedSongs: likedSongs,
+        homeLikedSongsOverride: homeLikedSongsOverride,
+        likedSongs: likedSongs,
+        textScaler: textScaler,
+        randomShowcase: randomShowcase,
+        recentlyAdded: recentlyAdded,
+        recentlyPlayedAlbums: playedValue ?? AsyncData(played),
+        downloadedRecentlyPlayedAlbums: AsyncData(downloaded),
+        downloadedContentIds:
+            downloadedIds ??
+            const AsyncData((albumIds: <String>{}, artistIds: <String>{})),
+        overrides: <Override>[
+          playlistListProvider.overrideWithValue(
+            playlistsValue ?? AsyncData(playlists),
+          ),
+          likedArtistsProvider.overrideWith(
+            (ref) => Stream.value(likedArtists),
+          ),
+          // Only the request the shelf must make is answered.
+          genreListProvider.overrideWith(
+            (ref, request) =>
+                request.sort == GenreSortOrder.songs &&
+                    request.query.isEmpty &&
+                    !request.downloadedOnly
+                ? genres
+                : throw StateError('unexpected genre request $request'),
+          ),
+          ...overrides,
+        ],
+      );
+    }
+
+    // The shared database: a second NavisDatabase trips drift's warning.
+    tearDown(() async {
+      await database.delete(database.playHistoryTable).go();
+      await (database.delete(
+        database.songsTable,
+      )..where((song) => song.albumId.equals('jbi-1'))).go();
+      await (database.delete(
+        database.albumsTable,
+      )..where((row) => row.id.equals('jbi-1'))).go();
+    });
+
+    testWidgets('Jump Back In shows the last played album and Play queues it', (
+      tester,
+    ) async {
+      await database.libraryDao.upsertAlbums(<AlbumsTableCompanion>[
+        AlbumsTableCompanion.insert(id: 'jbi-1', name: 'Jump Album'),
+      ]);
+      await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+        for (final n in <int>[1, 2])
+          SongsTableCompanion.insert(
+            id: 'jbi-song-$n',
+            title: 'Jump song $n',
+            albumId: const Value('jbi-1'),
+            track: Value(n),
+          ),
+      ]);
+      await database
+          .into(database.playHistoryTable)
+          .insert(
+            PlayHistoryTableCompanion.insert(
+              songId: 'jbi-song-1',
+              playedAt: DateTime.now().subtract(
+                const Duration(hours: 2, minutes: 5),
+              ),
+            ),
+          );
+      await pump(
+        tester,
+        played: <AlbumsTableData>[album('jbi-1', name: 'Jump Album')],
+        overrides: <Override>[queueProvider.overrideWith(QueueReplaceSpy.new)],
+      );
+
+      expect(find.byKey(card), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(card),
+          matching: find.text('Jump Album'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Played 2 hours ago'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeJumpBackInPlay')),
+      );
+      await tester.pumpAndSettle();
+      final spy = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen, skipOffstage: false)),
+      ).read(queueProvider.notifier) as QueueReplaceSpy;
+      expect(spy.lastReplaceIds, <String>['jbi-song-1', 'jbi-song-2']);
+    });
+
+    testWidgets('Recently Played does not repeat the Jump Back In album', (
+      tester,
+    ) async {
+      await pump(tester, played: albums(3), order: const <String>[jbi, recent]);
+
+      expect(find.byKey(card), findsOneWidget);
+      expect(find.text('Album a1'), findsOneWidget);
+      expect(find.byType(AlbumCard), findsNWidgets(2));
+      expect(find.text('Album a2'), findsOneWidget);
+    });
+
+    testWidgets('with Jump Back In hidden Recently Played keeps the album', (
+      tester,
+    ) async {
+      await pump(tester, played: albums(3), order: const <String>[recent]);
+
+      expect(find.byKey(card), findsNothing);
+      expect(find.byType(AlbumCard), findsNWidgets(3));
+    });
+
+    testWidgets(
+      'one played album fills Jump Back In and hides Recently Played',
+      (tester) async {
+        await pump(
+          tester,
+          played: albums(1),
+          order: const <String>[jbi, recent],
+        );
+
+        expect(find.byKey(card), findsOneWidget);
+        expect(find.byType(NavisSectionHeader), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey<String>('home-gap-$recent')),
+          findsNothing,
+        );
+      },
+    );
+
+    testWidgets('Jump Back In with no plays hides', (tester) async {
+      await pump(tester, played: const <AlbumsTableData>[]);
+
+      expect(find.byKey(card), findsNothing);
+      expect(find.byType(NavisSectionHeader), findsNothing);
+      expect(find.byKey(const ValueKey<String>('home-gap-$jbi')), findsNothing);
+    });
+
+    testWidgets('Liked filter picks the most recent starred album', (
+      tester,
+    ) async {
+      final star = DateTime.utc(2026, 1, 1);
+      await pump(
+        tester,
+        played: <AlbumsTableData>[
+          album('a1'),
+          album('a2', starred: star),
+          album('a3', starred: star),
+        ],
+        order: const <String>[jbi, recent],
+      );
+      await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: find.byKey(card), matching: find.text('Album a2')),
+        findsOneWidget,
+      );
+      expect(find.text('Album a1'), findsNothing);
+      expect(find.byType(AlbumCard), findsOneWidget);
+    });
+
+    testWidgets('Downloaded filter picks the most recent downloaded album', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(3),
+        order: const <String>[jbi, recent],
+        downloaded: <AlbumsTableData>[album('a3'), album('a2')],
+      );
+      await tester.tap(find.byIcon(Icons.download_rounded));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.descendant(of: find.byKey(card), matching: find.text('Album a3')),
+        findsOneWidget,
+      );
+      expect(find.byType(AlbumCard), findsOneWidget);
+    });
+
+    testWidgets('Downloaded filter shimmers while download ids load', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(3),
+        order: const <String>[jbi, recent],
+        downloadedIds:
+            const AsyncLoading<
+              ({Set<String> albumIds, Set<String> artistIds})
+            >(),
+      );
+      await tester.tap(find.byIcon(Icons.download_rounded));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 250));
+
+      // Both sections keep their header and shimmer instead of hiding.
+      expect(find.byType(NavisSectionHeader), findsNWidgets(2));
+      expect(find.byKey(card), findsNothing);
+    });
+
+    testWidgets(
+      'Quick Picks: liked, own playlists, then albums without Jump Back In',
+      (tester) async {
+        await pump(
+          tester,
+          played: albums(9),
+          likedSongs: <SongsTableData>[
+            _songRow(id: 'l1', title: 'Liked one', albumId: 'x'),
+          ],
+          playlists: <PlaylistsTableData>[
+            for (final id in <String>['p1', 'p2', 'p3', 'p4']) playlist(id),
+          ],
+          size: const Size(1400, 1000),
+        );
+
+        expect(pick('liked', 'songs'), findsOneWidget);
+        expect(
+          <Finder>[
+            pick('playlist', 'p1'),
+            pick('playlist', 'p2'),
+            pick('playlist', 'p3'),
+          ].every((finder) => finder.evaluate().length == 1),
+          isTrue,
+        );
+        expect(pick('playlist', 'p4'), findsNothing);
+        expect(pick('album', 'a1'), findsNothing);
+        expect(pick('album', 'a2'), findsOneWidget);
+        expect(anyPick(), findsNWidgets(8));
+      },
+    );
+
+    testWidgets(
+      'Quick Picks keeps the Jump Back In album when that is hidden',
+      (tester) async {
+        await pump(
+          tester,
+          played: albums(9),
+          order: const <String>[qp],
+          size: const Size(1400, 1000),
+        );
+
+        expect(pick('album', 'a1'), findsOneWidget);
+        expect(anyPick(), findsNWidgets(8));
+      },
+    );
+
+    testWidgets('Quick Picks with fewer than four tiles hides whole', (
+      tester,
+    ) async {
+      // Three albums after the Jump Back In one is removed.
+      await pump(tester, played: albums(4));
+
+      expect(find.byKey(const ValueKey<String>('home-gap-$qp')), findsNothing);
+      expect(anyPick(), findsNothing);
+      expect(find.text('Quick Picks'), findsNothing);
+    });
+
+    testWidgets(
+      'Quick Picks leaves out Liked Songs and playlists of hidden pages',
+      (tester) async {
+        await pump(
+          tester,
+          played: albums(9),
+          settings: const AppSettingsModel.defaults().copyWith(
+            showLikedPage: false,
+            showPlaylistsPage: false,
+          ),
+          likedSongs: <SongsTableData>[
+            _songRow(id: 'l1', title: 'Liked one', albumId: 'x'),
+          ],
+          playlists: <PlaylistsTableData>[playlist('p1')],
+          size: const Size(1400, 1000),
+        );
+
+        expect(pick('liked', 'songs'), findsNothing);
+        expect(pick('playlist', 'p1'), findsNothing);
+        expect(anyPick(), findsNWidgets(8));
+      },
+    );
+
+    for (final (name, icon) in <(String, IconData)>[
+      ('Liked', Icons.favorite_border_rounded),
+      ('Downloaded', Icons.download_rounded),
+    ]) {
+      testWidgets('Quick Picks hides under the $name filter', (tester) async {
+        final star = DateTime.utc(2026, 1, 1);
+        await pump(
+          tester,
+          played: <AlbumsTableData>[
+            for (var i = 1; i <= 9; i++) album('a$i', starred: star),
+          ],
+          downloaded: albums(9),
+          downloadedIds: AsyncData((
+            albumIds: <String>{for (var i = 1; i <= 9; i++) 'a$i'},
+            artistIds: const <String>{},
+          )),
+        );
+        expect(anyPick(), findsWidgets);
+
+        await tester.tap(find.byIcon(icon));
+        await tester.pumpAndSettle();
+
+        expect(anyPick(), findsNothing);
+        expect(find.text('Quick Picks'), findsNothing);
+      });
+    }
+
+    testWidgets('Quick Picks shimmers while its sources load', (tester) async {
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        playedValue: const AsyncLoading<List<AlbumsTableData>>(),
+      );
+
+      expect(find.text('Quick Picks'), findsOneWidget);
+      expect(anyPick(), findsNothing);
+    });
+
+    for (final (name, liked, playlists)
+        in <(String, Override?, AsyncValue<List<PlaylistsTableData>>?)>[
+          (
+            'liked songs',
+            homeLikedSongsProvider.overrideWithValue(
+              const AsyncLoading<List<SongsTableData>>(),
+            ),
+            null,
+          ),
+          ('playlists', null, const AsyncLoading<List<PlaylistsTableData>>()),
+        ]) {
+      testWidgets('Quick Picks keeps its shimmer while $name load', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          played: albums(9),
+          order: const <String>[qp],
+          homeLikedSongsOverride: liked,
+          playlistsValue: playlists,
+        );
+
+        expect(find.text('Quick Picks'), findsOneWidget);
+        expect(anyPick(), findsNothing);
+        expect(find.text('Retry'), findsNothing);
+      });
+    }
+
+    testWidgets('Quick Picks error shows Retry that invalidates the source', (
+      tester,
+    ) async {
+      var runs = 0;
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[qp],
+        homeLikedSongsOverride: homeLikedSongsProvider.overrideWith((ref) {
+          runs++;
+          return runs == 1
+              ? Stream<List<SongsTableData>>.error(StateError('boom'))
+              : Stream<List<SongsTableData>>.value(const <SongsTableData>[]);
+        }),
+      );
+      await tester.pumpAndSettle();
+
+      expect(anyPick(), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Retry'));
+      await tester.pumpAndSettle();
+
+      expect(runs, 2);
+      expect(find.text('Retry'), findsNothing);
+      expect(anyPick(), findsWidgets);
+    });
+
+    testWidgets('Jump Back In error shows Retry', (tester) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[jbi],
+        playedValue: AsyncError<List<AlbumsTableData>>(
+          StateError('boom'),
+          StackTrace.empty,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(card), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+    });
+
+    testWidgets('Downloaded filter shows an error when the ids fail to load', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(3),
+        order: const <String>[jbi, recent],
+        downloadedIds:
+            AsyncError<({Set<String> albumIds, Set<String> artistIds})>(
+              StateError('boom'),
+              StackTrace.empty,
+            ),
+      );
+      await tester.tap(find.byIcon(Icons.download_rounded));
+      await tester.pumpAndSettle();
+
+      // Jump Back In and Recently Played both offer Retry, not a shimmer.
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsNWidgets(2));
+      expect(find.byKey(card), findsNothing);
+    });
+
+    testWidgets('gaps: first uses firstGap, then 32 within pick-up, 48 after', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: albums(9),
+        order: const <String>[jbi, qp, HomeSectionIds.randomAlbums],
+        randomShowcase: const <HomeRandomShowcaseItem>[
+          HomeRandomShowcaseAlbum(
+            id: 'rand-1',
+            name: 'Random One',
+            artist: 'Random Artist',
+            coverArtId: 'cover-rand-1',
+            source: HomeRandomShowcaseSource.serverRandom,
+          ),
+        ],
+      );
+
+      expect(gapOf(tester, jbi), lessThan(32));
+      expect(gapOf(tester, qp), 32);
+      expect(gapOf(tester, HomeSectionIds.randomAlbums), 48);
+    });
+
+    testWidgets('text scale 1.3 at 390 does not overflow card or tiles', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: <AlbumsTableData>[
+          album(
+            'a1',
+            name: 'An extremely long album title that must ellipsize',
+          ),
+          for (var i = 2; i <= 9; i++)
+            album('a$i', name: 'Another quite long album title number $i'),
+        ],
+        likedSongs: <SongsTableData>[
+          _songRow(id: 'l1', title: 'Liked one', albumId: 'x'),
+        ],
+        playlists: <PlaylistsTableData>[playlist('p1')],
+        textScaler: const TextScaler.linear(1.3),
+      );
+
+      expect(find.byKey(card), findsOneWidget);
+      expect(anyPick(), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    ArtistsTableData artist(String id, {String? name}) => ArtistsTableData(
+      isProvisional: false,
+      isExternal: false,
+      id: id,
+      name: name ?? 'Artist $id',
+      albumCount: 1,
+    );
+
+    GenreSummary genre(String key, int songs) => GenreSummary(
+      key: key,
+      name: 'Genre $key',
+      songCount: songs,
+      albumCount: 1,
+    );
+
+    const artistsId = HomeSectionIds.yourArtists;
+    const genresId = HomeSectionIds.browseByGenre;
+
+    Finder genreTile(String key) =>
+        find.byKey(ValueKey<String>('homeGenre-$key'));
+
+    Finder anyGenre() => find.byWidgetPredicate(
+      (widget) =>
+          widget.key is ValueKey<String> &&
+          (widget.key! as ValueKey<String>).value.startsWith('homeGenre-'),
+    );
+
+    testWidgets('Your Artists shows liked artists in a fixed-width row', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[artistsId],
+        likedArtists: <ArtistsTableData>[
+          for (var i = 1; i <= 25; i++) artist('r$i', name: 'Riff $i'),
+        ],
+      );
+
+      expect(find.text('Your Artists'), findsOneWidget);
+      expect(find.text('Riff 1'), findsOneWidget);
+      expect(find.text('Riff 2'), findsOneWidget);
+      // Fixed item width, so ArtistCard.grid's Expanded has a bounded cell.
+      expect(tester.getSize(find.byType(ArtistCard).first).width, 96);
+      // The row is capped at 20 artists (the rest are lazily off screen, so
+      // scroll to the end to find the last one).
+      await tester.dragUntilVisible(
+        find.text('Riff 20'),
+        find
+            .ancestor(
+              of: find.byType(ArtistCard).first,
+              matching: find.byType(Scrollable),
+            )
+            .first,
+        const Offset(-300, 0),
+      );
+      expect(find.text('Riff 21'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Your Artists follows the Artist Card Shape setting', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[artistsId],
+        settings: const AppSettingsModel.defaults().copyWith(
+          artistCardShape: 'square',
+        ),
+        likedArtists: <ArtistsTableData>[artist('r1')],
+      );
+
+      final decoration = tester
+          .widgetList<DecoratedBox>(
+            find.descendant(
+              of: find.byType(ArtistCard),
+              matching: find.byType(DecoratedBox),
+            ),
+          )
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .toList();
+      expect(decoration.any((d) => d.shape == BoxShape.circle), isFalse);
+    });
+
+    testWidgets('Your Artists hides under the Downloaded filter', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[artistsId],
+        likedArtists: <ArtistsTableData>[artist('r1')],
+      );
+      expect(find.byType(ArtistCard), findsOneWidget);
+
+      await tester.tap(find.byIcon(Icons.download_rounded));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ArtistCard), findsNothing);
+      expect(find.text('Your Artists'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-$artistsId')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('Your Artists hides when none are liked', (tester) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[artistsId],
+      );
+
+      expect(find.text('Your Artists'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-$artistsId')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('Browse by Genre shows the top 12 genres by songs', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[genresId],
+        size: const Size(2200, 900),
+        genres: <GenreSummary>[
+          for (var i = 1; i <= 15; i++) genre('g$i', 100 - i),
+        ],
+      );
+
+      expect(find.text('Browse by Genre'), findsOneWidget);
+      expect(anyGenre(), findsNWidgets(12));
+      expect(genreTile('g1'), findsOneWidget);
+      expect(genreTile('g12'), findsOneWidget);
+      expect(genreTile('g13'), findsNothing);
+      // The same "N songs" line as the Genres page.
+      expect(find.text('99 songs'), findsOneWidget);
+    });
+
+    testWidgets('Browse by Genre hides when there are no genres', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[genresId],
+      );
+
+      expect(find.text('Browse by Genre'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-$genresId')),
+        findsNothing,
+      );
+    });
+
+    for (final (name, icon) in <(String, IconData)>[
+      ('Liked', Icons.favorite_border_rounded),
+      ('Downloaded', Icons.download_rounded),
+    ]) {
+      testWidgets('Browse by Genre hides under the $name filter', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          played: const <AlbumsTableData>[],
+          order: const <String>[genresId],
+          genres: <GenreSummary>[genre('rock', 10)],
+        );
+        expect(genreTile('rock'), findsOneWidget);
+
+        await tester.tap(find.byIcon(icon));
+        await tester.pumpAndSettle();
+
+        expect(anyGenre(), findsNothing);
+        expect(find.text('Browse by Genre'), findsNothing);
+      });
+    }
+
+    // These two fail without the page gate in HomeScreen._buildHome.
+    testWidgets('Artists page off removes Your Artists and its gap', (
+      tester,
+    ) async {
+      Future<void> pumpWith({required bool artistsPage}) => pump(
+        tester,
+        played: albums(3),
+        order: const <String>[jbi, artistsId],
+        settings: const AppSettingsModel.defaults().copyWith(
+          showArtistsPage: artistsPage,
+        ),
+        likedArtists: <ArtistsTableData>[artist('r1')],
+      );
+
+      await pumpWith(artistsPage: true);
+      expect(find.text('Your Artists'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-$artistsId')),
+        findsOneWidget,
+      );
+
+      await pumpWith(artistsPage: false);
+      expect(find.text('Your Artists'), findsNothing);
+      expect(find.byType(ArtistCard), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-$artistsId')),
+        findsNothing,
+      );
+      expect(find.byKey(card), findsOneWidget);
+
+      await pumpWith(artistsPage: true);
+      expect(find.text('Your Artists'), findsOneWidget);
+    });
+
+    testWidgets('Genres page off removes Browse by Genre and its gap', (
+      tester,
+    ) async {
+      Future<void> pumpWith({required bool genresPage}) => pump(
+        tester,
+        played: albums(3),
+        order: const <String>[jbi, genresId],
+        settings: const AppSettingsModel.defaults().copyWith(
+          showGenresPage: genresPage,
+        ),
+        genres: <GenreSummary>[genre('rock', 10)],
+      );
+
+      await pumpWith(genresPage: true);
+      expect(find.text('Browse by Genre'), findsOneWidget);
+      expect(genreTile('rock'), findsOneWidget);
+
+      await pumpWith(genresPage: false);
+      expect(find.text('Browse by Genre'), findsNothing);
+      expect(anyGenre(), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('home-gap-$genresId')),
+        findsNothing,
+      );
+
+      await pumpWith(genresPage: true);
+      expect(find.text('Browse by Genre'), findsOneWidget);
+    });
+
+    testWidgets(
+      'gaps: Your Artists to Browse 48, Browse to Recently Added 48',
+      (tester) async {
+        await pump(
+          tester,
+          played: const <AlbumsTableData>[],
+          order: const <String>[
+            artistsId,
+            genresId,
+            HomeSectionIds.recentlyAdded,
+          ],
+          likedArtists: <ArtistsTableData>[artist('r1')],
+          genres: <GenreSummary>[genre('rock', 10)],
+          recentlyAdded: const <Album>[Album(id: 'ra1', name: 'Added One')],
+        );
+
+        // The first section uses firstGap, not the 32 or 48 of a later one.
+        expect(gapOf(tester, artistsId), lessThan(32));
+        expect(gapOf(tester, genresId), 48);
+        expect(gapOf(tester, HomeSectionIds.recentlyAdded), 48);
+      },
+    );
+
+    testWidgets('text scale 1.3 at 390 does not overflow artists or genres', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        played: const <AlbumsTableData>[],
+        order: const <String>[artistsId, genresId],
+        likedArtists: <ArtistsTableData>[
+          artist('r1', name: 'An artist with a really long name indeed'),
+          artist('r2'),
+        ],
+        genres: <GenreSummary>[
+          GenreSummary(
+            key: 'long',
+            name: 'An extremely long genre name that must ellipsize',
+            songCount: 12345,
+            albumCount: 3,
+          ),
+          genre('rock', 1),
+        ],
+        textScaler: const TextScaler.linear(1.3),
+      );
+
+      expect(find.byType(ArtistCard), findsWidgets);
+      expect(genreTile('long'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 }
