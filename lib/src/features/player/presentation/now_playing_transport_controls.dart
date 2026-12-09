@@ -489,7 +489,12 @@ class _TransportVolume extends ConsumerWidget {
   bool unavailable,
   VoidCallback? onPressed,
 })
-nowPlayingMixAction(BuildContext context, WidgetRef ref, String? songId) {
+nowPlayingMixAction(
+  BuildContext context,
+  WidgetRef ref,
+  String? songId, {
+  WidgetRef? actionRef,
+}) {
   final l10n = AppLocalizations.of(context)!;
   final mix = ref.watch(preferredMixViewProvider);
   final unavailable =
@@ -509,7 +514,9 @@ nowPlayingMixAction(BuildContext context, WidgetRef ref, String? songId) {
             message: l10n.remoteSourceInstantMixUnavailable,
             level: AppNoticeLevel.error,
           )
-        : () => unawaited(togglePreferredMixMode(ref, seedSongId: songId)),
+        : () => unawaited(
+            togglePreferredMixMode(actionRef ?? ref, seedSongId: songId),
+          ),
   );
 }
 

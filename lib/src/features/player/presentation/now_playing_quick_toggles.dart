@@ -42,6 +42,8 @@ class _NowPlayingQuickToggles extends ConsumerWidget {
       context,
       ref,
       ref.watch(playerStateProvider.select((p) => p.currentSongId)),
+      // The sheet's ref dies when it closes; the toggle awaits before reading.
+      actionRef: actionRef,
     );
 
     final repeatMode = ref.watch(

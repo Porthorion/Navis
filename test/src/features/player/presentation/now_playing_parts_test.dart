@@ -1201,9 +1201,7 @@ void main() {
         await pumpLike(tester, liked: false, reduceMotion: true);
         await pumpLike(tester, liked: true, reduceMotion: true);
         await tester.pump(const Duration(milliseconds: 60));
-        if (scale.evaluate().isNotEmpty) {
-          expect(tester.widget<ScaleTransition>(scale).scale.value, 1.0);
-        }
+        expect(scale, findsNothing);
         expect(
           find.byKey(const ValueKey('nowPlayingLikeAction')),
           findsOneWidget,
