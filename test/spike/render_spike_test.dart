@@ -21,7 +21,10 @@ void main() {
   late Directory dir;
   late Directory out;
 
-  setUpAll(() => MediaKit.ensureInitialized(libmpv: env['NAVIS_LIBMPV']));
+  // setUpAll runs even when every test is skipped; CI has no libmpv.
+  setUpAll(() {
+    if (skip == false) MediaKit.ensureInitialized(libmpv: env['NAVIS_LIBMPV']);
+  });
   setUp(() {
     dir = Directory(
       p.join(env['HOME']!, '.cache', 'agent-tmp', 'be15-r1-a', 'real'),
