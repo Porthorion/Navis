@@ -634,19 +634,21 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// samples. [urgent]: the track being waited for.
   void _startRender(RemoteEntry entry, bool urgent) {
     final cache = _render;
-    if (cache == null) return;
+    if (cache == null || _detached) return;
     final spec = _specOf(entry.source);
     final r = _renders[entry.token] = _Render(spec);
-    final source = entry.source;
-    if (source is! IndexedAudioSource ||
-        entry.media.live ||
-        entry.media.duration == null ||
-        spec.isIdentity) {
-      return;
-    }
+    if (!_renderable(entry) || spec.isIdentity) return;
     r.done = false;
-    unawaited(_runRender(cache, entry, source, r, urgent));
+    unawaited(
+      _runRender(cache, entry, entry.source as IndexedAudioSource, r, urgent),
+    );
   }
+
+  /// Only a finite, indexed track has samples to render.
+  bool _renderable(RemoteEntry entry) =>
+      entry.source is IndexedAudioSource &&
+      !entry.media.live &&
+      entry.media.duration != null;
 
   Future<void> _runRender(
     RenderCache cache,
@@ -691,6 +693,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// made (its key is unknown, it may share a running one): that job's own
   /// completion of the key calls this again.
   void _retain() {
+    if (_detached) return; // the deck that replaced this one owns the cache
     if (_renders.values.any((r) => !r.done && r.key == null && !r.dropped)) {
       return;
     }
@@ -715,7 +718,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// Forgets what left current, next and the replaced nexts; the cache keeps
   /// only the jobs still named.
   void _gc() {
-    if (_render == null) return;
+    if (_render == null || _detached) return;
     final live = {
       _current?.token,
       _next?.token,
@@ -806,7 +809,9 @@ class RemoteNavisPlayer implements NavisPlayer {
 
   /// A DSP push changed what [entry] would be rendered with.
   bool _specChanged(RemoteEntry entry) =>
-      _render != null && _specOf(entry.source) != _renders[entry.token]?.spec;
+      _render != null &&
+      _renderable(entry) &&
+      _specOf(entry.source) != _renders[entry.token]?.spec;
 
   /// Applies a queue edit; a refusing mapper rolls the list back in place.
   void _edit(void Function() apply) {
@@ -928,10 +933,13 @@ class RemoteNavisPlayer implements NavisPlayer {
     try {
       track = await r.result.future.timeout(_renderDeadline);
     } on TimeoutException {
-      AppLogger.warning('Render of ${current.token} too slow: passthrough');
-      _drop(r);
-      _renders[current.token] = _Render(r.spec);
-      _retain();
+      // A deadline from a wait that a stop or skip ended acts on nothing.
+      if (gen == _gen && !_detached && !_closed) {
+        AppLogger.warning('Render of ${current.token} too slow: passthrough');
+        _drop(r);
+        _renders[current.token] = _Render(r.spec);
+        _retain();
+      }
     }
     try {
       if (gen != _gen || _detached || _closed) return;

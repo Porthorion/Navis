@@ -566,6 +566,16 @@ void main() {
       expect(const RenderSpec(rgDb: -1).isIdentity, isFalse);
       expect(const RenderSpec(rgDb: 0, speed: 1.25).isIdentity, isFalse);
     });
+
+    test('levels inside the identity band are one spec', () {
+      const a = RenderSpec(rgDb: 0.0003);
+      const b = RenderSpec(rgDb: -0.0004);
+      expect(a.isIdentity, isTrue);
+      expect(a, b);
+      expect(a.hashCode, b.hashCode);
+      expect(const RenderSpec(rgDb: 0.0006), isNot(a));
+      expect(const RenderSpec(rgDb: 0.0006).isIdentity, isFalse);
+    });
   });
 
   group('review fixes', () {

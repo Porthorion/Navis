@@ -27,11 +27,14 @@ class RenderSpec {
 
   /// Nothing to apply: the track is cast untouched (bit-perfect).
   bool get isIdentity =>
-      rgDb.abs() < 0.0005 && (eq == null || !eq!.enabled) && speed == 1;
+      _level == 0 && (eq == null || !eq!.enabled) && speed == 1;
+
+  /// Levels inside the identity band are one level (also in [cacheKey]).
+  double get _level => rgDb.abs() < 0.0005 ? 0 : rgDb;
 
   /// Stable across runs and isolates; part of the cache key.
   String get cacheKey =>
-      '${rgDb.toStringAsFixed(4)}|$speed|${eq == null ? '' : jsonEncode(eq!.toMap())}';
+      '${_level.toStringAsFixed(4)}|$speed|${eq == null ? '' : jsonEncode(eq!.toMap())}';
 
   @override
   bool operator ==(Object other) =>

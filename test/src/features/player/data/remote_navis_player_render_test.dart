@@ -26,6 +26,18 @@ class _Job {
   void fail() => done.completeError(const RenderFailed('boom'));
 }
 
+/// A [RenderCache] that records every retain.
+class _SpyCache extends RenderCache {
+  new({required super.dir, required super.render, required super.freeBytes});
+  final retains = <Set<String>>[];
+
+  @override
+  Future<void> retain(Set<String> keys) {
+    retains.add(keys);
+    return super.retain(keys);
+  }
+}
+
 UriAudioSource _song(String id, {double? rg}) {
   final source = AudioSource.uri(
     Uri.parse('https://music.example.invalid/$id?id=$id'),
@@ -43,7 +55,8 @@ void main() {
   late Directory dir;
   late List<_Job> jobs;
   late Map<String, Duration> durations;
-  late RenderCache cache;
+  late _SpyCache cache;
+  Completer<void>? freeGate; // holds cache.job before it registers a job
 
   RemoteMedia map(AudioSource source) {
     final uri = (source as UriAudioSource).uri;
@@ -116,10 +129,14 @@ void main() {
     durations = {};
     final tmp = Platform.environment['TMPDIR'] ?? Directory.systemTemp.path;
     dir = Directory(tmp).createTempSync('deck_render_');
-    cache = RenderCache(
+    freeGate = null;
+    cache = _SpyCache(
       dir: dir,
       render: fakeRender,
-      freeBytes: (_) async => null,
+      freeBytes: (_) async {
+        await freeGate?.future;
+        return null;
+      },
     );
     addTearDown(() async {
       await cache.close();
@@ -461,5 +478,176 @@ void main() {
       expect(player.capabilities.rendered, isTrue);
       expect(player.capabilities.applyNow, isFalse);
     });
+  });
+
+  group('review fixes (BE-15 R1 C1)', () {
+    test('a stale wait deadline never cuts the new wait short', () async {
+      final player = build(renderDeadline: const Duration(milliseconds: 300));
+      await player.setAudioSources([_song('a', rg: -6)]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      await player.stop();
+      await player.play(); // a second wait on the same render, own deadline
+      // t=400: the first deadline (300) fired, the second ends at 450.
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      expect(jobs.single.cancelled, isFalse, reason: 'stale deadline acted');
+      expect(transport.loads, isEmpty);
+      await until(() => transport.loads.isNotEmpty);
+      expect(transport.loads.single.current.media.renderedFile, isNull);
+      await until(() => jobs.single.cancelled);
+    });
+
+    test('after abandon a render finishing makes no cache call', () async {
+      final player = build();
+      freeGate = Completer<void>();
+      await player.setAudioSources([_song('a', rg: -6)]);
+      await settle(); // cache.job is waiting on the free-space probe
+      final before = cache.retains.length;
+      player.abandon();
+      freeGate!.complete();
+      await settle();
+      expect(cache.retains, hasLength(before), reason: 'retain after abandon');
+    });
+
+    test('after abandon a queue edit starts no render', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await until(() => transport.loads.isNotEmpty);
+      player.abandon();
+      await player.addAudioSources([_song('b', rg: -6)]);
+      await settle();
+      expect(jobs, isEmpty);
+    });
+
+    test('an EQ push re-renders nothing for a station next', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('radio')]);
+      await until(() => transport.loads.isNotEmpty);
+      await player.setEqualizer(
+        EqualizerConfigurationMessage(
+          enabled: true,
+          preampDb: 0,
+          autoHeadroom: false,
+          filters: const [],
+        ),
+      );
+      await settle();
+      expect(transport.setNexts, isEmpty);
+      expect(jobs, isEmpty);
+    });
+
+    test('stop during a wait: the finished render does not load', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6)]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      await player.stop();
+      jobs.single.finish(_min3);
+      await settle();
+      expect(transport.loads, isEmpty);
+    });
+
+    test('a pending next is withheld from the first load', () async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b', rg: -6)]);
+      await until(() => transport.loads.isNotEmpty);
+      expect(transport.loads.single.next, isNull);
+    });
+
+    test('a skip during the wait releases the busy window', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), _song('c')]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      await player.seek(null, index: 1);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 1)));
+      expect(player.processingState, ProcessingState.ready);
+    });
+
+    test('renderer positions are source time; an advance takes the rate of '
+        'the entry it lands on', () async {
+      final player = build();
+      await player.setSpeed(1.25);
+      await player.setAudioSources([
+        _song('a', rg: -6),
+        _song('b', rg: -3),
+        _song('c'),
+      ]);
+      await until(() => jobs.length == 2);
+      jobs[0].finish(const Duration(seconds: 144));
+      jobs[1].finish(const Duration(seconds: 144));
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      final next =
+          transport.loads.single.next?.token ?? transport.setNexts.last!.token;
+      await player.setSpeed(1); // the advance below must not read this
+      await settle();
+      transport.emit(RemoteAdvanced(next));
+      await settle();
+      expect(player.currentIndex, 1);
+      expect(player.speed, 1.25, reason: 'b was rendered at 1.25');
+      expect(player.duration, const Duration(seconds: 180));
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 16)));
+      await settle();
+      expect(player.position, const Duration(seconds: 20));
+    });
+
+    test('an advance to a passthrough next resets the speed', () async {
+      final player = build();
+      await player.setSpeed(1.25);
+      await player.setAudioSources([_song('a', rg: -6), _song('b')]);
+      await until(() => jobs.isNotEmpty);
+      await player.setSpeed(1); // next b becomes identity
+      await settle();
+      jobs[0].finish(const Duration(seconds: 144));
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      expect(player.speed, 1.25);
+      final next = (transport.loads.single.next ?? transport.setNexts.last)!;
+      transport.emit(RemoteAdvanced(next.token));
+      await settle();
+      expect(player.currentIndex, 1);
+      expect(player.speed, 1);
+    });
+
+    // The upgrade of a pending next waits in the lane behind a hung call.
+    Future<RemoteNavisPlayer> upgradeQueued() async {
+      final player = build();
+      await player.setAudioSources([_song('a'), _song('b', rg: -6)]);
+      await until(() => transport.loads.isNotEmpty && jobs.isNotEmpty);
+      transport.hung = true;
+      await player.pause(); // holds the lane up to the call cap
+      jobs.single.finish(_min3);
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      return player;
+    }
+
+    test('a next upgrade queued behind a hung call dies with a skip', () async {
+      final player = await upgradeQueued();
+      await player.seek(null, index: 1); // gen changes before it runs
+      transport.hung = false;
+      await Future<void>.delayed(const Duration(milliseconds: 150));
+      expect(transport.setNexts, isEmpty);
+    });
+
+    test(
+      'a next upgrade queued behind a hung call dies with a queue edit',
+      () async {
+        final player = await upgradeQueued();
+        await player.insertAudioSources(1, [
+          _song('c'),
+        ]); // a new next, same gen
+        transport.hung = false;
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        expect(transport.setNexts.map((e) => e?.source), [
+          player.audioSources[1],
+        ]);
+      },
+    );
   });
 }
