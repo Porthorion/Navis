@@ -42,6 +42,10 @@ class _Ack {
   }
   final done = Completer<void>();
 
+  /// The receiver answered the load, settled it with a status, or the load is
+  /// no longer wanted: media commands queued behind it may now be sent.
+  final settled = Completer<void>();
+
   /// The load command was sent (a reducer state of an older load must not
   /// count as this one's acknowledgement).
   bool minted = false;
@@ -110,6 +114,10 @@ class CastTransport implements RemoteTransport {
   Timer? _poll;
   Timer? _ackTimer;
   _Ack? _ack;
+
+  /// The newest load whose reply is outstanding (it outlives [_ack], which
+  /// ends at the first BUFFERING).
+  _Ack? _open;
   RemoteEntry? _cur;
   RemoteEntry? _nxt;
   String? _transportId;
@@ -148,6 +156,10 @@ class CastTransport implements RemoteTransport {
         _state = state;
         if (state == RemotePlayState.playing) _wantPlay = true;
         if (state == RemotePlayState.paused) _wantPlay = false;
+        if (state == RemotePlayState.playing ||
+            state == RemotePlayState.paused) {
+          _release(_open); // the load took effect (its reply may be lost)
+        }
       case RemoteFailed():
         _state = RemotePlayState.stopped;
         _failAck();
@@ -262,8 +274,21 @@ class CastTransport implements RemoteTransport {
     return await _send(build, gen, onSent: onSent, settled: settled);
   }
 
+  void _release(_Ack? ack) {
+    if (ack != null && !ack.settled.isCompleted) ack.settled.complete();
+    if (identical(_open, ack)) _open = null;
+  }
+
+  /// A receiver may drop or overwrite PLAY, PAUSE and SEEK sent before it has
+  /// answered the load (it applies the item's autoplay at the reply), so
+  /// media commands wait for the load to settle: at most the reply timeout.
+  // ponytail: a receiver still BUFFERING when that timeout fires may drop the
+  // command again; add a re-assert only if a device shows it.
+  Future<void> _loadSettled() => _open?.settled.future ?? Future.value();
+
   /// A best-effort command: a refusal is logged and swallowed.
   Future<void> _quiet(String Function() build, int gen) async {
+    await _loadSettled();
     final reply = await _retrying(build, gen);
     if (_refused(reply)) AppLogger.warning('Cast transport: command refused');
   }
@@ -435,6 +460,7 @@ class CastTransport implements RemoteTransport {
   }
 
   void _cancelAck() {
+    _release(_open);
     final ack = _ack;
     _ack = null;
     _ackTimer?.cancel();
@@ -443,6 +469,7 @@ class CastTransport implements RemoteTransport {
   }
 
   void _failAck() {
+    _release(_open);
     final ack = _ack;
     _ack = null;
     _ackTimer?.cancel();
@@ -592,7 +619,7 @@ class CastTransport implements RemoteTransport {
     Duration start,
     bool play,
   ) async {
-    final ack = _ack = _Ack();
+    final ack = _ack = _open = _Ack();
     final seconds = start > Duration.zero && !cur.media.live
         ? start.inMilliseconds / 1000
         : null;
@@ -647,7 +674,7 @@ class CastTransport implements RemoteTransport {
     }
 
     // The first BUFFERING acknowledges the load, usually before the reply.
-    final sent = wire()..ignore();
+    final sent = wire().whenComplete(() => _release(ack))..ignore();
     await Future.any<void>([ack.done.future, sent]);
     if (ack.done.isCompleted) {
       await ack.done.future; // rethrows a failure
@@ -699,6 +726,8 @@ class CastTransport implements RemoteTransport {
     if (next == null && _nxt == null) return;
     final held = next == null ? null : await _hold(next);
     if (_disposed || gen != _gen || (next != null && held == null)) return;
+    await _loadSettled(); // the reply's items name the old next's itemId
+    if (_disposed || gen != _gen) return;
     final old = _nxt; // after the await: a flip during it cleared it
     // The old next's itemId (null when the QUEUE_LOAD reply was lost).
     // ponytail: then the INSERT appends and no REMOVE follows; the receiver

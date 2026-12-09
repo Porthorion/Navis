@@ -1124,6 +1124,7 @@ void main() {
       t.fake.replyDelay = const Duration(seconds: 20); // no items reply
       t.load(entry(1), entry(2));
       t.run(t.transport.setNext(entry(3)));
+      t.elapse(const Duration(seconds: 6)); // the lost reply times out first
       expect(t.fake.count('QUEUE_INSERT'), 1);
       expect(t.fake.count('QUEUE_REMOVE'), 0);
     });
@@ -1292,7 +1293,7 @@ void main() {
       expect(op.done, isTrue);
       expect(t.fake.count('PLAY'), 1);
       expect(t.fake.state, 'PLAYING');
-      expect(t.shown.last, 'state:playing');
+      expect(t.shown.where((e) => e.startsWith('state')).last, 'state:playing');
     });
 
     _t('F11b pause during an unanswered playing load lands after the reply', (
@@ -1305,7 +1306,7 @@ void main() {
       t.elapse(const Duration(seconds: 2));
       expect(t.fake.count('PAUSE'), 1);
       expect(t.fake.state, 'PAUSED');
-      expect(t.shown.last, 'state:paused');
+      expect(t.shown.where((e) => e.startsWith('state')).last, 'state:paused');
     });
 
     _t('F11c a receiver that keeps an early PLAY still gets exactly one', (t) {
