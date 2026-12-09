@@ -94,8 +94,9 @@ void showCastNotice({
         duration: const Duration(seconds: 6),
       );
     case CastKeepAppOpen(:final deviceName):
-      // Arrives right after DirectTokenRefused on iOS and replaces it: playback
-      // stopping when Navis closes matters more than why it is proxied.
+      // iOS only, when no cast key could be minted or verified: playback
+      // stops when Navis closes, which matters more than why it is proxied.
+      // DirectTokenRefused is never emitted on iOS.
       notices.show(
         message: l10n.castNoticeKeepAppOpen(deviceName),
         duration: const Duration(seconds: 8),

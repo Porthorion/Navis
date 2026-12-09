@@ -321,6 +321,8 @@ class _NowPlayingArtworkBackgroundState
         children: <Widget>[
           AnimatedSwitcher(
             duration: widget.fadeDuration,
+            switchInCurve: Easing.standard,
+            switchOutCurve: Easing.standard,
             layoutBuilder: (current, previous) => Stack(
               fit: StackFit.expand,
               children: <Widget>[...previous, ?current],
@@ -331,8 +333,8 @@ class _NowPlayingArtworkBackgroundState
             ),
           ),
           AnimatedContainer(
-            duration: MotionPolicy.of(context).tint,
-            curve: Curves.easeInOutCubic,
+            duration: MotionPolicy.of(context).track,
+            curve: Easing.standard,
             color: veil,
           ),
           DecoratedBox(

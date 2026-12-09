@@ -178,6 +178,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   String? _lastNowPlayingVisualPrewarmKey;
   String? _lastNowPlayingLyricsPrewarmSongId;
   FocusNode? _queueReturnFocusNode;
+  FocusNode? _nowPlayingReturnFocusNode;
   bool _restoreQueueFocusOnDismiss = false;
   bool _desktopStageLyrics = false;
   bool _showQuickSearchOverlay = false;
@@ -639,6 +640,16 @@ class _AppShellState extends ConsumerState<AppShell> {
     _queueReturnFocusNode = null;
     if (focusNode == null || !focusNode.canRequestFocus) {
       _requestShellFocus();
+      return;
+    }
+    _restoreFocusTo(focusNode);
+  }
+
+  // The opener may still be covered or excluded when this is called (the
+  // rail's strip is while Now Playing is open), so only the post-frame check
+  // counts.
+  void _restoreFocusTo(FocusNode? focusNode) {
+    if (focusNode == null) {
       return;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1209,6 +1220,25 @@ class _AppShellState extends ConsumerState<AppShell> {
           }
         },
       );
+    }
+    // Hand keyboard focus back to what opened Now Playing once it collapses.
+    // Touch users and text fields are never restored: the recording is
+    // cleared whenever the guard fails, so a stale node can't come back.
+    if (!desktopRuntime) {
+      ref.listen<bool>(playerSheetExpandedProvider, (previous, expanded) {
+        if (expanded) {
+          _nowPlayingReturnFocusNode =
+              FocusManager.instance.highlightMode ==
+                      FocusHighlightMode.traditional &&
+                  !desktopCommandBlockedByTextInput()
+              ? FocusManager.instance.primaryFocus
+              : null;
+        } else {
+          final focusNode = _nowPlayingReturnFocusNode;
+          _nowPlayingReturnFocusNode = null;
+          _restoreFocusTo(focusNode);
+        }
+      });
     }
     final (open: sidePanelOpen, tab: sidePanelTab, style: sidePanelStyle) = ref
         .watch(
@@ -2769,43 +2799,46 @@ class _AppShellState extends ConsumerState<AppShell> {
                               child: ClipRect(
                                 child: IgnorePointer(
                                   ignoring: !isExpanded,
-                                  child: AnimatedSlide(
-                                    key: const ValueKey<String>(
-                                      'railNowPlayingSlide',
-                                    ),
-                                    duration:
-                                        MotionPolicy.of(context).reduceMotion
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 280),
-                                    curve: Curves.easeOut,
-                                    offset: isExpanded
-                                        ? Offset.zero
-                                        : const Offset(0, 1),
-                                    // Stop its tickers (title marquee) while collapsed off
-                                    // screen; the floating queue panel leaves it visible.
-                                    child: TickerMode(
-                                      enabled: isExpanded,
-                                      child: NowPlayingScreen(
-                                        wideEmbeddedMode: true,
-                                        compactWideLandscapeMode:
-                                            useCompactWideLandscape,
-                                        sheetProgress: _playerSheetProgress,
-                                        artworkFailedKey:
-                                            _nowPlayingArtworkFailedKey,
-                                        onShowQueue: () => unawaited(
-                                          _showTouchQueue(
-                                            touchSidePanel &&
-                                                sidePanelTab != 'queue',
+                                  child: ExcludeFocus(
+                                    excluding: !isExpanded,
+                                    child: AnimatedSlide(
+                                      key: const ValueKey<String>(
+                                        'railNowPlayingSlide',
+                                      ),
+                                      duration:
+                                          MotionPolicy.of(context).reduceMotion
+                                          ? Duration.zero
+                                          : const Duration(milliseconds: 280),
+                                      curve: Curves.easeOut,
+                                      offset: isExpanded
+                                          ? Offset.zero
+                                          : const Offset(0, 1),
+                                      // Stop its tickers (title marquee) while collapsed off
+                                      // screen; the floating queue panel leaves it visible.
+                                      child: TickerMode(
+                                        enabled: isExpanded,
+                                        child: NowPlayingScreen(
+                                          wideEmbeddedMode: true,
+                                          compactWideLandscapeMode:
+                                              useCompactWideLandscape,
+                                          sheetProgress: _playerSheetProgress,
+                                          artworkFailedKey:
+                                              _nowPlayingArtworkFailedKey,
+                                          onShowQueue: () => unawaited(
+                                            _showTouchQueue(
+                                              touchSidePanel &&
+                                                  sidePanelTab != 'queue',
+                                            ),
                                           ),
+                                          onCollapse: () => ref
+                                              .read(
+                                                playerOverlayStackProvider
+                                                    .notifier,
+                                              )
+                                              .collapse(),
+                                          onBackInterceptorChanged:
+                                              _setNowPlayingBackInterceptor,
                                         ),
-                                        onCollapse: () => ref
-                                            .read(
-                                              playerOverlayStackProvider
-                                                  .notifier,
-                                            )
-                                            .collapse(),
-                                        onBackInterceptorChanged:
-                                            _setNowPlayingBackInterceptor,
                                       ),
                                     ),
                                   ),

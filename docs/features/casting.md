@@ -259,7 +259,7 @@ discoveries (UPnP `block` only) and drives the Cast side unawaited, so Cast neve
 both on the same host stays one UPnP entry (the new Cast entry is dropped), and every new entry is remembered with its own
 location (`cast://` for Cast). mDNS finds on loopback or link-local addresses are refused unless a clone diagnostics build
 sets the loopback flag (`castAllowsLoopbackCast`, like `allowLoopbackSonos`). A manual probe of a device a restart has not
-re-found yet keeps it, and a browse error after a restart drops the devices not re-found. `connect` to a Cast device throws until the Cast branch lands.
+re-found yet keeps it, and a browse error after a restart drops the devices not re-found.
 
 Platform notes: Linux needs the avahi daemon (packages recommend it; without it only manual add works); Windows needs
 Windows 10 19H1 or newer; iOS and macOS declare `NSBonjourServices` = `_googlecast._tcp` and the local-network
@@ -378,6 +378,50 @@ it (accepted: one extra create and delete).
   its STOP still goes out. Sign-out runs both STOPs before the
   paused switch back to the local deck. `RemoteFailed` (ack timeout) goes silent in the transport, so the app STOP is
   what ends a late-starting load.
+
+## Google Cast (beta)
+
+User-facing facts of the Cast path; the sections above hold the mechanics. Cast ships as beta: it is proven against the
+CASTV2 receiver emulator and pychromecast-derived golden frames, not against hardware. The emulator does not model real
+firmware or codecs (its strict receiver is a 48 kHz FLAC model with no ALAC or Opus, chosen by us), LIVE bodies, device
+authentication, split-DNS or Cloudflare direct mode, real idle timeouts, speaker groups or extra senders. The hardware matrix rows G1-G13
+(Chromecast with Google TV, Nest speakers, speaker groups, TVs with Chromecast built-in, 20-track gaps, ALAC and 24/192,
+extra senders, idle timeouts, a killed app, iOS while locked, radio, direct mode behind split-DNS or Cloudflare,
+`mediaSessionId` churn) have no results yet, so per-model codecs, gaps, real idle timeouts, pitch at speed and TV quirks
+are unproven.
+
+- **Formats.** The receiver gets the original for FLAC, MP3, MP4/M4A, AAC and WAV (`castSinkProtocols`
+  in `upnp_cast_controller.dart`) and MP3 for everything else (`matchFormat`, `data/upnp/format_match.dart`).
+  `castNeedsMp3` forces MP3 for Opus, Vorbis/Ogg, ALAC and any rate above 96 kHz; Subsonic reports ALAC as m4a,
+  so an m4a above 400 kbps counts as ALAC. Why (the design assumption, unproven until G1/G4): the Default Media Receiver
+  decodes only that list, and a refused item ends in `LOAD_FAILED`. Bit depth never reaches the mapper, so above 24-bit is not detected.
+- **Direct mode.** The account token never goes to a Cast receiver: `directToken` becomes `directApiKey` for Cast
+  (`_resolveMode(cast: true)`), which mints a dedicated `navis-cast-` session key, else uses the stored key if it
+  verifies, else falls back to the proxy. A device set to a direct mode that ends on the proxy gets `DirectTokenRefused`
+  once per device per run. On iOS a `proxy` setting is promoted to `directApiKey`, so iOS normally casts direct with a key;
+  only when no key can be minted or verified does it end on the proxy, where it gets `CastKeepAppOpen` (never
+  `DirectTokenRefused`): the relay lives in the app, so playback stops once the app is suspended. There is no "iOS without a key gets no Cast" abort; that abort is UPnP only
+  (`_DirectAborted`).
+- **URL visibility.** Any sender on the LAN can read the receiver's current media URL: the `contentId` of every queued
+  item (`cast_transport.dart`, `contentId: media.url`) and the art URLs. In proxy mode it is a relay path with no server credential, only a per-session relay token that dies with the relay; in key
+  mode it carries the session `apiKey=`, which is revocable and revoked at hand-back.
+- **No device authentication.** The TLS channel accepts any receiver certificate and sends no `deviceauth` challenge
+  (`onBadCertificate` in `castv2_channel.dart`), so a LAN host can impersonate a receiver, the same trust model as UPnP.
+- **Speed 0.5-2x.** `SET_PLAYBACK_RATE` is clamped to 0.5-2.0 and pitch is never sent (`cast_media_channel.dart`).
+  The session starts with `speed: true` (`_connectCast`); a refusal, or a status whose
+  `supportedMediaCommands` lacks the PLAYBACK_RATE bit 8192, latches speed off silently (`_checkRate` in `cast_transport.dart`, `canSetRate` in
+  `cast_media_channel.dart`) and the UI hides it. A receiver with fixed volume (`controlType fixed`) hides volume the
+  same way (`_connectCast`, `_onCastEvent`).
+- **Silent hand-back.** Another sender's load, our app closing or the receiver going idle (its idle screen counts as no
+  app) becomes `RemoteExternalTakeover` (`CastTakenOver`/`CastAppClosed` in `cast_transport.dart`): the session goes back to the phone paused at the
+  position, with no notice and no STOP of the other sender's media (`_onTransportEvent` in `upnp_cast_controller.dart`).
+  `RemoteFailed` (load timeout, link lost past the reconnect budget, a rejoin to a different transport) hands back with a notice.
+- **Radio.** Stations go through the relay as `LIVE` streams with no duration (`streamType` in `cast_transport.dart`) and ICY titles
+  reach the app; HLS and unusable playlists stay local (`StationNotCastable`) and direct
+  mode never casts a station.
+- **Vendored code.** `castv2_channel.dart`, `cast_message.dart`, `cast_receiver_channel.dart` and
+  `cast_media_channel.dart` are adapted from dart_cast 0.8.1 (MIT, copyright (c) 2026 AbdelazizMahdy); the notice is
+  `lib/src/features/casting/data/googlecast/LICENSE-dart_cast`. The protobuf codec is hand-written; no protobuf package.
 
 ## Sonos
 

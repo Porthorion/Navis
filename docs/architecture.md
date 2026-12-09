@@ -1232,11 +1232,12 @@ target-selection rules.
   0.72-0.92 so it still reads as OLED, and light 0.30-0.70 so a light cover
   stays visible; fixed 0.68/0.8/0.55 until the average is known) and adds a 0.15 veil over the
   bottom fifth. The previous cover stays until the next one
-  decodes, then crossfades over `MotionPolicy.surface`. Cover-id art uses
+  decodes, then crossfades over `MotionPolicy.track` (240 ms, 120 ms under
+  Reduce Motion; desktop art fades were 180 ms before this shared clock). Cover-id art uses
   the worker's field for its veil; radio/URL art uses the cached average
   computed from the same decoded thumbnail.
-  Veil colour changes animate over `MotionPolicy.tint` (zero with reduced
-  motion). The higher text-across-cover veil floor of the retired desktop lyrics
+  Veil colour changes animate over `MotionPolicy.track` on the standard curve
+  (the same skip clock as the cover swap; 120 ms with reduced motion). The higher text-across-cover veil floor of the retired desktop lyrics
   overlay was deleted with it (N5a); N5c can restore it from git.
   The decode listener disposes every received image handle, including stale
   callbacks, and detaches once on success or failure. Failed source keys are
@@ -2540,7 +2541,27 @@ layouts do not use it. Rail-mode Now Playing (>= 840 px, not compact-wide)
 is a window-level layer instead: the shell body `Stack` holds it (and the
 queue overlay above it) after the phone sheet, so it covers the rail and the
 dock edge to edge. The rail is then ignored, excluded from focus and from
-semantics while it is expanded (`railCovered`).
+semantics while it is expanded (`railCovered`); collapsing it returns keyboard
+focus to the control that opened it (`_restoreFocusTo`; touch users keep no
+restore).
+
+Sheet motion. A tap on the mini player opens in `MotionPolicy.surfaceOpen`
+(300 ms) and closes in `surfaceClose` (240 ms) on `Easing.standard`; a drag
+release keeps the velocity fling. Reduce Motion makes the tap instant. The
+sheet publishes its progress (`ExpandablePlayerSheet.progressOf`) and Now
+Playing keys its entrance to it (`nowPlayingEntranceAt`,
+`NowPlayingEntrance`): the cover fades in place, then the title block, the
+transport and the action row rise in turn. The entrance only wraps the phone
+sheet and sheet-hosted tablet widths (classicWide in a sheet, 760-839 wide);
+the rail host, desktop stage and compact-wide have none. A collapsed sheet
+is excluded from focus (`ExcludeFocus` while progress is 0). Track changes
+(button, swipe and auto-advance) all run one clock, `MotionPolicy.track`: the
+cover and the title swap in place (the cover scales 0.98 to 1 and the title
+rises 8 px; opacity only under Reduce Motion), and the cover now really
+crossfades (it swapped instantly before). The boundary "nothing there" cue is a
+2% scale pulse, never sideways travel. The Play button presses to 0.96 over
+`MotionPolicy.feedback`. The fullscreen lyrics route has zero duration under
+Reduce Motion.
 On a touch window of at least 1200 px that is wider than tall, the queue button
 opens the 400 px side panel beside this layer instead of the floating queue
 panel (see Queue and Info side panel).
@@ -2846,6 +2867,11 @@ LyricsDisplayWidget(
 
 Features:
 - Auto-scroll to current line
+- Synced lines share one size and weight (`titleMedium`, w600) so the active
+  line never reflows; only the ink moves: past lines `onSurface` at 0.5 alpha,
+  upcoming 0.62, the active line `primary`, animated over
+  `MotionPolicy.lyricLine` (220 ms). The scroll takes 300 ms on the standard
+  curve. Reduce Motion: ink and scroll jump instantly.
 - Tap to seek (synced lyrics)
 - Touch dragging, mouse-wheel and trackpad browsing suspend following; the
   existing 2.5-second grace period starts after the final interaction. A

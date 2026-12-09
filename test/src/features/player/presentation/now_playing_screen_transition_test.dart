@@ -56,19 +56,6 @@ Finder _findValueKeyPrefix(String prefix) {
   });
 }
 
-Finder _findNonZeroSlideTransitionAncestors(Finder target) {
-  return find.ancestor(
-    of: target,
-    matching: find.byWidgetPredicate((widget) {
-      if (widget is! SlideTransition) {
-        return false;
-      }
-      final dx = widget.position.value.dx;
-      return dx.abs() > 0.0001;
-    }),
-  );
-}
-
 Finder _findActiveHorizontalSlideTransitions() {
   return find.byWidgetPredicate((widget) {
     if (widget is! SlideTransition) {
@@ -235,44 +222,6 @@ void main() {
     expect(_findActiveHorizontalSlideTransitions(), findsNothing);
   }, skip: !sqliteAvailable);
 
-  testWidgets(
-    'lyrics close stays neutral even after manual direction was latched',
-    (tester) async {
-      final cueController = StreamController<TransportVisualCue>.broadcast();
-      addTearDown(cueController.close);
-
-      final container = _createContainer(cueStream: cueController.stream);
-
-      await pumpPlainNowPlayingScreen(tester, container);
-
-      emitNowPlayingPlayback(container, _song1Playback);
-      await tester.pumpAndSettle();
-
-      cueController.add(
-        const TransportVisualCue(
-          token: 1,
-          intent: TransportVisualIntent.next,
-          fromSongId: 'song-1',
-        ),
-      );
-      await tester.pump();
-      emitNowPlayingPlayback(container, _song2Playback);
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byIcon(Icons.lyrics_outlined));
-      await tester.pumpAndSettle();
-
-      await tester.tap(find.byIcon(Icons.lyrics));
-      await tester.pump(const Duration(milliseconds: 16));
-
-      final artShell = find.byKey(const ValueKey<String>('art-shell'));
-      expect(artShell, findsOneWidget);
-      expect(_findActiveHorizontalSlideTransitions(), findsNothing);
-      expect(_findNonZeroSlideTransitionAncestors(artShell), findsNothing);
-    },
-    skip: !sqliteAvailable,
-  );
-
   testWidgets('transport outcomes use quiet rewind and edge feedback', (
     tester,
   ) async {
@@ -350,4 +299,272 @@ void main() {
       findsNothing,
     );
   }, skip: !sqliteAvailable);
+  // ---- N3 E6: one skip clock (motion.track), every swap on it. ----
+  Duration ms(int n) => Duration(milliseconds: n);
+  double effOpacity(WidgetTester t, Finder f) {
+    var o = 1.0;
+    for (final w in t.widgetList(
+      find.ancestor(
+        of: f,
+        matching: find.byWidgetPredicate(
+          (w) => w is FadeTransition || w is Opacity,
+        ),
+      ),
+    )) {
+      o *= w is FadeTransition ? w.opacity.value : (w as Opacity).opacity;
+    }
+    return o;
+  }
+
+  // Scale and vertical travel of the swap wrappers only (the part of the
+  // ancestor chain below [switcher]).
+  Finder swapWrappers(Finder switcher, Finder child, Type type) =>
+      find.descendant(
+        of: switcher,
+        matching: find.ancestor(of: child, matching: find.byType(type)),
+      );
+  double effScale(WidgetTester t, Finder switcher, Finder child) {
+    var s = 1.0;
+    for (final w in t.widgetList(
+      swapWrappers(switcher, child, ScaleTransition),
+    )) {
+      s *= (w as ScaleTransition).scale.value;
+    }
+    for (final w in t.widgetList(swapWrappers(switcher, child, Transform))) {
+      s *= (w as Transform).transform.storage[0];
+    }
+    return s;
+  }
+
+  double effDy(WidgetTester t, Finder switcher, Finder child) {
+    var dy = 0.0;
+    for (final w in t.widgetList(swapWrappers(switcher, child, Transform))) {
+      dy += (w as Transform).transform.getTranslation().y;
+    }
+    return dy;
+  }
+
+  Finder artSwitcher() => find
+      .ancestor(
+        of: _findValueKeyPrefix('cover-song:').first,
+        matching: find.byType(AnimatedSwitcher),
+      )
+      .first;
+  Finder keyedSwitcher(String k) => find.byKey(ValueKey<String>(k));
+  Duration swDur(WidgetTester t, Finder f) =>
+      t.widget<AnimatedSwitcher>(f).duration;
+
+  for (final manual in <bool>[true, false]) {
+    for (final reduced in <bool>[false, true]) {
+      testWidgets(
+        'N3 skip on the track clock: manual=$manual reduced=$reduced',
+        (tester) async {
+          if (reduced) {
+            tester.platformDispatcher.accessibilityFeaturesTestValue =
+                const FakeAccessibilityFeatures(disableAnimations: true);
+            addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+            );
+          }
+          final cues = StreamController<TransportVisualCue>.broadcast();
+          addTearDown(cues.close);
+          final container = _createContainer(cueStream: cues.stream);
+          await pumpPlainNowPlayingScreen(tester, container);
+          emitNowPlayingPlayback(container, _song1Playback);
+          await tester.pumpAndSettle();
+          final clock = reduced ? 120 : 240;
+          expect(swDur(tester, artSwitcher()), ms(clock));
+          expect(
+            swDur(tester, keyedSwitcher('nowPlayingTrackInfoSwitcher')),
+            ms(clock),
+          );
+          expect(
+            swDur(tester, keyedSwitcher('nowPlayingArtLyricsSwitcher')),
+            ms(clock),
+          );
+          if (manual) {
+            cues.add(
+              const TransportVisualCue(
+                token: 1,
+                intent: TransportVisualIntent.next,
+                fromSongId: 'song-1',
+              ),
+            );
+            await tester.pump();
+          }
+          emitNowPlayingPlayback(container, _song2Playback);
+          await tester.pump();
+          await tester.pump();
+          final out = _findValueKeyPrefix('cover-song:song-1:');
+          final inn = _findValueKeyPrefix('cover-song:song-2:');
+          final titles = _findValueKeyPrefix('track-info-');
+          final art = artSwitcher();
+          final info = keyedSwitcher('nowPlayingTrackInfoSwitcher');
+          var t = 0;
+          Future<void> at(int target) async {
+            await tester.pump(ms(target - t));
+            t = target;
+            expect(
+              _findActiveHorizontalSlideTransitions(),
+              findsNothing,
+              reason: '$t ms',
+            );
+          }
+
+          if (reduced) {
+            // AnimatedSwitcher's controller is AnimationBehavior.normal, which
+            // Flutter runs at 0.05x under disableAnimations: the 120 ms clock
+            // lasts 6 ms, so 60 ms is past the end. Observe mid-fade at 3 ms.
+            await at(3);
+            expect(effOpacity(tester, inn.last), inExclusiveRange(0, 1));
+            for (final tick in <int>[30, 60, 90]) {
+              expect(
+                effScale(tester, art, inn.last),
+                1.0,
+                reason: 'reduced $tick',
+              );
+              expect(effDy(tester, info, titles.last), 0.0);
+            }
+            return;
+          }
+          await at(45);
+          expect(effOpacity(tester, out.first), inExclusiveRange(0, 1));
+          expect(effScale(tester, art, out.first), 1.0);
+          await at(60);
+          expect(effOpacity(tester, titles.last), 0.0);
+          await at(90);
+          expect(effOpacity(tester, out.first), lessThanOrEqualTo(0.01));
+          await at(96);
+          expect(effOpacity(tester, titles.first), lessThanOrEqualTo(0.01));
+          await at(120);
+          expect(effOpacity(tester, inn.last), inExclusiveRange(0, 1));
+          expect(effScale(tester, art, inn.last), inExclusiveRange(0.98, 1));
+          await at(150);
+          expect(effOpacity(tester, titles.last), inExclusiveRange(0, 1));
+          expect(effDy(tester, info, titles.last), greaterThan(0));
+          await at(240);
+          expect(effOpacity(tester, inn.last), 1.0);
+          expect(effScale(tester, art, inn.last), 1.0);
+          expect(effDy(tester, info, titles.last), 0.0);
+          await tester.pumpAndSettle();
+        },
+        skip: !sqliteAvailable,
+      );
+    }
+  }
+
+  testWidgets(
+    'N3 art and lyrics toggle crossfades in place on the track clock',
+    (tester) async {
+      final container = _createContainer(
+        cueStream: const Stream<TransportVisualCue>.empty(),
+      );
+      await pumpPlainNowPlayingScreen(tester, container);
+      emitNowPlayingPlayback(container, _song1Playback);
+      await tester.pumpAndSettle();
+      final sw = find.byKey(
+        const ValueKey<String>('nowPlayingArtLyricsSwitcher'),
+      );
+      expect(tester.widget<AnimatedSwitcher>(sw).duration, ms(240));
+      await tester.tap(find.byIcon(Icons.lyrics_outlined));
+      await tester.pump();
+      await tester.pump(ms(120));
+      expect(
+        find.descendant(of: sw, matching: find.byType(SlideTransition)),
+        findsNothing,
+      );
+      final moving = find.descendant(
+        of: sw,
+        matching: find.byWidgetPredicate(
+          (w) =>
+              (w is Transform && !w.transform.isIdentity()) ||
+              (w is ScaleTransition && w.scale.value != 1),
+        ),
+      );
+      expect(moving, findsNothing);
+      await tester.pumpAndSettle();
+    },
+    skip: !sqliteAvailable,
+  );
+
+  for (final reduced in <bool>[false, true]) {
+    testWidgets(
+      'N3 boundary pulse is a scale pulse, never a nudge: reduced=$reduced',
+      (tester) async {
+        if (reduced) {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(disableAnimations: true);
+          addTearDown(
+            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+          );
+        }
+        final cues = StreamController<TransportVisualCue>.broadcast();
+        addTearDown(cues.close);
+        final container = _createContainer(cueStream: cues.stream);
+        await pumpPlainNowPlayingScreen(tester, container);
+        emitNowPlayingPlayback(container, _song1Playback);
+        await tester.pumpAndSettle();
+        cues.add(
+          const TransportVisualCue(
+            token: 1,
+            intent: TransportVisualIntent.unavailableNext,
+            fromSongId: 'song-1',
+          ),
+        );
+        await tester.pump();
+        // The feedback ticker's first frame has zero elapsed time: start it,
+        // then observe 48 ms into the pulse.
+        await tester.pump();
+        await tester.pump(ms(48));
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is FractionalTranslation && w.translation.dx.abs() > 1e-4,
+          ),
+          findsNothing,
+        );
+        final pulse = find.byWidgetPredicate(
+          (w) =>
+              w is Transform &&
+              w.transform.storage[0] < 0.9999 &&
+              w.transform.storage[0] > 0.95 &&
+              w.transform.getTranslation().x == 0,
+        );
+        expect(pulse, reduced ? findsNothing : findsWidgets);
+        await tester.pumpAndSettle();
+      },
+      skip: !sqliteAvailable,
+    );
+  }
+
+  for (final reduced in <bool>[false, true]) {
+    testWidgets('N3 backdrop tint rides the track clock: reduced=$reduced', (
+      tester,
+    ) async {
+      if (reduced) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+        );
+      }
+      final container = _createContainer(
+        cueStream: const Stream<TransportVisualCue>.empty(),
+      );
+      await pumpPlainNowPlayingScreen(
+        tester,
+        container,
+        viewport: const Size(390, 844),
+      );
+      emitNowPlayingPlayback(container, _song1Playback);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<AnimatedContainer>(
+              find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
+            )
+            .duration,
+        ms(reduced ? 120 : 240),
+      );
+    }, skip: !sqliteAvailable);
+  }
 }

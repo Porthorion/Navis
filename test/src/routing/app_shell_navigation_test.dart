@@ -15729,4 +15729,224 @@ void main() {
       });
     });
   });
+
+  // ---- N3 E4b / E5 / E11 ----
+  const entranceKeys = <String>['cover', 'meta', 'transport', 'actions'];
+  Finder entranceKey(String g) =>
+      find.byKey(ValueKey<String>('nowPlayingEntrance.$g'));
+  FocusNode nodeOf(WidgetTester t, Finder f) => Focus.of(t.element(f.first));
+  bool insideNowPlaying(FocusNode? n) =>
+      n?.context?.findAncestorWidgetOfExactType<NowPlayingScreen>() != null;
+  Future<void> tabs12(WidgetTester t) async {
+    for (var i = 0; i < 12; i++) {
+      await t.sendKeyEvent(LogicalKeyboardKey.tab);
+      await t.pump();
+      expect(
+        insideNowPlaying(FocusManager.instance.primaryFocus),
+        isFalse,
+        reason: 'Tab $i entered the collapsed Now Playing',
+      );
+    }
+  }
+
+  testWidgets('N3 E4b phone shell sheet wraps NP groups; rail does not', (
+    tester,
+  ) async {
+    setAdaptiveTestViewport(tester, const Size(390, 844));
+    var container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    final drag = await tester.startGesture(_miniPlayerPoint(tester));
+    for (var i = 0; i < 70; i++) {
+      await drag.moveBy(const Offset(0, -8));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (final g in entranceKeys) {
+      expect(entranceKey(g), findsWidgets, reason: 'phone sheet, $g');
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    // Fallback guard (green by design): the rail host has no sheet progress.
+    setAdaptiveTestViewport(tester, const Size(1194, 834));
+    container = _createContainerWithDatabase(
+      overrides: _authenticatedShellOverrides(),
+    );
+    await tester.pumpWidget(
+      UncontrolledProviderScope(container: container, child: testNavisApp),
+    );
+    await tester.pumpAndSettle();
+    container.read(playerOverlayStackProvider.notifier).expand();
+    await tester.pumpAndSettle();
+    for (final g in entranceKeys) {
+      expect(entranceKey(g), findsNothing, reason: 'rail, $g');
+    }
+    // Let riverpod's dispose timers run before the binding checks for them.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  group('N3 focus', () {
+    Future<ProviderContainer> pumpAt(WidgetTester tester, Size size) async {
+      setAdaptiveTestViewport(tester, size);
+      final container = _createContainerWithDatabase(
+        overrides: _authenticatedShellOverrides(),
+      );
+      await container
+          .read(navisDatabaseProvider)
+          .appSettingsDao
+          .updateMiniPlayerStyle('docked');
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    void keyboardHighlight(bool keyboard) {
+      FocusManager.instance.highlightStrategy = keyboard
+          ? FocusHighlightStrategy.alwaysTraditional
+          : FocusHighlightStrategy.alwaysTouch;
+      addTearDown(
+        () => FocusManager.instance.highlightStrategy =
+            FocusHighlightStrategy.automatic,
+      );
+    }
+
+    // E5: red at baseline (focus stays inside the collapsed sheet's NP), so
+    // Decision 10 applies: phase 2 adds ExcludeFocus(excluding: progress == 0).
+    testWidgets('N3 E5 phone sheet: collapsed NP never holds focus', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final container = _createContainerWithDatabase(
+        overrides: _authenticatedShellOverrides(),
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      keyboardHighlight(true);
+      // The mini player's buttons: the icons just above the bottom bar.
+      final navTop = tester.getTopLeft(find.byType(NavigationBar)).dy;
+      final opener = find.descendant(
+        of: find.byType(IconButton),
+        matching: find.byWidgetPredicate((w) {
+          if (w is! Icon) return false;
+          final y = tester.getCenter(find.byWidget(w)).dy;
+          return y < navTop && y > navTop - 100;
+        }),
+      );
+      nodeOf(tester, opener).requestFocus();
+      await tester.pump();
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      expect(insideNowPlaying(FocusManager.instance.primaryFocus), isFalse);
+      await tabs12(tester);
+    });
+
+    Future<(ProviderContainer, FocusNode)> railOpener(
+      WidgetTester tester,
+    ) async {
+      final container = await pumpAt(tester, const Size(1194, 834));
+      final strip = find.byKey(const ValueKey<String>('railBottomMiniPlayer'));
+      final opener = nodeOf(
+        tester,
+        find.descendant(of: strip, matching: find.byType(Icon)),
+      );
+      opener.requestFocus();
+      await tester.pump();
+      return (container, opener);
+    }
+
+    Future<void> intoNowPlaying(WidgetTester tester) async {
+      nodeOf(
+        tester,
+        find.descendant(
+          of: find.descendant(
+            of: find.byType(NowPlayingScreen),
+            matching: find.byType(IconButton),
+          ),
+          matching: find.byType(Icon),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      expect(insideNowPlaying(FocusManager.instance.primaryFocus), isTrue);
+    }
+
+    testWidgets(
+      'N3 E11 rail: collapse keeps focus out of NP, returns to opener',
+      (tester) async {
+        keyboardHighlight(true);
+        final (container, opener) = await railOpener(tester);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await tester.pumpAndSettle();
+        await intoNowPlaying(tester);
+        container.read(playerOverlayStackProvider.notifier).collapse();
+        await tester.pumpAndSettle();
+        expect(insideNowPlaying(FocusManager.instance.primaryFocus), isFalse);
+        expect(FocusManager.instance.primaryFocus, same(opener));
+        await tabs12(tester);
+      },
+    );
+
+    testWidgets('N3 E11 rail Esc path returns to the opener', (tester) async {
+      keyboardHighlight(true);
+      final (container, opener) = await railOpener(tester);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      await intoNowPlaying(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(container.read(playerSheetExpandedProvider), isFalse);
+      expect(FocusManager.instance.primaryFocus, same(opener));
+    });
+
+    testWidgets('N3 E11 a focused text field is never restored; opener is', (
+      tester,
+    ) async {
+      keyboardHighlight(true);
+      final (container, opener) = await railOpener(tester);
+      // Home has no text field at this size; Search does.
+      container.read(appRouterProvider).go(AppRoutes.search);
+      await tester.pumpAndSettle();
+      final field = find.byType(TextField);
+      expect(field, findsWidgets, reason: 'needs a text field on the page');
+      // The TextField owns its node; Focus.of on its element has no Focus.
+      tester.widget<TextField>(field.first).focusNode!.requestFocus();
+      await tester.pump();
+      final fieldNode = FocusManager.instance.primaryFocus;
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isNot(same(fieldNode)));
+      opener.requestFocus();
+      await tester.pump();
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, same(opener));
+    });
+
+    // Pin: touch users get no restore (green at baseline, stays green).
+    testWidgets('N3 E11 touch: no focus restore after collapse', (
+      tester,
+    ) async {
+      keyboardHighlight(false);
+      final (container, opener) = await railOpener(tester);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await tester.pumpAndSettle();
+      await intoNowPlaying(tester);
+      container.read(playerOverlayStackProvider.notifier).collapse();
+      await tester.pumpAndSettle();
+      expect(FocusManager.instance.primaryFocus, isNot(same(opener)));
+    });
+  });
 }

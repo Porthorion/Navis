@@ -54,4 +54,63 @@ void main() {
     // The one token whose reduced value is a crossfade, not zero.
     expect(policy.track, const Duration(milliseconds: 120));
   });
+
+  // N3: the sheet surface tokens (read via `dynamic` so the policy shape is the only contract).
+  for (final reduce in <bool>[false, true]) {
+    testWidgets(
+      'surfaceOpen is 300 and surfaceClose 240 (0 when reduced): $reduce',
+      (tester) async {
+        late dynamic policy;
+        await tester.pumpWidget(
+          MediaQuery(
+            data: MediaQueryData(disableAnimations: reduce),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Builder(
+                builder: (context) {
+                  policy = MotionPolicy.of(context);
+                  return const SizedBox.shrink();
+                },
+              ),
+            ),
+          ),
+        );
+        expect(
+          policy.surfaceOpen,
+          reduce ? Duration.zero : const Duration(milliseconds: 300),
+        );
+        expect(
+          policy.surfaceClose,
+          reduce ? Duration.zero : const Duration(milliseconds: 240),
+        );
+        // Pins: the finger-driven settle, tint and track keep their values.
+        expect(
+          policy.surface,
+          reduce ? Duration.zero : const Duration(milliseconds: 180),
+        );
+        expect(policy.track, Duration(milliseconds: reduce ? 120 : 240));
+      },
+    );
+  }
+  // N3 phase 4: the synced-lyrics ink fade.
+  for (final reduce in <bool>[false, true]) {
+    testWidgets('lyricLine is 220 (0 when reduced): $reduce', (tester) async {
+      late MotionPolicy policy;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (context) {
+                policy = MotionPolicy.of(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(policy.lyricLine, Duration(milliseconds: reduce ? 0 : 220));
+    });
+  }
 }

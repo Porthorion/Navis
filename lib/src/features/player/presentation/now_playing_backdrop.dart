@@ -370,7 +370,7 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
           image: artworkImage,
           colorStyle: colorStyle,
           colors: colors,
-          fadeDuration: motion.surface,
+          fadeDuration: motion.track,
           child: widget.child,
         ),
       );
@@ -379,8 +379,8 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
       color: surfaceColor,
       child: AnimatedContainer(
         key: const ValueKey<String>('nowPlayingSurfaceTint'),
-        duration: motion.surface,
-        curve: Curves.easeInOutCubic,
+        duration: motion.track,
+        curve: Easing.standard,
         decoration: nowPlayingSurfaceDecoration(
           tintColor: tintColor,
           colorStyle: colorStyle,
@@ -391,7 +391,7 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
           image: artworkImage,
           colorStyle: colorStyle,
           colors: colors,
-          fadeDuration: motion.surface,
+          fadeDuration: motion.track,
           child: widget.child,
         ),
       ),

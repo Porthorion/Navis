@@ -539,7 +539,8 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
         expect(renderedVeil(), isNot(previousVeil));
         expect(renderedVeil(), isNot(veil()));
-        await tester.pump(const Duration(milliseconds: 100));
+        // The veil rides the 240 ms skip clock (N3), was 200 ms.
+        await tester.pump(const Duration(milliseconds: 140));
         expect(renderedVeil(), veil());
         expect(provider.resolutions, resolutions);
       },
