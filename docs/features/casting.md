@@ -405,7 +405,8 @@ extra senders, idle timeouts, a killed app, iOS while locked, radio, direct mode
 are unproven.
 
 - **Formats.** The receiver gets the original for FLAC, MP3, MP4/M4A, AAC and WAV (`castSinkProtocols`
-  in `upnp_cast_controller.dart`) and MP3 for everything else (`matchFormat`, `data/upnp/format_match.dart`).
+  in `upnp_cast_controller.dart`; Ogg too, but only for live stations, whose type is probed once)
+  and MP3 for everything else (`matchFormat`, `data/upnp/format_match.dart`).
   `castNeedsMp3` forces MP3 for Opus, Vorbis/Ogg, ALAC and any rate above 96 kHz; Subsonic reports ALAC as m4a,
   so an m4a above 400 kbps counts as ALAC. Why (the design assumption, unproven until G1/G4): the Default Media Receiver
   decodes only that list, and a refused item ends in `LOAD_FAILED`. Bit depth never reaches the mapper, so above 24-bit is not detected.

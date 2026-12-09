@@ -191,6 +191,21 @@ void main() {
     expect(out.didl, contains('audio/ogg'));
   });
 
+  for (final (type, mime) in [
+    ('audio/opus', 'audio/ogg'),
+    ('audio/vorbis', 'audio/ogg'),
+    ('application/x-ogg', 'audio/ogg'),
+    ('audio/x-flac', 'audio/flac'),
+  ]) {
+    test('$type station presents $mime', () async {
+      contentType = type;
+      final out = await presentStation(
+        bridge(sink: sinkOf(['audio/flac', 'audio/ogg', 'audio/mpeg'])),
+      );
+      expect(out.served?.mime, mime);
+    });
+  }
+
   test('audio/aacp station keeps audio/mpeg', () async {
     contentType = 'audio/aacp';
     final out = await presentStation(

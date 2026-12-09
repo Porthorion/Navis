@@ -12,6 +12,7 @@ import 'package:navis/src/api/http_client_factory.dart';
 import 'package:navis/src/features/casting/data/icy_stream.dart';
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
+import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/file_utils.dart';
 import 'package:navis/src/utils/lan_http.dart';
 
@@ -703,7 +704,10 @@ class CastMediaSession {
       ).timeout(const Duration(seconds: 5));
       await r.stream.listen(null).cancel();
       return r.contentType;
-    } on Exception {
+    } on Exception catch (e) {
+      AppLogger.debug(
+        'Cast live probe failed (${e.runtimeType}), default type',
+      );
       return '';
     } finally {
       cancelled.complete();

@@ -1163,14 +1163,8 @@ RemoteMedia proxyRemoteSourceMapper(AudioSource source) {
 /// keep their own label; anything else (MP3, AAC, unknown) stays [fallback].
 // ponytail: no `codecs=` for Ogg (needs the first pages); Opus/Vorbis alike.
 String _liveMime(String type, String fallback) {
-  final sub = type
-      .split(';')
-      .first
-      .trim()
-      .toLowerCase()
-      .split('/')
-      .last
-      .replaceFirst('x-', '');
+  // [type] is `probeLiveType`'s: lower-cased, no parameters.
+  final sub = type.split('/').last.replaceFirst('x-', '');
   return switch (sub) {
     'flac' => 'audio/flac',
     'ogg' || 'opus' || 'vorbis' => 'audio/ogg',
