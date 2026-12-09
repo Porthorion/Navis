@@ -490,6 +490,32 @@ void main() {
       });
     });
 
+    test('a real port that accepts TCP and never answers is notARenderer, a '
+        'closed port is unreachable', () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final held = <Socket>[];
+      server.listen(held.add);
+      final discovery = CastDiscovery(io: FakeMdns(), allowLoopback: true);
+      final closed = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final closedPort = closed.port;
+      await closed.close();
+      try {
+        expect(
+          await discovery.probe('127.0.0.1:${server.port}'),
+          ManualDeviceResult.notARenderer,
+        );
+        expect(
+          await discovery.probe('127.0.0.1:$closedPort'),
+          ManualDeviceResult.unreachable,
+        );
+      } finally {
+        for (final s in held) {
+          s.destroy();
+        }
+        await server.close();
+      }
+    });
+
     test('a public address is notLocal and nothing is dialled', () {
       fakeAsync((async) {
         final r = Rig();

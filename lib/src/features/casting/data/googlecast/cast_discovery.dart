@@ -142,12 +142,21 @@ class CastDiscovery {
                InternetAddress.lookup(host, type: InternetAddressType.IPv4)),
        _dial =
            dial ?? ((host, port) => CastV2Channel.connect(host, port: port)),
+       // A stalled TLS must fail inside _probeCap to read as notARenderer.
+       _probeDial =
+           dial ??
+           ((host, port) => CastV2Channel.connect(
+             host,
+             port: port,
+             tlsTimeout: _probeTlsCap,
+           )),
        _now = now ?? DateTime.now;
 
   /// A restart drops the devices that no browse re-found within this time.
   static const _expiry = Duration(seconds: 4);
   static const _lookupCap = Duration(seconds: 2);
   static const _probeCap = Duration(seconds: 3);
+  static const _probeTlsCap = Duration(seconds: 2);
   static const _defaultPort = 8009;
 
   final CastMdnsIo _io;
@@ -157,6 +166,7 @@ class CastDiscovery {
   final bool allowLoopback;
   final Future<List<InternetAddress>> Function(String host) _lookup;
   final Future<CastChannel> Function(String host, int port) _dial;
+  final Future<CastChannel> Function(String host, int port) _probeDial;
   final DateTime Function() _now;
 
   final _changes = StreamController<CastDiscoveryState>.broadcast();
@@ -364,7 +374,7 @@ class CastDiscovery {
       return ManualDeviceResult.notLocal;
     }
 
-    final dialing = _dial(ip.address, port);
+    final dialing = _probeDial(ip.address, port);
     var connected = false;
     try {
       final answered = await (() async {
