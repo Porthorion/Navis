@@ -94,4 +94,25 @@ void main() {
       },
     );
   }
+  // N3 phase 4: the synced-lyrics ink fade.
+  for (final reduce in <bool>[false, true]) {
+    testWidgets('lyricLine is 220 (120 when reduced): $reduce', (tester) async {
+      late MotionPolicy policy;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(disableAnimations: reduce),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Builder(
+              builder: (context) {
+                policy = MotionPolicy.of(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(policy.lyricLine, Duration(milliseconds: reduce ? 120 : 220));
+    });
+  }
 }

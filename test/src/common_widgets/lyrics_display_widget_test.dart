@@ -628,10 +628,18 @@ void main() {
         position.value = const Duration(seconds: 2);
         await tester.pump();
         await tester.pump();
-        await tester.pump(Duration(milliseconds: reduced ? 60 : 110));
+        if (reduced) {
+          // Reduced follows with jumpTo, and ScrollablePositionedList
+          // rebuilds its items on a jump (new Element and State, so no
+          // implicit animation runs): a mid-way ink is not observable,
+          // the line is at its end ink at once.
+          expect(inkOf(tester, 1), past);
+          return;
+        }
+        await tester.pump(const Duration(milliseconds: 110));
         expect(inkOf(tester, 1), isNot(scheme.primary));
         expect(inkOf(tester, 1), isNot(past));
-        await tester.pump(Duration(milliseconds: reduced ? 60 : 110));
+        await tester.pump(const Duration(milliseconds: 110));
         expect(inkOf(tester, 1), past);
       },
     );

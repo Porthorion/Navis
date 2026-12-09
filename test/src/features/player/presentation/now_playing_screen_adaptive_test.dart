@@ -769,8 +769,8 @@ void main() {
     }, skip: !sqliteAvailable);
 
     // Mid-swap frames: the same cue + song change the transition test uses,
-    // sampled 110 ms in. Reduced motion has no mid frame: it equals the settled
-    // frame (the second compare below fails if it does not).
+    // sampled 110 ms in. Reduced motion is a 120 ms crossfade (MotionPolicy
+    // `track`), so its frame is just short of settled, not equal to it.
     for (final reduced in <bool>[false, true]) {
       testWidgets('phone 390x844 song swap${reduced ? ' reduced' : ''}', (
         tester,
@@ -810,13 +810,6 @@ void main() {
           find.byType(NowPlayingScreen),
           matchesGoldenFile('goldens/$name.png'),
         );
-        if (reduced) {
-          await tester.pump(const Duration(milliseconds: 400));
-          await expectLater(
-            find.byType(NowPlayingScreen),
-            matchesGoldenFile('goldens/$name.png'),
-          );
-        }
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
@@ -5457,8 +5450,18 @@ void main() {
         final container = _createContainer();
         container.read(nowPlayingTestPlaybackProvider.notifier).state =
             _songPlayback;
-        await _pumpNowPlaying(tester, container, desktopRuntime: true);
+        // The harness sets MediaQuery.disableAnimations itself (default
+        // false), so the platform feature above is not enough.
+        await _pumpNowPlaying(
+          tester,
+          container,
+          desktopRuntime: true,
+          reduceMotion: reduced,
+        );
         await tester.tap(find.byTooltip('Lyrics').first);
+        // The Navigator inserts the route's overlay entries on the frame
+        // after the push.
+        await tester.pump();
         await tester.pump();
         if (reduced) {
           final route = ModalRoute.of(tester.element(find.text('Lyrics')))!;

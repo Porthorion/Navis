@@ -15920,9 +15920,13 @@ void main() {
       (tester) async {
         keyboardHighlight(true);
         final (container, opener) = await railOpener(tester);
+        // Home has no text field at this size; Search does.
+        container.read(appRouterProvider).go(AppRoutes.search);
+        await tester.pumpAndSettle();
         final field = find.byType(TextField);
         expect(field, findsWidgets, reason: 'needs a text field on the page');
-        nodeOf(tester, field).requestFocus();
+        // The TextField owns its node; Focus.of on its element has no Focus.
+        tester.widget<TextField>(field.first).focusNode!.requestFocus();
         await tester.pump();
         final fieldNode = FocusManager.instance.primaryFocus;
         container.read(playerOverlayStackProvider.notifier).expand();

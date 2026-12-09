@@ -1095,10 +1095,28 @@ Future<void> _openFullscreenLyricsRoute(
   String title,
 ) {
   return Navigator.of(context, rootNavigator: true).push(
-    MaterialPageRoute<void>(
+    _ReducedMotionPageRoute<void>(
+      reduceMotion: MotionPolicy.of(context).reduceMotion,
       builder: (_) => _FullscreenLyricsPage(songId: songId, title: title),
     ),
   );
+}
+
+/// [MaterialPageRoute] that opens and closes at once under Reduce Motion,
+/// which Flutter's platform page transitions ignore. Read at push time, like
+/// `_IosRoute` in `app_router.dart` (whose durations it copies).
+class _ReducedMotionPageRoute<T> extends MaterialPageRoute<T> {
+  new({required super.builder, required this.reduceMotion});
+
+  final bool reduceMotion;
+
+  @override
+  Duration get transitionDuration =>
+      reduceMotion ? Duration.zero : super.transitionDuration;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      reduceMotion ? Duration.zero : super.reverseTransitionDuration;
 }
 
 class _NowPlayingEmbeddedVolumeControl extends ConsumerWidget {
