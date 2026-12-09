@@ -4983,6 +4983,12 @@ abstract class AppLocalizations {
   /// **'Clear Queue'**
   String get queueClearAction;
 
+  /// No description provided for @queueClearShortAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get queueClearShortAction;
+
   /// No description provided for @queueClearConfirmTitle.
   ///
   /// In en, this message translates to:

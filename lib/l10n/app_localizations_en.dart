@@ -3154,6 +3154,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get queueClearAction => 'Clear Queue';
 
   @override
+  String get queueClearShortAction => 'Clear';
+
+  @override
   String get queueClearConfirmTitle => 'Clear Queue?';
 
   @override

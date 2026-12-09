@@ -4568,6 +4568,7 @@ void main() {
       WidgetTester tester,
       Size size, {
       double bottomInset = 0,
+      double gestureInset = 0,
       double topInset = 0,
       bool showQueue = true,
       TextDirection? direction,
@@ -4576,6 +4577,10 @@ void main() {
       List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
+      if (gestureInset > 0) {
+        tester.view.systemGestureInsets = FakeViewPadding(bottom: gestureInset);
+        addTearDown(tester.view.resetSystemGestureInsets);
+      }
       if (bottomInset > 0 || topInset > 0) {
         tester.view.padding = FakeViewPadding(
           top: topInset,
@@ -4670,6 +4675,60 @@ void main() {
     testWidgets('1032x1376 Android: the same floating panel', (tester) async {
       await openQueue(tester, const Size(1032, 1376));
       expectFloatingPanel(tester, const Size(1032, 1376));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    // Q1: through the real overlay, so a shell that zeroed the insets above
+    // the sheet would fail here even though a bare QueueSheet passes.
+    testWidgets('phone queue bar (Q1): 390x844 clears the gesture inset', (
+      tester,
+    ) async {
+      await openQueue(
+        tester,
+        const Size(390, 844),
+        bottomInset: 24,
+        gestureInset: 32,
+      );
+      final bar = tester.getRect(find.byKey(const ValueKey('queueBottomBar')));
+      expect(bar.bottom, 844, reason: 'the bar runs under the gesture bar');
+      for (final key in const ['queueBarSave', 'queueBarClear']) {
+        expect(
+          tester.getRect(find.byKey(ValueKey(key))).bottom,
+          lessThanOrEqualTo(844 - 32 - 12),
+          reason: key,
+        );
+      }
+      expect(
+        tester.getRect(find.byKey(const ValueKey('queueShuffleToggle'))).bottom,
+        lessThanOrEqualTo(844 - 32 - 12),
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('phone queue bar (Q1): 3-button navigation, viewPadding 48', (
+      tester,
+    ) async {
+      await openQueue(tester, const Size(390, 844), bottomInset: 48);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('queueBarClear'))).bottom,
+        lessThanOrEqualTo(844 - 48 - 12),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('tablet queue sheet (Q1) keeps the header actions and pads '
+        'its list by the inset', (tester) async {
+      await openQueue(
+        tester,
+        const Size(834, 1194),
+        bottomInset: 24,
+        gestureInset: 32,
+      );
+      expect(find.byKey(const ValueKey('queueBottomBar')), findsNothing);
+      expect(
+        tester
+            .widget<ReorderableListView>(find.byType(ReorderableListView))
+            .padding,
+        const EdgeInsets.only(bottom: 80 + 32),
+      );
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('834x1194 bottom navigation keeps the full-width sheet', (

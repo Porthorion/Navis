@@ -1359,6 +1359,7 @@
   "queueTrackLoadError": "Error loading track",
   "queueTrackLoadErrorDescription": "This track couldn't be loaded. You can remove it from the queue or try again later.",
   "queueClearAction": "Clear Queue",
+  "queueClearShortAction": "Clear",
   "queueClearConfirmTitle": "Clear Queue?",
   "queueClearConfirmMessage": "This will remove all tracks from the queue.",
   "queueEmptyTitle": "Queue Is Empty",
