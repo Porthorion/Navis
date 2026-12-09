@@ -726,5 +726,17 @@ void main() {
         expect(stalls, 0);
       });
     });
+
+    test('stop is terminal: a late kick does not re-arm it', () {
+      fakeAsync((async) {
+        var stalls = 0;
+        final w = StallWatchdog(const Duration(seconds: 5), () => stalls++)
+          ..stop()
+          ..kick();
+        async.elapse(const Duration(minutes: 1));
+        expect(stalls, 0);
+        w.stop();
+      });
+    });
   });
 }

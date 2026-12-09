@@ -2,6 +2,13 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+/// The file's header does not match its length (yet): libmpv's `ao=pcm`
+/// writes the final sizes only when it closes the file, so a reader that
+/// got here before that can retry.
+class PcmNotFinal extends FormatException {
+  const new(super.message);
+}
+
 /// Copies the 16-bit PCM data chunk of a libmpv `ao=pcm` file (it writes a
 /// 68-byte WAVE_FORMAT_EXTENSIBLE header) behind a canonical 44-byte header
 /// into [dst], the form every renderer was tested with. The source's header
@@ -18,13 +25,13 @@ Future<({int channels, int sampleRate, int frames})> canonicalizePcmWav(
     final fileLen = await input.length();
     final head = await input.read(math.min(fileLen, 4096));
     final h = ByteData.sublistView(head);
-    if (head.length < 12 ||
-        String.fromCharCodes(head, 0, 4) != 'RIFF' ||
+    if (head.length < 12) throw const PcmNotFinal('header not written yet');
+    if (String.fromCharCodes(head, 0, 4) != 'RIFF' ||
         String.fromCharCodes(head, 8, 12) != 'WAVE') {
       throw const FormatException('not a RIFF/WAVE file');
     }
     if (h.getUint32(4, Endian.little) != fileLen - 8) {
-      throw const FormatException('RIFF size differs from the file size');
+      throw const PcmNotFinal('RIFF size differs from the file size');
     }
     int? channels;
     int? rate;
@@ -57,10 +64,11 @@ Future<({int channels, int sampleRate, int frames})> canonicalizePcmWav(
       throw const FormatException('expected a 16-bit PCM WAV');
     }
     final blockAlign = channels * 2;
-    if (dataLen! != fileLen - dataStart ||
-        dataLen == 0 ||
-        dataLen % blockAlign != 0) {
-      throw const FormatException('data size differs from the file size');
+    if (dataLen! != fileLen - dataStart) {
+      throw const PcmNotFinal('data size differs from the file size');
+    }
+    if (dataLen == 0 || dataLen % blockAlign != 0) {
+      throw const FormatException('data size is not whole frames');
     }
     final header = ByteData(44)
       ..setUint32(0, 0x46464952, Endian.little) // RIFF

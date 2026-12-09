@@ -129,13 +129,46 @@ class StallWatchdog {
   final Duration timeout;
   final void Function() onStall;
   Timer? _timer;
+  var _stopped = false;
 
   void kick() {
+    if (_stopped) return;
     _timer?.cancel();
     _timer = Timer(timeout, onStall);
   }
 
-  void stop() => _timer?.cancel();
+  /// Terminal: later kicks (a position event after the dispose) do not re-arm.
+  void stop() {
+    _stopped = true;
+    _timer?.cancel();
+  }
+}
+
+/// [canonicalizePcmWav], retried every [poll] while the header still holds
+/// libmpv's placeholder sizes: `Player.dispose()` returns before mpv's core
+/// thread has uninitialised the ao (header rewrite + fclose), so the file is
+/// final only once its header sizes equal its length (the rewrite flushes all
+/// PCM first). [checkCancelled] runs each round; no final header within
+/// [bound] is a [RenderFailed]. Other format errors are not retried.
+Future<({int channels, int sampleRate, int frames})> canonicalizeWhenFinal(
+  File src,
+  File dst, {
+  required void Function() checkCancelled,
+  Duration poll = const Duration(milliseconds: 50),
+  Duration bound = const Duration(seconds: 10),
+}) async {
+  final end = DateTime.now().add(bound);
+  while (true) {
+    checkCancelled();
+    try {
+      return await canonicalizePcmWav(src, dst, checkCancelled: checkCancelled);
+    } on PcmNotFinal {
+      if (DateTime.now().isAfter(end)) {
+        throw const RenderFailed('ao not finalised');
+      }
+    }
+    await Future<void>.delayed(poll);
+  }
 }
 
 /// Renders [input] (a path or http(s) URL) through a second, headless libmpv
@@ -152,8 +185,9 @@ Future<RenderedTrack> renderTrack({
   required RenderSpec spec,
   required Duration sourceDuration,
   required Future<void> cancel,
-  // Test hook: the exact `af` string set.
+  // Test hooks: the exact `af` string set; each watchdog kick by its source.
   @visibleForTesting void Function(String af)? onAf,
+  @visibleForTesting void Function(String source)? onKick,
   Duration stallTimeout = const Duration(seconds: 60),
 }) async {
   final part = File('${out.path}.part'); // ao=pcm output, 68-byte header
@@ -189,7 +223,10 @@ Future<RenderedTrack> renderTrack({
     final errors = player.stream.error.listen((e) {
       if (!abort.isCompleted) abort.completeError(RenderFailed('engine: $e'));
     });
-    final progress = player.stream.position.listen((_) => watchdog.kick());
+    final progress = player.stream.position.listen((_) {
+      onKick?.call('position');
+      watchdog.kick();
+    });
     try {
       await raced(ready.future); // nativeSetPropertySync segfaults before
       // Pinned so the render is neutral: media_kit's init defaults keep-open=yes,
@@ -220,6 +257,7 @@ Future<RenderedTrack> renderTrack({
       );
       final params = Completer<AudioParams>();
       final sub = player.stream.audioParams.listen((a) {
+        onKick?.call('audioParams');
         watchdog.kick();
         if (!params.isCompleted && (a.sampleRate ?? 0) > 0) params.complete(a);
       });
@@ -279,12 +317,13 @@ Future<RenderedTrack> renderTrack({
       await raced(player.play());
       await raced(done);
       watchdog.stop(); // the dispose and the copy are not progress-driven
-      await raced(dispose()); // closes the ao: finalises the header
+      // Returns before mpv's core thread closes the ao; the wait below does.
+      await raced(dispose());
     } finally {
       await progress.cancel();
       await errors.cancel();
     }
-    final info = await canonicalizePcmWav(
+    final info = await canonicalizeWhenFinal(
       part,
       tmp,
       checkCancelled: checkCancelled,

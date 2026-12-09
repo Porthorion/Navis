@@ -65,6 +65,7 @@ void main() {
     'renders a canonical 44-byte 16-bit WAV with the s16 dither tail',
     () async {
       String? af;
+      final kicks = <String>[];
       final r = await renderTrack(
         input: tone('t44.flac').path,
         out: File(p.join(out.path, 'a.wav')),
@@ -72,7 +73,11 @@ void main() {
         sourceDuration: const Duration(seconds: 3),
         cancel: Completer<void>().future,
         onAf: (a) => af = a,
+        onKick: kicks.add,
       );
+      // The stall watchdog is fed by the position stream during an untimed
+      // ao=pcm render, not only by the one audioParams event.
+      expect(kicks, contains('position'), reason: '$kicks');
       final h = header(r.file);
       expect(af, contains('aresample=osf=s16:dither_method=triangular'));
       expect(r.sampleRate, 44100);
