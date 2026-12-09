@@ -8457,12 +8457,6 @@ abstract class AppLocalizations {
   /// **'Cover with What\'s Next'**
   String get appearanceNowPlayingLayoutUpNext;
 
-  /// No description provided for @appearanceNowPlayingLayoutUpNextShort.
-  ///
-  /// In en, this message translates to:
-  /// **'What\'s Next'**
-  String get appearanceNowPlayingLayoutUpNextShort;
-
   /// No description provided for @appearanceNowPlayingLayoutUpNextSub.
   ///
   /// In en, this message translates to:
@@ -8474,18 +8468,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Just the Music'**
   String get appearanceNowPlayingLayoutJustTheMusic;
-
-  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicShort.
-  ///
-  /// In en, this message translates to:
-  /// **'Just Music'**
-  String get appearanceNowPlayingLayoutJustTheMusicShort;
-
-  /// No description provided for @appearanceNowPlayingLayoutJustTheMusicShorter.
-  ///
-  /// In en, this message translates to:
-  /// **'Music'**
-  String get appearanceNowPlayingLayoutJustTheMusicShorter;
 
   /// No description provided for @appearanceNowPlayingLayoutJustTheMusicSub.
   ///

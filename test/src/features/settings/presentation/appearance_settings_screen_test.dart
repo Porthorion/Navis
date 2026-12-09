@@ -2324,223 +2324,168 @@ void main() {
       });
     });
   });
-  // N2b: red until the Appearance row lands (phase 4).
   group('Now Playing Layout row', () {
     final l10n = lookupAppLocalizations(const Locale('en'));
     final selector = find.byKey(
       const ValueKey<String>('nowPlayingLayoutSelector'),
     );
 
-    testWidgets('Layout shows Classic, Cover First and Cover with '
-        "What's Next, Classic selected", (tester) async {
+    Finder tile(String v) =>
+        find.byKey(ValueKey<String>('nowPlayingLayout-$v'));
+    const order = ['classic', 'coverFirst', 'upNext', 'justTheMusic'];
+
+    Future<void> tapAndRead(
+      WidgetTester tester,
+      String v,
+      String expected,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+      );
+      expect(tile(v), findsOneWidget);
+      await tester.ensureVisible(tile(v));
+      await tester.tap(tile(v));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.nowPlayingLayout, expected);
+    }
+
+    testWidgets('Layout shows four radio tiles in order, Classic selected', (
+      tester,
+    ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.text(l10n.appearanceNowPlayingLayoutLabel), findsOneWidget);
-      final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments.map((s) => s.value), [
-        'classic',
-        'coverFirst',
-        'upNext',
-        'justTheMusic', // N2d
-      ]);
-      expect(button.selected, {'classic'});
+      expect(selector, findsOneWidget);
+      final tiles = find.descendant(
+        of: selector,
+        matching: find.byType(RadioListTile<String>),
+      );
+      expect(tiles, findsNWidgets(4));
+      expect(
+        tester
+            .widgetList<RadioListTile<String>>(tiles)
+            .map((t) => t.value)
+            .toList(),
+        order,
+      );
+      expect(tester.widget<RadioGroup<String>>(selector).groupValue, 'classic');
     });
 
     testWidgets('tapping Cover First writes coverFirst', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
-      final container = await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-      );
-      await tester.tap(
-        find.descendant(
-          of: selector,
-          matching: find.text(l10n.appearanceNowPlayingLayoutCoverFirst),
-        ),
-      );
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      final stored = await tester.runAsync(
-        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
-      );
-      expect(stored!.nowPlayingLayout, 'coverFirst');
+      await tapAndRead(tester, 'coverFirst', 'coverFirst');
     });
 
-    // N2c: literal strings, so a missing l10n key fails only these tests.
     testWidgets("tapping Cover with What's Next writes upNext", (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
-      final container = await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-      );
-      final label = find.descendant(
-        of: selector,
-        matching: find.textContaining("What's Next"),
-      );
-      expect(label, findsOneWidget);
-      await tester.tap(label);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      final stored = await tester.runAsync(
-        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
-      );
-      expect(stored!.nowPlayingLayout, 'upNext');
+      await tapAndRead(tester, 'upNext', 'upNext');
     });
 
-    testWidgets("a stored upNext shows Cover with What's Next selected, with "
-        'its description', (tester) async {
+    testWidgets('tapping Just the Music writes justTheMusic', (tester) async {
+      await tapAndRead(tester, 'justTheMusic', 'justTheMusic');
+    });
+
+    testWidgets('a stored upNext is selected, its sub is on its own tile', (
+      tester,
+    ) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
         nowPlayingLayout: 'upNext',
       );
-      final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.selected, {'upNext'});
+      expect(selector, findsOneWidget);
+      expect(tester.widget<RadioGroup<String>>(selector).groupValue, 'upNext');
       expect(
-        find.textContaining('Classic, with the next songs under the controls.'),
+        find.descendant(
+          of: tile('upNext'),
+          matching: find.text(l10n.appearanceNowPlayingLayoutUpNextSub),
+        ),
         findsOneWidget,
       );
     });
 
-    testWidgets('320 wide at text 1.3: three segments, the new label is not '
-        'clipped', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(320, 1800));
-      await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-        nowPlayingLayout: 'upNext',
-        textScaler: const TextScaler.linear(1.3),
-      );
-      expect(tester.takeException(), isNull);
-      final button = tester.widget<SegmentedButton<String>>(selector);
-      expect(button.segments, hasLength(4)); // N2d
-      // Long name, "What's Next" or (narrowest) "Up Next": whichever is
-      // shown is whole.
-      final label = find.descendant(
-        of: selector,
-        matching: find.textContaining('Next'),
-      );
-      expect(label, findsOneWidget);
-
-      // The test font (Ahem) is a full em wide, so no label "fits" by
-      // measurement; assert the narrowest tier and that it stays on screen.
-      expect(tester.widget<Text>(label).data, 'Up Next');
-      expect(tester.getRect(label).right, lessThanOrEqualTo(320));
-    });
-
-    // N2d D4: the fourth segment. The widget tests above run
-    // in Ahem (a full em per glyph), so the width checks here use Inter.
-    testWidgets('tapping Just the Music writes justTheMusic', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(390, 1800));
-      final container = await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-      );
-      final label = find.descendant(
-        of: selector,
-        matching: find.textContaining('Music'),
-      );
-      expect(label, findsOneWidget);
-      await tester.tap(label);
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      final stored = await tester.runAsync(
-        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
-      );
-      expect(stored!.nowPlayingLayout, 'justTheMusic');
-    });
-
-    testWidgets('a stored justTheMusic is selected and its description names '
-        'what moved', (tester) async {
+    testWidgets('a stored justTheMusic is selected and its sub names what '
+        'moved', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
         nowPlayingLayout: 'justTheMusic',
       );
-      expect(tester.widget<SegmentedButton<String>>(selector).selected, {
+      expect(selector, findsOneWidget);
+      expect(
+        tester.widget<RadioGroup<String>>(selector).groupValue,
         'justTheMusic',
-      });
+      );
+      final sub = find.descendant(
+        of: tile('justTheMusic'),
+        matching: find.textContaining('hold the title for track info'),
+      );
+      expect(sub, findsOneWidget);
       for (final word in const [
         'Equalizer',
         'Instant Mix',
         'Repeat',
         'Speed',
       ]) {
-        expect(find.textContaining(word), findsWidgets, reason: word);
+        expect(
+          find.descendant(
+            of: tile('justTheMusic'),
+            matching: find.textContaining(word),
+          ),
+          findsOneWidget,
+          reason: word,
+        );
       }
-      expect(
-        find.textContaining('hold the title for track info'),
-        findsOneWidget,
-      );
     });
 
-    for (final (width, scale) in <(double, double)>[
-      (320, 1),
-      (320, 1.3),
-      (360, 1),
-      (360, 1.3),
-      (375, 1),
-      (375, 1.3),
-      (320, 2),
-    ]) {
-      testWidgets(
-        '${width.toInt()} x$scale: the Just the Music label for the room is '
-        'used and none is clipped',
-        (tester) async {
-          await tester.runAsync(
-            (FontLoader(
-              'TestInter',
-            )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load,
+    for (final scale in <double>[1.3, 2.0]) {
+      testWidgets('320 wide at text $scale: every title is whole', (
+        tester,
+      ) async {
+        await tester.runAsync(
+          (FontLoader(
+            'TestInter',
+          )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load,
+        );
+        setAdaptiveTestViewport(tester, const Size(320, 1800));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          textScaler: TextScaler.linear(scale),
+          theme: ThemeData(fontFamily: 'TestInter'),
+        );
+        expect(tester.takeException(), isNull);
+        final titles = <String>[
+          l10n.appearanceNowPlayingLayoutClassic,
+          l10n.appearanceNowPlayingLayoutCoverFirst,
+          l10n.appearanceNowPlayingLayoutUpNext,
+          l10n.appearanceNowPlayingLayoutJustTheMusic,
+        ];
+        for (final (i, v) in order.indexed) {
+          final title = find.descendant(
+            of: tile(v),
+            matching: find.text(titles[i]),
           );
-          setAdaptiveTestViewport(tester, Size(width, 1800));
-          await pumpAppearance(
-            tester,
-            page: AppearancePage.layout,
-            textScaler: TextScaler.linear(scale),
-            theme: ThemeData(fontFamily: 'TestInter'),
+          expect(title, findsOneWidget, reason: v);
+          await tester.ensureVisible(title);
+          final paragraph = tester.renderObject<RenderParagraph>(title);
+          // A long title wraps to more lines; it is never cut or ellipsized.
+          expect(
+            paragraph.didExceedMaxLines,
+            isFalse,
+            reason: '"${titles[i]}" is cut',
           );
-          expect(tester.takeException(), isNull);
-          final button = tester.widget<SegmentedButton<String>>(selector);
-          expect(button.segments, hasLength(4));
-          // The room rule of the row: the section's column over the text scale.
-          final room = tester.getSize(selector).width / scale;
-          final expected = room < 340
-              ? 'Music'
-              : room < 480
-              ? 'Just Music'
-              : 'Just the Music';
-          final label = find.descendant(
-            of: selector,
-            matching: find.text(expected),
-          );
-          expect(label, findsOneWidget);
-          if (scale >= 2) return; // "no exception" only at 2.0 (brief).
-          for (final text
-              in find
-                  .descendant(of: selector, matching: find.byType(Text))
-                  .evaluate()) {
-            final paragraph = tester.renderObject<RenderParagraph>(
-              find.byWidget(text.widget),
-            );
-            final natural = TextPainter(
-              text: paragraph.text,
-              textDirection: TextDirection.ltr,
-              textScaler: paragraph.textScaler,
-            )..layout();
-            expect(
-              natural.width,
-              lessThanOrEqualTo(paragraph.size.width + 0.5),
-              reason: '"${paragraph.text.toPlainText()}" is clipped',
-            );
-            natural.dispose();
-          }
-        },
-      );
+          expect(paragraph.maxLines, isNull, reason: titles[i]);
+        }
+        expect(tester.takeException(), isNull);
+      });
     }
 
     testWidgets('desktop runtime has no row', (tester) async {

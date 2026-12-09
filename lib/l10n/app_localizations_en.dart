@@ -5349,20 +5349,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceNowPlayingLayoutUpNext => 'Cover with What\'s Next';
 
   @override
-  String get appearanceNowPlayingLayoutUpNextShort => 'What\'s Next';
-
-  @override
   String get appearanceNowPlayingLayoutUpNextSub =>
       'Classic, with the next songs under the controls.';
 
   @override
   String get appearanceNowPlayingLayoutJustTheMusic => 'Just the Music';
-
-  @override
-  String get appearanceNowPlayingLayoutJustTheMusicShort => 'Just Music';
-
-  @override
-  String get appearanceNowPlayingLayoutJustTheMusicShorter => 'Music';
 
   @override
   String get appearanceNowPlayingLayoutJustTheMusicSub =>

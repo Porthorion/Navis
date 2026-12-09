@@ -2689,7 +2689,9 @@ in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
 Cover with What's Next, `justTheMusic` to Just the Music and every other value
 (`classic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
 Classic, and the settings row is hidden on desktop
-(`showsNowPlayingLayoutRow`). Looks do not capture the setting.
+(`showsNowPlayingLayoutRow`). The picker is a radio list (title plus the layout's
+own sub per tile), not segments: four names clip on phones. Looks do not capture
+the setting.
 
 Cover First (phone, and touch tablets from 760 dp) draws the cover edge to edge
 under the status bar, ignoring the artwork shape (`NowPlayingCover.ignoreArtShape`).
