@@ -328,6 +328,7 @@ class T {
           ),
           didl: '',
           art: art,
+          served: served?.call(e),
         );
       },
       unregister: unregistered.add,
@@ -347,6 +348,9 @@ class T {
   final sessionEvents = <CastSessionEvent>[];
   final unregistered = <Uri>[];
   final persisted = <bool>[];
+
+  /// What the presenter says it actually served for an entry (null: its own).
+  RemoteMedia? Function(RemoteEntry)? served;
 
   /// While set, the presenter waits for it.
   Completer<void>? presentGate;
@@ -466,6 +470,26 @@ void main() {
       t.presentGate!.complete();
       t.async.flushMicrotasks();
       expect(t.unregistered.map((u) => u.toString()), ['http://lan/t1.wav']);
+    });
+  });
+
+  group('served media', () {
+    _t('R3 duration and start follow what was served, not the request', (t) {
+      // A ranged:false request whose presenter served a ranged 100 s WAV.
+      t.served = (e) => RemoteMedia(
+        url: Uri.parse('http://lan/t${e.token}.wav'),
+        mime: 'audio/wav',
+        duration: const Duration(seconds: 100),
+      );
+      t.load(
+        entry(1, ranged: false, seconds: 200),
+        null,
+        position: const Duration(seconds: 42),
+      );
+      final frame = t.fake.of('QUEUE_LOAD').single;
+      expect(frame['currentTime'], 42);
+      final media = _item(frame, 0)['media'] as Map<String, dynamic>;
+      expect(media['duration'], 100);
     });
   });
 

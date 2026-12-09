@@ -39,13 +39,14 @@ class RemoteMedia {
     bool? ranged,
     bool? live,
     File? renderedFile,
+    bool clearRenderedFile = false,
   }) => RemoteMedia(
     url: url ?? this.url,
     mime: mime ?? this.mime,
     duration: duration ?? this.duration,
     ranged: ranged ?? this.ranged,
     live: live ?? this.live,
-    renderedFile: renderedFile ?? this.renderedFile,
+    renderedFile: clearRenderedFile ? null : renderedFile ?? this.renderedFile,
   );
 }
 

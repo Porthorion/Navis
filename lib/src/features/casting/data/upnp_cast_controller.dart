@@ -16,9 +16,9 @@ import 'package:navis/src/features/casting/data/navis_cast_api_key_controller.da
 import 'package:navis/src/features/casting/data/station_stream_resolver.dart';
 import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart';
 import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
-import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
@@ -246,10 +246,14 @@ class UpnpSourceBridge {
     File file,
   ) async {
     final cache = renderCache;
-    // ignore: avoid_slow_async_io, once per presentation, off the UI path.
-    if (cache != null && await file.exists() && cache.hold(file)) {
+    if (cache != null &&
+        _present != null &&
+        directUrl == null &&
+        // ignore: avoid_slow_async_io, once per presentation, off the UI path.
+        await file.exists() &&
+        cache.hold(file)) {
       try {
-        final presented = await _present!(entry);
+        final presented = await _present(entry);
         _files[presented.url] = file;
         return presented;
       } on Object catch (e) {
@@ -259,13 +263,11 @@ class UpnpSourceBridge {
     } else {
       AppLogger.warning('Rendered file unavailable, passthrough');
     }
-    return await present(
-      RemoteEntry(
-        token: entry.token,
-        source: entry.source,
-        media: map(entry.source),
-      ),
+    final media = map(entry.source);
+    final p = await present(
+      RemoteEntry(token: entry.token, source: entry.source, media: media),
     );
+    return (url: p.url, didl: p.didl, art: p.art, served: p.served ?? media);
   }
 
   /// The [UpnpPresenter].
@@ -273,7 +275,7 @@ class UpnpSourceBridge {
     final source = entry.source;
     final direct = directUrl;
     final rendered = entry.media.renderedFile;
-    if (rendered != null && _lan != null && direct == null) {
+    if (rendered != null) {
       return _presentRendered(entry, rendered);
     }
     if (entry.media.live) {
@@ -400,7 +402,12 @@ extension on UpnpSourceBridge {
       mime: entry.media.mime,
     );
     _latestLive = entry.token;
-    return (url: (await _present!(entry)).url, didl: didl, art: null);
+    return (
+      url: (await _present!(entry)).url,
+      didl: didl,
+      art: null,
+      served: null,
+    );
   }
 
   UpnpPresentation _presentDirect(
@@ -426,6 +433,7 @@ extension on UpnpSourceBridge {
     return (
       url: url,
       art: art,
+      served: null,
       didl: buildTrackDidl(
         id: item.id,
         uri: url.toString(),

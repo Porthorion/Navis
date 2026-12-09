@@ -222,7 +222,7 @@ class Rig {
         if (entry.media.renderedFile case final f?) presentedFiles.add(f.path);
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
-        return (url: url, didl: 'didl${entry.token}', art: null);
+        return (url: url, didl: 'didl${entry.token}', art: null, served: null);
       },
       unregister: unregistered.add,
       gena: withGena ? gena : null,

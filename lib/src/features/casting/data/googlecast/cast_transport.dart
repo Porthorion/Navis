@@ -504,14 +504,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
     final held = RemoteEntry(
       token: entry.token,
       source: entry.source,
-      media: RemoteMedia(
-        url: presented.url,
-        mime: entry.media.mime,
-        duration: entry.media.duration,
-        ranged: entry.media.ranged,
-        live: entry.media.live,
-        renderedFile: entry.media.renderedFile,
-      ),
+      media: (presented.served ?? entry.media).copyWith(url: presented.url),
     );
     _held.add(held);
     if (presented.art case final art?) _art[held] = art;
@@ -619,7 +612,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
       gen,
       cur,
       nxt,
-      current.media.ranged ? position : Duration.zero,
+      cur.media.ranged ? position : Duration.zero,
       play,
     );
   }

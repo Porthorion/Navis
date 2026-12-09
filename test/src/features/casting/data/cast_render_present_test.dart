@@ -7,14 +7,17 @@ import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/cast_media_server.dart';
 import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/render/track_renderer.dart';
+import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart' show ProtocolInfo;
 
+import 'upnp/upnp_transport_test.dart' show ScriptedRenderer;
 import 'upnp_cast_controller_test.dart' show FakeSession;
 
 const _dur = Duration(seconds: 200);
 const _bytes = 4096;
+final _wavUrl = Uri.parse('http://192.168.1.2:9/s/tok/f.wav');
 
 final _sink = [
   for (final m in ['flac', 'mpeg', 'mp4', 'aac', 'wav'])
@@ -56,7 +59,7 @@ class _WavSession extends FakeSession {
   @override
   Uri registerFile(File file, {required String format}) {
     files.add(file);
-    return Uri.parse('http://192.168.1.2:9/s/tok/f.$format');
+    return _wavUrl;
   }
 }
 
@@ -112,16 +115,18 @@ void main() {
     renderCache: renderCache ?? cache,
   );
 
-  RemoteEntry rendered(int token, {File? file}) => RemoteEntry(
-    token: token,
-    source: _source(),
-    media: RemoteMedia(
-      url: Uri.parse('navis-source://queue/$token'),
-      mime: 'audio/wav',
-      duration: _dur,
-      renderedFile: file ?? wav,
-    ),
-  );
+  RemoteEntry rendered(int token, {File? file, bool ranged = true}) =>
+      RemoteEntry(
+        token: token,
+        source: _source(),
+        media: RemoteMedia(
+          url: Uri.parse('navis-source://queue/$token'),
+          mime: 'audio/wav',
+          duration: _dur,
+          ranged: ranged,
+          renderedFile: file ?? wav,
+        ),
+      );
 
   Future<CastMediaSession> realSession() async {
     final listener = await ServerSocket.bind('127.0.0.1', 0);
@@ -186,13 +191,16 @@ void main() {
     },
   );
 
-  test('a missing file is presented as passthrough, nothing held', () async {
+  test('a live file deleted externally is passthrough, nothing held', () async {
     final session = FakeSession();
-    final gone = File('${tmp.path}/render/gone.wav');
-    final p = await bridge(session).present(rendered(1, file: gone));
+    wav.deleteSync(); // the cache still holds it live: only exists() sees it
+    final b = bridge(session);
+    final p = await b.present(rendered(1));
     expect(session.registered, hasLength(1));
     expect(p.url, session.registerUrl);
     expect(cache.holds, 0);
+    expect(p.served!.renderedFile, isNull);
+    expect(p.served!.mime, b.map(_source()).mime);
   });
 
   test(
@@ -269,5 +277,92 @@ void main() {
     expect(p.url, session.registerUrl);
     expect(cache.holds, 1);
     expect(cache.releases, 1);
+  });
+
+  test('copyWith can clear the rendered file', () {
+    final m = rendered(1).media;
+    expect(m.copyWith(clearRenderedFile: true).renderedFile, isNull);
+    expect(m.copyWith(duration: _dur).renderedFile, wav);
+  });
+
+  test('served: a rendered WAV is ranged with the rendered duration', () async {
+    final b = bridge(await realSession());
+    final p = await b.present(rendered(1, ranged: false));
+    final served = p.served!;
+    expect(served.renderedFile, wav);
+    expect(served.mime, 'audio/wav');
+    expect(served.ranged, isTrue);
+    expect(served.duration, _dur);
+    expect(served.url, p.url);
+  });
+
+  test('served: a fallback is the passthrough media of the source', () async {
+    final b = bridge(FakeSession());
+    final stray = File('${tmp.path}/stray.wav')..writeAsBytesSync([1]);
+    final p = await b.present(rendered(1, file: stray));
+    final passthrough = b.map(_source());
+    expect(p.served!.renderedFile, isNull);
+    expect(p.served!.mime, passthrough.mime);
+    expect(p.served!.ranged, passthrough.ranged);
+    expect(p.served!.duration, passthrough.duration);
+  });
+
+  test(
+    'a presenter that throws after registering unregisters the URL',
+    () async {
+      final session = _WavSession();
+      final b = bridge(
+        session,
+        artFile: (_) async => throw StateError('no cover'),
+      );
+      await expectLater(b.present(rendered(1)), throwsStateError);
+      expect(session.unregistered, contains(_wavUrl));
+      expect(cache.releases, 1);
+    },
+  );
+
+  group('with a real transport', () {
+    late ScriptedRenderer renderer;
+    UpnpTransport transport(UpnpSourceBridge b) {
+      renderer = ScriptedRenderer();
+      return UpnpTransport(
+        client: renderer,
+        present: b.present,
+        unregister: b.unregister,
+        persistSupportsSetNext: ({required supported}) {},
+      );
+    }
+
+    test(
+      'a resume of a rendered entry from a non-ranged source seeks',
+      () async {
+        final t = transport(bridge(await realSession()));
+        addTearDown(t.dispose);
+        await t.load(
+          rendered(1, ranged: false),
+          null,
+          position: const Duration(seconds: 30),
+        );
+        await Future<void>.delayed(const Duration(seconds: 2));
+        expect(renderer.calls, contains('seek:30'));
+      },
+    );
+
+    test('disposed while the file is still being checked: released', () async {
+      final session = _WavSession();
+      final t = transport(bridge(session));
+      final load = t.load(rendered(1), null);
+      // Microtasks only: the load is now awaiting the file check (real IO).
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.value();
+      }
+      final gone = t.dispose();
+      await Future.wait([load, gone]);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(cache.holds, 1, reason: 'the presentation did start');
+      expect(cache.releases, 1);
+      expect(wav.existsSync(), isFalse);
+      expect(session.unregistered, [_wavUrl]);
+    });
   });
 }
