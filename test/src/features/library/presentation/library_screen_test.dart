@@ -227,6 +227,9 @@ ListenBrainzDiscoverPlaylist _virtualPlaylist({
 Widget _buildLibraryScreen({
   required List<Object?> overrides,
   bool showPlaylistsPage = false,
+  bool showRadioPage = false,
+  bool animate = false,
+  TextDirection? direction,
   bool desktopIconsOnly = false,
   bool sidebarShowsSections = false,
   TextScaler? textScaler,
@@ -240,7 +243,7 @@ Widget _buildLibraryScreen({
     overrides: withTestDatabase(
       _testDatabase,
       overrides: [
-        showRadioPageProvider.overrideWithValue(false),
+        showRadioPageProvider.overrideWithValue(showRadioPage),
         showArtistsPageProvider.overrideWithValue(true),
         showPlaylistsPageProvider.overrideWithValue(showPlaylistsPage),
         artistViewModeProvider.overrideWithValue(artistViewMode),
@@ -258,10 +261,13 @@ Widget _buildLibraryScreen({
       // Long album titles scroll forever; reduced motion keeps them still so
       // pumpAndSettle settles.
       builder: (context, child) {
-        final still = MediaQuery(
-          data: MediaQuery.of(context).copyWith(disableAnimations: true),
+        Widget still = MediaQuery(
+          data: MediaQuery.of(context).copyWith(disableAnimations: !animate),
           child: child!,
         );
+        if (direction != null) {
+          still = Directionality(textDirection: direction, child: still);
+        }
         if (adaptiveFromViewport) {
           // Follows the window, so a rotation changes the context.
           final media = MediaQuery.of(context);
@@ -481,8 +487,139 @@ Future<void> _pumpPlaylistsTab(
   );
   await tester.pumpAndSettle();
   // The tab strip scrolls on narrow phones.
-  await tester.ensureVisible(find.text('Playlists'));
-  await tester.tap(find.text('Playlists'));
+  await _goToPage(tester, 'Playlists');
+}
+
+// -- Library page picker (title, dashes, swipe pager on touch layouts) --------
+
+const Size _phone = Size(390, 844);
+final Finder _pickerButton = find.byKey(
+  const ValueKey<String>('libraryPagePickerButton'),
+);
+final Finder _activePill = find.byKey(
+  const ValueKey<String>('libraryPageDashActive'),
+);
+
+List<Object?> _pickerOverrides({int albumCount = 0}) => <Object?>[
+  librarySyncControllerProvider.overrideWith(
+    () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
+  ),
+  artistsProvider.overrideWithValue(const AsyncData(<ArtistsTableData>[])),
+  albumCountProvider.overrideWithValue(AsyncData(albumCount)),
+  pagedAlbumsProvider.overrideWith(
+    (ref, request) => Stream.value(const <AlbumsTableData>[]),
+  ),
+  radioStationsProvider.overrideWith(
+    (ref) async => const <InternetRadioStation>[],
+  ),
+  playlistSyncProvider.overrideWith((ref) async {}),
+  playlistLibraryItemsProvider.overrideWithValue(
+    const AsyncData<List<PlaylistLibraryItem>>(<PlaylistLibraryItem>[]),
+  ),
+];
+
+/// Six visible pages: albums, liked, artists, genres, playlists, radio.
+Future<void> _pumpPicker(
+  WidgetTester tester, {
+  Size viewport = _phone,
+  List<Object?> overrides = const <Object?>[],
+  bool animate = false,
+  TextDirection? direction,
+  TextScaler? textScaler,
+  int albumCount = 0,
+}) async {
+  setAdaptiveTestViewport(tester, viewport);
+  await _pumpLibraryScreen(
+    tester,
+    showPlaylistsPage: true,
+    showRadioPage: true,
+    animate: animate,
+    direction: direction,
+    textScaler: textScaler,
+    overrides: <Object?>[
+      ..._pickerOverrides(albumCount: albumCount),
+      ...overrides,
+    ],
+  );
+}
+
+List<String> _headerTitles(WidgetTester tester) => <String>[
+  for (final text in tester.widgetList<Text>(
+    find.descendant(of: _pickerButton, matching: find.byType(Text)),
+  ))
+    text.data!,
+];
+
+LibrarySection _section(WidgetTester tester) =>
+    ProviderScope.containerOf(tester.element(find.byType(LibraryScreen)))
+        .read(librarySectionProvider);
+
+double _centerX(WidgetTester tester, Finder finder) =>
+    tester.getCenter(finder).dx;
+
+/// The dash slot whose centre is nearest the active pill.
+int _pillIndex(WidgetTester tester) {
+  final pill = _centerX(tester, _activePill);
+  var best = 0;
+  var bestDistance = double.infinity;
+  for (var i = 0; ; i++) {
+    final dash = find.byKey(ValueKey<String>('libraryPageDash-$i'));
+    if (dash.evaluate().isEmpty) break;
+    final distance = (_centerX(tester, dash) - pill).abs();
+    if (distance < bestDistance) {
+      best = i;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
+
+int _dashCount() {
+  var n = 0;
+  while (find
+      .byKey(ValueKey<String>('libraryPageDash-$n'))
+      .evaluate()
+      .isNotEmpty) {
+    n++;
+  }
+  return n;
+}
+
+Future<void> _openPicker(WidgetTester tester) async {
+  await tester.tap(_pickerButton);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pickPage(WidgetTester tester, LibrarySection section) async {
+  await _openPicker(tester);
+  await tester.tap(
+    find.byKey(ValueKey<String>('libraryPagePickerRow-${section.name}')),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Switches to [name] whichever navigation the Library shows: the touch title
+/// picker, or the tab bar of a short window.
+Future<void> _goToPage(WidgetTester tester, String name) async {
+  if (find.byType(TabBar).evaluate().isNotEmpty ||
+      _pickerButton.evaluate().isEmpty) {
+    await tester.ensureVisible(find.text(name));
+    await tester.tap(find.text(name));
+    await tester.pumpAndSettle();
+    return;
+  }
+  await _openPicker(tester);
+  final row = find.descendant(
+    of: find.byWidgetPredicate(
+      (w) =>
+          w.key is ValueKey<String> &&
+          (w.key! as ValueKey<String>).value.startsWith(
+            'libraryPagePickerRow-',
+          ),
+    ),
+    matching: find.text(name),
+  );
+  await tester.tap(row.first);
   await tester.pumpAndSettle();
 }
 
@@ -505,6 +642,9 @@ Future<void> _pumpLibraryScreen(
   WidgetTester tester, {
   required List<Object?> overrides,
   bool showPlaylistsPage = false,
+  bool showRadioPage = false,
+  bool animate = false,
+  TextDirection? direction,
   bool desktopIconsOnly = false,
   bool sidebarShowsSections = false,
   TextScaler? textScaler,
@@ -518,6 +658,9 @@ Future<void> _pumpLibraryScreen(
     _buildLibraryScreen(
       overrides: overrides,
       showPlaylistsPage: showPlaylistsPage,
+      showRadioPage: showRadioPage,
+      animate: animate,
+      direction: direction,
       desktopIconsOnly: desktopIconsOnly,
       sidebarShowsSections: sidebarShowsSections,
       textScaler: textScaler,
@@ -538,8 +681,7 @@ Future<void> _switchToArtistsTab(WidgetTester tester) async {
   if (find.byKey(const Key('artistAlphabetRail')).evaluate().isNotEmpty) {
     return;
   }
-  await tester.tap(find.text('Artists'));
-  await tester.pumpAndSettle();
+  await _goToPage(tester, 'Artists');
 }
 
 void main() {
@@ -629,6 +771,301 @@ void main() {
       verifyNever(repository.getSettings);
     },
   );
+
+  group('library page picker', () {
+    _testWidgetsWithCleanup('T1 phone title, semantics and dashes', (
+      tester,
+    ) async {
+      final semantics = tester.ensureSemantics();
+      await _pumpPicker(tester);
+
+      expect(find.byType(TabBar), findsNothing);
+      expect(_headerTitles(tester), <String>['Albums']);
+      expect(
+        find.bySemanticsLabel('Choose a page, current page Albums'),
+        findsOneWidget,
+      );
+      expect(_dashCount(), 6);
+      expect(_activePill, findsOneWidget);
+      expect(_pillIndex(tester), 0);
+      semantics.dispose();
+    });
+
+    _testWidgetsWithCleanup(
+      'T2 title opens a sheet of the visible pages; picking Radio switches',
+      (tester) async {
+        await _pumpPicker(tester, albumCount: 7);
+        await _openPicker(tester);
+
+        expect(find.byType(BottomSheet), findsOneWidget);
+        const order = <String>[
+          'albums',
+          'liked',
+          'artists',
+          'genres',
+          'playlists',
+          'radio',
+        ];
+        final tops = <double>[
+          for (final name in order)
+            tester
+                .getTopLeft(
+                  find.byKey(ValueKey<String>('libraryPagePickerRow-$name')),
+                )
+                .dy,
+        ];
+        expect(tops, orderedEquals(<double>[...tops]..sort()));
+        // The current page carries the check; the albums row its total.
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('libraryPagePickerRow-albums'),
+            ),
+            matching: find.byIcon(Icons.check),
+          ),
+          findsOneWidget,
+        );
+        expect(find.byIcon(Icons.check), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(
+              const ValueKey<String>('libraryPagePickerRow-albums'),
+            ),
+            matching: find.text('7'),
+          ),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(BottomSheet), findsNothing);
+        expect(_section(tester), LibrarySection.radio);
+        expect(_headerTitles(tester), <String>['Radio']);
+        expect(_pillIndex(tester), 5);
+      },
+    );
+
+    _testWidgetsWithCleanup('T3 swiping moves one page and never wraps', (
+      tester,
+    ) async {
+      await _pumpPicker(tester);
+
+      await tester.fling(find.byType(TabBarView), const Offset(400, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(_section(tester), LibrarySection.albums);
+      expect(_headerTitles(tester), <String>['Albums']);
+
+      await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(_section(tester), LibrarySection.liked);
+      expect(_headerTitles(tester), <String>['Liked']);
+      expect(_pillIndex(tester), 1);
+
+      await _pickPage(tester, LibrarySection.radio);
+      await tester.fling(find.byType(TabBarView), const Offset(-400, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(_section(tester), LibrarySection.radio);
+      expect(_headerTitles(tester), <String>['Radio']);
+      expect(_pillIndex(tester), 5);
+    });
+
+    _testWidgetsWithCleanup('T4 a hidden page leaves the picker and dashes', (
+      tester,
+    ) async {
+      await _pumpPicker(
+        tester,
+        overrides: <Object?>[showGenresPageProvider.overrideWithValue(false)],
+      );
+
+      expect(_dashCount(), 5);
+      await _openPicker(tester);
+      for (final name in <String>['albums', 'liked', 'artists', 'playlists']) {
+        expect(
+          find.byKey(ValueKey<String>('libraryPagePickerRow-$name')),
+          findsOneWidget,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-genres')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+        findsOneWidget,
+      );
+    });
+
+    _testWidgetsWithCleanup(
+      'T5 mid-drag shows two titles and a stretched pill',
+      (tester) async {
+        await _pumpPicker(tester);
+        final restWidth = tester.getSize(_activePill).width;
+
+        final gesture = await tester.startGesture(
+          tester.getCenter(find.byType(TabBarView)),
+        );
+        for (var i = 0; i < 8; i++) {
+          await gesture.moveBy(Offset(-0.05 * _phone.width, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+
+        expect(_headerTitles(tester), <String>['Albums', 'Liked']);
+        final outgoing = find.descendant(
+          of: _pickerButton,
+          matching: find.text('Albums'),
+        );
+        final incoming = find.descendant(
+          of: _pickerButton,
+          matching: find.text('Liked'),
+        );
+        expect(
+          tester.getTopLeft(outgoing).dx,
+          lessThan(tester.getTopLeft(incoming).dx),
+        );
+        double opacityOf(Finder f) => tester
+            .widget<Opacity>(
+              find.ancestor(of: f, matching: find.byType(Opacity)).first,
+            )
+            .opacity;
+        expect(opacityOf(incoming), lessThan(opacityOf(outgoing) + 0.2));
+        expect(opacityOf(incoming), greaterThan(0));
+        expect(opacityOf(outgoing), greaterThan(0));
+        expect(tester.getSize(_activePill).width, greaterThan(restWidth));
+
+        await gesture.up();
+        await tester.pumpAndSettle();
+      },
+    );
+
+    _testWidgetsWithCleanup('T5b RTL mirrors the dashes and the swipe', (
+      tester,
+    ) async {
+      await _pumpPicker(tester, direction: TextDirection.rtl);
+
+      expect(
+        _centerX(
+          tester,
+          find.byKey(const ValueKey<String>('libraryPageDash-0')),
+        ),
+        greaterThan(
+          _centerX(
+            tester,
+            find.byKey(const ValueKey<String>('libraryPageDash-1')),
+          ),
+        ),
+      );
+      expect(_pillIndex(tester), 0);
+      await tester.fling(find.byType(TabBarView), const Offset(400, 0), 1500);
+      await tester.pumpAndSettle();
+      expect(_section(tester), LibrarySection.liked);
+      expect(_pillIndex(tester), 1);
+    });
+
+    _testWidgetsWithCleanup(
+      'T2b a picked page animates only between its two titles',
+      (tester) async {
+        await _pumpPicker(tester, animate: true);
+        await tester.tap(_pickerButton);
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.tap(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+
+        expect(
+          _headerTitles(tester),
+          unorderedEquals(<String>['Albums', 'Radio']),
+        );
+        expect(_section(tester), LibrarySection.albums);
+
+        await tester.pumpAndSettle();
+        expect(_headerTitles(tester), <String>['Radio']);
+        expect(_section(tester), LibrarySection.radio);
+      },
+    );
+
+    _testWidgetsWithCleanup('T6 reduced motion picks in one pump', (
+      tester,
+    ) async {
+      await _pumpPicker(tester);
+      await _openPicker(tester);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+      );
+      await tester.pump();
+
+      expect(_headerTitles(tester), <String>['Radio']);
+      expect(_section(tester), LibrarySection.radio);
+    });
+
+    _testWidgetsWithCleanup('T7 tablet opens a popover, not a sheet', (
+      tester,
+    ) async {
+      await _pumpPicker(tester, viewport: const Size(1024, 1366));
+
+      expect(find.byType(TabBar), findsNothing);
+      await _openPicker(tester);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('libraryPagePickerEditPages')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
+      );
+      await tester.pumpAndSettle();
+      expect(_section(tester), LibrarySection.liked);
+      expect(_headerTitles(tester), <String>['Liked']);
+    });
+
+    _testWidgetsWithCleanup('T8 Edit Pages opens the Library pages settings', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, _phone);
+      await tester.pumpWidget(
+        _buildLibraryScreenRouter(
+          showPlaylistsPage: true,
+          showRadioPage: true,
+          overrides: _pickerOverrides(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await _openPicker(tester);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerEditPages')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Interface settings libraryPages'), findsOneWidget);
+    });
+
+    _testWidgetsWithCleanup('T9 short chrome keeps the tab bar', (
+      tester,
+    ) async {
+      await _pumpPicker(tester, viewport: const Size(844, 390));
+
+      expect(find.byType(TabBar), findsOneWidget);
+      expect(_pickerButton, findsNothing);
+    });
+
+    _testWidgetsWithCleanup('T10 the title survives 200 percent text', (
+      tester,
+    ) async {
+      await _pumpPicker(tester, textScaler: const TextScaler.linear(2));
+
+      expect(_headerTitles(tester), <String>['Albums']);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   tearDownAll(() async {
     await _testDatabase.close();
@@ -723,7 +1160,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         await tester.tap(find.text('See All'));
         await tester.pumpAndSettle();
@@ -776,7 +1213,7 @@ void main() {
             ),
           ],
         );
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         expect(find.text('Recent album 9'), findsOneWidget);
         expect(find.text('Recent album 0'), findsNothing);
@@ -817,7 +1254,7 @@ void main() {
             ),
           ],
         );
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         expect(find.text('Liked one'), findsOneWidget);
         expect(find.textContaining('Unavailable Items'), findsNothing);
@@ -912,7 +1349,7 @@ void main() {
             ),
           ],
         );
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         final shelves = tester
             .widgetList<ContentShelf>(find.byType(ContentShelf))
@@ -993,7 +1430,7 @@ void main() {
             ),
           ],
         );
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         expect(find.text('Liked song'), findsOneWidget);
         expect(find.byType(SongDownloadStatusGlyph), findsOneWidget);
@@ -1070,7 +1507,7 @@ void main() {
     );
 
     _testWidgetsWithCleanup(
-      'portrait phone Library keeps space above its tabs',
+      'portrait phone Library puts the title picker and dashes above the pages',
       (tester) async {
         setAdaptiveTestViewport(tester, const Size(390, 844));
         await _pumpLibraryScreen(
@@ -1086,12 +1523,10 @@ void main() {
           ],
         );
 
-        final appBar = tester.widget<AppBar>(find.byType(AppBar));
-        expect(appBar.toolbarHeight, 12);
-        expect(
-          tester.getRect(find.byType(TabBar)),
-          const Rect.fromLTWH(0, 12, 390, 48),
-        );
+        expect(find.byType(AppBar), findsNothing);
+        expect(find.byType(TabBar), findsNothing);
+        // 52 title row, 4 + 4 dashes, 4 gap.
+        expect(tester.getTopLeft(find.byType(TabBarView)).dy, 64);
       },
     );
 
@@ -1117,7 +1552,7 @@ void main() {
           ],
         );
 
-        expect(find.byType(TabBar), findsOneWidget);
+        expect(find.byType(TabBar), findsNothing);
         expect(find.text('Library'), findsNothing);
         expect(find.text('Albums'), findsOneWidget);
         expect(find.text('Downloaded'), findsOneWidget);
@@ -1269,13 +1704,12 @@ void main() {
           ],
         );
 
-        expect(find.text('Artists'), findsOneWidget);
-        expect(find.text('Albums'), findsOneWidget);
+        expect(_headerTitles(tester), <String>['Albums']);
         expect(find.text('Songs'), findsNothing);
         expect(find.text('Genres'), findsNothing);
         expect(find.text('Album 1'), findsOneWidget);
 
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         expect(find.text('Artist 1'), findsOneWidget);
         expect(syncNowCalls, 0);
@@ -1304,7 +1738,7 @@ void main() {
       expect(find.byType(EmptyState), findsOneWidget);
       expect(find.text('No Albums Found'), findsOneWidget);
 
-      await tester.tap(find.text('Artists'));
+      await _goToPage(tester, 'Artists');
       await tester.pumpAndSettle();
       expect(find.text('No Artists Found'), findsOneWidget);
     });
@@ -1401,7 +1835,7 @@ void main() {
                 ],
               ),
             );
-            await tester.tap(find.text('Liked'));
+            await _goToPage(tester, 'Liked');
             await tester.pumpAndSettle();
           }, size: size);
         });
@@ -2187,7 +2621,11 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.text('Radio'), findsOneWidget);
+      await _openPicker(tester);
+      expect(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+        findsOneWidget,
+      );
     });
 
     _testWidgetsWithCleanup(
@@ -2241,7 +2679,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Radio'));
+        await _goToPage(tester, 'Radio');
         await tester.pumpAndSettle();
         container
             .read(libraryTypeFilterDiagnosticsProvider.notifier)
@@ -2256,7 +2694,7 @@ void main() {
 
         expect(find.text('Navis Test Radio'), findsOneWidget);
 
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         container
             .read(libraryTypeFilterDiagnosticsProvider.notifier)
@@ -2266,7 +2704,7 @@ void main() {
         expect(find.text('No results for "guest"'), findsOneWidget);
         expect(find.text('Filtering: "guest"'), findsOneWidget);
         expect(find.byIcon(Icons.close_rounded), findsOneWidget);
-        await tester.tap(find.text('Radio'));
+        await _goToPage(tester, 'Radio');
         await tester.pumpAndSettle();
         expect(
           find.text('No Stations Match \u201cguest\u201d'),
@@ -2282,16 +2720,16 @@ void main() {
         await tester.sendKeyEvent(LogicalKeyboardKey.keyX, character: 'x');
         await tester.pumpAndSettle();
         expect(find.text('No Stations Match \u201cx\u201d'), findsOneWidget);
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         expect(find.text('Filtering: "x"'), findsOneWidget);
-        await tester.tap(find.text('Radio'));
+        await _goToPage(tester, 'Radio');
         await tester.pumpAndSettle();
         expect(find.text('No Stations Match \u201cx\u201d'), findsOneWidget);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);
         await tester.pumpAndSettle();
         expect(find.text('Navis Test Radio'), findsOneWidget);
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         for (final clear in <String?>['', null]) {
           container
@@ -2351,7 +2789,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
 
         expect(find.text('Weekly Jams'), findsOneWidget);
@@ -2420,7 +2858,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
 
         expect(find.text('Trending Now'), findsOneWidget);
@@ -2488,7 +2926,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
 
         // Trending stays findable; the failure shows under it.
@@ -2557,7 +2995,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
 
         expect(find.text('Weekly Exploration'), findsOneWidget);
@@ -2619,7 +3057,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
 
         final mosaic = tester.widget<PlaylistCoverMosaic>(
@@ -2693,7 +3131,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
         await tester.tap(
           find.text('Server Mix'),
@@ -2752,7 +3190,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Playlists'));
+      await _goToPage(tester, 'Playlists');
       await tester.pumpAndSettle();
 
       await tester.longPress(find.text('Weekly Jams'));
@@ -3057,8 +3495,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.ensureVisible(find.text('Playlists'));
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
         expect(find.text('Your Playlists'), findsNothing);
 
@@ -3504,7 +3941,7 @@ void main() {
           ),
         ],
       );
-      await tester.tap(find.text('Liked'));
+      await _goToPage(tester, 'Liked');
       await tester.pumpAndSettle();
     }
 
@@ -3720,7 +4157,7 @@ void main() {
         await tester.enterText(searchAlbums, 'beyonce');
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         expect(searchArtists, findsOneWidget);
         expect(tester.widget<TextField>(searchArtists).controller?.text, '');
@@ -3743,8 +4180,7 @@ void main() {
         expect(find.text('Beyoncé'), findsOneWidget);
         expect(tester.widget<TextField>(searchArtists).controller?.text, '');
 
-        await tester.ensureVisible(find.text('Albums'));
-        await tester.tap(find.text('Albums'));
+        await _goToPage(tester, 'Albums');
         await tester.pumpAndSettle();
         expect(
           tester.widget<TextField>(searchAlbums).controller?.text,
@@ -3762,18 +4198,18 @@ void main() {
         await tester.pumpAndSettle();
 
         // Liked: downloaded-only empties it, the action must not touch Albums.
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FilterChip, 'Downloaded'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Liked').first);
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('libraryClearFiltersAction')),
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         await tester.enterText(searchArtists, 'zzz');
         await tester.pumpAndSettle();
@@ -3783,8 +4219,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.widget<TextField>(searchArtists).controller?.text, '');
 
-        await tester.ensureVisible(find.text('Albums'));
-        await tester.tap(find.text('Albums'));
+        await _goToPage(tester, 'Albums');
         await tester.pumpAndSettle();
         expect(
           tester.widget<TextField>(searchAlbums).controller?.text,
@@ -3830,17 +4265,16 @@ void main() {
       await pumpAlbumsArtists(tester, const Size(390, 900));
       await tester.enterText(searchAlbums, 'abbey');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Artists'));
+      await _goToPage(tester, 'Artists');
       await tester.pumpAndSettle();
       await tester.enterText(searchArtists, 'rih');
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Albums'));
-      await tester.tap(find.text('Albums'));
+      await _goToPage(tester, 'Albums');
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(searchAlbums).controller?.text, 'abbey');
       expect(find.text('Abbey Road'), findsOneWidget);
       expect(find.text('Lemonade'), findsNothing);
-      await tester.tap(find.text('Artists'));
+      await _goToPage(tester, 'Artists');
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(searchArtists).controller?.text, 'rih');
       expect(find.text('Rihanna'), findsOneWidget);
@@ -3911,7 +4345,7 @@ void main() {
       (tester) async {
         statusBar24(tester);
         await pumpAlbumsArtists(tester, const Size(832, 384));
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         final field = rectOf(tester, searchArtists);
         final toggle = rectOf(tester, find.byIcon(Icons.grid_view));
@@ -3949,9 +4383,9 @@ void main() {
         expect(
           find.text('Library'),
           findsNothing,
-          reason: 'portrait: 12 dp bar',
+          reason: 'portrait: the title is the picker',
         );
-        expect(rectOf(tester, searchAlbums).top, 24 + 12 + 48 + 8);
+        expect(rectOf(tester, searchAlbums).top, 24 + 64 + 8);
         final sort = find.byKey(
           const ValueKey<String>('libraryAlbumSortControl'),
         );
@@ -3961,7 +4395,7 @@ void main() {
         );
         for (final size in const <Size>[Size(1024, 600), Size(1280, 800)]) {
           await pumpAlbumsArtists(tester, size, desktop: false);
-          expect(find.text('Library'), findsOneWidget, reason: '$size');
+          expect(find.text('Library'), findsNothing, reason: '$size');
           expect(
             rectOf(tester, sort).top,
             greaterThan(rectOf(tester, searchAlbums).bottom),
@@ -4096,35 +4530,6 @@ void main() {
       },
     );
 
-    _testWidgetsWithCleanup(
-      'short window on the standard rail drops the Library header',
-      (tester) async {
-        statusBar24(tester);
-        setAdaptiveTestViewport(tester, const Size(1000, 400));
-        await _pumpLibraryScreen(
-          tester,
-          adaptiveFromViewport: true,
-          sidebarShowsSections: true,
-          overrides: [
-            librarySyncControllerProvider.overrideWith(
-              () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
-            ),
-            artistsProvider.overrideWithValue(
-              const AsyncData(<ArtistsTableData>[]),
-            ),
-            albumCountProvider.overrideWithValue(const AsyncData(0)),
-            pagedAlbumsProvider.overrideWith(
-              (ref, request) => Stream.value(const <AlbumsTableData>[]),
-            ),
-          ],
-        );
-        expect(find.textContaining('Library -'), findsNothing);
-        setAdaptiveTestViewport(tester, const Size(1000, 700));
-        await tester.pumpAndSettle();
-        expect(find.textContaining('Library -'), findsOneWidget);
-      },
-    );
-
     _testWidgetsWithCleanup('short window: no results and empty states', (
       tester,
     ) async {
@@ -4172,7 +4577,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Lemonade'), findsOneWidget);
 
-        await tester.tap(find.text('Artists'));
+        await _goToPage(tester, 'Artists');
         await tester.pumpAndSettle();
         for (final char in 'rih'.split('')) {
           await tester.sendKeyEvent(
@@ -4314,7 +4719,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('Playlists'));
+        await _goToPage(tester, 'Playlists');
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Weekly Jams'));
@@ -4372,18 +4777,24 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Radio'), findsOneWidget);
-
-        await tester.tap(find.text('Radio'));
+        await _goToPage(tester, 'Radio');
         await tester.pumpAndSettle();
 
         container.read(showRadioToggleProvider.notifier).state = false;
         await tester.pump();
         await tester.pumpAndSettle();
 
-        expect(find.text('Radio'), findsNothing);
-        expect(find.text('Artists'), findsOneWidget);
-        expect(find.text('Albums'), findsOneWidget);
+        // The hidden page's section falls back to the first page.
+        expect(_headerTitles(tester), <String>['Albums']);
+        await _openPicker(tester);
+        expect(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
+          findsOneWidget,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -4432,7 +4843,7 @@ void main() {
           ],
         );
 
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
 
         expect(staleTargetRequests, isEmpty);
@@ -4530,7 +4941,7 @@ void main() {
           ],
         );
 
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
 
         expect(find.widgetWithText(FilledButton, 'Play'), findsOneWidget);
@@ -4625,7 +5036,7 @@ void main() {
           ],
         );
 
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         await tester.tap(find.text('Shared Song'));
         await tester.pumpAndSettle();
@@ -4712,7 +5123,7 @@ void main() {
           ],
         );
 
-        await tester.tap(find.text('Liked'));
+        await _goToPage(tester, 'Liked');
         await tester.pumpAndSettle();
         await tester.tap(find.widgetWithText(FilledButton, 'Shuffle'));
         await tester.pumpAndSettle();

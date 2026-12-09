@@ -1097,6 +1097,13 @@
   "libraryNoPagesEnabledTitle": "No Library Pages Enabled",
   "libraryNoPagesEnabledSubtitle": "Turn on a page in Settings › Home & Library to browse your library.",
   "libraryNoPagesEnabledAction": "Open Home & Library",
+  "libraryPagePickerLabel": "Choose a page, current page {page}",
+  "@libraryPagePickerLabel": {
+    "placeholders": {
+      "page": {"type": "String"}
+    }
+  },
+  "libraryEditPages": "Edit Pages",
   "libraryLikedOnlyEmptySubtitle": "Try turning off the liked filter or like more content.",
   "libraryAlbumsEmptyTitle": "No Albums Found",
   "libraryAlbumsEmptySubtitle": "Run a sync to populate your library.",

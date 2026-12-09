@@ -4143,6 +4143,18 @@ abstract class AppLocalizations {
   /// **'Open Home & Library'**
   String get libraryNoPagesEnabledAction;
 
+  /// No description provided for @libraryPagePickerLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a page, current page {page}'**
+  String libraryPagePickerLabel(String page);
+
+  /// No description provided for @libraryEditPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Pages'**
+  String get libraryEditPages;
+
   /// No description provided for @libraryLikedOnlyEmptySubtitle.
   ///
   /// In en, this message translates to:
