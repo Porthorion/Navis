@@ -302,6 +302,22 @@ void main() {
       expect(s.availableFlags, _flags);
     });
 
+    testWidgets('a flag write keeps audioProcessing off', (tester) async {
+      await pump(
+        tester,
+        settings: const CastDeviceSettings(
+          deviceId: 'tv',
+          availableFlags: _flags,
+          audioProcessing: CastAudioProcessing.off,
+        ),
+      );
+      await tester.tap(key('castFlag-noSeek'));
+      await tester.pumpAndSettle();
+      final s = await stored();
+      expect(s.enabledFlagIds, {'noSeek'});
+      expect(s.audioProcessing, CastAudioProcessing.off);
+    });
+
     testWidgets('gapless is disabled when the device cannot set next', (
       tester,
     ) async {

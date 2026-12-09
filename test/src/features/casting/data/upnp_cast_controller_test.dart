@@ -592,6 +592,21 @@ void main() {
     expect((await r.store.read('uuid:tv')).supportsSetNext, isFalse);
   });
 
+  test('persisting the set-next probe keeps audioProcessing off', () async {
+    final r = await make();
+    await r.store.write(
+      const CastDeviceSettings(
+        deviceId: 'uuid:tv',
+        audioProcessing: CastAudioProcessing.off,
+      ),
+    );
+    await r.connect();
+    await r.factoryArgs!.persist(supported: true);
+    final s = await r.store.read('uuid:tv');
+    expect(s.supportsSetNext, isTrue);
+    expect(s.audioProcessing, CastAudioProcessing.off);
+  });
+
   test(
     'a renderer without RenderingControl has no volume capability',
     () async {
