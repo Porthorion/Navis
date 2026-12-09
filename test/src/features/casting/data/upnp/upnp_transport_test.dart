@@ -219,6 +219,7 @@ class Rig {
         if (failTokens.contains(entry.token)) {
           throw UnsupportedError('cannot serve ${entry.token}');
         }
+        if (entry.media.renderedFile case final f?) presentedFiles.add(f.path);
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
         return (url: url, didl: 'didl${entry.token}', art: null);
@@ -241,6 +242,7 @@ class Rig {
   final events = <RemoteTransportEvent>[];
   final persisted = <bool>[];
   final unregistered = <Uri>[];
+  final presentedFiles = <String>[];
   final failTokens = <int>{};
   var presentDelay = Duration.zero;
   final presented = <int, List<String>>{};
@@ -1307,6 +1309,32 @@ void main() {
       expect(rig.gena.starts, 0);
       expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
     }, withGena: true);
+
+    rigTest('R1: a rendered entry reaches the presenter and is released '
+        'when disposed mid-registration', (rig) {
+      rig.presentDelay = const Duration(seconds: 2);
+      final e = rig.entry(1);
+      unawaited(
+        rig.t.load(
+          RemoteEntry(
+            token: 1,
+            source: e.source,
+            media: RemoteMedia(
+              url: e.media.url,
+              mime: 'audio/wav',
+              duration: e.media.duration,
+              renderedFile: File('/render/1.wav'),
+            ),
+          ),
+          null,
+        ),
+      );
+      rig.seconds(1);
+      unawaited(rig.t.dispose());
+      rig.seconds(6);
+      expect(rig.presentedFiles, ['/render/1.wav']);
+      expect(rig.unregistered.map((u) => u.toString()), [rig.u(1)]);
+    });
 
     rigTest('T6: a recovery forgets the confirmed next', (rig) {
       rig.load(1);

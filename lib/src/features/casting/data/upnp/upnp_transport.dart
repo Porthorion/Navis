@@ -322,6 +322,7 @@ class UpnpTransport implements RemoteTransport {
           duration: entry.media.duration,
           ranged: entry.media.ranged,
           live: entry.media.live,
+          renderedFile: entry.media.renderedFile,
         ),
       ),
       presented.didl,
@@ -1142,12 +1143,16 @@ UpnpPresenter proxyPresenter(
         ),
       );
     }
-    final url = switch (await session.registerQueueSource(source, tag: item)) {
-      CastSourceRegistered(:final url) => url,
-      CastSourceUnsupported(:final reason) => throw UnsupportedError(
-        'The cast proxy cannot serve this source: $reason',
-      ),
-    };
+    // A rendered entry (the bridge holds its file) is served as a ranged WAV.
+    final rendered = entry.media.renderedFile;
+    final url = rendered != null
+        ? session.registerFile(rendered, format: 'wav')
+        : switch (await session.registerQueueSource(source, tag: item)) {
+            CastSourceRegistered(:final url) => url,
+            CastSourceUnsupported(:final reason) => throw UnsupportedError(
+              'The cast proxy cannot serve this source: $reason',
+            ),
+          };
     // The minted path ends in the served format.
     final match = matchFormat(sink, url.pathSegments.last.split('.').last);
     if (match.transcode) {
@@ -1181,7 +1186,7 @@ UpnpPresenter proxyPresenter(
         duration: entry.media.duration ?? item?.duration ?? Duration.zero,
         artUri: artUri?.toString(),
         format: match,
-        ranged: entry.media.ranged,
+        ranged: rendered != null || entry.media.ranged,
         plainProtocolInfo: plainProtocolInfo,
       ),
     );

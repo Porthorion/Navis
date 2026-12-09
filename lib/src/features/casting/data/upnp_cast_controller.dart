@@ -18,6 +18,7 @@ import 'package:navis/src/features/casting/data/navidrome_native_client.dart'
     show ApiKeyCheck;
 import 'package:navis/src/features/casting/data/sonos/sonos_renderer_client.dart';
 import 'package:navis/src/features/casting/data/sonos/zone_group_state.dart';
+import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/upnp/didl.dart';
 import 'package:navis/src/features/casting/data/upnp/format_match.dart';
 import 'package:navis/src/features/casting/data/upnp/gena_subscriber.dart';
@@ -136,6 +137,7 @@ class UpnpSourceBridge {
     this.onIcyTitle,
     this.sonos,
     this.artFile,
+    this.renderCache,
   }) : _lan = session;
 
   final List<ProtocolInfo> sink;
@@ -163,6 +165,11 @@ class UpnpSourceBridge {
   /// The local cover file of an item (proxy mode), null without one.
   final Future<File?> Function(MediaItem item)? artFile;
   final CastMediaSession? _lan;
+
+  /// Proxy mode with rendering: holds a rendered entry's file while it is
+  /// served (released by [unregister]). Null: nothing is ever rendered.
+  final RenderCache? renderCache;
+  final _files = <Uri, File>{};
   late final UpnpPresenter? _present = _lan == null
       ? null
       : proxyPresenter(
@@ -214,10 +221,61 @@ class UpnpSourceBridge {
     );
   }
 
+  /// What both transports call instead of `session.unregister`: also lets go
+  /// of the rendered file served under [url] (one hold per presentation, so a
+  /// loop-one file's two URLs release it after both). Never awaits.
+  void unregister(Uri url) {
+    _lan?.unregister(url);
+    final file = _files.remove(url);
+    if (file != null) _release(file);
+  }
+
+  void _release(File file) => unawaited(
+    renderCache!
+        .release(file)
+        .catchError(
+          (Object e) => AppLogger.warning('Render release failed: $e'),
+        ),
+  );
+
+  /// A rendered entry whose file is still live and on disk; any other
+  /// outcome (file gone, not held, the presenter throws) is the passthrough
+  /// entry, as without rendering. Never waits for a render.
+  Future<UpnpPresentation> _presentRendered(
+    RemoteEntry entry,
+    File file,
+  ) async {
+    final cache = renderCache;
+    // ignore: avoid_slow_async_io, once per presentation, off the UI path.
+    if (cache != null && await file.exists() && cache.hold(file)) {
+      try {
+        final presented = await _present!(entry);
+        _files[presented.url] = file;
+        return presented;
+      } on Object catch (e) {
+        AppLogger.warning('Rendered presentation failed: $e');
+        _release(file);
+      }
+    } else {
+      AppLogger.warning('Rendered file unavailable, passthrough');
+    }
+    return await present(
+      RemoteEntry(
+        token: entry.token,
+        source: entry.source,
+        media: map(entry.source),
+      ),
+    );
+  }
+
   /// The [UpnpPresenter].
   Future<UpnpPresentation> present(RemoteEntry entry) {
     final source = entry.source;
     final direct = directUrl;
+    final rendered = entry.media.renderedFile;
+    if (rendered != null && _lan != null && direct == null) {
+      return _presentRendered(entry, rendered);
+    }
     if (entry.media.live) {
       if (direct != null) {
         return Future.error(const StationNotCastable('direct mode'));
@@ -923,7 +981,7 @@ class UpnpCastController implements CastController {
       final transport = _transportFactory(
         client: client,
         present: bridge.present,
-        unregister: hostSession?.unregister ?? (_) {},
+        unregister: bridge.unregister,
         gena: gena,
         gapless: settings.gapless,
         supportsSetNext: settings.supportsSetNext,
@@ -1095,7 +1153,7 @@ class UpnpCastController implements CastController {
       session: cast,
       nonce: _castNonce(),
       present: bridge.present,
-      unregister: hostSession?.unregister ?? (_) {},
+      unregister: bridge.unregister,
       supportsSetNext: settings.supportsSetNext,
       persistSupportsSetNext: ({required supported}) =>
           _persistSetNext(device.id, supported),

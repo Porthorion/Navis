@@ -1,5 +1,6 @@
 // ignore_for_file: type_annotate_public_apis, discarded_futures, the scripted fakes and fakeAsync bodies are test-local.
 import 'dart:async';
+import 'dart:io' show File;
 
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:fake_async/fake_async.dart';
@@ -319,7 +320,11 @@ class T {
         await presentGate?.future;
         return (
           url: Uri.parse(
-            'http://lan/t${e.token}.${e.media.live ? 'mp3' : 'flac'}',
+            'http://lan/t${e.token}.${e.media.live
+                ? 'mp3'
+                : e.media.renderedFile != null
+                ? 'wav'
+                : 'flac'}',
           ),
           didl: '',
           art: art,
@@ -426,6 +431,42 @@ void main() {
     expect(c('a.ogg', 'audio/ogg'), 'audio/ogg');
     expect(c('noext', 'audio/x'), 'audio/x');
     expect(castContentType(Uri.parse('http://h'), 'audio/x'), 'audio/x');
+  });
+
+  group('rendered entries', () {
+    RemoteEntry renderedEntry(int token, {int seconds = 200}) {
+      final e = entry(token);
+      return RemoteEntry(
+        token: token,
+        source: e.source,
+        media: RemoteMedia(
+          url: e.media.url,
+          mime: 'audio/wav',
+          duration: Duration(seconds: seconds),
+          renderedFile: File('/render/$token.wav'),
+        ),
+      );
+    }
+
+    _t('R1 the LOAD is audio/wav with the rendered duration', (t) {
+      t.load(renderedEntry(1, seconds: 200), renderedEntry(2));
+      final media =
+          _item(t.fake.of('QUEUE_LOAD').single, 0)['media']
+              as Map<String, dynamic>;
+      expect(media['contentId'], 'http://lan/t1.wav');
+      expect(media['contentType'], 'audio/wav');
+      expect(media['duration'], 200);
+    });
+
+    _t('R2 a load disposed mid-present unregisters a rendered entry', (t) {
+      t.presentGate = Completer<void>();
+      t.run(t.transport.load(renderedEntry(1), null));
+      t.async.flushMicrotasks();
+      t.run(t.transport.dispose());
+      t.presentGate!.complete();
+      t.async.flushMicrotasks();
+      expect(t.unregistered.map((u) => u.toString()), ['http://lan/t1.wav']);
+    });
   });
 
   group('load', () {

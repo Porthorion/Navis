@@ -1,3 +1,5 @@
+import 'dart:io' show File;
+
 import 'package:flutter/foundation.dart' show immutable;
 import 'package:just_audio/just_audio.dart' show AudioSource;
 
@@ -10,6 +12,7 @@ class RemoteMedia {
     this.duration,
     this.ranged = true,
     this.live = false,
+    this.renderedFile,
   });
 
   final Uri url;
@@ -24,6 +27,26 @@ class RemoteMedia {
   /// treats a STOPPED as the end of the track or a constant position as a
   /// stall.
   final bool live;
+
+  /// The Navis-rendered WAV of this entry (RG/EQ/speed applied), null for
+  /// passthrough. [duration] is then the renderer's time (frames / rate).
+  final File? renderedFile;
+
+  RemoteMedia copyWith({
+    Uri? url,
+    String? mime,
+    Duration? duration,
+    bool? ranged,
+    bool? live,
+    File? renderedFile,
+  }) => RemoteMedia(
+    url: url ?? this.url,
+    mime: mime ?? this.mime,
+    duration: duration ?? this.duration,
+    ranged: ranged ?? this.ranged,
+    live: live ?? this.live,
+    renderedFile: renderedFile ?? this.renderedFile,
+  );
 }
 
 /// Maps a queue source to what the renderer is given: a proxy URL (B6b) or a

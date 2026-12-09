@@ -510,6 +510,7 @@ class CastTransport implements RemoteTransport, RemoteRateControl {
         duration: entry.media.duration,
         ranged: entry.media.ranged,
         live: entry.media.live,
+        renderedFile: entry.media.renderedFile,
       ),
     );
     _held.add(held);
