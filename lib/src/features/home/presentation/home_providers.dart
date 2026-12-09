@@ -1951,6 +1951,97 @@ final homeAlbumLastPlayedAtProvider = StreamProvider.autoDispose
           .watchAlbumLastPlayedAt(albumId),
     );
 
+/// One By Decade chip: [decade] is the first year (2010 for "2010s").
+typedef HomeDecade = ({int decade, int count});
+
+/// The Home filters By Decade follows.
+typedef HomeDecadeFilters = ({bool likedOnly, bool downloadedOnly});
+
+/// The albums of one By Decade chip under the Home filters.
+typedef HomeDecadeAlbumsKey = ({
+  int decade,
+  bool likedOnly,
+  bool downloadedOnly,
+});
+
+/// [build] with the downloaded album ids. While they load the stream stays
+/// open and silent, so the shelf shimmers instead of reading as empty; a
+/// failed read is an error.
+Stream<List<T>> _withDownloadedAlbumIds<T>(
+  Ref ref,
+  Stream<List<T>> Function(Set<String> albumIds) build,
+) {
+  final ids = ref.watch(downloadedContentIdsProvider);
+  if (ids.hasValue) return build(ids.requireValue.albumIds);
+  if (ids.hasError) return Stream.error(ids.error!, ids.stackTrace);
+  return Stream<List<T>>.empty();
+}
+
+/// By Decade's chips: decades with albums, oldest first.
+final homeAlbumDecadesProvider = StreamProvider.autoDispose
+    .family<List<HomeDecade>, HomeDecadeFilters>((ref, filters) {
+      final dao = ref.watch(navisDatabaseProvider).libraryDao;
+      if (!filters.downloadedOnly) {
+        return dao.watchAlbumDecades(likedOnly: filters.likedOnly);
+      }
+      return _withDownloadedAlbumIds<HomeDecade>(
+        ref,
+        (downloaded) =>
+            dao.watchAllAlbums(likedOnly: filters.likedOnly).map((albums) {
+              final counts = <int, int>{};
+              for (final album in albums) {
+                final year = album.year ?? 0;
+                if (year < 1900 || !downloaded.contains(album.id)) continue;
+                counts.update(year ~/ 10 * 10, (n) => n + 1, ifAbsent: () => 1);
+              }
+              return <HomeDecade>[
+                for (final decade in counts.keys.toList()..sort())
+                  (decade: decade, count: counts[decade]!),
+              ];
+            }),
+      );
+    });
+
+/// The most played albums of one decade, at most 20.
+final homeAlbumsInDecadeProvider = StreamProvider.autoDispose
+    .family<List<AlbumsTableData>, HomeDecadeAlbumsKey>((ref, key) {
+      final dao = ref.watch(navisDatabaseProvider).libraryDao;
+      if (!key.downloadedOnly) {
+        return dao.watchAlbumsInDecade(key.decade, likedOnly: key.likedOnly);
+      }
+      return _withDownloadedAlbumIds<AlbumsTableData>(
+        ref,
+        (downloaded) => dao
+            .watchAlbumsInDecade(
+              key.decade,
+              likedOnly: key.likedOnly,
+              limit: null,
+            )
+            .map(
+              (albums) => albums
+                  .where((album) => downloaded.contains(album.id))
+                  .take(20)
+                  .toList(growable: false),
+            ),
+      );
+    });
+
+/// Songs played about a year ago, newest first; the shelf applies the Home
+/// filters and keeps five.
+// ponytail: centred on now at build, not ticking; a rebuild re-centres.
+final homeOnThisDayProvider =
+    StreamProvider.autoDispose<
+      List<({SongsTableData song, DateTime playedAt})>
+    >(
+      (ref) => ref
+          .watch(navisDatabaseProvider)
+          .historyDao
+          .watchSongsPlayedAround(
+            DateTime.now().subtract(const Duration(days: 365)),
+            limit: 50,
+          ),
+    );
+
 enum HomeQuickPickKind { liked, playlist, album }
 
 /// One Quick Picks tile.

@@ -1249,6 +1249,68 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
     ).watchSingle().map((row) => row.read<int>('count'));
   }
 
+  /// The albums the Home shelves show: library rows, or only the starred ones.
+  String _homeAlbumScopeSql(bool likedOnly) => likedOnly
+      ? _likedAlbumPredicate('albums')
+      : 'albums.is_provisional = 0 AND albums.is_external = 0';
+
+  /// How many albums each decade holds, oldest first, for By Decade. Albums
+  /// without a year (null or 0) and years before 1900 count nowhere.
+  Stream<List<({int decade, int count})>> watchAlbumDecades({
+    bool likedOnly = false,
+  }) {
+    return customSelect(
+      '''
+      SELECT (albums.year / 10) * 10 AS decade, COUNT(*) AS album_count
+      FROM albums
+      WHERE ${_homeAlbumScopeSql(likedOnly)} AND albums.year >= 1900
+      GROUP BY decade
+      ORDER BY decade ASC
+      ''',
+      readsFrom: {albumsTable, attachedDatabase.libraryRecoveryReviewTable},
+    ).watch().map(
+      (rows) => rows
+          .map(
+            (row) => (
+              decade: row.read<int>('decade'),
+              count: row.read<int>('album_count'),
+            ),
+          )
+          .toList(growable: false),
+    );
+  }
+
+  /// The albums released in [decade] (2010 means 2010 to 2019), most played
+  /// first, then by name. A null [limit] returns them all.
+  Stream<List<AlbumsTableData>> watchAlbumsInDecade(
+    int decade, {
+    bool likedOnly = false,
+    int? limit = 20,
+  }) {
+    return customSelect(
+      '''
+      SELECT albums.* FROM albums
+      WHERE ${_homeAlbumScopeSql(likedOnly)}
+        AND albums.year BETWEEN ? AND ?
+      ORDER BY
+        albums.play_count IS NULL ASC,
+        albums.play_count DESC,
+        albums.name ASC,
+        albums.id ASC
+      ${limit == null ? '' : 'LIMIT ?'}
+      ''',
+      variables: [
+        Variable<int>(decade),
+        Variable<int>(decade + 9),
+        if (limit != null) Variable<int>(limit < 1 ? 1 : limit),
+      ],
+      readsFrom: {albumsTable, attachedDatabase.libraryRecoveryReviewTable},
+    ).watch().map(
+      (rows) =>
+          rows.map((row) => albumsTable.map(row.data)).toList(growable: false),
+    );
+  }
+
   Stream<List<AlbumsTableData>> watchAlbumsPage({
     required AlbumSortOrder sort,
     required int limit,

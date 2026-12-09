@@ -91,5 +91,89 @@ void main() {
       },
       skip: !sqliteAvailable,
     );
+
+    group('watchSongsPlayedAround', () {
+      final center = DateTime.utc(2026, 6, 15, 12);
+      const window = Duration(days: 3);
+
+      Future<void> play(String id, DateTime at) => database
+          .into(database.playHistoryTable)
+          .insert(PlayHistoryTableCompanion.insert(songId: id, playedAt: at));
+
+      setUp(() async {
+        await database.libraryDao.upsertSongs(<SongsTableCompanion>[
+          for (final id in <String>['s1', 's2', 's3', 's4', 's5', 's6', 's7'])
+            SongsTableCompanion.insert(id: id, title: 'Song $id'),
+        ]);
+      });
+
+      test('window edges are inclusive, outside plays are excluded', () async {
+        await play('s1', center.subtract(window)); // low edge
+        await play('s2', center.add(window)); // high edge
+        await play('s3', center.subtract(window + const Duration(seconds: 1)));
+        await play('s4', center.add(window + const Duration(seconds: 1)));
+
+        final rows = await database.historyDao
+            .watchSongsPlayedAround(center)
+            .first;
+
+        expect(rows.map((r) => r.song.id), <String>['s2', 's1']);
+      }, skip: !sqliteAvailable);
+
+      test(
+        'distinct songs, newest play first, with that newest play time',
+        () async {
+          final early = center.subtract(const Duration(days: 2));
+          final late = center.add(const Duration(days: 1));
+          await play('s1', early);
+          await play('s1', late);
+          await play('s2', center);
+          await play('s1', center.add(const Duration(days: 30))); // outside
+
+          final rows = await database.historyDao
+              .watchSongsPlayedAround(center)
+              .first;
+
+          expect(rows.map((r) => r.song.id), <String>['s1', 's2']);
+          expect(rows.first.playedAt.toUtc(), late);
+          expect(rows.last.playedAt.toUtc(), center);
+        },
+        skip: !sqliteAvailable,
+      );
+
+      test('limit caps the list; halfWindow is respected', () async {
+        for (var i = 1; i <= 7; i++) {
+          await play('s$i', center.add(Duration(hours: i)));
+        }
+
+        final rows = await database.historyDao
+            .watchSongsPlayedAround(center)
+            .first;
+        expect(rows.map((r) => r.song.id), <String>[
+          's7',
+          's6',
+          's5',
+          's4',
+          's3',
+        ]);
+
+        final narrow = await database.historyDao
+            .watchSongsPlayedAround(
+              center,
+              halfWindow: const Duration(hours: 2),
+              limit: 10,
+            )
+            .first;
+        expect(narrow.map((r) => r.song.id), <String>['s2', 's1']);
+      }, skip: !sqliteAvailable);
+
+      test('no plays in the window is empty', () async {
+        await play('s1', center.add(const Duration(days: 40)));
+        expect(
+          await database.historyDao.watchSongsPlayedAround(center).first,
+          isEmpty,
+        );
+      }, skip: !sqliteAvailable);
+    });
   });
 }

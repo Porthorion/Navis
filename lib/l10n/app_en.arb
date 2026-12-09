@@ -2598,6 +2598,25 @@
     }
   },
   "homeSectionTurnOnPage": "Turn On",
+  "homeSectionByDecade": "By Decade",
+  "homeSectionRadio": "Radio",
+  "homeSectionOnThisDay": "On This Day",
+  "homeSectionNeedsRadioPage": "Needs the Radio page.",
+  "homeByDecadeTitle": "From the {decade}",
+  "@homeByDecadeTitle": {
+    "description": "By Decade shelf title; {decade} is the chip label, such as 2010s.",
+    "placeholders": {
+      "decade": {"type": "String"}
+    }
+  },
+  "homeDecadeLabel": "{decade}s",
+  "@homeDecadeLabel": {
+    "description": "A By Decade chip: the decade's first year, such as 2010, then s.",
+    "placeholders": {
+      "decade": {"type": "String"}
+    }
+  },
+  "homeRadioLiveBadge": "LIVE",
 
   "cacheSettingsCoverArtSizeLabel": "Storage used: {size}",
   "@cacheSettingsCoverArtSizeLabel": {

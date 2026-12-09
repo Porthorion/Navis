@@ -72,6 +72,9 @@ import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
 import 'package:go_router/go_router.dart';
+import 'package:navis/src/features/player/data/navis_audio_handler.dart';
+import 'package:intl/intl.dart' show DateFormat;
+import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/routing/app_routes.dart';
 
 /// An empty artwork cache. The real manager opens a sqflite repository on
@@ -623,6 +626,7 @@ Future<void> _pumpHomeWithSyncState(
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
+          ..._emptyShelfOverrides(),
           connectivityProvider.overrideWith((ref) => const Stream.empty()),
           serverConfigStateProvider.overrideWithValue(
             const AsyncData<ServerConfigModel?>(null),
@@ -686,6 +690,7 @@ Future<void> _pumpHomeWithControllerOverride(
           appSettingsProvider.overrideWithValue(
             const AsyncData(AppSettingsModel.defaults()),
           ),
+          ..._emptyShelfOverrides(),
           connectivityProvider.overrideWith((ref) => const Stream.empty()),
           serverConfigStateProvider.overrideWithValue(
             const AsyncData<ServerConfigModel?>(null),
@@ -893,6 +898,7 @@ Future<void> _pumpWeeklyDetail(
               appSettingsProvider.overrideWithValue(
                 const AsyncData(AppSettingsModel.defaults()),
               ),
+              ..._emptyShelfOverrides(),
             ]
           : withTestDatabase(
               database,
@@ -920,6 +926,29 @@ Future<void> _pumpWeeklyDetail(
   );
 }
 
+/// The H2c shelves with nothing in them, so Home never opens a database
+/// stream (its timers outlive the test) for a shelf the test is not about.
+List<Override> _emptyShelfOverrides() => <Override>[
+  playlistLibraryItemsProvider.overrideWithValue(
+    const AsyncData(<PlaylistLibraryItem>[]),
+  ),
+  homeAlbumDecadesProvider.overrideWith(
+    (ref, key) => Stream.value(const <HomeDecade>[]),
+  ),
+  homeAlbumsInDecadeProvider.overrideWith(
+    (ref, key) => Stream.value(const <AlbumsTableData>[]),
+  ),
+  radioStationsProvider.overrideWith(
+    (ref) async => const <InternetRadioStation>[],
+  ),
+  localRadioStationsProvider.overrideWith(
+    (ref) => Stream.value(const <InternetRadioStation>[]),
+  ),
+  homeOnThisDayProvider.overrideWith(
+    (ref) => Stream.value(const <({SongsTableData song, DateTime playedAt})>[]),
+  ),
+];
+
 Future<void> _pumpHomeWithAppSettings(
   WidgetTester tester, {
   required NavisDatabase database,
@@ -941,6 +970,8 @@ Future<void> _pumpHomeWithAppSettings(
   List<HomeRandomShowcaseItem> randomShowcase =
       const <HomeRandomShowcaseItem>[],
   List<Album> recentlyAdded = const <Album>[],
+  Set<String> downloadedSongIds = const <String>{},
+  List<Override>? shelfOverrides,
   List<Override> overrides = const <Override>[],
   Override? homeLikedSongsOverride,
   TextScaler? textScaler,
@@ -967,7 +998,7 @@ Future<void> _pumpHomeWithAppSettings(
               ),
           likedSongsProvider.overrideWithValue(AsyncData(likedSongs)),
           downloadedSongIdsProvider.overrideWithValue(
-            const AsyncData(<String>{}),
+            AsyncData(downloadedSongIds),
           ),
           downloadedContentIdsProvider.overrideWithValue(downloadedContentIds),
           homeRecentlyAddedProvider.overrideWithValue(AsyncData(recentlyAdded)),
@@ -1004,6 +1035,7 @@ Future<void> _pumpHomeWithAppSettings(
           likedAlbumsRecentProvider.overrideWithValue(
             const AsyncData(<AlbumsTableData>[]),
           ),
+          ...?shelfOverrides ?? _emptyShelfOverrides(),
           ...overrides,
         ],
       ),
@@ -1879,6 +1911,7 @@ void main() {
             appSettingsProvider.overrideWithValue(
               const AsyncData(AppSettingsModel.defaults()),
             ),
+            ..._emptyShelfOverrides(),
             serverConfigStateProvider.overrideWithValue(
               const AsyncData<ServerConfigModel?>(null),
             ),
@@ -2019,6 +2052,7 @@ void main() {
             appSettingsProvider.overrideWithValue(
               const AsyncData(AppSettingsModel.defaults()),
             ),
+            ..._emptyShelfOverrides(),
             serverConfigStateProvider.overrideWithValue(
               const AsyncData<ServerConfigModel?>(null),
             ),
@@ -2879,6 +2913,7 @@ void main() {
               appSettingsProvider.overrideWithValue(
                 const AsyncData(AppSettingsModel.defaults()),
               ),
+              ..._emptyShelfOverrides(),
               serverConfigStateProvider.overrideWithValue(
                 const AsyncData<ServerConfigModel?>(null),
               ),
@@ -6969,6 +7004,669 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+  group('Home shelves (Made for You, By Decade, Radio, On This Day)', () {
+    const madeForYou = HomeSectionIds.madeForYou;
+    const byDecade = HomeSectionIds.byDecade;
+    const radio = HomeSectionIds.radio;
+    const onThisDay = HomeSectionIds.onThisDay;
+    const likedIcon = Icons.favorite_border_rounded;
+    const downloadIcon = Icons.download_rounded;
+
+    ListenBrainzDiscoverPlaylist weekly({int tracks = 2}) =>
+        ListenBrainzDiscoverPlaylist(
+          playlist: const ListenBrainzPlaylist(
+            identifier: 'jams',
+            title: 'Weekly Jams for alice',
+            sourcePatch: 'weekly-jams',
+            tracks: <ListenBrainzPlaylistTrack>[],
+          ),
+          recommendations: <ListenBrainzResolvedRecommendation>[
+            for (var i = 0; i < tracks; i++)
+              ListenBrainzResolvedRecommendation(
+                track: ListenBrainzPlaylistTrack(title: 'T$i'),
+                status: ListenBrainzRecommendationMatchStatus.pending,
+              ),
+          ],
+        );
+
+    AlbumsTableData albumIn(
+      String id,
+      int year, {
+      String? artist,
+      int? plays,
+    }) => AlbumsTableData(
+      isProvisional: false,
+      isExternal: false,
+      id: id,
+      name: 'Album $id',
+      artistName: artist ?? 'Artist $id',
+      year: year,
+      playCount: plays,
+      coverArt: 'cover-$id',
+      songsHydrated: false,
+      artists: const <ArtistRef>[],
+    );
+
+    InternetRadioStation station(String id, [String? name]) =>
+        InternetRadioStation(
+          id: id,
+          name: name ?? 'Station $id',
+          streamUrl: 'https://radio.example/$id',
+        );
+
+    double gapOf(WidgetTester tester, String id) => tester
+        .widget<Padding>(find.byKey(ValueKey<String>('home-gap-$id')))
+        .padding
+        .resolve(TextDirection.ltr)
+        .top;
+
+    Finder gapKey(String id) => find.byKey(ValueKey<String>('home-gap-$id'));
+
+    // The requests the decade providers received.
+    final decadeKeys = <HomeDecadeFilters>[];
+    final inDecadeKeys = <HomeDecadeAlbumsKey>[];
+
+    late _RadioHandler handler;
+    setUp(() {
+      decadeKeys.clear();
+      inDecadeKeys.clear();
+      handler = _RadioHandler();
+    });
+
+    Future<void> pump(
+      WidgetTester tester, {
+      required List<String> order,
+      AppSettingsModel? settings,
+      Size size = const Size(390, 1800),
+      TextScaler? textScaler,
+      List<PlaylistLibraryItem> madeItems = const <PlaylistLibraryItem>[],
+      List<({int decade, int count})> decades = const [],
+      Map<int, List<AlbumsTableData>> inDecade =
+          const <int, List<AlbumsTableData>>{},
+      Stream<List<({int decade, int count})>>? decadeStream,
+      List<InternetRadioStation> server = const <InternetRadioStation>[],
+      List<InternetRadioStation> local = const <InternetRadioStation>[],
+      Object? serverError,
+      List<({SongsTableData song, DateTime playedAt})> onThisDayRows = const [],
+      Set<String> downloadedSongIds = const <String>{},
+      List<AlbumsTableData> played = const <AlbumsTableData>[],
+      List<Album> recentlyAdded = const <Album>[],
+      List<HomeRandomShowcaseItem> randomShowcase =
+          const <HomeRandomShowcaseItem>[],
+      List<Override> overrides = const <Override>[],
+      Widget Function(BuildContext context, Widget home)? wrapHome,
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      await _pumpHomeWithAppSettings(
+        tester,
+        database: database,
+        appSettings: (settings ?? const AppSettingsModel.defaults()).copyWith(
+          homeSectionOrder: order,
+          homeSectionsHidden: _hiddenExcept(order),
+        ),
+        textScaler: textScaler,
+        recentlyAdded: recentlyAdded,
+        randomShowcase: randomShowcase,
+        recentlyPlayedAlbums: AsyncData(played),
+        downloadedSongIds: downloadedSongIds,
+        wrapHome: wrapHome,
+        shelfOverrides: <Override>[
+          playlistLibraryItemsProvider.overrideWithValue(AsyncData(madeItems)),
+          homeAlbumDecadesProvider.overrideWith((ref, key) {
+            decadeKeys.add(key);
+            return decadeStream ?? Stream.value(decades);
+          }),
+          homeAlbumsInDecadeProvider.overrideWith((ref, key) {
+            inDecadeKeys.add(key);
+            return Stream.value(inDecade[key.decade] ?? const []);
+          }),
+          radioStationsProvider.overrideWith((ref) async {
+            if (serverError != null) throw serverError;
+            return server;
+          }),
+          localRadioStationsProvider.overrideWith((ref) => Stream.value(local)),
+          homeOnThisDayProvider.overrideWith(
+            (ref) => Stream.value(onThisDayRows),
+          ),
+        ],
+        overrides: <Override>[
+          currentRadioStationIdProvider.overrideWithValue(null),
+          audioHandlerProvider.overrideWithValue(handler),
+          queueProvider.overrideWith(QueueReplaceSpy.new),
+          ...overrides,
+        ],
+      );
+    }
+
+    // ---- Made for You ----
+
+    testWidgets('Made for You shows the weekly mix and Trending, not '
+        'playlists', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[madeForYou],
+        madeItems: <PlaylistLibraryItem>[
+          PlaylistLibraryItem.virtual(weekly()),
+          const PlaylistLibraryItem.trending(<ResolvedArtistTopTrack>[
+            ResolvedArtistTopTrack(rank: 1, title: 'One', artist: 'A'),
+            ResolvedArtistTopTrack(rank: 2, title: 'Two', artist: 'B'),
+            ResolvedArtistTopTrack(rank: 3, title: 'Three', artist: 'C'),
+          ]),
+          PlaylistLibraryItem.normal(
+            const PlaylistsTableData(id: 'p1', name: 'Mine', isLocal: true),
+          ),
+        ],
+      );
+
+      expect(find.text('Made for You'), findsOneWidget);
+      expect(find.text('Weekly Jams'), findsOneWidget);
+      expect(find.text('ListenBrainz • 2 songs'), findsOneWidget);
+      expect(find.text('Trending Now'), findsOneWidget);
+      expect(find.text('Deezer chart • 3 songs'), findsOneWidget);
+      expect(find.text('Mine'), findsNothing);
+      expect(find.text('See All'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('Made for You hides when empty and under both filters', (
+      tester,
+    ) async {
+      await pump(tester, order: const <String>[madeForYou]);
+      expect(find.text('Made for You'), findsNothing);
+      expect(gapKey(madeForYou), findsNothing);
+
+      await pump(
+        tester,
+        order: const <String>[madeForYou],
+        madeItems: <PlaylistLibraryItem>[PlaylistLibraryItem.virtual(weekly())],
+      );
+      expect(find.text('Weekly Jams'), findsOneWidget);
+      await tester.tap(find.byIcon(likedIcon));
+      await tester.pumpAndSettle();
+      expect(find.text('Made for You'), findsNothing);
+      await tester.tap(find.byIcon(Icons.favorite_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Weekly Jams'), findsOneWidget);
+      await tester.tap(find.byIcon(downloadIcon));
+      await tester.pumpAndSettle();
+      expect(find.text('Made for You'), findsNothing);
+      expect(gapKey(madeForYou), findsNothing);
+    });
+
+    testWidgets('Made for You cards open the weekly page and Trending', (
+      tester,
+    ) async {
+      final router = _RecordingRouter();
+      await pump(
+        tester,
+        order: const <String>[madeForYou],
+        madeItems: <PlaylistLibraryItem>[
+          PlaylistLibraryItem.virtual(weekly()),
+          const PlaylistLibraryItem.trending(<ResolvedArtistTopTrack>[]),
+        ],
+        wrapHome: (context, home) =>
+            InheritedGoRouter(goRouter: router, child: home),
+      );
+
+      await tester.tap(find.text('Weekly Jams'));
+      await tester.pumpAndSettle();
+      expect(router.pushed, <String>[
+        AppRoutes.listenBrainzWeekly('weekly-jams'),
+      ]);
+
+      await tester.tap(find.text('Trending Now'));
+      await tester.pumpAndSettle();
+      expect(router.pushed.last, AppRoutes.trending);
+    });
+
+    // ---- By Decade ----
+
+    final threeDecades = <({int decade, int count})>[
+      (decade: 2000, count: 3),
+      (decade: 2010, count: 5),
+      (decade: 2020, count: 1),
+    ];
+
+    testWidgets('By Decade defaults to the biggest decade and switches on a '
+        'chip', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decades: threeDecades,
+        inDecade: <int, List<AlbumsTableData>>{
+          2000: <AlbumsTableData>[albumIn('old', 2004)],
+          2010: <AlbumsTableData>[albumIn('mid', 2014, artist: 'Marisol')],
+        },
+      );
+
+      expect(find.text('From the 2010s'), findsOneWidget);
+      for (final decade in <int>[2000, 2010, 2020]) {
+        expect(
+          find.byKey(ValueKey<String>('homeDecadeChip-$decade')),
+          findsOneWidget,
+        );
+      }
+      expect(find.text('Album mid'), findsOneWidget);
+      expect(find.text('Marisol • 2014'), findsOneWidget);
+      expect(find.text('Album old'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeDecadeChip-2000')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('From the 2000s'), findsOneWidget);
+      expect(find.text('Album old'), findsOneWidget);
+      expect(find.text('Album mid'), findsNothing);
+    });
+
+    testWidgets('By Decade ties go to the newest decade', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decades: <({int decade, int count})>[
+          (decade: 1990, count: 4),
+          (decade: 2010, count: 4),
+          (decade: 2000, count: 1),
+        ],
+      );
+      expect(find.text('From the 2010s'), findsOneWidget);
+    });
+
+    testWidgets('By Decade with one decade still shows one chip', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decades: <({int decade, int count})>[(decade: 1980, count: 2)],
+        inDecade: <int, List<AlbumsTableData>>{
+          1980: <AlbumsTableData>[albumIn('x', 1985)],
+        },
+      );
+      expect(find.text('From the 1980s'), findsOneWidget);
+      expect(find.text('Album x'), findsOneWidget);
+    });
+
+    testWidgets('By Decade hides without decades', (tester) async {
+      await pump(tester, order: const <String>[byDecade]);
+      expect(find.textContaining('From the'), findsNothing);
+      expect(gapKey(byDecade), findsNothing);
+    });
+
+    testWidgets('By Decade passes the Liked and Downloaded filters on', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decades: threeDecades,
+      );
+      expect(decadeKeys.last, (likedOnly: false, downloadedOnly: false));
+      expect(inDecadeKeys.last, (
+        decade: 2010,
+        likedOnly: false,
+        downloadedOnly: false,
+      ));
+
+      await tester.tap(find.byIcon(likedIcon));
+      await tester.pumpAndSettle();
+      expect(decadeKeys.last, (likedOnly: true, downloadedOnly: false));
+      expect(inDecadeKeys.last.likedOnly, isTrue);
+
+      await tester.tap(find.byIcon(Icons.favorite_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(downloadIcon));
+      await tester.pumpAndSettle();
+      expect(decadeKeys.last, (likedOnly: false, downloadedOnly: true));
+      expect(inDecadeKeys.last.downloadedOnly, isTrue);
+    });
+
+    testWidgets('By Decade resets its chip when the decade disappears', (
+      tester,
+    ) async {
+      final controller =
+          StreamController<List<({int decade, int count})>>.broadcast();
+      addTearDown(controller.close);
+      await pump(
+        tester,
+        order: const <String>[byDecade],
+        decadeStream: controller.stream,
+      );
+      controller.add(threeDecades);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeDecadeChip-2020')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('From the 2020s'), findsOneWidget);
+
+      controller.add(<({int decade, int count})>[
+        (decade: 2000, count: 3),
+        (decade: 2010, count: 5),
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('From the 2010s'), findsOneWidget);
+    });
+
+    // ---- Radio ----
+
+    testWidgets(
+      'Radio shows server then device stations, de-duplicated by id',
+      (tester) async {
+        await pump(
+          tester,
+          order: const <String>[radio],
+          server: <InternetRadioStation>[station('a'), station('b')],
+          local: <InternetRadioStation>[station('b', 'Dup'), station('c')],
+        );
+
+        expect(find.text('Radio'), findsOneWidget);
+        expect(find.text('LIVE'), findsNWidgets(3));
+        final names = tester
+            .widgetList<Text>(
+              find.descendant(
+                of: find.byWidgetPredicate(
+                  (w) =>
+                      w.key is ValueKey<String> &&
+                      (w.key! as ValueKey<String>).value.startsWith(
+                        'homeRadioStation-',
+                      ),
+                ),
+                matching: find.byType(Text),
+              ),
+            )
+            .map((t) => t.data)
+            .where((t) => t != null && t.startsWith('Station'))
+            .toList();
+        expect(names, <String?>['Station a', 'Station b', 'Station c']);
+        expect(find.text('Dup'), findsNothing);
+        expect(find.text('See All'), findsOneWidget);
+      },
+    );
+
+    testWidgets('tapping a Radio station starts it', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[radio],
+        server: <InternetRadioStation>[station('a')],
+      );
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeRadioStation-a')),
+      );
+      await tester.pump();
+
+      expect(handler.startedId, 'a');
+      expect(handler.startedUrl, 'https://radio.example/a');
+    });
+
+    testWidgets('Radio hides when empty', (tester) async {
+      await pump(tester, order: const <String>[radio]);
+      expect(find.text('Radio'), findsNothing);
+      expect(gapKey(radio), findsNothing);
+    });
+
+    for (final (name, icon) in <(String, IconData)>[
+      ('Liked', likedIcon),
+      ('Downloaded', downloadIcon),
+    ]) {
+      testWidgets('Radio hides under the $name filter', (tester) async {
+        await pump(
+          tester,
+          order: const <String>[radio],
+          server: <InternetRadioStation>[station('a')],
+        );
+        expect(find.text('Station a'), findsOneWidget);
+
+        await tester.tap(find.byIcon(icon));
+        await tester.pumpAndSettle();
+
+        expect(find.text('Radio'), findsNothing);
+        expect(find.text('Station a'), findsNothing);
+        expect(gapKey(radio), findsNothing);
+      });
+    }
+
+    testWidgets('a server error shows the device stations', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[radio],
+        serverError: StateError('offline'),
+        local: <InternetRadioStation>[station('c')],
+      );
+      expect(find.text('Station c'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsNothing);
+    });
+
+    testWidgets('a server error with no stations offers Retry', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[radio],
+        serverError: StateError('offline'),
+      );
+      expect(find.text('Radio'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsOneWidget);
+    });
+
+    testWidgets('Radio page off removes the shelf and its gap', (tester) async {
+      Future<void> pumpWith({required bool radioPage}) => pump(
+        tester,
+        order: const <String>[HomeSectionIds.jumpBackIn, radio],
+        played: <AlbumsTableData>[albumIn('a1', 2001), albumIn('a2', 2002)],
+        settings: const AppSettingsModel.defaults().copyWith(
+          showRadioPage: radioPage,
+        ),
+        server: <InternetRadioStation>[station('a')],
+      );
+
+      await pumpWith(radioPage: true);
+      expect(find.text('Station a'), findsOneWidget);
+      expect(gapKey(radio), findsOneWidget);
+
+      await pumpWith(radioPage: false);
+      expect(find.text('Station a'), findsNothing);
+      expect(gapKey(radio), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('homeJumpBackInCard')),
+        findsOneWidget,
+      );
+
+      await pumpWith(radioPage: true);
+      expect(find.text('Station a'), findsOneWidget);
+    });
+
+    // ---- On This Day ----
+
+    SongsTableData songRow(String id, {bool liked = false}) {
+      final row = _songRow(id: id, title: 'Song $id', albumId: 'x');
+      return liked ? row.copyWith(starred: Value(DateTime.utc(2026))) : row;
+    }
+
+    final lastYear = DateTime(2025, 12, 5, 12);
+    String dateText() => DateFormat.yMMMd('en').format(lastYear);
+
+    testWidgets('On This Day lists the songs with their date and plays from '
+        'the tapped one', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[onThisDay],
+        onThisDayRows: <({SongsTableData song, DateTime playedAt})>[
+          (song: songRow('s1'), playedAt: lastYear),
+          (song: songRow('s2'), playedAt: lastYear),
+        ],
+      );
+
+      expect(find.text('On This Day'), findsOneWidget);
+      expect(find.text('Song s1'), findsOneWidget);
+      expect(find.textContaining(dateText()), findsNWidgets(2));
+
+      await tester.tap(find.text('Song s2'));
+      await tester.pumpAndSettle();
+      final spy = ProviderScope.containerOf(
+        tester.element(find.byType(HomeScreen, skipOffstage: false)),
+      ).read(queueProvider.notifier) as QueueReplaceSpy;
+      expect(spy.lastReplaceIds, <String>['s1', 's2']);
+      expect(spy.lastStartIndex, 1);
+    });
+
+    testWidgets('On This Day hides when empty', (tester) async {
+      await pump(tester, order: const <String>[onThisDay]);
+      expect(find.text('On This Day'), findsNothing);
+      expect(gapKey(onThisDay), findsNothing);
+    });
+
+    testWidgets('On This Day Liked keeps starred songs only', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[onThisDay],
+        onThisDayRows: <({SongsTableData song, DateTime playedAt})>[
+          (song: songRow('s1'), playedAt: lastYear),
+          (song: songRow('s2', liked: true), playedAt: lastYear),
+        ],
+      );
+      await tester.tap(find.byIcon(likedIcon));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Song s2'), findsOneWidget);
+      expect(find.text('Song s1'), findsNothing);
+    });
+
+    testWidgets('On This Day Downloaded keeps downloaded songs only', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[onThisDay],
+        downloadedSongIds: const <String>{'s1'},
+        onThisDayRows: <({SongsTableData song, DateTime playedAt})>[
+          (song: songRow('s1'), playedAt: lastYear),
+          (song: songRow('s2'), playedAt: lastYear),
+        ],
+      );
+      await tester.tap(find.byIcon(downloadIcon));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Song s1'), findsOneWidget);
+      expect(find.text('Song s2'), findsNothing);
+    });
+
+    // ---- Gaps and text scale ----
+
+    testWidgets('gaps: Made for You 32 after New Releases, Browse to By Decade '
+        '32, Radio to Recently Added 48', (tester) async {
+      await pump(
+        tester,
+        order: const <String>[
+          HomeSectionIds.randomAlbums,
+          madeForYou,
+          HomeSectionIds.browseByGenre,
+          byDecade,
+          radio,
+          HomeSectionIds.recentlyAdded,
+        ],
+        madeItems: <PlaylistLibraryItem>[PlaylistLibraryItem.virtual(weekly())],
+        decades: threeDecades,
+        server: <InternetRadioStation>[station('a')],
+        recentlyAdded: const <Album>[Album(id: 'ra1', name: 'Added One')],
+        randomShowcase: const <HomeRandomShowcaseItem>[
+          HomeRandomShowcaseAlbum(
+            id: 'rand-1',
+            name: 'Random One',
+            artist: 'Random Artist',
+            coverArtId: 'cover-rand-1',
+            source: HomeRandomShowcaseSource.serverRandom,
+          ),
+        ],
+        overrides: <Override>[
+          genreListProvider.overrideWith(
+            (ref, request) => <GenreSummary>[
+              GenreSummary(
+                key: 'rock',
+                name: 'Rock',
+                songCount: 3,
+                albumCount: 1,
+              ),
+            ],
+          ),
+        ],
+      );
+
+      expect(gapOf(tester, madeForYou), 32); // after You Might Like
+      expect(gapOf(tester, byDecade), 32);
+      expect(gapOf(tester, radio), 32);
+      expect(gapOf(tester, HomeSectionIds.recentlyAdded), 48);
+    });
+
+    testWidgets('text scale 1.3 at 390 does not overflow the new shelves', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        order: const <String>[madeForYou, byDecade, radio, onThisDay],
+        textScaler: const TextScaler.linear(1.3),
+        madeItems: <PlaylistLibraryItem>[PlaylistLibraryItem.virtual(weekly())],
+        decades: threeDecades,
+        inDecade: <int, List<AlbumsTableData>>{
+          2010: <AlbumsTableData>[
+            albumIn(
+              'long',
+              2014,
+              artist: 'An artist with a really long name indeed',
+            ),
+          ],
+        },
+        server: <InternetRadioStation>[
+          station('a', 'A radio station with a really long name that wraps'),
+        ],
+        onThisDayRows: <({SongsTableData song, DateTime playedAt})>[
+          (song: songRow('s1'), playedAt: lastYear),
+        ],
+      );
+
+      expect(find.text('LIVE'), findsOneWidget);
+      expect(find.text('On This Day'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  });
+}
+
+/// Records the locations Home pushes; nothing else of the router is used.
+class _RecordingRouter implements GoRouter {
+  final pushed = <String>[];
+
+  @override
+  Future<T?> push<T extends Object?>(String location, {Object? extra}) {
+    pushed.add(location);
+    return Future<T?>.value();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
+}
+
+class _RadioHandler implements NavisPlaybackHandler {
+  String? startedId;
+  String? startedUrl;
+  @override
+  Future<void> playRadioStream({
+    required String stationId,
+    required String stationName,
+    required String streamUrl,
+    String? homePageUrl,
+  }) async {
+    startedId = stationId;
+    startedUrl = streamUrl;
+  }
+
+  @override
+  Future<void> stopRadio() async {}
+  @override
+  PlaybackSnapshot get snapshot => const PlaybackSnapshot.idle();
+  @override
+  Stream<PlaybackSnapshot> get snapshotStream => const Stream.empty();
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
 
 const ChangelogVersion _majorRelease = ChangelogVersion(

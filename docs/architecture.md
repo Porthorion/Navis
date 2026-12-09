@@ -4802,13 +4802,15 @@ hidden list decides every section the user has seen; a section hidden by
 default that is in neither saved list (added after 1.4.2) stays hidden.
 
 **Home shelves.** The designed default order is Jump Back In, Quick Picks,
-You Might Like, New Releases, Random Albums, Recently Liked Albums, Liked Songs,
-Your Artists, Browse by Genre, Recently Added, Most Played, Recently Played,
-then the hidden-by-default Recently Played Tracks and Frequent Albums. The ids `jump_back_in`,
-`quick_picks`, `your_artists` and `browse_by_genre` are new in 1.6 and are not
-hidden by default; upgraders get each one next to its default neighbour.
+You Might Like, New Releases, Made for You, Random Albums, Recently Liked
+Albums, Liked Songs, Your Artists, Browse by Genre, By Decade, Radio, Recently
+Added, Most Played, Recently Played, On This Day, then the hidden-by-default
+Recently Played Tracks and Frequent Albums. The ids `jump_back_in`,
+`quick_picks`, `your_artists`, `browse_by_genre`, `made_for_you`, `by_decade`,
+`radio` and `on_this_day` are new in 1.6 and are not hidden by default;
+upgraders get each one next to its default neighbour.
 - **Page gate.** `HomeSectionIds.requiredPage` names the Library page a section
-  needs (Your Artists: Artists, Browse by Genre: Genres). While that page is
+  needs (Your Artists: Artists, Browse by Genre: Genres, Radio: Radio). While that page is
   off, Home skips the section and its gap and persists nothing; the settings row
   is greyed with a Turn On button, and turning the page back on restores the
   section where it was.
@@ -4824,6 +4826,21 @@ hidden by default; upgraders get each one next to its default neighbour.
   under 4 tiles.
 - **Jump Back In** shows when the album was last played from
   `HistoryDao.watchAlbumLastPlayedAt`.
+- **Made for You** is `playlistLibraryItemsProvider` filtered to its Made for
+  You section (ListenBrainz weekly mixes, Trending), shown as album-size cards
+  that open the same pages as the Library rows. Any filter hides it.
+- **By Decade** reads `LibraryDao.watchAlbumDecades` (known years from 1900,
+  oldest first) and `watchAlbumsInDecade` (most played first, 20). The chip
+  defaults to the decade with the most albums (a tie goes to the newest) and
+  resets when its decade leaves the list; it is not persisted. Under Downloaded
+  the providers filter by the downloaded album ids and shimmer while they load.
+- **Radio** merges `radioStationsProvider` (server, kept through a failed
+  reload) and `localRadioStationsProvider`, server first and de-duplicated by
+  id, at most 20; both filters hide it and it needs the Radio page. A server
+  error with no station shows Retry.
+- **On This Day** is `HistoryDao.watchSongsPlayedAround` centred on one year
+  ago (three days either side, edges included) with the date after the artist.
+  It is computed when the provider builds, so it does not tick.
 
 **Random Albums** (section id `random_album_list`, hidden by default, after
 New Releases; a saved hidden list that predates it leaves it hidden).

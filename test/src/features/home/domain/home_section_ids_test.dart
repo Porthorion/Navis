@@ -11,6 +11,10 @@ void main() {
         HomeSectionIds.quickPicks: HomeSectionGroup.pickUp,
         HomeSectionIds.yourArtists: HomeSectionGroup.yours,
         HomeSectionIds.browseByGenre: HomeSectionGroup.browse,
+        HomeSectionIds.byDecade: HomeSectionGroup.browse,
+        HomeSectionIds.radio: HomeSectionGroup.browse,
+        HomeSectionIds.madeForYou: HomeSectionGroup.discover,
+        HomeSectionIds.onThisDay: HomeSectionGroup.lately,
         HomeSectionIds.randomAlbums: HomeSectionGroup.discover,
         HomeSectionIds.newReleases: HomeSectionGroup.discover,
         HomeSectionIds.randomAlbumList: HomeSectionGroup.discover,
@@ -36,14 +40,18 @@ void main() {
         'quick_picks',
         'random_albums',
         'new_releases',
+        'made_for_you',
         'random_album_list',
         'recently_liked_albums',
         'liked_tracks',
         'your_artists',
         'browse_by_genre',
+        'by_decade',
+        'radio',
         'recently_added',
         'most_played',
         'recently_played',
+        'on_this_day',
         'frequent_albums',
         'recently_played_tracks',
       ]);
@@ -160,16 +168,20 @@ void main() {
       );
     });
 
-    test('Random Albums follows New Releases by default', () {
+    test('Random Albums follows Made for You, which follows New Releases', () {
       final order = HomeSectionIds.defaultOrder;
       expect(
-        order.indexOf(HomeSectionIds.randomAlbumList),
+        order.indexOf(HomeSectionIds.madeForYou),
         order.indexOf(HomeSectionIds.newReleases) + 1,
+      );
+      expect(
+        order.indexOf(HomeSectionIds.randomAlbumList),
+        order.indexOf(HomeSectionIds.madeForYou) + 1,
       );
     });
 
-    test('a saved order that predates Random Albums gets it after New '
-        'Releases', () {
+    test('a saved order that predates Random Albums gets it after Made for '
+        'You', () {
       const saved = <String>[
         HomeSectionIds.newReleases,
         HomeSectionIds.recentlyAdded,
@@ -178,7 +190,7 @@ void main() {
       final resolved = HomeSectionIds.resolveOrder(saved);
       expect(
         resolved.indexOf(HomeSectionIds.randomAlbumList),
-        resolved.indexOf(HomeSectionIds.newReleases) + 1,
+        resolved.indexOf(HomeSectionIds.madeForYou) + 1,
       );
     });
 
@@ -202,15 +214,42 @@ void main() {
         HomeSectionIds.likedTracks,
         HomeSectionIds.yourArtists,
         HomeSectionIds.browseByGenre,
+        HomeSectionIds.byDecade,
+        HomeSectionIds.radio,
         HomeSectionIds.randomAlbums,
         HomeSectionIds.newReleases,
+        HomeSectionIds.madeForYou,
         HomeSectionIds.randomAlbumList,
         HomeSectionIds.recentlyLikedAlbums,
         HomeSectionIds.recentlyPlayed,
+        HomeSectionIds.onThisDay,
         HomeSectionIds.mostPlayed,
         HomeSectionIds.recentlyPlayedTracks,
         HomeSectionIds.frequentAlbums,
       ]);
+    });
+
+    test('an H2b-era saved order gains the H2c shelves next to their '
+        'neighbours', () {
+      final saved = HomeSectionIds.defaultOrder
+          .where(
+            (id) =>
+                id != HomeSectionIds.madeForYou &&
+                id != HomeSectionIds.byDecade &&
+                id != HomeSectionIds.radio &&
+                id != HomeSectionIds.onThisDay,
+          )
+          .toList();
+      final resolved = HomeSectionIds.resolveOrder(saved);
+      int at(String id) => resolved.indexOf(id);
+      expect(at(HomeSectionIds.madeForYou), at(HomeSectionIds.newReleases) + 1);
+      expect(at(HomeSectionIds.byDecade), at(HomeSectionIds.browseByGenre) + 1);
+      expect(at(HomeSectionIds.radio), at(HomeSectionIds.byDecade) + 1);
+      expect(
+        at(HomeSectionIds.onThisDay),
+        at(HomeSectionIds.recentlyPlayed) + 1,
+      );
+      expect(resolved, HomeSectionIds.defaultOrder);
     });
 
     test('a saved order holding a new id keeps its position', () {
@@ -232,6 +271,13 @@ void main() {
   });
 
   group('requiredPage', () {
+    test('Radio needs the Radio page', () {
+      expect(
+        HomeSectionIds.requiredPage(HomeSectionIds.radio),
+        LibrarySection.radio,
+      );
+    });
+
     test('Your Artists and Browse by Genre need their pages', () {
       expect(
         HomeSectionIds.requiredPage(HomeSectionIds.yourArtists),
@@ -246,7 +292,8 @@ void main() {
     test('every other section needs no page', () {
       for (final id in HomeSectionIds.defaultOrder) {
         if (id == HomeSectionIds.yourArtists ||
-            id == HomeSectionIds.browseByGenre) {
+            id == HomeSectionIds.browseByGenre ||
+            id == HomeSectionIds.radio) {
           continue;
         }
         expect(HomeSectionIds.requiredPage(id), isNull, reason: id);
@@ -266,6 +313,20 @@ void main() {
         ], persistedOrder: HomeSectionIds.defaultOrder),
         <String>[HomeSectionIds.likedTracks],
       );
+    });
+
+    test('the H2c shelves are on by default and for a saved hidden list', () {
+      const added = <String>[
+        HomeSectionIds.madeForYou,
+        HomeSectionIds.byDecade,
+        HomeSectionIds.radio,
+        HomeSectionIds.onThisDay,
+      ];
+      expect(added.where(HomeSectionIds.defaultHidden.contains), isEmpty);
+      final hidden = HomeSectionIds.resolveHidden(<String>[
+        HomeSectionIds.likedTracks,
+      ], persistedOrder: HomeSectionIds.defaultOrder);
+      expect(added.where(hidden.contains), isEmpty);
     });
 
     test('a new section hidden by default stays hidden until seen', () {
