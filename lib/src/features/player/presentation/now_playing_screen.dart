@@ -2036,6 +2036,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
         (settings) => settings.asData?.value.playbackSpeed ?? 1,
       ),
     );
+    // The Title Alignment setting applies to the phone layouts only.
+    final titleStart = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingTitleAlign == 'start',
+      ),
+    );
     final fullscreenLyricsMode = ref.watch(fullscreenModeLyricsProvider);
     ref.listen<AsyncValue<TransportVisualCue>>(transportVisualCueProvider, (
       _,
@@ -2158,7 +2164,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     );
 
     Widget buildTrackInfo({
-      required Key key,
+      Key? key,
       required bool compact,
       NowPlayingPhoneLayout? phone,
       bool holdForInfo = false,
@@ -2836,10 +2842,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
           duration: motion.track,
           transitionBuilder: songSwapTransitionBuilder,
-          child: buildTrackInfo(
+          // A start-aligned phone title fills the row: the switcher's Stack
+          // would otherwise centre a shrink-wrapped block.
+          child: SizedBox(
             key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
-            compact: compactSpacing,
-            phone: phoneLayout,
+            width: phoneLayout != null && titleStart ? double.infinity : null,
+            child: buildTrackInfo(
+              compact: compactSpacing,
+              phone: phoneLayout,
+              startAligned: phoneLayout != null && titleStart,
+            ),
           ),
         );
 
@@ -3313,14 +3325,19 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final tablet = classicWide;
           final g = nowPlayingWideGeometry(constraints.biggest);
           final column = math.min<double>(g.column, 440);
+          final phoneStart = titleStart && !tablet && !widget.desktopStage;
           final quietTitle = AnimatedSwitcher(
             key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
             duration: motion.track,
             transitionBuilder: songSwapTransitionBuilder,
-            child: buildTrackInfo(
+            child: SizedBox(
               key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
-              compact: false,
-              holdForInfo: true,
+              width: phoneStart ? double.infinity : null,
+              child: buildTrackInfo(
+                compact: false,
+                holdForInfo: true,
+                startAligned: phoneStart,
+              ),
             ),
           );
           final quietTransport = _TransportControls(

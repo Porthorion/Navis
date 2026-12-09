@@ -966,6 +966,25 @@ void main() {
       ),
 
     _Control(
+      search: SettingsSearchItem.nowPlayingTitleAlign,
+      'Title Alignment: Left',
+      page: _Page.layout,
+      writers: {'updateNowPlayingTitleAlign'},
+      columns: {'nowPlayingTitleAlign'},
+      act: (t) => tap(
+        t,
+        inSelector(
+          'nowPlayingTitleAlignSelector',
+          l10n.appearanceNowPlayingTitleAlignStart,
+        ),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.nowPlayingTitleAlign,
+        'start',
+      ),
+    ),
+
+    _Control(
       search: SettingsSearchItem.lyricsModeStyle,
       'Lyrics Style: Immersive',
       page: _Page.layout,

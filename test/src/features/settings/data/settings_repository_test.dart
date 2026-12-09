@@ -83,7 +83,8 @@ void main() {
           "mini_player_style = '', mini_player_progress = 'Ring', "
           "desktop_side_panel_tab = 'lyrics', "
           "desktop_side_panel_style = 'sideways', "
-          "lyrics_mode_style = 'sideways'",
+          "lyrics_mode_style = 'sideways', "
+          "now_playing_title_align = 'left'",
         );
         final unknown = await repository.getSettings();
         expect(unknown.nowPlayingLayout, 'classic');
@@ -93,6 +94,11 @@ void main() {
         expect(unknown.desktopSidePanelOpen, isTrue);
         expect(unknown.desktopSidePanelStyle, 'docked');
         expect(unknown.lyricsModeStyle, 'coverStays');
+        expect(unknown.nowPlayingTitleAlign, 'center');
+        await database.customStatement(
+          "UPDATE app_settings SET now_playing_title_align = 'start'",
+        );
+        expect((await repository.getSettings()).nowPlayingTitleAlign, 'start');
         await database.customStatement(
           "UPDATE app_settings SET lyrics_mode_style = 'immersive'",
         );
@@ -117,6 +123,7 @@ void main() {
       await dao.updateDesktopSidePanel(open: true, tab: 'info');
       await dao.updateDesktopSidePanelStyle('floating');
       await dao.updateLyricsModeStyle('immersive');
+      await dao.updateNowPlayingTitleAlign('start');
       await repository.saveSettings(
         initial.copyWith(fastSeekingEnabled: false),
       );
@@ -129,6 +136,7 @@ void main() {
       expect(stored.desktopSidePanelTab, 'info');
       expect(stored.desktopSidePanelStyle, 'floating');
       expect(stored.lyricsModeStyle, 'immersive');
+      expect(stored.nowPlayingTitleAlign, 'start');
     }, skip: !sqliteAvailable);
 
     test(

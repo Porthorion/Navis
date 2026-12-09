@@ -1149,6 +1149,14 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the phone Now Playing title alignment ('center' or
+  /// 'start').
+  Future<void> updateNowPlayingTitleAlign(String align) {
+    return _writeSettings(
+      AppSettingsTableCompanion(nowPlayingTitleAlign: Value(align)),
+    );
+  }
+
   /// Opens the side panel on [tab], or closes it when that tab is the one
   /// open. Reads and writes in one transaction, so a second toggle sent before
   /// the settings stream re-emits still sees the first.

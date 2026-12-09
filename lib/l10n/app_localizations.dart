@@ -1012,6 +1012,12 @@ abstract class AppLocalizations {
   /// **'layout, cover, full screen, player, now playing'**
   String get settingsSearchKeywordsNowPlayingLayout;
 
+  /// No description provided for @settingsSearchKeywordsNowPlayingTitleAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'title left aligned centred center song name artist player now playing'**
+  String get settingsSearchKeywordsNowPlayingTitleAlign;
+
   /// No description provided for @settingsSearchKeywordsLyricsModeStyle.
   ///
   /// In en, this message translates to:
@@ -8432,6 +8438,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.'**
   String get appearanceNowPlayingLayoutJustTheMusicSub;
+
+  /// No description provided for @appearanceNowPlayingTitleAlign.
+  ///
+  /// In en, this message translates to:
+  /// **'Title Alignment'**
+  String get appearanceNowPlayingTitleAlign;
+
+  /// No description provided for @appearanceNowPlayingTitleAlignCenter.
+  ///
+  /// In en, this message translates to:
+  /// **'Centred'**
+  String get appearanceNowPlayingTitleAlignCenter;
+
+  /// No description provided for @appearanceNowPlayingTitleAlignStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Left'**
+  String get appearanceNowPlayingTitleAlignStart;
 
   /// No description provided for @appearanceLyricsModeStyleLabel.
   ///

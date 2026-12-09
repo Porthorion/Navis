@@ -4535,6 +4535,71 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('127 to 128 now playing title alignment', () {
+    Future<File> fixture127({bool dropColumn = true}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v128_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement('UPDATE app_settings SET haptics_enabled = 0');
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN now_playing_title_align',
+          );
+        }
+        raw.execute('PRAGMA user_version = 127');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 128', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(128));
+    });
+
+    test('fresh profiles get centred', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.nowPlayingTitleAlign,
+        'center',
+      );
+    });
+
+    test('upgraders get centred, keep values, re-run safely', () async {
+      final db = createTestDatabase(file: await fixture127());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.nowPlayingTitleAlign, 'center');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps the chosen value.
+      await db.appSettingsDao.updateNowPlayingTitleAlign('start');
+      await db.from127To128(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.nowPlayingTitleAlign,
+        'start',
+      );
+    });
+
+    test('a column that already exists is left alone', () async {
+      final db = createTestDatabase(file: await fixture127(dropColumn: false));
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.nowPlayingTitleAlign,
+        'center',
+      );
+    });
+  }, skip: !sqliteAvailable);
   group('126 to 127 lyrics mode style', () {
     Future<File> fixture126({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v127_');

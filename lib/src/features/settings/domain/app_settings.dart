@@ -145,6 +145,7 @@ class AppSettingsModel {
     this.desktopSidePanelTab = 'queue',
     this.desktopSidePanelStyle = 'docked',
     this.lyricsModeStyle = 'coverStays',
+    this.nowPlayingTitleAlign = 'center',
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
     this.matchFlowEnabled = false,
@@ -261,6 +262,7 @@ class AppSettingsModel {
       desktopSidePanelTab = 'queue',
       desktopSidePanelStyle = 'docked',
       lyricsModeStyle = 'coverStays',
+      nowPlayingTitleAlign = 'center',
       queueEndStartAgain = true,
       albumQueueEnabled = true,
       matchFlowEnabled = false,
@@ -466,6 +468,10 @@ class AppSettingsModel {
   /// lyrics, or the lyrics fill the stage over the artwork.
   static const lyricsModeStyles = ['coverStays', 'immersive'];
 
+  /// Phone Now Playing title alignment, default first: centred, or at the
+  /// start edge (left in left-to-right languages).
+  static const nowPlayingTitleAligns = ['center', 'start'];
+
   /// One of [nowPlayingLayouts].
   final String nowPlayingLayout;
 
@@ -486,6 +492,9 @@ class AppSettingsModel {
 
   /// One of [lyricsModeStyles].
   final String lyricsModeStyle;
+
+  /// One of [nowPlayingTitleAligns].
+  final String nowPlayingTitleAlign;
 
   /// "When the queue ends": true starts new queues on Repeat All, false on
   /// Repeat Off.
@@ -649,6 +658,7 @@ class AppSettingsModel {
     String? desktopSidePanelTab,
     String? desktopSidePanelStyle,
     String? lyricsModeStyle,
+    String? nowPlayingTitleAlign,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
     bool? matchFlowEnabled,
@@ -823,6 +833,7 @@ class AppSettingsModel {
       desktopSidePanelStyle:
           desktopSidePanelStyle ?? this.desktopSidePanelStyle,
       lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
+      nowPlayingTitleAlign: nowPlayingTitleAlign ?? this.nowPlayingTitleAlign,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,
       matchFlowEnabled: matchFlowEnabled ?? this.matchFlowEnabled,

@@ -38,6 +38,7 @@ enum SettingsSearchItem {
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
   nowPlayingLayout(SettingsPage.appearance, AppearancePage.layout),
+  nowPlayingTitleAlign(SettingsPage.appearance, AppearancePage.layout),
   lyricsModeStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
@@ -195,6 +196,11 @@ enum SettingsSearchItem {
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: l.settingsSearchKeywordsNowPlayingLayout,
       ),
+      nowPlayingTitleAlign => (
+        title: l.appearanceNowPlayingTitleAlign,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsNowPlayingTitleAlign,
+      ),
       lyricsModeStyle => (
         title: l.appearanceLyricsModeStyleLabel,
         path: p(appearance, l.appearanceLayoutTitle),
@@ -345,7 +351,8 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
-/// [touchDock] is whether the Mini Player Style and Progress rows exist
+/// [touchDock] is whether the Mini Player Style, Progress and Title Alignment
+/// rows exist
 /// (touch shells except compact-wide landscape); [desktop] is whether the
 /// Lyrics Style row exists (the desktop runtime and touch tablets that can show
 /// lyrics mode).
@@ -359,7 +366,8 @@ List<SettingsSearchEntry> settingsSearchEntries(
   for (final item in SettingsSearchItem.values)
     if ((touchDock ||
             (item != SettingsSearchItem.miniPlayerStyle &&
-                item != SettingsSearchItem.miniPlayerProgress)) &&
+                item != SettingsSearchItem.miniPlayerProgress &&
+                item != SettingsSearchItem.nowPlayingTitleAlign)) &&
         (desktop || item != SettingsSearchItem.lyricsModeStyle))
       if (categories.where((c) => c.page == item.category).firstOrNull
           case final category?)

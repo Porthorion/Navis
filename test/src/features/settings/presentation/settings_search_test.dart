@@ -64,6 +64,21 @@ void main() {
     }
   });
 
+  test('title alignment finds Title Alignment on touch shells only', () {
+    for (final query in ['title alignment', 'left aligned']) {
+      final hit = searchSettings(query, _entries(_phone)).first;
+      expect(hit.entry.item, SettingsSearchItem.nowPlayingTitleAlign);
+      expect(hit.entry.title, 'Title Alignment');
+      expect(
+        searchSettings(
+          query,
+          _entries(_desktop, touchDock: false),
+        ).where((h) => h.entry.item == SettingsSearchItem.nowPlayingTitleAlign),
+        isEmpty,
+      );
+    }
+  });
+
   test('floating finds Mini Player Style on phones only', () {
     final hit = searchSettings('floating', _entries(_phone)).first;
     expect(hit.entry.item, SettingsSearchItem.miniPlayerStyle);

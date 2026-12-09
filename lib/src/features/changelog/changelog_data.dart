@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'New setting, Title Alignment in Appearance, Layout: the phone Now '
+        'Playing title can start at the left edge instead of the centre.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Appearance › Layout now previews each section as you scroll: the Now '
         'Playing layout and background, the mini player and its progress, '
         'Density, and the artwork grid and artists.',

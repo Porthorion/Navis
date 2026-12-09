@@ -15,6 +15,7 @@ import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/player/presentation/now_playing_phone_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
@@ -87,6 +88,7 @@ Future<void> _pump(
   bool cast = true,
   bool casting = false,
   double sideInset = 0,
+  String titleAlign = 'center',
 }) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pump(const Duration(milliseconds: 1));
@@ -156,6 +158,10 @@ Future<void> _pump(
       .read(navisDatabaseProvider)
       .appSettingsDao
       .updateNowPlayingLayout(layout);
+  await container
+      .read(navisDatabaseProvider)
+      .appSettingsDao
+      .updateNowPlayingTitleAlign(titleAlign);
   await tester.pumpWidget(
     UncontrolledProviderScope(
       container: container,
@@ -301,6 +307,66 @@ void main() {
       );
       final like = tester.getCenter(_button('nowPlayingLikeAction'));
       expect(like.dy, greaterThan(tester.getCenter(_play).dy));
+    });
+  });
+
+  // NP-o1 phase B: the Title Alignment setting, phone Now Playing only.
+  group('title alignment', () {
+    // The glyphs' left edge: the Text box can be wider than its text.
+    double glyphLeft(WidgetTester tester, String text) {
+      final finder = find.text(text).first;
+      final paragraph = tester.renderObject<RenderParagraph>(finder);
+      final boxes = paragraph.getBoxesForSelection(
+        TextSelection(baseOffset: 0, extentOffset: text.length),
+      );
+      return paragraph.localToGlobal(Offset(boxes.first.left, 0)).dx;
+    }
+
+    for (final layout in _layouts) {
+      testWidgets('390x844 $layout: Left puts the title at the margin', (
+        tester,
+      ) async {
+        await _pump(
+          tester,
+          const Size(390, 844),
+          layout: layout,
+          titleAlign: 'start',
+        );
+        expect(
+          glyphLeft(tester, 'Midnight Drive'),
+          closeTo(NowPlayingPhoneLayout.contentMargin, 1),
+        );
+        expect(
+          glyphLeft(tester, 'The Night Owls'),
+          closeTo(NowPlayingPhoneLayout.contentMargin, 1),
+        );
+        // Full width: a long title still ellipsises or scrolls inside the
+        // margins, never past them.
+        expect(
+          tester.getRect(find.text('Midnight Drive').first).right,
+          lessThanOrEqualTo(390 - NowPlayingPhoneLayout.contentMargin + 1),
+        );
+      });
+
+      testWidgets('390x844 $layout: the default stays centred', (tester) async {
+        await _pump(tester, const Size(390, 844), layout: layout);
+        expect(
+          glyphLeft(tester, 'The Night Owls'),
+          greaterThan(NowPlayingPhoneLayout.contentMargin + 20),
+        );
+        expect(
+          tester.getCenter(find.text('Midnight Drive').first).dx,
+          closeTo(195, 1),
+        );
+      });
+    }
+
+    testWidgets('the tablet keeps its own alignment', (tester) async {
+      await _pump(tester, const Size(1024, 768), titleAlign: 'start');
+      expect(
+        tester.getCenter(find.text('Midnight Drive').first).dx,
+        isNot(closeTo(NowPlayingPhoneLayout.contentMargin, 40)),
+      );
     });
   });
 

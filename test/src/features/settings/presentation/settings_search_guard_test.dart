@@ -191,6 +191,7 @@ Set<String> _shownTexts(Element root) {
 const _touchOnlyItems = {
   SettingsSearchItem.miniPlayerStyle,
   SettingsSearchItem.miniPlayerProgress,
+  SettingsSearchItem.nowPlayingTitleAlign,
 };
 const _desktopOnlyItems = {SettingsSearchItem.lyricsModeStyle};
 

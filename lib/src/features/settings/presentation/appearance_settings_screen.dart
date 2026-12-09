@@ -199,6 +199,47 @@ class _MiniPlayerStyleOption extends StatelessWidget {
   }
 }
 
+/// Title Alignment (phone Now Playing): Centred or Left.
+class _NowPlayingTitleAlignOption extends StatelessWidget {
+  const new({required this.value, required this.onChanged});
+
+  final String value;
+  final Future<void> Function(String) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    ButtonSegment<String> segment(String key, String text, IconData icon) =>
+        ButtonSegment<String>(
+          value: key,
+          icon: Icon(icon),
+          label: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+    return AppearanceChoiceSection(
+      title: l10n.appearanceNowPlayingTitleAlign,
+      selector: SegmentedButton<String>(
+        key: const ValueKey<String>('nowPlayingTitleAlignSelector'),
+        showSelectedIcon: false,
+        expandedInsets: EdgeInsets.zero,
+        segments: <ButtonSegment<String>>[
+          segment(
+            'center',
+            l10n.appearanceNowPlayingTitleAlignCenter,
+            Icons.format_align_center,
+          ),
+          segment(
+            'start',
+            l10n.appearanceNowPlayingTitleAlignStart,
+            Icons.format_align_left,
+          ),
+        ],
+        selected: <String>{value},
+        onSelectionChanged: (selection) => onChanged(selection.first),
+      ),
+    );
+  }
+}
+
 /// Lyrics Style (desktop): Cover Stays or Immersive.
 class _LyricsModeStyleOption extends StatelessWidget {
   const new({required this.value, required this.onChanged});
@@ -659,6 +700,19 @@ class _AppearancePageBody extends ConsumerWidget {
               onChanged: dao.updateNowPlayingLayout,
             ),
           ),
+          // The phone player reads it; the desktop shell has no phone body.
+          if (showsMiniPlayerStyleRow(context))
+            SettingsSearchTarget(
+              item: SettingsSearchItem.nowPlayingTitleAlign,
+              child: _NowPlayingTitleAlignOption(
+                value: ref.watch(
+                  appSettingsProvider.select(
+                    (s) => s.asData?.value.nowPlayingTitleAlign ?? 'center',
+                  ),
+                ),
+                onChanged: dao.updateNowPlayingTitleAlign,
+              ),
+            ),
           if (showsLyricsModeStyleRow(context))
             SettingsSearchTarget(
               item: SettingsSearchItem.lyricsModeStyle,
