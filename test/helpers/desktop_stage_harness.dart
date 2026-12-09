@@ -117,6 +117,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
           source: LyricsSource.serverPlain,
         ),
       ),
+      ...overrides,
     ],
   );
   container.read(nowPlayingTestPlaybackProvider.notifier).state = playback;

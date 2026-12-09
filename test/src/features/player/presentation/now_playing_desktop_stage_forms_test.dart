@@ -1,16 +1,13 @@
-@Tags(<String>['n5b-p2'])
-library;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/features/casting/presentation/cast_button.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/queue_provider.dart';
-import 'package:navis/src/providers/app_providers.dart';
 
 import '../../../../helpers/desktop_stage_harness.dart';
 import '../../../../helpers/test_database.dart';
@@ -147,7 +144,10 @@ void main() {
       expect(_key('nowPlayingSpeedButton'), findsNothing);
       expect(_key('nowPlayingLikeAction'), findsOneWidget);
       expect(volume, findsOneWidget);
-      final cast = _key('nowPlayingCastAction');
+      // The row's cast is a bare CastButton; the top bar's carries the
+      // `nowPlayingCastAction` key.
+      expect(_key('nowPlayingCastAction'), findsNothing);
+      final cast = find.byType(CastButton);
       expect(cast, findsOneWidget);
       expect(
         tester.getRect(cast).top,

@@ -1,6 +1,3 @@
-@Tags(<String>['n5b-p2'])
-library;
-
 import 'package:flutter/painting.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/player/presentation/now_playing_wide_layout.dart';

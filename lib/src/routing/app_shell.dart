@@ -1942,6 +1942,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         wideEmbeddedMode: true,
         desktopStage: true,
         initialShowLyrics: _desktopStageLyrics,
+        upNextHidden: shownSidePanelTab == 'queue',
         artworkFailedKey: _nowPlayingArtworkFailedKey,
         onShowQueue: () => unawaited(toggleSidePanel('queue')),
         onCollapse: _closeDesktopStage,

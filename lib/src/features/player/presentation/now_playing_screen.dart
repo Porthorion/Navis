@@ -417,6 +417,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.desktopStage = false,
     this.initialShowLyrics = false,
     this.topBarTrailing = const <Widget>[],
+    this.upNextHidden = false,
   });
 
   final VoidCallback? onCollapse;
@@ -433,6 +434,9 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 
   /// Buttons after the cast entry at the end of the top bar.
   final List<Widget> topBarTrailing;
+
+  /// Desktop stage: the Queue panel is shown, so the Up Next list hides.
+  final bool upNextHidden;
   final bool compactWideLandscapeMode;
 
   /// The sheet's open progress (the shell's notifier). In compact wide the
@@ -519,11 +523,11 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
       ),
     );
-    // Desktop and compact-wide landscape always render Classic.
+    // The Mini Player window and compact-wide landscape always render
+    // Classic; the desktop stage renders the stored layout.
     final layout =
-        adaptiveContext.desktopRuntime ||
-            widget.compactWideLandscapeMode ||
-            widget.desktopStage
+        widget.compactWideLandscapeMode ||
+            (adaptiveContext.desktopRuntime && !widget.desktopStage)
         ? _NpLayout.classic
         : _NpLayout.parse(layoutSetting);
     final mediaQuery = MediaQuery.of(context);
@@ -591,6 +595,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     widget.onCompactWideQueueRequestChanged,
                 desktopStage: widget.desktopStage,
                 initialShowLyrics: widget.initialShowLyrics,
+                upNextHidden: widget.upNextHidden,
               );
 
           final platform = Theme.of(context).platform;
@@ -606,7 +611,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 
           final surface = widget.compactWideLandscapeMode
               ? buildBody()
-              : layout == _NpLayout.coverFirst
+              : layout == _NpLayout.coverFirst && !widget.desktopStage
               // Cover First: the body draws under the status bar and the top
               // bar floats over the art. The geometry is computed once, from
               // the body's size, and shared with the body.
@@ -1169,10 +1174,12 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.onCompactWideQueueRequestChanged,
     this.desktopStage = false,
     this.initialShowLyrics = false,
+    this.upNextHidden = false,
   });
 
   final _NpLayout layout;
   final bool desktopStage;
+  final bool upNextHidden;
   final bool initialShowLyrics;
 
   /// The bottom safe inset the surface pads the body with; the Up Next panel
@@ -2880,8 +2887,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           ),
         );
 
-        if (widget.desktopStage) {
+        if (widget.desktopStage && widget.layout != _NpLayout.justTheMusic) {
           return _desktopStageBody(
+            form: desktopStageForm(
+              layout: widget.layout.name,
+              width: constraints.maxWidth,
+              isRadio: isRadio,
+              upNextHidden: widget.upNextHidden,
+            ),
+            onShowQueue: showQueue,
             constraints: constraints,
             buildArtOrLyrics: buildArtOrLyrics,
             metadataTopChildren: metadataTopChildren,
@@ -3082,6 +3096,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         ),
                         const SizedBox(height: 24),
                         ?entrance(NowPlayingEntranceGroup.actions, quietRow),
+                        if (widget.desktopStage) ...<Widget>[
+                          const SizedBox(height: 16),
+                          const _NowPlayingEmbeddedVolumeControl(),
+                        ],
                       ],
                     ),
                   ),
@@ -3092,34 +3110,27 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             required double coverCap,
             required double gap,
             required double width,
-          }) => LayoutBuilder(
-            builder: (context, c) => Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: <Widget>[
-                Flexible(
-                  child: LayoutBuilder(
-                    builder: (context, cc) {
-                      final size = math.min(cc.maxHeight, coverCap);
-                      return SizedBox.square(
-                        dimension: size,
-                        child: entrance(
-                          NowPlayingEntranceGroup.cover,
-                          buildArtOrLyrics(size),
-                        ),
-                      );
-                    },
-                  ),
-                ),
-                SizedBox(height: gap),
-                quietControls(
-                  c.maxHeight - gap - NowPlayingPhoneLayout.artFloorMin,
-                  width: width,
-                ),
-              ],
-            ),
+          }) => _coverControlsStack(
+            coverCap: coverCap,
+            gap: gap,
+            coverFloor: NowPlayingPhoneLayout.artFloorMin,
+            cover: (size) => entrance(
+              NowPlayingEntranceGroup.cover,
+              buildArtOrLyrics(size),
+            )!,
+            controls: (room) => quietControls(room, width: width),
           );
           Widget quiet;
-          if (!tablet) {
+          if (widget.desktopStage) {
+            final sg = desktopStageStackGeometry(
+              constraints.biggest,
+              minimal: true,
+            );
+            quiet = Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(48, 8, 48, 48),
+              child: stack(coverCap: sg.cover, gap: sg.gap, width: sg.column),
+            );
+          } else if (!tablet) {
             const m = NowPlayingPhoneLayout.contentMargin;
             quiet = Padding(
               padding: const EdgeInsets.fromLTRB(m, 8, m, 0),
@@ -3158,7 +3169,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                   : stack(coverCap: g.cover, gap: g.gap, width: column),
             );
           }
-          if (!widget.wideEmbeddedMode) return quiet;
+          if (!widget.wideEmbeddedMode || widget.desktopStage) return quiet;
           final onSwipeUp = tablet ? showQueue : null;
           return GestureDetector(
             behavior: HitTestBehavior.opaque,

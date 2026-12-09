@@ -8463,6 +8463,24 @@ abstract class AppLocalizations {
   /// **'Classic, with the next songs under the controls.'**
   String get appearanceNowPlayingLayoutUpNextSub;
 
+  /// No description provided for @appearanceNowPlayingLayoutClassicSubDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover beside the controls.'**
+  String get appearanceNowPlayingLayoutClassicSubDesktop;
+
+  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSubDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'A big centred cover with the controls beneath. Looks best with Background set to Artwork.'**
+  String get appearanceNowPlayingLayoutCoverFirstSubDesktop;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNextSubDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic, with the next songs beside it on wide windows and under the controls otherwise.'**
+  String get appearanceNowPlayingLayoutUpNextSubDesktop;
+
   /// No description provided for @appearanceNowPlayingLayoutJustTheMusic.
   ///
   /// In en, this message translates to:

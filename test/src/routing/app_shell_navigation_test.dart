@@ -15665,20 +15665,16 @@ void main() {
         ),
       );
 
-      for (final (name, size, playback, casting, tab)
-          in <(String, Size, PlaybackSnapshot, bool, String?)>[
-            (
-              'classic_1280x800',
-              const Size(1280, 800),
-              _activePlayback,
-              false,
-              null,
-            ),
+      const w1280 = Size(1280, 800);
+      for (final (name, size, playback, casting, tab, layout)
+          in <(String, Size, PlaybackSnapshot, bool, String?, String?)>[
+            ('classic_1280x800', w1280, _activePlayback, false, null, null),
             (
               'classic_960x720',
               const Size(960, 720),
               _activePlayback,
               false,
+              null,
               null,
             ),
             (
@@ -15687,18 +15683,63 @@ void main() {
               _activePlayback,
               false,
               'queue',
-            ),
-            ('radio_1280x800', const Size(1280, 800), radioStage, false, null),
-            (
-              'casting_1280x800',
-              const Size(1280, 800),
-              _activePlayback,
-              true,
               null,
+            ),
+            ('radio_1280x800', w1280, radioStage, false, null, null),
+            ('casting_1280x800', w1280, _activePlayback, true, null, null),
+            // N5b: the other forms.
+            (
+              'backdrop_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              null,
+              'coverFirst',
+            ),
+            (
+              'minimal_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              null,
+              'justTheMusic',
+            ),
+            (
+              'upnext_folded_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              null,
+              'upNext',
+            ),
+            (
+              'three_columns_1920x1080',
+              const Size(1920, 1080),
+              _activePlayback,
+              false,
+              null,
+              'upNext',
+            ),
+            // Stage 680 wide: Classic stacks like Backdrop.
+            (
+              'classic_docked_queue_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              'queue',
+              null,
+            ),
+            (
+              'backdrop_radio_1280x800',
+              w1280,
+              radioStage,
+              false,
+              null,
+              'coverFirst',
             ),
           ]) {
         testWidgets('golden: stage $name', (tester) async {
-          await pumpPanel(
+          final container = await pumpPanel(
             tester,
             size,
             playback: playback,
@@ -15706,6 +15747,12 @@ void main() {
             open: tab == null ? null : true,
             tab: tab,
           );
+          if (layout != null) {
+            await container
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateNowPlayingLayout(layout);
+          }
           await openStage(tester);
           expect(bar, findsNothing);
           expect(tester.takeException(), isNull);
@@ -15740,7 +15787,6 @@ void main() {
           expect(panel, findsNothing);
           expect(upNextPeek, findsOneWidget);
         },
-        tags: 'n5b-p2',
       );
 
       testWidgets(
@@ -15759,7 +15805,6 @@ void main() {
           expect(settings(container).desktopSidePanelOpen, isTrue);
           expect(settings(container).desktopSidePanelTab, 'queue');
         },
-        tags: 'n5b-p2',
       );
 
       testWidgets('(n) a notice over the stage rests at the window bottom', (

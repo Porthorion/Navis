@@ -3628,9 +3628,19 @@ beside the rail and above the window bottom), built by `AppShell` when
 `playerSheetExpandedProvider` or the diagnostics `player-overlay` override is
 set (`showDesktopStage`). Clicking any cover on the player bar opens it (the
 bar's Lyrics button opens it on lyrics, `_openDesktopStage({lyrics})`); the
-chevron, Esc and the Mini Player button close it. The layout is Side by side
+chevron, Esc and the Mini Player button close it. N5b renders the stored
+`nowPlayingLayout` as four forms, picked by `desktopStageForm` from the stage
+body's width (window minus sidebar and docked panel): Classic is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
-row, so its volume row spans the column). While it is open the bar slides down
+row, so its volume row spans the column); Cover First is Backdrop (a centred
+cover, the controls in one centred group beneath); Cover with What's Next is
+three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
+Side by side with the list folded under the controls from 860 to 1399, and
+hidden for radio and while the Queue panel is shown
+(`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
+Queue tab); Just the Music is minimal (its own quiet branch, volume on its own
+row, cast in the row). Any stage under 860 px wide stacks like Backdrop. The
+Mini Player window and legacy desktop paths stay Classic. While it is open the bar slides down
 and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
 Motion; `ExcludeFocus` while it moves). Esc priority: a modal over the stage,
 quick search or the queue (it dismisses itself and nothing beneath it closes),
