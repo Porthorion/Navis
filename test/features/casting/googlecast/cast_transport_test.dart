@@ -523,8 +523,9 @@ void main() {
       expect(t.marks, ['refused:1:refused']);
     });
 
-    _t('B2 IDLE ERROR on a rendered item: a refusal, once; the retry load '
-        'starts', (t) {
+    _t('B2 IDLE ERROR on a rendered item before it played: a refusal, once; '
+        'the retry load starts', (t) {
+      t.fake.stuck = true; // BUFFERING, never PLAYING
       t.load(wav(1), entry(2));
       t.fake
         ..state = 'IDLE'
@@ -536,15 +537,25 @@ void main() {
       t.async.flushMicrotasks();
       expect(refusals(t), ['refused:1:refused']);
       expect(t.marks, ['refused:1:refused']);
+      t.fake.stuck = false;
       final retry = t.load(entry(3), null);
       t.elapse(_s);
       expect(retry.error, isNull);
       expect(t.fake.count('QUEUE_LOAD'), 2);
-      expect(t.shown.where((e) => e.startsWith('started')), [
-        'started:1',
-        'started:3',
-      ]);
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:3']);
       expect(t.marks, ['refused:1:refused']);
+    });
+
+    _t('B2b IDLE ERROR on a rendered item after it started is a failure', (t) {
+      t.load(wav(1), entry(2));
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
+      t.fake
+        ..state = 'IDLE'
+        ..idle = 'ERROR'
+        ..broadcast();
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
     });
 
     _t('B3 the same failures on a passthrough entry stay terminal', (t) {

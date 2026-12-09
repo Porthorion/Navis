@@ -157,6 +157,10 @@ class UpnpTransport implements RemoteTransport {
   /// The token [RemoteStarted] was last emitted for (once per load token).
   int? _startedToken;
 
+  /// The token a refusal was last emitted for: no second refusal and no
+  /// re-armed polling for it; cleared by the next `load`.
+  int? _refusedToken;
+
   /// Bumped by every `AdvanceReducer.load`; a queued lane item that captured
   /// an older value was overtaken by a load and does nothing.
   // ponytail: own counter, the reducer's epoch also moves on `setNext`, which
@@ -320,6 +324,8 @@ class UpnpTransport implements RemoteTransport {
   /// A rendered entry the renderer did not take: non-terminal ([_failed] stays
   /// false, the next `load` re-arms everything), the deck retries.
   void _refuse(int token, RefusalKind kind) {
+    if (token == _refusedToken) return;
+    _refusedToken = token;
     _stopActivity();
     _emit(RemoteLoadRefused(token, kind));
   }
@@ -395,6 +401,7 @@ class UpnpTransport implements RemoteTransport {
       _pushedUri = null;
       _playingSeen = false;
       _startedToken = null;
+      _refusedToken = null;
       _nextDirty = nxt != null;
       _recoveries = 0;
       _liveReloadAt = null;
@@ -472,7 +479,10 @@ class UpnpTransport implements RemoteTransport {
     _reducer.play();
     _resetWatchdog();
     _playingDueSince = _now();
-    if (!_active && _cur != null && !_failed) {
+    if (!_active &&
+        _cur != null &&
+        !_failed &&
+        _cur?.entry.token != _refusedToken) {
       _active = true;
       _schedulePoll();
     }
@@ -627,8 +637,10 @@ class UpnpTransport implements RemoteTransport {
       case RemoteAdvanced(:final token):
         final known = _onAdvanced(token);
         _emit(event);
-        // After the advance, so the order is Advanced, Started.
-        if (known) _seen();
+        // A flip is not proof of PLAYING: RemoteStarted comes from the poll
+        // (PLAYING on the new URI), so a flip that never plays can still be
+        // retried as neverStarted.
+        if (known) _playingSeen = true;
         return;
       case RemotePositionChanged(:final position):
         _lastPos = position;
@@ -1011,6 +1023,8 @@ class UpnpTransport implements RemoteTransport {
         await _seekVerified(at);
       }
     } on RendererException {
+      // A SetURI the renderer rejects here is deliberate neverStarted (or a
+      // failure once started) via the recovery budget, never a counted refusal.
       return false;
     }
     // The next PLAYING poll clears it: STOPPED after a recovery is retried.

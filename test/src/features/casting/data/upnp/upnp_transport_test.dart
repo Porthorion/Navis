@@ -219,6 +219,9 @@ class Rig {
         if (failTokens.contains(entry.token)) {
           throw UnsupportedError('cannot serve ${entry.token}');
         }
+        if (rejectTokens.contains(entry.token)) {
+          throw _fault('Present', RendererErrorKind.rejected, 716);
+        }
         if (entry.media.renderedFile case final f?) presentedFiles.add(f.path);
         final url = Uri.parse('http://lan/${entry.token}/${++_seq}');
         (presented[entry.token] ??= []).add(url.toString());
@@ -244,6 +247,7 @@ class Rig {
   final unregistered = <Uri>[];
   final presentedFiles = <String>[];
   final failTokens = <int>{};
+  final rejectTokens = <int>{};
 
   /// Tokens whose entries carry a rendered WAV.
   final rendered = <int>{};
@@ -474,6 +478,127 @@ void main() {
       expect(rig.ev<RemoteFailed>(), hasLength(1));
       expect(rig.ev<RemoteLoadRefused>(), isEmpty);
     });
+
+    rigTest('after a neverStarted refusal play() does not re-arm: no second '
+        'refusal, no RemoteStarted', (rig) {
+      rig.rendered.add(1);
+      rig.r.playResults.addAll(List.filled(12, TransportState.stopped));
+      rig.load(1, next: null);
+      rig.seconds(54);
+      expect(rig.ev<RemoteLoadRefused>(), hasLength(1));
+      unawaited(rig.t.play());
+      rig.seconds(60);
+      expect(rig.ev<RemoteLoadRefused>(), hasLength(1));
+      rig.r.playResults.clear();
+      unawaited(rig.t.play());
+      rig.seconds(10);
+      expect(rig.ev<RemoteStarted>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
+    rigTest('a flip that stays TRANSITIONING emits no RemoteStarted; PLAYING '
+        'then emits it once, after RemoteAdvanced', (rig) {
+      rig.load(1);
+      rig.seconds(3);
+      rig.flip(2);
+      rig.r.state = TransportState.transitioning;
+      rig.seconds(3);
+      expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1]);
+      rig.r.state = TransportState.playing;
+      rig.seconds(3);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1, 2]);
+      final order = [
+        for (final e in rig.events) ...[
+          if (e is RemoteAdvanced) 'adv:${e.token}',
+          if (e is RemoteStarted) 'started:${e.token}',
+        ],
+      ];
+      expect(order, ['started:1', 'adv:2', 'started:2']);
+    });
+
+    rigTest('a rendered flip that never reaches PLAYING is neverStarted, not '
+        'a failure', (rig) {
+      rig.rendered.add(2);
+      rig.load(1);
+      rig.seconds(3);
+      rig.r.playResults.addAll(List.filled(12, TransportState.stopped));
+      rig.flip(2);
+      rig.r.state = TransportState.transitioning;
+      rig.seconds(120);
+      expect(rig.ev<RemoteStarted>().map((e) => e.token), [1]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (2, RefusalKind.neverStarted),
+      ]);
+    });
+
+    rigTest('a SetURI rejected during a recovery ends as neverStarted, never '
+        'counted', (rig) {
+      rig.rendered.add(1);
+      rig.r.playResults.addAll(List.filled(12, TransportState.stopped));
+      rig.load(1, next: null);
+      rig.r.faults['setUri'] = [
+        for (var i = 0; i < 2; i++)
+          _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+      ];
+      rig.seconds(60);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (1, RefusalKind.neverStarted),
+      ]);
+    });
+
+    rigTest('a refusal while presenting the current entry is not a refusal of '
+        'the previous rendered one', (rig) {
+      rig.rendered.addAll([1, 2]);
+      rig.load(1, next: null);
+      rig.seconds(3);
+      rig.rejectTokens.add(2);
+      Object? error;
+      unawaited(
+        rig.t.load(rig.entry(2), null).catchError((Object e) {
+          error = e;
+        }),
+      );
+      rig.seconds(1);
+      expect(error, isA<RendererException>());
+      expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
+    rigTest(
+      'a manual advance refusal that lands after a takeover is dropped',
+      (rig) {
+        rig.rendered.add(2);
+        rig.load(1);
+        rig.seconds(3);
+        final gate = rig.r.gates['setUri'] = Completer<void>();
+        rig.r.faults['setUri'] = [
+          _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+        ];
+        rig.endTrack();
+        expect(rig.ev<RemoteAdvanced>().map((e) => e.token), [2]);
+        rig.gena.controller.add(
+          const GenaEvent(
+            GenaEventKind.change,
+            AvTransportChange(
+              transportState: TransportState.stopped,
+              currentTrackUri: 'http://other.invalid/x.mp3',
+              nextUri: '',
+            ),
+          ),
+        );
+        rig.pump();
+        expect(rig.ev<RemoteExternalTakeover>(), hasLength(1));
+        gate.complete();
+        rig.seconds(3);
+        expect(rig.ev<RemoteLoadRefused>(), isEmpty);
+        expect(rig.ev<RemoteFailed>(), isEmpty);
+      },
+      gapless: false,
+      withGena: true,
+    );
 
     rigTest('RemoteStarted: once per load token, again for the next load', (
       rig,

@@ -510,11 +510,14 @@ class CastQueueReducer {
     }
   }
 
-  /// The current item failed: terminal, except for a rendered WAV, which the
-  /// deck retries as passthrough (once per token, no [_done]).
+  /// The current item failed: terminal, except for a rendered WAV that never
+  /// started, which the deck retries as passthrough (once per token, no
+  /// [_done]). An error after it started is a real failure.
   List<CastQueueOutput> _failCurrent() {
     final current = _current!;
-    if (!current.rendered) return _finish(const RemoteFailed());
+    if (!current.rendered || _startedToken == current.token) {
+      return _finish(const RemoteFailed());
+    }
     if (_refusedToken == current.token) return const [];
     _refusedToken = current.token;
     return [
