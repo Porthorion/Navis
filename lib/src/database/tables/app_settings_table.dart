@@ -522,6 +522,11 @@ class AppSettingsTable extends Table {
   TextColumn get desktopSidePanelStyle =>
       text().withDefault(const Constant('docked'))();
 
+  /// How Now Playing looks when Lyrics is on, on desktop: 'coverStays' (the
+  /// cover moves aside) or 'immersive' (lyrics over the artwork).
+  TextColumn get lyricsModeStyle =>
+      text().withDefault(const Constant('coverStays'))();
+
   DateTimeColumn get updatedAt => dateTime()();
 
   @override

@@ -144,6 +144,7 @@ class AppSettingsModel {
     this.desktopSidePanelOpen = false,
     this.desktopSidePanelTab = 'queue',
     this.desktopSidePanelStyle = 'docked',
+    this.lyricsModeStyle = 'coverStays',
     this.queueEndStartAgain = true,
     this.albumQueueEnabled = true,
     this.matchFlowEnabled = false,
@@ -259,6 +260,7 @@ class AppSettingsModel {
       desktopSidePanelOpen = false,
       desktopSidePanelTab = 'queue',
       desktopSidePanelStyle = 'docked',
+      lyricsModeStyle = 'coverStays',
       queueEndStartAgain = true,
       albumQueueEnabled = true,
       matchFlowEnabled = false,
@@ -460,6 +462,10 @@ class AppSettingsModel {
   /// 1200 px, or floating over it.
   static const desktopSidePanelStyles = ['docked', 'floating'];
 
+  /// Lyrics mode styles on desktop, default first: the cover stays beside the
+  /// lyrics, or the lyrics fill the stage over the artwork.
+  static const lyricsModeStyles = ['coverStays', 'immersive'];
+
   /// One of [nowPlayingLayouts].
   final String nowPlayingLayout;
 
@@ -477,6 +483,9 @@ class AppSettingsModel {
 
   /// One of [desktopSidePanelStyles].
   final String desktopSidePanelStyle;
+
+  /// One of [lyricsModeStyles].
+  final String lyricsModeStyle;
 
   /// "When the queue ends": true starts new queues on Repeat All, false on
   /// Repeat Off.
@@ -639,6 +648,7 @@ class AppSettingsModel {
     bool? desktopSidePanelOpen,
     String? desktopSidePanelTab,
     String? desktopSidePanelStyle,
+    String? lyricsModeStyle,
     bool? queueEndStartAgain,
     bool? albumQueueEnabled,
     bool? matchFlowEnabled,
@@ -812,6 +822,7 @@ class AppSettingsModel {
       desktopSidePanelTab: desktopSidePanelTab ?? this.desktopSidePanelTab,
       desktopSidePanelStyle:
           desktopSidePanelStyle ?? this.desktopSidePanelStyle,
+      lyricsModeStyle: lyricsModeStyle ?? this.lyricsModeStyle,
       queueEndStartAgain: queueEndStartAgain ?? this.queueEndStartAgain,
       albumQueueEnabled: albumQueueEnabled ?? this.albumQueueEnabled,
       matchFlowEnabled: matchFlowEnabled ?? this.matchFlowEnabled,

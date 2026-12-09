@@ -36,6 +36,7 @@ enum SettingsSearchItem {
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
   nowPlayingLayout(SettingsPage.appearance, AppearancePage.layout),
+  lyricsModeStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
   libraryPages(SettingsPage.interface),
@@ -192,6 +193,11 @@ enum SettingsSearchItem {
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: l.settingsSearchKeywordsNowPlayingLayout,
       ),
+      lyricsModeStyle => (
+        title: l.appearanceLyricsModeStyleLabel,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsLyricsModeStyle,
+      ),
       miniPlayerStyle => (
         title: l.appearanceMiniPlayerStyleLabel,
         path: p(appearance, l.appearanceLayoutTitle),
@@ -338,17 +344,20 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
 /// [touchDock] is whether the Mini Player Style and Progress rows exist
-/// (touch shells except compact-wide landscape).
+/// (touch shells except compact-wide landscape); [desktop] is whether the
+/// Lyrics Style row exists (desktop runtime).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
   bool touchDock = true,
+  bool desktop = false,
 }) => <SettingsSearchEntry>[
   ...categories,
   for (final item in SettingsSearchItem.values)
-    if (touchDock ||
-        (item != SettingsSearchItem.miniPlayerStyle &&
-            item != SettingsSearchItem.miniPlayerProgress))
+    if ((touchDock ||
+            (item != SettingsSearchItem.miniPlayerStyle &&
+                item != SettingsSearchItem.miniPlayerProgress)) &&
+        (desktop || item != SettingsSearchItem.lyricsModeStyle))
       if (categories.where((c) => c.page == item.category).firstOrNull
           case final category?)
         SettingsSearchEntry(
@@ -367,6 +376,12 @@ bool showsMiniPlayerStyleRow(BuildContext context) {
   final adaptive = resolveAdaptiveContextFor(context);
   return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
 }
+
+/// Whether the Lyrics Style row exists: only the desktop runtime has a Now
+/// Playing stage to apply it to. Not the inverse of [showsMiniPlayerStyleRow],
+/// which is also false in the compact-wide landscape layout.
+bool showsLyricsModeStyleRow(BuildContext context) =>
+    resolveAdaptiveContextFor(context).desktopRuntime;
 
 /// A candidate result: a category ([item] null) or one row.
 class SettingsSearchEntry {

@@ -676,4 +676,199 @@ void main() {
       );
     }
   });
+  // ---- N5c L1: the desktop stage's lyrics style. Without one, N3 above. ----
+  const stage = LyricsStageStyle(
+    currentSize: 36,
+    currentHeight: 44,
+    lineSize: 24,
+    lineHeight: 34,
+    gap: 16,
+    maxWidth: 520,
+    followAlignment: 0.45,
+  );
+  const paneH = 640.0;
+  Future<ValueNotifier<Duration>> pumpStage(
+    WidgetTester tester, {
+    LyricsList? lyrics,
+    LyricsStageStyle style = stage,
+    bool reduced = false,
+  }) async {
+    if (reduced) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+    }
+    setAdaptiveTestViewport(tester, const Size(1040, 800));
+    final position = ValueNotifier<Duration>(const Duration(seconds: 10));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: SizedBox(
+              width: 520,
+              height: paneH,
+              child: ValueListenableBuilder<Duration>(
+                valueListenable: position,
+                builder: (context, p, _) {
+                  scheme = Theme.of(context).colorScheme;
+                  return LyricsDisplayWidget(
+                    lyrics: lyrics ?? syncedLines(70),
+                    currentPosition: p,
+                    stageStyle: style,
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    return position;
+  }
+
+  testWidgets('N5c stage style: current line w700 at currentSize, onSurface', (
+    tester,
+  ) async {
+    await pumpStage(tester);
+    final current = styleOf(tester, 10);
+    expect(current.fontWeight, FontWeight.w700);
+    expect(current.fontSize, 36);
+    expect(current.color, scheme.onSurface);
+    final other = styleOf(tester, 11);
+    expect(other.fontWeight, FontWeight.w600);
+    expect(other.fontSize, 24);
+  });
+
+  testWidgets('N5c stage style: ink falls off over five lines', (tester) async {
+    await pumpStage(tester);
+    double alpha(int i) => inkOf(tester, i).a;
+    expect(alpha(9), closeTo(0.5, 0.01));
+    expect(alpha(5), closeTo(0.14, 0.01));
+    expect(alpha(11), closeTo(0.36, 0.01));
+    expect(alpha(15), closeTo(0.10, 0.01));
+    // Past the fifth line the falloff holds at its end.
+    expect(LyricsStageStyle.alphaAt(stage.futureAlpha, 9), closeTo(0.10, 1e-9));
+    expect(inkOf(tester, 9).withValues(alpha: 1), scheme.onSurface);
+  });
+
+  testWidgets('N5c stage style: start-aligned, capped at maxWidth', (
+    tester,
+  ) async {
+    await pumpStage(tester);
+    expect(
+      tester.widget<Text>(find.text('Line 10')).textAlign,
+      TextAlign.start,
+    );
+    // No 6% inset: the text starts at the pane's left edge.
+    expect(tester.getTopLeft(find.text('Line 10')).dx, 0);
+  });
+
+  testWidgets('N5c stage style: the current line rests at followAlignment', (
+    tester,
+  ) async {
+    final position = await pumpStage(tester);
+    double topOf(int i) => tester
+        .getTopLeft(
+          find
+              .ancestor(
+                of: find.text('Line $i'),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        )
+        .dy;
+    expect(topOf(10), closeTo(0.45 * paneH, 4));
+    position.value = const Duration(seconds: 12);
+    await tester.pumpAndSettle();
+    expect(topOf(12), closeTo(0.45 * paneH, 4));
+  });
+
+  testWidgets('N5c stage style: a new pane height or follow alignment '
+      'puts the current line back at its resting spot', (tester) async {
+    final height = ValueNotifier<double>(paneH);
+    final align = ValueNotifier<double>(0.45);
+    setAdaptiveTestViewport(tester, const Size(1040, 900));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(),
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topLeft,
+            child: ListenableBuilder(
+              listenable: Listenable.merge(<Listenable>[height, align]),
+              builder: (context, _) => SizedBox(
+                width: 520,
+                height: height.value,
+                child: LyricsDisplayWidget(
+                  lyrics: syncedLines(70),
+                  currentPosition: const Duration(seconds: 10),
+                  stageStyle: LyricsStageStyle(
+                    currentSize: stage.currentSize,
+                    currentHeight: stage.currentHeight,
+                    lineSize: stage.lineSize,
+                    lineHeight: stage.lineHeight,
+                    gap: stage.gap,
+                    maxWidth: stage.maxWidth,
+                    followAlignment: align.value,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    double topOf(int i) => tester
+        .getTopLeft(
+          find
+              .ancestor(
+                of: find.text('Line $i'),
+                matching: find.byType(InkWell),
+              )
+              .first,
+        )
+        .dy;
+    expect(topOf(10), closeTo(0.45 * paneH, 4));
+    height.value = 420;
+    await tester.pumpAndSettle();
+    expect(topOf(10), closeTo(0.45 * 420, 4), reason: 'pane height');
+    align.value = 0.3;
+    await tester.pumpAndSettle();
+    expect(topOf(10), closeTo(0.3 * 420, 4), reason: 'follow alignment');
+  });
+
+  testWidgets('N5c stage style: reduced motion has no ink animation', (
+    tester,
+  ) async {
+    await pumpStage(tester, reduced: true);
+    final animated = tester.widget<AnimatedDefaultTextStyle>(
+      find
+          .ancestor(
+            of: find.text('Line 10'),
+            matching: find.byType(AnimatedDefaultTextStyle),
+          )
+          .first,
+    );
+    expect(animated.duration, Duration.zero);
+  });
+
+  testWidgets('N5c stage style: unsynced lyrics are start-aligned plain text', (
+    tester,
+  ) async {
+    await pumpStage(
+      tester,
+      lyrics: LyricsList(value: 'first words\nsecond words'),
+    );
+    final text = tester.widget<Text>(find.textContaining('first words'));
+    expect(text.textAlign, TextAlign.start);
+    expect(text.style!.fontSize, 24);
+    expect(text.style!.color!.a, closeTo(0.72, 0.01));
+    expect(tester.getTopLeft(find.textContaining('first words')).dx, 0);
+  });
 }

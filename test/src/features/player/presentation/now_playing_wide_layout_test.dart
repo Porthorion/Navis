@@ -80,4 +80,164 @@ void main() {
       expect(checked, 3 * 103);
     });
   });
+  // N5c: the desktop stage's lyrics mode. Sizes are body sizes (below the
+  // 56 px top bar); y values are body coordinates.
+  group('desktopStageRestCoverRect', () {
+    test('1040x744 is the Classic rest cover', () {
+      expect(
+        desktopStageRestCoverRect(const Size(1040, 744)),
+        const Rect.fromLTWH(48, 132, 440, 440),
+      );
+    });
+
+    test('1680x1024 is the Classic rest cover', () {
+      expect(
+        desktopStageRestCoverRect(const Size(1680, 1024)),
+        const Rect.fromLTWH(48, 12, 960, 960),
+      );
+    });
+  });
+
+  group('desktopLyricsGeometry Cover Stays', () {
+    DesktopLyricsGeometry cs(double w, double h, {double strip = 72}) =>
+        desktopLyricsGeometry(Size(w, h), immersive: false, strip: strip);
+
+    test('1040x744: cover 368 in place, lyrics x 472 w 520', () {
+      final g = cs(1040, 744);
+      expect(g.cover, isTrue);
+      expect(g.coverRect, const Rect.fromLTWH(48, 132, 368, 368));
+      expect(
+        g.coverRect.topLeft,
+        desktopStageRestCoverRect(const Size(1040, 744)).topLeft,
+      );
+      expect(g.lyricsLeft, 472);
+      expect(g.lyricsWidth, 520);
+      expect((g.lyricsTop, g.lyricsBottom), (8, 648));
+      expect((g.titleLeft, g.titleTop, g.titleWidth), (48, 520, 368));
+      expect(
+        (g.currentSize, g.currentHeight, g.lineSize, g.lineHeight, g.gap),
+        (36, 44, 24, 34, 16),
+      );
+      // The current line's centre sits on the cover's centre.
+      expect(g.followAlignment, closeTo((316 - 8 - 22) / 640, 0.0001));
+    });
+
+    test('1680x1024: big cover 600 centred in the pane, lyrics w 860', () {
+      final g = cs(1680, 1024);
+      expect(g.cover, isTrue);
+      // Group (cover + 122) is centred in the 8..928 pane: top 107.
+      expect(g.coverRect, const Rect.fromLTWH(48, 107, 600, 600));
+      expect(g.lyricsLeft, 720);
+      expect(g.lyricsWidth, 860);
+      expect(
+        (g.currentSize, g.currentHeight, g.lineSize, g.lineHeight, g.gap),
+        (44, 54, 30, 40, 20),
+      );
+      expect(g.followAlignment, closeTo((407 - 8 - 27) / 920, 0.0001));
+    });
+
+    test('912 keeps a 240 cover, 911 switches to header mode', () {
+      final g = cs(912, 744);
+      expect(g.cover, isTrue);
+      expect(g.coverRect.width, 240);
+      expect(g.lyricsWidth, 520);
+      final h = cs(911, 744);
+      expect(h.cover, isFalse);
+      expect(h.showTitle, isTrue);
+      expect((h.titleLeft, h.titleTop), (48, 8));
+      expect(h.lyricsLeft, 48);
+      expect(h.lyricsWidth, 760);
+      // Header bottom (8 + 62) + 16.
+      expect(h.lyricsTop, 86);
+      expect(h.followAlignment, 0.4);
+    });
+
+    test('header mode narrows to the stage: 680 -> width 584', () {
+      final g = cs(680, 744);
+      expect(g.cover, isFalse);
+      expect(g.lyricsWidth, 584);
+      expect(g.titleWidth, 584);
+    });
+
+    test('1399 / 1400 switches the type and the cover rule', () {
+      final a = cs(1399, 744);
+      final b = cs(1400, 744);
+      expect((a.currentSize, a.lineSize, a.gap), (36, 24, 16));
+      expect((b.currentSize, b.lineSize, b.gap), (44, 30, 20));
+    });
+
+    test('sweep w 912..2600 x h 544/744/1024 keeps its invariants', () {
+      var checked = 0;
+      for (final h in const <double>[544, 744, 1024]) {
+        for (var w = 912.0; w <= 2600; w += 8) {
+          final g = cs(w, h);
+          final reason = '$w x $h';
+          final rest = desktopStageRestCoverRect(Size(w, h));
+          expect(g.cover, isTrue, reason: reason);
+          expect(g.coverRect.width % 8, 0, reason: reason);
+          expect(g.coverRect.width, greaterThanOrEqualTo(240), reason: reason);
+          expect(
+            g.lyricsLeft + g.lyricsWidth,
+            lessThanOrEqualTo(w - 48),
+            reason: reason,
+          );
+          // Title block (20 + 62 + 8 + 32) clears the strip by 16.
+          expect(
+            g.coverRect.bottom + 122,
+            lessThanOrEqualTo(h - 72 - 16),
+            reason: reason,
+          );
+          expect(g.coverRect.left, rest.left, reason: reason);
+          if (w < 1400) expect(g.coverRect.top, rest.top, reason: reason);
+          checked++;
+        }
+      }
+      expect(checked, 3 * 212);
+    });
+  });
+
+  group('desktopLyricsGeometry Immersive', () {
+    DesktopLyricsGeometry im(double w, double h) =>
+        desktopLyricsGeometry(Size(w, h), immersive: true, strip: 80);
+
+    test('1040x744: edge 48, measure 880, 44/54', () {
+      final g = im(1040, 744);
+      expect(g.cover, isFalse);
+      expect(g.showTitle, isFalse);
+      expect((g.lyricsLeft, g.lyricsWidth), (48, 880));
+      expect((g.lyricsTop, g.lyricsBottom), (24, 664));
+      expect(
+        (g.currentSize, g.currentHeight, g.lineSize, g.lineHeight, g.gap),
+        (44, 54, 28, 38, 16),
+      );
+      expect(g.followAlignment, 0.4);
+    });
+
+    test('1680x1024: edge 96, measure 1120, 60/70', () {
+      final g = im(1680, 1024);
+      expect((g.lyricsLeft, g.lyricsWidth), (96, 1120));
+      expect(
+        (g.currentSize, g.currentHeight, g.lineSize, g.lineHeight, g.gap),
+        (60, 70, 36, 48, 24),
+      );
+    });
+
+    test('760 is small: width 640, 34/44', () {
+      final g = im(760, 744);
+      expect(g.lyricsWidth, 640);
+      expect(
+        (g.currentSize, g.currentHeight, g.lineSize, g.lineHeight, g.gap),
+        (34, 44, 24, 34, 16),
+      );
+    });
+
+    test('799 / 800 and 1399 / 1400 are the switch points', () {
+      expect(im(799, 744).lyricsWidth, 640);
+      expect(im(800, 744).lyricsWidth, 704);
+      final a = im(1399, 744);
+      final b = im(1400, 744);
+      expect((a.lyricsLeft, a.lyricsWidth, a.currentSize), (48, 880, 44));
+      expect((b.lyricsLeft, b.lyricsWidth, b.currentSize), (96, 1120, 60));
+    });
+  });
 }

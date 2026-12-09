@@ -103,6 +103,7 @@ void main() {
     NowPlayingBackground? nowPlayingBackground,
     String? miniPlayerStyle,
     String? nowPlayingLayout,
+    String? lyricsModeStyle,
     bool flatSurfaces = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
@@ -128,6 +129,7 @@ void main() {
       nowPlayingBackground: nowPlayingBackground,
       miniPlayerStyle: miniPlayerStyle,
       nowPlayingLayout: nowPlayingLayout,
+      lyricsModeStyle: lyricsModeStyle,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
       albumArtShade: albumArtShade,
@@ -2519,6 +2521,97 @@ void main() {
         );
       },
     );
+  });
+
+  group('Lyrics Style row', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final selector = find.byKey(
+      const ValueKey<String>('lyricsModeStyleSelector'),
+    );
+
+    testWidgets('desktop shows two segments under Now Playing Layout', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(find.text(l10n.appearanceLyricsModeStyleLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.segments.map((s) => s.value), ['coverStays', 'immersive']);
+      expect(button.selected, {'coverStays'});
+      expect(
+        find.textContaining(l10n.appearanceLyricsModeStyleCoverStaysSub),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(selector).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
+              )
+              .dy,
+        ),
+      );
+    });
+
+    testWidgets('tapping Immersive writes it; the description follows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      await tester.tap(
+        find.descendant(
+          of: selector,
+          matching: find.text(l10n.appearanceLyricsModeStyleImmersive),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.lyricsModeStyle, 'immersive');
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        lyricsModeStyle: 'immersive',
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(
+        find.textContaining(l10n.appearanceLyricsModeStyleImmersiveSub),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('touch shows no Lyrics Style row', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
+      expect(selector, findsNothing);
+      expect(find.text(l10n.appearanceLyricsModeStyleLabel), findsNothing);
+    });
   });
 
   group('Mini Player Style row', () {

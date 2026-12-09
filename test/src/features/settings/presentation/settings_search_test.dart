@@ -12,6 +12,7 @@ final _l10n = lookupAppLocalizations(const Locale('en'));
 List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
   bool touchDock = true,
+  bool desktop = false,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
     for (final page in pages)
@@ -31,6 +32,7 @@ List<SettingsSearchEntry> _entries(
   ],
   _l10n,
   touchDock: touchDock,
+  desktop: desktop,
 );
 
 const _phone = <SettingsPage>{
@@ -79,6 +81,24 @@ void main() {
       searchSettings('edge line', _entries(_phone, touchDock: false)),
       isEmpty,
     );
+  });
+
+  test('lyrics style finds Lyrics Style on desktop only', () {
+    final hit = searchSettings(
+      'lyrics style',
+      _entries(_desktop, touchDock: false, desktop: true),
+    ).first;
+    expect(hit.entry.item, SettingsSearchItem.lyricsModeStyle);
+    expect(hit.entry.title, 'Lyrics Style');
+    expect(
+      searchSettings('immersive', _entries(_desktop, desktop: true)),
+      isNotEmpty,
+    );
+    for (final query in ['lyrics style', 'immersive']) {
+      expect([
+        for (final h in searchSettings(query, _entries(_phone))) h.entry.item,
+      ], isNot(contains(SettingsSearchItem.lyricsModeStyle)));
+    }
   });
 
   test('rep finds the ReplayGain row first', () {

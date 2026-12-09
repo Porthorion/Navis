@@ -1012,6 +1012,12 @@ abstract class AppLocalizations {
   /// **'layout, cover, full screen, player, now playing'**
   String get settingsSearchKeywordsNowPlayingLayout;
 
+  /// No description provided for @settingsSearchKeywordsLyricsModeStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'lyrics style cover stays immersive karaoke full screen'**
+  String get settingsSearchKeywordsLyricsModeStyle;
+
   /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
   ///
   /// In en, this message translates to:
@@ -8378,6 +8384,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.'**
   String get appearanceNowPlayingLayoutJustTheMusicSub;
+
+  /// No description provided for @appearanceLyricsModeStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics Style'**
+  String get appearanceLyricsModeStyleLabel;
+
+  /// No description provided for @appearanceLyricsModeStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How Now Playing looks when you turn on Lyrics.'**
+  String get appearanceLyricsModeStyleSub;
+
+  /// No description provided for @appearanceLyricsModeStyleCoverStays.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover Stays'**
+  String get appearanceLyricsModeStyleCoverStays;
+
+  /// No description provided for @appearanceLyricsModeStyleImmersive.
+  ///
+  /// In en, this message translates to:
+  /// **'Immersive'**
+  String get appearanceLyricsModeStyleImmersive;
+
+  /// No description provided for @appearanceLyricsModeStyleCoverStaysSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The cover moves aside and the lyrics fill the rest.'**
+  String get appearanceLyricsModeStyleCoverStaysSub;
+
+  /// No description provided for @appearanceLyricsModeStyleImmersiveSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The lyrics fill the stage over your artwork.'**
+  String get appearanceLyricsModeStyleImmersiveSub;
 
   /// No description provided for @appearanceMiniPlayerStyleLabel.
   ///

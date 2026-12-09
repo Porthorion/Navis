@@ -380,6 +380,7 @@ List<Override> _authenticatedShellOverrides({
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
   bool instrumental = false,
+  LyricsList lyrics = const LyricsList(),
   List<ListenBrainzDiscoverPlaylist> weeklyMixes =
       const <ListenBrainzDiscoverPlaylist>[],
 }) {
@@ -436,7 +437,7 @@ List<Override> _authenticatedShellOverrides({
     }),
     lyricsProvider.overrideWith(
       (ref, songId) async => LyricsResolution(
-        lyrics: const LyricsList(),
+        lyrics: lyrics,
         source: LyricsSource.serverPlain,
         instrumental: instrumental,
       ),
@@ -12151,12 +12152,20 @@ void main() {
       tester,
     ) async {
       await pumpSettings(tester, const Size(1280, 800));
+      // The desktop "Lyrics Style" row also matches "lyrics": skip it.
       Future<void> openResult(String query, String title) async {
         await tester.enterText(indexField(), query);
         await tester.pumpAndSettle();
         await tester.tap(
           find
-              .descendant(of: indexList(), matching: find.textContaining(title))
+              .descendant(
+                of: indexList(),
+                matching: find.byWidgetPredicate((w) {
+                  if (w is! Text) return false;
+                  final text = w.data ?? w.textSpan?.toPlainText() ?? '';
+                  return text.contains(title) && !text.contains('Style');
+                }),
+              )
               .first,
         );
         await tester.pumpAndSettle();
@@ -14357,6 +14366,7 @@ void main() {
       bool settle = true,
       List<Override> extra = const <Override>[],
       ValueNotifier<PlaybackSnapshot>? playing,
+      LyricsList lyrics = const LyricsList(),
     }) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           FakeAccessibilityFeatures(disableAnimations: reduce);
@@ -14379,6 +14389,7 @@ void main() {
             desktopRuntime: true,
             playback: playback,
             playing: playing,
+            lyrics: lyrics,
           ),
           ...extra,
           songByIdProvider.overrideWith(
@@ -15156,6 +15167,7 @@ void main() {
         of: bar,
         matching: find.byTooltip('Now Playing'),
       );
+      final stageLyricsPane = byKey('stageLyrics');
       final inlineLyrics = find.byWidgetPredicate((w) {
         final key = w.key;
         return key is ValueKey<String> &&
@@ -15204,10 +15216,10 @@ void main() {
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
         expect(stage, findsOneWidget);
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         await esc(tester);
         expect(stage, findsOneWidget);
-        expect(inlineLyrics, findsNothing);
+        expect(stageLyricsPane, findsNothing);
         await esc(tester);
         expect(stage, findsNothing);
         expect(bar, findsOneWidget);
@@ -15276,19 +15288,54 @@ void main() {
         await pumpPanel(tester, const Size(1280, 800));
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         await tester.tap(byKey('nowPlayingSettingsAction'));
         await settle(tester);
         expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
         await esc(tester);
         expect(byKey('nowPlayingSettingsSheet'), findsNothing);
-        expect(inlineLyrics, findsOneWidget, reason: 'sheet took the Esc');
+        expect(stageLyricsPane, findsOneWidget, reason: 'sheet took the Esc');
         expect(stage, findsOneWidget);
         await esc(tester);
-        expect(inlineLyrics, findsNothing);
+        expect(stageLyricsPane, findsNothing);
         expect(stage, findsOneWidget);
         await esc(tester);
         expect(stage, findsNothing);
+      });
+
+      // N5c: the bar's Lyrics button opens the stage in lyrics mode, never
+      // the inline swap.
+
+      testWidgets('(n5c-a) the bar Lyrics button opens the stage in lyrics '
+          'mode; Esc returns to rest, Esc closes', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
+        expect(inlineLyrics, findsNothing);
+        await esc(tester);
+        expect(stageLyricsPane, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      });
+
+      testWidgets('(n5c-b) 1280 + docked Queue + lyrics mode is header mode: '
+          'no cover in the body', (tester) async {
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          open: true,
+          tab: 'queue',
+        );
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stageLyricsPane, findsOneWidget);
+        expect(
+          find.descendant(of: stage, matching: find.byType(NowPlayingCover)),
+          findsNothing,
+        );
       });
 
       testWidgets('(d3) a lyrics open does not leak into a later open', (
@@ -15297,14 +15344,14 @@ void main() {
         final container = await pumpPanel(tester, const Size(1280, 800));
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         await esc(tester);
         await esc(tester);
         expect(stage, findsNothing);
         container.read(playerOverlayStackProvider.notifier).expand();
         await settle(tester);
         expect(stage, findsOneWidget);
-        expect(inlineLyrics, findsNothing);
+        expect(stageLyricsPane, findsNothing);
       });
 
       testWidgets('(d4) the bar keeps its State across the slide back in', (
@@ -15521,14 +15568,14 @@ void main() {
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
         final before = tester.state(find.byType(NowPlayingScreen));
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         // The shared resize() settles, which the marquee never allows here.
         tester.view.physicalSize = const Size(1100, 800);
         await settle(tester);
         tester.view.physicalSize = const Size(1280, 800);
         await settle(tester);
         expect(tester.state(find.byType(NowPlayingScreen)), same(before));
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         tester.view.physicalSize = const Size(800, 600);
         await settle(tester);
         expect(stage, findsOneWidget);
@@ -15754,6 +15801,75 @@ void main() {
                 .updateNowPlayingLayout(layout);
           }
           await openStage(tester);
+          expect(bar, findsNothing);
+          expect(tester.takeException(), isNull);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile('goldens/desktop_stage_$name.png'),
+          );
+        });
+      }
+
+      // N5c: lyrics mode, opened through the bar's Lyrics button (the cover tap
+      // of `openStage` never shows it). C3-960 is not the 960x720 reference:
+      // the board has a 240 nav, the app a 72 rail (stage 888, header mode).
+      final syncedLyrics = LyricsList(
+        structuredLyrics: <StructuredLyrics>[
+          StructuredLyrics(
+            synced: true,
+            line: <LyricLine>[
+              for (final (i, text) in const <String>[
+                'Harbour lights, hold me where the tide begins',
+                'Say the name of the boat you came on',
+                'Count the boats as they turn for home',
+                'Count the hours that we left alone',
+                'Hold the line when the signal goes',
+                'Hold me where the tide begins',
+                'Gulls over the breakwater, grey and slow',
+                'The ferry bell answers the fog',
+                'Nothing out here is in a hurry',
+                'Let the current take the long way round',
+                'Harbour lights, hold me where the tide begins',
+                'Say the name of the boat you came on',
+              ].indexed)
+                LyricLine(start: i * 4000, value: text),
+            ],
+          ),
+        ],
+      );
+      for (final (name, size, tab, style)
+          in const <(String, Size, String?, String)>[
+            ('lyrics_cover_1280x800', Size(1280, 800), null, 'coverStays'),
+            ('lyrics_cover_1920x1080', Size(1920, 1080), null, 'coverStays'),
+            ('lyrics_cover_960x720', Size(960, 720), null, 'coverStays'),
+            (
+              'lyrics_cover_docked_queue_1280x800',
+              Size(1280, 800),
+              'queue',
+              'coverStays',
+            ),
+            ('lyrics_immersive_1280x800', Size(1280, 800), null, 'immersive'),
+            ('lyrics_immersive_1920x1080', Size(1920, 1080), null, 'immersive'),
+          ]) {
+        testWidgets('golden: stage $name', (tester) async {
+          final container = await pumpPanel(
+            tester,
+            size,
+            playback: _activePlayback.copyWith(
+              position: const Duration(seconds: 17),
+            ),
+            lyrics: syncedLyrics,
+            open: tab == null ? null : true,
+            tab: tab,
+          );
+          await container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateLyricsModeStyle(style);
+          await tester.tap(byKey('desktopPlayerLyricsButton'));
+          await settle(tester);
+          expect(stage, findsOneWidget);
+          expect(stageLyricsPane, findsOneWidget);
           expect(bar, findsNothing);
           expect(tester.takeException(), isNull);
           await expectLater(

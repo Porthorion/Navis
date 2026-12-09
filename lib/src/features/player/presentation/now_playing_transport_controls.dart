@@ -104,9 +104,12 @@ class NowPlayingTransport extends StatelessWidget {
         : child;
 
     if (quiet) {
-      final playOuter = spanColumn ? 96.0 : 88.0;
-      final playIcon = spanColumn ? 44.0 : 34.0;
-      final skipIcon = spanColumn ? 40.0 : 36.0;
+      // [compact] shrinks the quiet row to a bar's size (the stage's lyrics
+      // strip); stored Just the Music passes it false.
+      final playOuter = compact ? 48.0 : (spanColumn ? 96.0 : 88.0);
+      final playIcon = compact ? 26.0 : (spanColumn ? 44.0 : 34.0);
+      final skipIcon = compact ? 26.0 : (spanColumn ? 40.0 : 36.0);
+      final skipOuter = compact ? 44.0 : 64.0;
       final play = MergeSemantics(
         child: Tooltip(
           message: isPlaying ? l10n.nowPlayingPause : l10n.nowPlayingPlay,
@@ -118,6 +121,8 @@ class NowPlayingTransport extends StatelessWidget {
                 side: playEdge == null ? null : BorderSide(color: playEdge),
                 shape: const CircleBorder(),
                 padding: EdgeInsets.zero,
+                // The theme's 64 px minimum would stretch a compact circle.
+                minimumSize: Size.zero,
                 fixedSize: Size.square(playOuter),
               ),
               onPressed: onPlayPause,
@@ -149,7 +154,7 @@ class NowPlayingTransport extends StatelessWidget {
       }
       Widget skip(IconData icon, String tooltip, VoidCallback onPressed) =>
           IconButton(
-            style: IconButton.styleFrom(fixedSize: const Size.square(64)),
+            style: IconButton.styleFrom(fixedSize: Size.square(skipOuter)),
             icon: Icon(icon, size: skipIcon),
             tooltip: tooltip,
             onPressed: onPressed,
@@ -157,9 +162,12 @@ class NowPlayingTransport extends StatelessWidget {
       return LayoutBuilder(
         builder: (context, constraints) => Row(
           mainAxisAlignment: MainAxisAlignment.center,
-          spacing: ((constraints.maxWidth - (spanColumn ? 232 : 216)) / 2)
-              .clamp(0, 40)
-              .toDouble(),
+          spacing:
+              ((constraints.maxWidth -
+                          (compact ? 136 : (spanColumn ? 232 : 216))) /
+                      2)
+                  .clamp(0, compact ? 16 : 40)
+                  .toDouble(),
           children: <Widget>[
             skip(Icons.skip_previous, l10n.nowPlayingPrevious, onPrevious),
             play,

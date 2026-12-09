@@ -42,6 +42,41 @@ Duration lyricsActiveLinePosition(LyricsList? lyrics, Duration position) {
   return Duration(milliseconds: lines[active].start ?? 0);
 }
 
+/// The desktop stage's lyrics look (N5c): bigger start-aligned lines, the
+/// current one bold in the text colour, the rest falling off in alpha over
+/// five lines. Absent, the widget keeps its N3 look everywhere else.
+class LyricsStageStyle {
+  const new({
+    required this.currentSize,
+    required this.currentHeight,
+    required this.lineSize,
+    required this.lineHeight,
+    required this.gap,
+    required this.maxWidth,
+    required this.followAlignment,
+    this.pastAlpha = (0.5, 0.14),
+    this.futureAlpha = (0.36, 0.10),
+  });
+
+  /// Font size and line height (px) of the current line and of the others.
+  final double currentSize, currentHeight, lineSize, lineHeight;
+
+  /// Vertical space between lines, [maxWidth] the widest a line gets.
+  final double gap, maxWidth;
+
+  /// Where the current line rests, as a fraction of the pane height.
+  final double followAlignment;
+
+  /// Alpha of the line 1 and of the line 5 away from the current one.
+  final (double, double) pastAlpha, futureAlpha;
+
+  /// Ink alpha [distance] lines away: [alphas].$1 at 1, .$2 from 5 on.
+  static double alphaAt((double, double) alphas, int distance) {
+    final t = (distance.clamp(1, 5) - 1) / 4;
+    return alphas.$1 + (alphas.$2 - alphas.$1) * t;
+  }
+}
+
 class LyricsDisplayWidget extends StatefulWidget {
   const new({
     required this.lyrics,
@@ -50,6 +85,7 @@ class LyricsDisplayWidget extends StatefulWidget {
     this.sourceLabel,
     this.attribution,
     this.instrumental = false,
+    this.stageStyle,
     super.key,
   });
 
@@ -59,6 +95,9 @@ class LyricsDisplayWidget extends StatefulWidget {
   final String? sourceLabel;
   final String? attribution;
   final bool instrumental;
+
+  /// The desktop stage's look; null keeps the N3 look.
+  final LyricsStageStyle? stageStyle;
 
   @override
   State<LyricsDisplayWidget> createState() => _LyricsDisplayWidgetState();
@@ -75,10 +114,13 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   bool _panZoomActive = false;
   bool _followAnimationActive = false;
   int _scrollRevision = 0;
+
+  /// The synced pane's height from its last layout (0 before the first).
+  double _paneHeight = 0;
   Timer? _autoScrollReengageTimer;
 
   /// Where the active line rests: this fraction of the viewport height down.
-  static const _followAlignment = 0.4;
+  double get _followAlignment => widget.stageStyle?.followAlignment ?? 0.4;
 
   /// Grace period before auto-scroll re-engages after a user interaction.
   static const _autoScrollReengageDelay = Duration(milliseconds: 2500);
@@ -102,6 +144,21 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
         widget.lyrics != oldWidget.lyrics) {
       _updateCurrentLine(animate: true);
     }
+    if (widget.stageStyle?.followAlignment !=
+        oldWidget.stageStyle?.followAlignment) {
+      _refollowAfterLayout();
+    }
+  }
+
+  /// Puts the current line back at its resting spot once the new padding or
+  /// pane height has laid out (a resize or style change moves it otherwise).
+  void _refollowAfterLayout() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final line = _currentLineIndex;
+      if (mounted && _autoScroll && line != null) {
+        _scrollToLine(line, animate: false);
+      }
+    });
   }
 
   @override
@@ -130,17 +187,18 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
     }
 
     if (newIndex != _currentLineIndex) {
+      final from = _currentLineIndex;
       setState(() {
         _currentLineIndex = newIndex;
       });
       // Only scroll when the active line actually changes, not on every tick.
       if (_autoScroll && newIndex != null) {
-        _scrollToLine(newIndex, animate: animate);
+        _scrollToLine(newIndex, animate: animate, from: from);
       }
     }
   }
 
-  void _scrollToLine(int index, {required bool animate}) {
+  void _scrollToLine(int index, {required bool animate, int? from}) {
     final revision = ++_scrollRevision;
     if (!_itemScrollController.isAttached) {
       // Controller not yet attached — retry after the first frame.
@@ -156,13 +214,23 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
       return;
     }
 
+    // In the stage look the line that just stopped being current shrinks
+    // while the scroll runs. Above the target, that pulls the target up by
+    // the difference, so aim that much lower.
+    var alignment = _followAlignment;
+    final stage = widget.stageStyle;
+    final paneHeight = _paneHeight;
+    if (stage != null && from != null && from < index && paneHeight > 0) {
+      alignment += (stage.currentHeight - stage.lineHeight) / paneHeight;
+    }
+
     if (animate && !MotionPolicy.of(context).reduceMotion) {
       _followAnimationActive = true;
       unawaited(
         _itemScrollController
             .scrollTo(
               index: index,
-              alignment: _followAlignment,
+              alignment: alignment,
               duration: const Duration(milliseconds: 300),
               curve: Easing.standard,
             )
@@ -256,6 +324,11 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
           48.0,
         );
         final verticalPadding = (inactiveFontSize * 0.65).clamp(10.0, 20.0);
+        final followAlignment = _followAlignment;
+        if (_paneHeight > 0 && _paneHeight != constraints.maxHeight) {
+          _refollowAfterLayout();
+        }
+        _paneHeight = constraints.maxHeight;
 
         return NotificationListener<ScrollNotification>(
           onNotification: (notification) {
@@ -290,67 +363,73 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
             },
             child: Stack(
               children: [
-                ScrollablePositionedList.builder(
-                  itemScrollController: _itemScrollController,
-                  itemPositionsListener: _itemPositionsListener,
-                  // The top padding lets even the first line scroll down to the
-                  // resting height; with less, the list is clamped at the top
-                  // and the active line walks down the screen for the first
-                  // lines, then slides back up once scrolling is possible.
-                  // The matching bottom padding lets the last lines reach the
-                  // same height; a fixed 100 left short lyrics and the end of a
-                  // song resting 77-85% down.
-                  padding: EdgeInsets.only(
-                    top: constraints.maxHeight * _followAlignment,
-                    bottom: constraints.maxHeight * (1 - _followAlignment),
-                  ),
-                  itemCount: lines.length + (hasFooter ? 1 : 0),
-                  itemBuilder: (context, index) {
-                    if (hasFooter && index == lines.length) {
-                      return _buildFooter(context);
-                    }
-                    final line = lines[index];
-                    final colors = Theme.of(context).colorScheme;
-                    // Same size and weight on every line, so the active line
-                    // changes ink only and nothing reflows.
-                    final ink = index == _currentLineIndex
-                        ? colors.primary
-                        : colors.onSurface.withValues(
-                            alpha: index < (_currentLineIndex ?? -1)
-                                ? 0.5
-                                : 0.62,
-                          );
+                _stageFade(
+                  ScrollablePositionedList.builder(
+                    itemScrollController: _itemScrollController,
+                    itemPositionsListener: _itemPositionsListener,
+                    // The top padding lets even the first line scroll down to the
+                    // resting height; with less, the list is clamped at the top
+                    // and the active line walks down the screen for the first
+                    // lines, then slides back up once scrolling is possible.
+                    // The matching bottom padding lets the last lines reach the
+                    // same height; a fixed 100 left short lyrics and the end of a
+                    // song resting 77-85% down.
+                    padding: EdgeInsets.only(
+                      top: constraints.maxHeight * followAlignment,
+                      bottom: constraints.maxHeight * (1 - followAlignment),
+                    ),
+                    itemCount: lines.length + (hasFooter ? 1 : 0),
+                    itemBuilder: (context, index) {
+                      if (hasFooter && index == lines.length) {
+                        return _buildFooter(context);
+                      }
+                      final line = lines[index];
+                      final colors = Theme.of(context).colorScheme;
+                      final stage = widget.stageStyle;
+                      if (stage != null) {
+                        return _buildStageLine(context, stage, line, index);
+                      }
+                      // Same size and weight on every line, so the active line
+                      // changes ink only and nothing reflows.
+                      final ink = index == _currentLineIndex
+                          ? colors.primary
+                          : colors.onSurface.withValues(
+                              alpha: index < (_currentLineIndex ?? -1)
+                                  ? 0.5
+                                  : 0.62,
+                            );
 
-                    return InkWell(
-                      onTap: widget.onSeek != null && line.start != null
-                          ? () => widget.onSeek!(
-                              Duration(milliseconds: line.start!),
-                            )
-                          : null,
-                      child: Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: horizontalPadding,
-                          vertical: verticalPadding,
-                        ),
-                        child: _readingColumn(
-                          AnimatedDefaultTextStyle(
-                            duration: MotionPolicy.of(context).lyricLine,
-                            curve: Easing.standard,
-                            style: Theme.of(context).textTheme.titleMedium!
-                                .copyWith(
-                                  color: ink,
-                                  fontWeight: FontWeight.w600,
-                                  fontSize: activeFontSize,
-                                ),
-                            child: Text(
-                              line.value ?? '',
-                              textAlign: TextAlign.center,
+                      return InkWell(
+                        onTap: widget.onSeek != null && line.start != null
+                            ? () => widget.onSeek!(
+                                Duration(milliseconds: line.start!),
+                              )
+                            : null,
+                        child: Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalPadding,
+                            vertical: verticalPadding,
+                          ),
+                          child: _readingColumn(
+                            AnimatedDefaultTextStyle(
+                              duration: MotionPolicy.of(context).lyricLine,
+                              curve: Easing.standard,
+                              style: Theme.of(context).textTheme.titleMedium!
+                                  .copyWith(
+                                    color: ink,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: activeFontSize,
+                                  ),
+                              child: Text(
+                                line.value ?? '',
+                                textAlign: TextAlign.center,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
                 if (!_autoScroll)
                   Positioned(
@@ -390,6 +469,38 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
     final unsyncedLyrics = plainLyricsText(widget.lyrics);
     final hasFooter = _hasFooter;
 
+    final stage = widget.stageStyle;
+    if (stage != null) {
+      return SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(vertical: 24),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: stage.maxWidth),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  unsyncedLyrics,
+                  textAlign: TextAlign.start,
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    fontSize: stage.lineSize,
+                    height: stage.lineHeight / stage.lineSize,
+                    color: Theme.of(context).colorScheme.onSurface
+                        .withValues(alpha: 0.72),
+                  ),
+                ),
+                if (hasFooter) ...<Widget>[
+                  const SizedBox(height: 20),
+                  _buildFooter(context),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final fontSize = _resolveUnsyncedFontSize(constraints.maxWidth);
@@ -422,6 +533,77 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
           ),
         );
       },
+    );
+  }
+
+  /// One synced line in the stage look: the current line grows and goes bold
+  /// (the list reflows, accepted in this style only), the rest fade with the
+  /// distance from it.
+  Widget _buildStageLine(
+    BuildContext context,
+    LyricsStageStyle stage,
+    LyricLine line,
+    int index,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    final current = _currentLineIndex ?? -1;
+    final isCurrent = index == current;
+    final alpha = isCurrent
+        ? 1.0
+        : LyricsStageStyle.alphaAt(
+            index < current ? stage.pastAlpha : stage.futureAlpha,
+            (index - current).abs(),
+          );
+    final size = isCurrent ? stage.currentSize : stage.lineSize;
+    final height = isCurrent ? stage.currentHeight : stage.lineHeight;
+    return InkWell(
+      onTap: widget.onSeek != null && line.start != null
+          ? () => widget.onSeek!(Duration(milliseconds: line.start!))
+          : null,
+      child: Padding(
+        padding: EdgeInsets.symmetric(vertical: stage.gap / 2),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: stage.maxWidth),
+            child: AnimatedDefaultTextStyle(
+              duration: MotionPolicy.of(context).lyricLine,
+              curve: Easing.standard,
+              style: Theme.of(context).textTheme.titleMedium!.copyWith(
+                color: colors.onSurface.withValues(alpha: alpha),
+                fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w600,
+                fontSize: size,
+                height: height / size,
+              ),
+              child: Text(line.value ?? '', textAlign: TextAlign.start),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// The stage look fades the pane's top and bottom 24 px, so a scrolling
+  /// list does not cut its edge lines hard. N3 lyrics stay unmasked.
+  Widget _stageFade(Widget list) {
+    if (widget.stageStyle == null) return list;
+    return ShaderMask(
+      blendMode: BlendMode.dstIn,
+      shaderCallback: (rect) {
+        final edge = rect.height > 48 ? 24 / rect.height : 0.0;
+        return LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: const [
+            Colors.transparent,
+            Colors.black,
+            Colors.black,
+            Colors.transparent,
+          ],
+          stops: [0, edge, 1 - edge, 1],
+        ).createShader(rect);
+      },
+      child: list,
     );
   }
 
@@ -458,32 +640,49 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   Widget _buildFooter(BuildContext context) {
     final source = widget.sourceLabel;
     final attribution = widget.attribution;
+    // The stage look keeps one left edge: the labels start-align with the lines.
+    final stage = widget.stageStyle;
+    final align = stage == null ? TextAlign.center : TextAlign.start;
+    final labels = Column(
+      crossAxisAlignment: stage == null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: <Widget>[
+        if (source != null && source.trim().isNotEmpty)
+          Text(
+            source,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.85),
+            ),
+            textAlign: align,
+          ),
+        if (attribution != null && attribution.trim().isNotEmpty)
+          Text(
+            attribution,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.75),
+            ),
+            textAlign: align,
+          ),
+      ],
+    );
+    if (stage != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 12),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: stage.maxWidth),
+            child: labels,
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-      child: _readingColumn(
-        Column(
-          children: <Widget>[
-            if (source != null && source.trim().isNotEmpty)
-              Text(
-                source,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant
-                      .withValues(alpha: 0.85),
-                ),
-                textAlign: TextAlign.center,
-              ),
-            if (attribution != null && attribution.trim().isNotEmpty)
-              Text(
-                attribution,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant
-                      .withValues(alpha: 0.75),
-                ),
-                textAlign: TextAlign.center,
-              ),
-          ],
-        ),
-      ),
+      child: _readingColumn(labels),
     );
   }
 

@@ -108,6 +108,19 @@ void main() {
         expect((await dao.getSettings())!.desktopSidePanelStyle, 'floating');
       }, skip: !sqliteAvailable);
 
+      test('updateLyricsModeStyle writes only the style', () async {
+        final dao = database.appSettingsDao;
+        expect((await dao.getSettings())!.lyricsModeStyle, 'coverStays');
+        await dao.updateDesktopSidePanel(open: true, tab: 'info');
+        await dao.updateLyricsModeStyle('immersive');
+        final row = (await dao.getSettings())!;
+        expect(row.lyricsModeStyle, 'immersive');
+        expect(row.desktopSidePanelOpen, isTrue);
+        expect(row.desktopSidePanelTab, 'info');
+        await dao.updateDesktopSidePanel(open: false);
+        expect((await dao.getSettings())!.lyricsModeStyle, 'immersive');
+      }, skip: !sqliteAvailable);
+
       test('the side panel open flag and tab are independent', () async {
         final dao = database.appSettingsDao;
         await dao.updateDesktopSidePanel(open: true, tab: 'info');
