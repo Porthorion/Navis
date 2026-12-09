@@ -174,7 +174,7 @@ class _ActionRow extends ConsumerWidget {
   final bool wideEmbeddedMode;
   final VoidCallback? onOpenQueuePanel;
   final VoidCallback? onOpenSettingsPanel;
-  final VoidCallback? onOpenSettingsSheet;
+  final ValueSetter<BuildContext>? onOpenSettingsSheet;
   final bool onSlotGrid;
   final bool includeCast;
   final bool castCaption;
@@ -192,12 +192,12 @@ class _ActionRow extends ConsumerWidget {
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () => _toggleLike(ref, vm),
     onLyrics: onLyricsToggle,
-    onSettings: () {
+    onSettings: (buttonContext) {
       if (wideEmbeddedMode && onOpenSettingsPanel != null) {
         onOpenSettingsPanel!.call();
         return;
       }
-      onOpenSettingsSheet?.call();
+      onOpenSettingsSheet?.call(buttonContext);
     },
   );
 }

@@ -2658,7 +2658,13 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   - **Sheets.** `showNavisModalSheet` on a branch navigator lifts its content
     by the same padding (it reads it in the sheet's own route context), so a
     sheet ends at the slot top under Floating/Compact and is untouched
-    elsewhere.
+    elsewhere. Given an `anchorContext` on a wide window (desktop runtime, or
+    a touch device that is not a phone form factor, read from the anchor's
+    context) it opens the same builder as a `showDesktopAnchoredPopover` of
+    `popoverWidth` instead: the Now Playing Settings sheet is a 320 px popover
+    on desktop and 480 px on touch tablets. The popover keeps 12 px plus the
+    system padding (and the keyboard) on each side and closes itself when the
+    window size changes, since its anchor rect is measured once at open.
   The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
   card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
   removed, so Now Playing is not remounted) lerps to full screen over the

@@ -908,6 +908,7 @@ void _showNowPlayingSettingsSheet(
   BuildContext context,
   WidgetRef ref,
   SongsTableData? song, {
+  required BuildContext anchorContext,
   required ValueNotifier<bool> transportQuickActionsShown,
   bool quickToggles = false,
   String? fullscreenLyricsSongId,
@@ -916,8 +917,13 @@ void _showNowPlayingSettingsSheet(
   // Phones have system volume, buttons and per-app volume; only desktop keeps
   // an in-app volume control.
   final showVolume = resolveAdaptiveContextFor(context).desktopRuntime;
+  final l10n = AppLocalizations.of(context)!;
   final action = showNavisModalSheet<_SettingsSheetAction>(
     context: context,
+    // Wide touch and desktop: a popover on the Settings button, 320 wide on
+    // desktop and 480 on touch. Phones keep the sheet below.
+    anchorContext: anchorContext,
+    popoverWidth: showVolume ? 320 : 480,
     useRootNavigator: true,
     isScrollControlled: true,
     showDragHandle: true,
@@ -935,116 +941,127 @@ void _showNowPlayingSettingsSheet(
             : 1.0;
         return ValueListenableBuilder<bool>(
           valueListenable: transportQuickActionsShown,
-          builder: (_, quickActionsShown, _) => SafeArea(
-            top: false,
-            child: ListView(
-              key: const ValueKey<String>('nowPlayingSettingsSheet'),
-              shrinkWrap: true,
-              // Content that fits has no scroll extent, so the default physics
-              // refuse the drag and a body drag dismisses the sheet. Physics that
-              // always scroll (AlwaysScrollableScrollPhysics) would break that.
-              primary: false,
-              padding: const EdgeInsets.only(bottom: 12),
-              children: <Widget>[
-                if (showVolume) ...<Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-                    child: CastVolumeBuilder(
-                      volume: sheetVolume,
-                      onChanged: (v) => unawaited(
-                        sheetRef
-                            .read(playbackVolumeProvider.notifier)
-                            .setVolume(v),
+          builder: (_, quickActionsShown, _) => Semantics(
+            scopesRoute: true,
+            explicitChildNodes: true,
+            namesRoute: true,
+            label: l10n.settingsTitle,
+            child: SafeArea(
+              top: false,
+              child: ListView(
+                key: const ValueKey<String>('nowPlayingSettingsSheet'),
+                shrinkWrap: true,
+                // Content that fits has no scroll extent, so the default physics
+                // refuse the drag and a body drag dismisses the sheet. Physics that
+                // always scroll (AlwaysScrollableScrollPhysics) would break that.
+                primary: false,
+                padding: const EdgeInsets.only(bottom: 12),
+                children: <Widget>[
+                  if (showVolume) ...<Widget>[
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                      child: CastVolumeBuilder(
+                        volume: sheetVolume,
+                        onChanged: (v) => unawaited(
+                          sheetRef
+                              .read(playbackVolumeProvider.notifier)
+                              .setVolume(v),
+                        ),
+                        onChangeEnd: (v) => unawaited(
+                          sheetRef
+                              .read(playbackVolumeProvider.notifier)
+                              .setVolume(v, persistImmediately: true),
+                        ),
+                        // The sheet has no mute button.
+                        onMuteToggle: () {},
+                        builder: (context, volume) {
+                          final slider = NavisSlider(
+                            value: volume.volume,
+                            min: 0,
+                            max: 1,
+                            onChanged: volume.enabled ? volume.onChanged : null,
+                            onChangeEnd: volume.enabled
+                                ? volume.onChangeEnd
+                                : null,
+                          );
+                          final reason = volume.disabledReason;
+                          return Row(
+                            children: <Widget>[
+                              Icon(
+                                volume.volume <= 0.01
+                                    ? Icons.volume_off_rounded
+                                    : volume.volume < 0.5
+                                    ? Icons.volume_down_rounded
+                                    : Icons.volume_up_rounded,
+                                size: 22,
+                                color: Theme.of(context)
+                                    .colorScheme
+                                    .onSurfaceVariant,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: reason == null
+                                    ? slider
+                                    : Tooltip(message: reason, child: slider),
+                              ),
+                              _VolumePercentLabel(volume: volume.volume),
+                            ],
+                          );
+                        },
                       ),
-                      onChangeEnd: (v) => unawaited(
-                        sheetRef
-                            .read(playbackVolumeProvider.notifier)
-                            .setVolume(v, persistImmediately: true),
-                      ),
-                      // The sheet has no mute button.
-                      onMuteToggle: () {},
-                      builder: (context, volume) {
-                        final slider = NavisSlider(
-                          value: volume.volume,
-                          min: 0,
-                          max: 1,
-                          onChanged: volume.enabled ? volume.onChanged : null,
-                          onChangeEnd: volume.enabled
-                              ? volume.onChangeEnd
-                              : null,
-                        );
-                        final reason = volume.disabledReason;
-                        return Row(
-                          children: <Widget>[
-                            Icon(
-                              volume.volume <= 0.01
-                                  ? Icons.volume_off_rounded
-                                  : volume.volume < 0.5
-                                  ? Icons.volume_down_rounded
-                                  : Icons.volume_up_rounded,
-                              size: 22,
-                              color: Theme.of(context)
-                                  .colorScheme
-                                  .onSurfaceVariant,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: reason == null
-                                  ? slider
-                                  : Tooltip(message: reason, child: slider),
-                            ),
-                            _VolumePercentLabel(volume: volume.volume),
-                          ],
-                        );
-                      },
                     ),
-                  ),
-                  const Divider(height: 1),
-                ],
-                if (quickToggles)
-                  _NowPlayingQuickToggles(
+                    const Divider(height: 1),
+                  ],
+                  if (quickToggles)
+                    _NowPlayingQuickToggles(
+                      actionRef: ref,
+                      onOpenEqualizer: () =>
+                          Navigator.of(sheetContext)
+                              .pop(_SettingsSheetAction.equalizerQuick),
+                      onOpenSpeedPitch: () =>
+                          Navigator.of(sheetContext)
+                              .pop(_SettingsSheetAction.speedPitch),
+                    ),
+                  ..._nowPlayingSettingsItems(
+                    context,
+                    sheetRef,
                     actionRef: ref,
-                    onOpenEqualizer: () =>
-                        Navigator.of(sheetContext)
-                            .pop(_SettingsSheetAction.equalizerQuick),
-                    onOpenSpeedPitch: () =>
+                    showSound: !quickActionsShown && !quickToggles,
+                    song: song,
+                    // The Speed & Pitch sheet opens once this one has closed,
+                    // so two sheets never animate at the same time.
+                    onOpenSpeedPitch: (_) =>
                         Navigator.of(sheetContext)
                             .pop(_SettingsSheetAction.speedPitch),
+                    onOpenEqualizerFullPage: () =>
+                        Navigator.of(sheetContext)
+                            .pop(_SettingsSheetAction.openEqualizer),
+                    equalizerCardPadding: const EdgeInsets.fromLTRB(
+                      12,
+                      4,
+                      12,
+                      8,
+                    ),
+                    dimRemoteRatingTile: false,
+                    onOpenFullscreenLyrics:
+                        fullscreenLyricsSongId != null &&
+                            fullscreenLyricsTitle != null
+                        ? () {
+                            Navigator.of(sheetContext).pop();
+                            unawaited(
+                              _openFullscreenLyricsRoute(
+                                context,
+                                fullscreenLyricsSongId,
+                                fullscreenLyricsTitle,
+                              ),
+                            );
+                          }
+                        : null,
+                    beforeNavigate: () => Navigator.of(sheetContext).pop(),
+                    beforeAction: () => Navigator.of(sheetContext).pop(),
                   ),
-                ..._nowPlayingSettingsItems(
-                  context,
-                  sheetRef,
-                  actionRef: ref,
-                  showSound: !quickActionsShown && !quickToggles,
-                  song: song,
-                  // The Speed & Pitch sheet opens once this one has closed,
-                  // so two sheets never animate at the same time.
-                  onOpenSpeedPitch: (_) =>
-                      Navigator.of(sheetContext)
-                          .pop(_SettingsSheetAction.speedPitch),
-                  onOpenEqualizerFullPage: () =>
-                      Navigator.of(sheetContext)
-                          .pop(_SettingsSheetAction.openEqualizer),
-                  equalizerCardPadding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
-                  dimRemoteRatingTile: false,
-                  onOpenFullscreenLyrics:
-                      fullscreenLyricsSongId != null &&
-                          fullscreenLyricsTitle != null
-                      ? () {
-                          Navigator.of(sheetContext).pop();
-                          unawaited(
-                            _openFullscreenLyricsRoute(
-                              context,
-                              fullscreenLyricsSongId,
-                              fullscreenLyricsTitle,
-                            ),
-                          );
-                        }
-                      : null,
-                  beforeNavigate: () => Navigator.of(sheetContext).pop(),
-                  beforeAction: () => Navigator.of(sheetContext).pop(),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         );
@@ -1054,13 +1071,15 @@ void _showNowPlayingSettingsSheet(
   unawaited(
     action.then((value) {
       if (!context.mounted) return;
+      // Follow-up panels anchor to the Settings button while it is still there.
+      final panelAnchor = anchorContext.mounted ? anchorContext : context;
       switch (value) {
         case _SettingsSheetAction.speedPitch:
-          unawaited(showPlaybackAdjustmentQuickPanel(context));
+          unawaited(showPlaybackAdjustmentQuickPanel(panelAnchor));
         case _SettingsSheetAction.openEqualizer:
           NavService.openEqualizer(context, ref);
         case _SettingsSheetAction.equalizerQuick:
-          unawaited(showEqualizerQuickPanel(context));
+          unawaited(showEqualizerQuickPanel(panelAnchor));
         case null:
           break;
       }
@@ -2188,13 +2207,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           : null,
     );
 
-    VoidCallback? settingsSheetAction({required bool splitPanelOverlay}) =>
-        splitPanelOverlay
+    ValueSetter<BuildContext>? settingsSheetAction({
+      required bool splitPanelOverlay,
+    }) => splitPanelOverlay
         ? null
-        : () => _showNowPlayingSettingsSheet(
+        : (buttonContext) => _showNowPlayingSettingsSheet(
             context,
             ref,
             song,
+            anchorContext: buttonContext,
             transportQuickActionsShown: _transportQuickActionsShown,
             // Immersive's strip has no EQ, Mix, repeat or speed buttons.
             quickToggles:

@@ -2070,7 +2070,12 @@ void main() {
           desktopRuntime: desktop,
           withSong: true,
         );
-        final sheet = tester.getRect(find.byType(BottomSheet));
+        // Desktop opens the anchored popover instead of the bottom sheet (N6).
+        final sheet = tester.getRect(
+          desktop
+              ? find.byKey(const ValueKey('desktopAnchoredPopover'))
+              : find.byType(BottomSheet),
+        );
         final scrollable = tester.state<ScrollableState>(
           find
               .descendant(of: sheetList, matching: find.byType(Scrollable))
@@ -2084,7 +2089,8 @@ void main() {
         );
         expect(sheet.bottom - lastItem.bottom, lessThan(40));
         // Content-sized, with the Track Info row included.
-        expect(sheet.height, lessThan(844 * 0.7));
+        // The popover has its own 640 px cap and the desktop volume row.
+        expect(sheet.height, lessThan(desktop ? 640 : 844 * 0.7));
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
@@ -2109,7 +2115,7 @@ void main() {
       skip: !sqliteAvailable,
     );
 
-    testWidgets('a wide desktop window keeps the sheet at 640 px, centred', (
+    testWidgets('a wide desktop window opens a 320 px popover, no sheet', (
       tester,
     ) async {
       await openSheet(
@@ -2119,10 +2125,13 @@ void main() {
         withSong: true,
         size: const Size(900, 800),
       );
-      // The BottomSheet widget itself spans the window; its content is capped.
-      final sheet = tester.getRect(sheetList);
-      expect(sheet.width, 640);
-      expect(sheet.center.dx, closeTo(450, 0.5));
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('desktopAnchoredPopover')))
+            .width,
+        320,
+      );
     }, skip: !sqliteAvailable);
 
     testWidgets('dragging the body down dismisses a sheet whose content fits', (
