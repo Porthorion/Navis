@@ -1430,6 +1430,7 @@ void main() {
       await deck.setAudioSources([song('a', rg: -6), song('b')]);
       await until(() => started.isNotEmpty);
       expect(r.controller.session.capabilities.rendered, isFalse);
+      expect(r.controller.session.capabilities.renderable, isTrue);
       started.single.done.complete((
         file: started.single.out,
         duration: const Duration(minutes: 3),
@@ -1648,6 +1649,7 @@ void main() {
           'rendering', () async {
         final r = await rendering();
         await r.connect();
+        expect(r.controller.session.capabilities.renderable, isTrue);
         for (var i = 1; i <= 3; i++) {
           await refuse(r, 10 + i, RefusalKind.refused);
           if (i < 3) {
@@ -1662,7 +1664,7 @@ void main() {
         expect((await r.store.read('uuid:tv')).noRendered, isTrue);
         expect(deckOf(r).capabilities.eq, isFalse);
         final c = r.controller.session.capabilities;
-        expect((c.replayGain, c.eq), (false, false));
+        expect((c.replayGain, c.eq, c.renderable), (false, false, false));
       });
 
       test('two counted refusals do not carry into the next session', () async {
