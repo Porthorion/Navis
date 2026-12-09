@@ -908,6 +908,7 @@ void _showNowPlayingSettingsSheet(
   BuildContext context,
   WidgetRef ref,
   SongsTableData? song, {
+  required BuildContext anchorContext,
   required ValueNotifier<bool> transportQuickActionsShown,
   bool quickToggles = false,
   String? fullscreenLyricsSongId,
@@ -916,8 +917,15 @@ void _showNowPlayingSettingsSheet(
   // Phones have system volume, buttons and per-app volume; only desktop keeps
   // an in-app volume control.
   final showVolume = resolveAdaptiveContextFor(context).desktopRuntime;
+  final l10n = AppLocalizations.of(context)!;
   final action = showNavisModalSheet<_SettingsSheetAction>(
     context: context,
+    // Wide touch and desktop: a popover on the Settings button, 320 wide on
+    // desktop and 480 on touch. Phones keep the sheet below.
+    anchorContext: anchorContext,
+    popoverWidth: showVolume ? 320 : 480,
+    // The bottom sheet names its own route; the popover needs the label.
+    popoverSemanticsLabel: l10n.settingsTitle,
     useRootNavigator: true,
     isScrollControlled: true,
     showDragHandle: true,
@@ -1054,13 +1062,15 @@ void _showNowPlayingSettingsSheet(
   unawaited(
     action.then((value) {
       if (!context.mounted) return;
+      // Follow-up panels anchor to the Settings button while it is still there.
+      final panelAnchor = anchorContext.mounted ? anchorContext : context;
       switch (value) {
         case _SettingsSheetAction.speedPitch:
-          unawaited(showPlaybackAdjustmentQuickPanel(context));
+          unawaited(showPlaybackAdjustmentQuickPanel(panelAnchor));
         case _SettingsSheetAction.openEqualizer:
           NavService.openEqualizer(context, ref);
         case _SettingsSheetAction.equalizerQuick:
-          unawaited(showEqualizerQuickPanel(context));
+          unawaited(showEqualizerQuickPanel(panelAnchor));
         case null:
           break;
       }
@@ -2188,13 +2198,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           : null,
     );
 
-    VoidCallback? settingsSheetAction({required bool splitPanelOverlay}) =>
-        splitPanelOverlay
+    ValueSetter<BuildContext>? settingsSheetAction({
+      required bool splitPanelOverlay,
+    }) => splitPanelOverlay
         ? null
-        : () => _showNowPlayingSettingsSheet(
+        : (buttonContext) => _showNowPlayingSettingsSheet(
             context,
             ref,
             song,
+            anchorContext: buttonContext,
             transportQuickActionsShown: _transportQuickActionsShown,
             // Immersive's strip has no EQ, Mix, repeat or speed buttons.
             quickToggles:

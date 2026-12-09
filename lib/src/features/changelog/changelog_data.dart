@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Now Playing settings open as a popover beside their button on tablets '
+        'and desktop, and song menus do on tablets, instead of a sheet.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Album page: About collapses with source links, Liked/Downloaded '
         'filter, wide two-column layout.',
         type: ChangelogEntryType.improvement,

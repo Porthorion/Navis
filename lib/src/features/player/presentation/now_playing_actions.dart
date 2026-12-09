@@ -48,7 +48,9 @@ class NowPlayingActionRow extends StatelessWidget {
   /// Not called for a remote song: the row explains instead.
   final VoidCallback onLike;
   final VoidCallback? onLyrics;
-  final VoidCallback onSettings;
+
+  /// Gets the Settings button's own context, so the popover can anchor to it.
+  final ValueSetter<BuildContext> onSettings;
   final bool onSlotGrid;
   final bool includeCast;
 
@@ -124,14 +126,16 @@ class NowPlayingActionRow extends StatelessWidget {
         label: l10n.nowPlayingLyrics,
         onTap: vm.songId == null ? null : onLyrics,
       ),
-      _NowPlayingActionButton(
-        icon: Icon(
-          Icons.settings_outlined,
-          color: colorScheme.onSurfaceVariant,
+      Builder(
+        builder: (buttonContext) => _NowPlayingActionButton(
+          icon: Icon(
+            Icons.settings_outlined,
+            color: colorScheme.onSurfaceVariant,
+          ),
+          buttonKey: const ValueKey('nowPlayingSettingsAction'),
+          label: l10n.settingsTitle,
+          onTap: () => onSettings(buttonContext),
         ),
-        buttonKey: const ValueKey('nowPlayingSettingsAction'),
-        label: l10n.settingsTitle,
-        onTap: onSettings,
       ),
       ?castButton,
     ];

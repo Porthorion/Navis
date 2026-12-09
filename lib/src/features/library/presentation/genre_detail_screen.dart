@@ -564,21 +564,37 @@ class _GenreSongsTabState extends ConsumerState<_GenreSongsTab>
             SliverList(
               delegate: SliverChildBuilderDelegate((context, index) {
                 final song = songs[index];
-                return TrackListTile(
-                  key: ValueKey<String>('genre-song-${song.id}'),
-                  song: song,
-                  actionExtent: desktopMode ? null : 48,
-                  trailing: desktopMode
-                      ? DesktopSongActions(song: song, keyPrefix: 'genre-song')
-                      : IconButton(
-                          tooltip: MaterialLocalizations.of(context)
-                              .showMenuTooltip,
-                          icon: const Icon(Icons.more_vert),
-                          onPressed: () =>
-                              showSongContextMenu(context, ref, song),
-                        ),
-                  onTap: () => unawaited(_playFrom(songs, index)),
-                  onLongPress: () => showSongContextMenu(context, ref, song),
+                return Builder(
+                  builder: (rowContext) => TrackListTile(
+                    key: ValueKey<String>('genre-song-${song.id}'),
+                    song: song,
+                    actionExtent: desktopMode ? null : 48,
+                    trailing: desktopMode
+                        ? DesktopSongActions(
+                            song: song,
+                            keyPrefix: 'genre-song',
+                          )
+                        : Builder(
+                            builder: (buttonContext) => IconButton(
+                              tooltip: MaterialLocalizations.of(context)
+                                  .showMenuTooltip,
+                              icon: const Icon(Icons.more_vert),
+                              onPressed: () => showSongContextMenu(
+                                context,
+                                ref,
+                                song,
+                                anchorContext: buttonContext,
+                              ),
+                            ),
+                          ),
+                    onTap: () => unawaited(_playFrom(songs, index)),
+                    onLongPress: () => showSongContextMenu(
+                      context,
+                      ref,
+                      song,
+                      anchorContext: rowContext,
+                    ),
+                  ),
                 );
               }, childCount: songs.length),
             ),

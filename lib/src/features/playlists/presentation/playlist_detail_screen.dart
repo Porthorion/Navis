@@ -548,36 +548,43 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     final song = entry.song;
                     return Material(
                       type: MaterialType.transparency,
-                      child: TrackListTile(
-                        song: song,
-                        actionExtent: desktopMode ? null : 96,
-                        onTap: () => playTableSongInCollection(
-                          ref,
-                          visibleSongs,
-                          index,
-                          expandMatchFlows: true,
+                      child: Builder(
+                        builder: (rowContext) => TrackListTile(
+                          song: song,
+                          actionExtent: desktopMode ? null : 96,
+                          onTap: () => playTableSongInCollection(
+                            ref,
+                            visibleSongs,
+                            index,
+                            expandMatchFlows: true,
+                          ),
+                          onLongPress: () => _showSongActions(
+                            song,
+                            entry.playlistIndex,
+                            anchorContext: rowContext,
+                          ),
+                          onSecondaryTapDown: (details) => _showSongActions(
+                            song,
+                            entry.playlistIndex,
+                            anchor: details.globalPosition,
+                          ),
+                          downloadStatus: desktopMode
+                              ? null
+                              : SongDownloadStatusGlyph(songId: song.id),
+                          trailing: desktopMode
+                              ? DesktopSongActions(
+                                  song: song,
+                                  keyPrefix: 'playlist-song',
+                                  onMore: (anchor, anchorContext) =>
+                                      _showSongActions(
+                                        song,
+                                        entry.playlistIndex,
+                                        anchor: anchor,
+                                        anchorContext: anchorContext,
+                                      ),
+                                )
+                              : _songActionsButton(song, entry.playlistIndex),
                         ),
-                        onLongPress: () =>
-                            _showSongActions(song, entry.playlistIndex),
-                        onSecondaryTapDown: (details) => _showSongActions(
-                          song,
-                          entry.playlistIndex,
-                          anchor: details.globalPosition,
-                        ),
-                        downloadStatus: desktopMode
-                            ? null
-                            : SongDownloadStatusGlyph(songId: song.id),
-                        trailing: desktopMode
-                            ? DesktopSongActions(
-                                song: song,
-                                keyPrefix: 'playlist-song',
-                                onMore: (anchor) => _showSongActions(
-                                  song,
-                                  entry.playlistIndex,
-                                  anchor: anchor,
-                                ),
-                              )
-                            : _songActionsButton(song, entry.playlistIndex),
                       ),
                     );
                   }, childCount: visibleEntries.length),
@@ -602,49 +609,57 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                         '${widget.playlistId}-${song.id}-${rowOccurrences[index]}',
                       ),
                       type: MaterialType.transparency,
-                      child: TrackListTile(
-                        song: song,
-                        actionExtent: desktopMode
-                            ? null
-                            : (_canEdit ? 144 : 96),
-                        onTap: () => playTableSongInCollection(
-                          ref,
-                          songs,
-                          index,
-                          expandMatchFlows: true,
-                        ),
-                        onLongPress: () => _showSongActions(song, index),
-                        onSecondaryTapDown: (details) => _showSongActions(
-                          song,
-                          index,
-                          anchor: details.globalPosition,
-                        ),
-                        downloadStatus: desktopMode
-                            ? null
-                            : SongDownloadStatusGlyph(songId: song.id),
-                        trailing: desktopMode
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  DesktopSongActions(
-                                    song: song,
-                                    keyPrefix: 'playlist-song',
-                                    onMore: (anchor) => _showSongActions(
-                                      song,
-                                      index,
-                                      anchor: anchor,
+                      child: Builder(
+                        builder: (rowContext) => TrackListTile(
+                          song: song,
+                          actionExtent: desktopMode
+                              ? null
+                              : (_canEdit ? 144 : 96),
+                          onTap: () => playTableSongInCollection(
+                            ref,
+                            songs,
+                            index,
+                            expandMatchFlows: true,
+                          ),
+                          onLongPress: () => _showSongActions(
+                            song,
+                            index,
+                            anchorContext: rowContext,
+                          ),
+                          onSecondaryTapDown: (details) => _showSongActions(
+                            song,
+                            index,
+                            anchor: details.globalPosition,
+                          ),
+                          downloadStatus: desktopMode
+                              ? null
+                              : SongDownloadStatusGlyph(songId: song.id),
+                          trailing: desktopMode
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    DesktopSongActions(
+                                      song: song,
+                                      keyPrefix: 'playlist-song',
+                                      onMore: (anchor, anchorContext) =>
+                                          _showSongActions(
+                                            song,
+                                            index,
+                                            anchor: anchor,
+                                            anchorContext: anchorContext,
+                                          ),
                                     ),
-                                  ),
-                                  if (_canEdit) _reorderHandle(index),
-                                ],
-                              )
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  _songActionsButton(song, index),
-                                  if (_canEdit) _reorderHandle(index),
-                                ],
-                              ),
+                                    if (_canEdit) _reorderHandle(index),
+                                  ],
+                                )
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    _songActionsButton(song, index),
+                                    if (_canEdit) _reorderHandle(index),
+                                  ],
+                                ),
+                        ),
                       ),
                     );
                   },
@@ -811,14 +826,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   Widget _songActionsButton(SongsTableData song, int songIndex) {
     final l10n = AppLocalizations.of(context)!;
     final buttonKey = GlobalKey();
-    return IconButton(
-      key: buttonKey,
-      icon: const Icon(Icons.more_vert),
-      tooltip: l10n.nowPlayingMore,
-      onPressed: () => _showSongActions(
-        song,
-        songIndex,
-        anchor: _menuAnchorFor(buttonKey.currentContext),
+    return Builder(
+      builder: (buttonContext) => IconButton(
+        key: buttonKey,
+        icon: const Icon(Icons.more_vert),
+        tooltip: l10n.nowPlayingMore,
+        onPressed: () => _showSongActions(
+          song,
+          songIndex,
+          anchor: _menuAnchorFor(buttonKey.currentContext),
+          anchorContext: buttonContext,
+        ),
       ),
     );
   }
@@ -831,7 +849,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     return renderObject.localToGlobal(renderObject.size.center(Offset.zero));
   }
 
-  void _showSongActions(SongsTableData song, int songIndex, {Offset? anchor}) {
+  void _showSongActions(
+    SongsTableData song,
+    int songIndex, {
+    Offset? anchor,
+    BuildContext? anchorContext,
+  }) {
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       unawaited(_showDesktopSongActions(song, songIndex, anchor: anchor));
       return;
@@ -840,6 +863,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final at = _occurrenceAt(song, songIndex);
     showNavisModalSheet<void>(
       context: context,
+      anchorContext: anchorContext,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetContext) => SafeArea(

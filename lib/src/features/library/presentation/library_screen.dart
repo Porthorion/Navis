@@ -2085,35 +2085,44 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     SliverList(
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final song = filteredSongs[index];
-                        return TrackListTile(
-                          song: song,
-                          actionExtent: desktopMode ? null : 96,
-                          downloadStatus: desktopMode
-                              ? null
-                              : SongDownloadStatusGlyph(songId: song.id),
-                          trailing: desktopMode
-                              ? DesktopSongActions(
-                                  song: song,
-                                  keyPrefix: 'liked-song',
-                                )
-                              : IconButton(
-                                  tooltip: MaterialLocalizations.of(context)
-                                      .showMenuTooltip,
-                                  icon: const Icon(Icons.more_vert),
-                                  onPressed: () => showSongContextMenu(
-                                    this.context,
-                                    ref,
-                                    song,
+                        return Builder(
+                          builder: (rowContext) => TrackListTile(
+                            song: song,
+                            actionExtent: desktopMode ? null : 96,
+                            downloadStatus: desktopMode
+                                ? null
+                                : SongDownloadStatusGlyph(songId: song.id),
+                            trailing: desktopMode
+                                ? DesktopSongActions(
+                                    song: song,
+                                    keyPrefix: 'liked-song',
+                                  )
+                                : Builder(
+                                    builder: (buttonContext) => IconButton(
+                                      tooltip: MaterialLocalizations.of(context)
+                                          .showMenuTooltip,
+                                      icon: const Icon(Icons.more_vert),
+                                      onPressed: () => showSongContextMenu(
+                                        this.context,
+                                        ref,
+                                        song,
+                                        anchorContext: buttonContext,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                          onTap: () {
-                            _handleLikedSongTap(
+                            onTap: () {
+                              _handleLikedSongTap(
+                                song,
+                                playbackSongs: filteredPlaybackSongs,
+                              );
+                            },
+                            onLongPress: () => showSongContextMenu(
+                              this.context,
+                              ref,
                               song,
-                              playbackSongs: filteredPlaybackSongs,
-                            );
-                          },
-                          onLongPress: () =>
-                              showSongContextMenu(this.context, ref, song),
+                              anchorContext: rowContext,
+                            ),
+                          ),
                         );
                       }, childCount: filteredSongs.length),
                     ),

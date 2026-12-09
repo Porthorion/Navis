@@ -56,54 +56,73 @@ Future<T?> showDesktopAnchoredPopover<T>({
         ? Duration.zero
         : const Duration(milliseconds: 200),
     pageBuilder: (context, _, _) {
+      final media = MediaQuery.of(context);
       final colors = Theme.of(context).colorScheme;
       final radius = NavisShapeData.of(context).xl;
       final border = colors.outlineVariant.withValues(alpha: 0.4);
       final fill = colors.surfaceContainerHigh;
-      return CustomMultiChildLayout(
-        delegate: _AnchoredPopoverLayout(
-          anchor: anchorRect,
-          width: width,
-          maxHeight: maxHeight,
-          cornerRadius: radius,
-          tailPointsDown: tailPointsDown,
+      return _DismissOnResize(
+        child: CustomMultiChildLayout(
+          delegate: _AnchoredPopoverLayout(
+            anchor: anchorRect,
+            width: width,
+            maxHeight: maxHeight,
+            cornerRadius: radius,
+            tailPointsDown: tailPointsDown,
+            // The keyboard already covers the bottom gesture bar.
+            insets: EdgeInsets.fromLTRB(
+              media.padding.left,
+              media.padding.top,
+              media.padding.right,
+              math.max(media.padding.bottom, media.viewInsets.bottom),
+            ),
+          ),
+          children: [
+            LayoutId(
+              id: _PopoverSlot.card,
+              child: Material(
+                key: const ValueKey<String>('desktopAnchoredPopover'),
+                color: fill,
+                elevation: 12,
+                // Flat drops the hand-set black shadow.
+                shadowColor: NavisColorStyleData.of(context).flatSurfaces
+                    ? Colors.transparent
+                    : Colors.black.withValues(alpha: 0.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(radius),
+                  side: BorderSide(color: border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: AnimatedSize(
+                  duration: motion.surface,
+                  curve: Curves.easeOutCubic,
+                  alignment: Alignment.topCenter,
+                  // The layout keeps the card inside the insets, so the body
+                  // must not apply them again (a SafeArea in a shared sheet).
+                  child: MediaQuery.removePadding(
+                    context: context,
+                    removeLeft: true,
+                    removeTop: true,
+                    removeRight: true,
+                    removeBottom: true,
+                    child: Builder(builder: builder),
+                  ),
+                ),
+              ),
+            ),
+            LayoutId(
+              id: _PopoverSlot.tail,
+              child: CustomPaint(
+                size: _tailSize,
+                painter: _TailPainter(
+                  fill: fill,
+                  edge: border,
+                  pointsDown: tailPointsDown,
+                ),
+              ),
+            ),
+          ],
         ),
-        children: [
-          LayoutId(
-            id: _PopoverSlot.card,
-            child: Material(
-              key: const ValueKey<String>('desktopAnchoredPopover'),
-              color: fill,
-              elevation: 12,
-              // Flat drops the hand-set black shadow.
-              shadowColor: NavisColorStyleData.of(context).flatSurfaces
-                  ? Colors.transparent
-                  : Colors.black.withValues(alpha: 0.5),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(radius),
-                side: BorderSide(color: border),
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: AnimatedSize(
-                duration: motion.surface,
-                curve: Curves.easeOutCubic,
-                alignment: Alignment.topCenter,
-                child: builder(context),
-              ),
-            ),
-          ),
-          LayoutId(
-            id: _PopoverSlot.tail,
-            child: CustomPaint(
-              size: _tailSize,
-              painter: _TailPainter(
-                fill: fill,
-                edge: border,
-                pointsDown: tailPointsDown,
-              ),
-            ),
-          ),
-        ],
       );
     },
     transitionBuilder: (context, animation, _, child) {
@@ -130,10 +149,50 @@ Future<T?> showDesktopAnchoredPopover<T>({
       );
     },
   );
-  return result.whenComplete(tailPointsDown.dispose);
+  // ponytail: tailPointsDown is left to the GC, not disposed: the exit
+  // animation can still relayout (and write it) after the route completes.
+  return result;
 }
 
 enum _PopoverSlot { card, tail }
+
+/// Closes the popover when the window size changes (rotation, resize, fold),
+/// because the anchor rect was measured once at open. The keyboard and the
+/// card's own growth never change [MediaQuery.sizeOf], so they do not trigger
+/// it. The pop runs after the frame, never from layout.
+class _DismissOnResize extends StatefulWidget {
+  const new({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_DismissOnResize> createState() => _DismissOnResizeState();
+}
+
+class _DismissOnResizeState extends State<_DismissOnResize> {
+  Size? _openedAt;
+  var _popScheduled = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    final openedAt = _openedAt ??= size;
+    if (size != openedAt && !_popScheduled) {
+      _popScheduled = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final route = ModalRoute.of(context);
+        if (route != null && route.isCurrent) {
+          Navigator.of(context).pop();
+        } else {
+          // A route above it: try again on the next size change.
+          _popScheduled = false;
+        }
+      });
+    }
+    return widget.child;
+  }
+}
 
 /// Size of the tail that points from the card edge at the anchor.
 const _tailSize = Size(20, 9);
@@ -145,6 +204,7 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
     required this.maxHeight,
     required this.cornerRadius,
     required this.tailPointsDown,
+    required this.insets,
   });
 
   static const _margin = 12.0;
@@ -157,15 +217,23 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
   final double cornerRadius;
   final ValueNotifier<bool> tailPointsDown;
 
+  /// System padding per side (status bar, gesture bar, keyboard), on top of
+  /// [_margin].
+  final EdgeInsets insets;
+
   @override
   void performLayout(Size size) {
-    final spaceAbove = anchor.top - _margin - _gap;
-    final spaceBelow = size.height - anchor.bottom - _margin - _gap;
+    final left = _margin + insets.left;
+    final top = _margin + insets.top;
+    final right = _margin + insets.right;
+    final bottom = _margin + insets.bottom;
+    final spaceAbove = anchor.top - top - _gap;
+    final spaceBelow = size.height - anchor.bottom - bottom - _gap;
     final resolvedWidth = math.max<double>(
       0,
-      math.min(width, size.width - 2 * _margin),
+      math.min(width, size.width - left - right),
     );
-    final fullHeight = math.max<double>(0, size.height - 2 * _margin);
+    final fullHeight = math.max<double>(0, size.height - top - bottom);
     var resolvedHeight = math.min(maxHeight, math.max(spaceAbove, spaceBelow));
     if (resolvedHeight < _minUsefulHeight) {
       resolvedHeight = math.min(maxHeight, fullHeight);
@@ -178,14 +246,14 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
         maxHeight: math.min(resolvedHeight, fullHeight),
       ),
     );
-    final maxX = math.max(_margin, size.width - card.width - _margin);
-    final x = (anchor.center.dx - card.width / 2).clamp(_margin, maxX);
+    final maxX = math.max(left, size.width - card.width - right);
+    final x = (anchor.center.dx - card.width / 2).clamp(left, maxX);
     final fitsAbove = card.height <= spaceAbove;
     final fitsBelow = card.height <= spaceBelow;
     final above = fitsAbove || (!fitsBelow && spaceAbove >= spaceBelow);
     final rawY = above ? anchor.top - _gap - card.height : anchor.bottom + _gap;
-    final maxY = math.max(_margin, size.height - card.height - _margin);
-    final y = rawY.clamp(_margin, maxY);
+    final maxY = math.max(top, size.height - card.height - bottom);
+    final y = rawY.clamp(top, maxY);
     positionChild(_PopoverSlot.card, Offset(x, y));
 
     layoutChild(_PopoverSlot.tail, BoxConstraints.tight(_tailSize));
@@ -217,7 +285,8 @@ class _AnchoredPopoverLayout extends MultiChildLayoutDelegate {
       anchor != oldDelegate.anchor ||
       width != oldDelegate.width ||
       maxHeight != oldDelegate.maxHeight ||
-      cornerRadius != oldDelegate.cornerRadius;
+      cornerRadius != oldDelegate.cornerRadius ||
+      insets != oldDelegate.insets;
 }
 
 /// The small triangle joining the card to its anchor.
