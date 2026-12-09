@@ -83,16 +83,19 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
     final gutter = tablet ? 16.0 : 12.0;
 
     Widget button(Widget titles, String page) {
+      final VoidCallback onTap = tablet
+          ? () => _menu.isOpen ? _menu.close() : _menu.open()
+          : _openSheet;
       final content = Semantics(
         button: true,
         label: l10n.libraryPagePickerLabel(page),
+        // excludeSemantics drops the InkWell's action: give it back here.
+        onTap: onTap,
         excludeSemantics: true,
         child: InkWell(
           key: const ValueKey<String>('libraryPagePickerButton'),
           borderRadius: BorderRadius.circular(NavisRadius.md),
-          onTap: tablet
-              ? () => _menu.isOpen ? _menu.close() : _menu.open()
-              : _openSheet,
+          onTap: onTap,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Padding(
@@ -202,17 +205,25 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
                           child: button(
                             resting
                                 ? title(shown)
+                                // The outgoing title sizes the row, so the
+                                // chevron holds still during the swipe.
                                 : Stack(
+                                    clipBehavior: Clip.none,
                                     children: <Widget>[
                                       title(
                                         p.from,
                                         opacity: 1 - f,
                                         dx: -dir * f * width / 2,
                                       ),
-                                      title(
-                                        p.to,
-                                        opacity: f,
-                                        dx: dir * (1 - f) * width / 2,
+                                      PositionedDirectional(
+                                        start: 0,
+                                        top: 0,
+                                        bottom: 0,
+                                        child: title(
+                                          p.to,
+                                          opacity: f,
+                                          dx: dir * (1 - f) * width / 2,
+                                        ),
                                       ),
                                     ],
                                   ),
@@ -418,45 +429,51 @@ class _LibraryPagePickerList extends ConsumerWidget {
           Icon(trailingIcon, size: 24, color: colors.onSurfaceVariant),
       ];
       if (popover) {
-        return MenuItemButton(
-          key: key,
-          onPressed: onTap,
-          style: ButtonStyle(
-            minimumSize: WidgetStatePropertyAll<Size>(Size(300, rowHeight)),
-            backgroundColor: WidgetStatePropertyAll<Color?>(
-              selected ? colors.surfaceContainerHigh : null,
+        return Semantics(
+          selected: selected,
+          child: MenuItemButton(
+            key: key,
+            onPressed: onTap,
+            style: ButtonStyle(
+              minimumSize: WidgetStatePropertyAll<Size>(Size(300, rowHeight)),
+              backgroundColor: WidgetStatePropertyAll<Color?>(
+                selected ? colors.surfaceContainerHigh : null,
+              ),
             ),
+            trailingIcon: trailing.isEmpty
+                ? null
+                : Row(mainAxisSize: MainAxisSize.min, children: trailing),
+            child: Text(label, style: nameStyle),
           ),
-          trailingIcon: trailing.isEmpty
-              ? null
-              : Row(mainAxisSize: MainAxisSize.min, children: trailing),
-          child: Text(label, style: nameStyle),
         );
       }
-      return Material(
-        color: selected ? colors.surfaceContainerHigh : Colors.transparent,
-        child: InkWell(
-          key: key,
-          onTap: onTap,
-          child: ConstrainedBox(
-            constraints: BoxConstraints(minHeight: rowHeight),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20),
-              child: Row(
-                children: <Widget>[
-                  if (icon != null) ...<Widget>[
-                    Icon(
-                      icon,
-                      size: 24,
-                      color: selected
-                          ? colors.primary
-                          : colors.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 16),
+      return Semantics(
+        selected: selected,
+        child: Material(
+          color: selected ? colors.surfaceContainerHigh : Colors.transparent,
+          child: InkWell(
+            key: key,
+            onTap: onTap,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: rowHeight),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: <Widget>[
+                    if (icon != null) ...<Widget>[
+                      Icon(
+                        icon,
+                        size: 24,
+                        color: selected
+                            ? colors.primary
+                            : colors.onSurfaceVariant,
+                      ),
+                      const SizedBox(width: 16),
+                    ],
+                    Expanded(child: Text(label, style: nameStyle)),
+                    ...trailing,
                   ],
-                  Expanded(child: Text(label, style: nameStyle)),
-                  ...trailing,
-                ],
+                ),
               ),
             ),
           ),

@@ -517,7 +517,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _tabForSection(AppLocalizations l10n, LibrarySection section) {
-    return Tab(text: _sectionTitle(l10n, section));
+    return Tab(text: _sectionLabel(l10n, section));
   }
 
   Widget _viewForSection(
@@ -555,14 +555,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     };
   }
 
-  String _sectionTitle(AppLocalizations l10n, LibrarySection section) =>
-      _sectionLabel(l10n, section);
-
   /// Picker selection. Reads the controller now: it is replaced when the page
   /// set changes, so one captured when the picker opened can be disposed.
   void _selectLibraryPage(LibrarySection section) {
+    if (!mounted) return;
     final index = ref.read(visibleLibrarySectionsProvider).indexOf(section);
-    if (!mounted || index < 0) return;
+    if (index < 0) return;
     _tabController?.animateTo(
       index,
       duration: MotionPolicy.of(context).navigationForward,
@@ -662,7 +660,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       var widestLabel = 0.0;
       for (final section in visibleSections) {
         final painter = TextPainter(
-          text: TextSpan(text: _sectionTitle(l10n, section), style: labelStyle),
+          text: TextSpan(text: _sectionLabel(l10n, section), style: labelStyle),
           textDirection: textDirection,
           textScaler: textScaler,
         )..layout();
@@ -734,7 +732,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       final toolbarTrailing = useWideLibraryNavigation
           ? (DesktopNavigationPresentationScope.iconsOnlyOf(context)
                 ? Text(
-                    _sectionTitle(l10n, activeSection),
+                    _sectionLabel(l10n, activeSection),
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(color: colors.onSurfaceVariant),
                   )

@@ -785,6 +785,13 @@ void main() {
         find.bySemanticsLabel('Choose a page, current page Albums'),
         findsOneWidget,
       );
+      // excludeSemantics must not swallow the tap for screen readers.
+      expect(
+        tester.getSemantics(
+          find.bySemanticsLabel('Choose a page, current page Albums'),
+        ),
+        containsSemantics(isButton: true, hasTapAction: true),
+      );
       expect(_dashCount(), 6);
       expect(_activePill, findsOneWidget);
       expect(_pillIndex(tester), 0);
@@ -794,8 +801,22 @@ void main() {
     _testWidgetsWithCleanup(
       'T2 title opens a sheet of the visible pages; picking Radio switches',
       (tester) async {
+        final semantics = tester.ensureSemantics();
         await _pumpPicker(tester, albumCount: 7);
         await _openPicker(tester);
+        expect(
+          tester.getSemantics(
+            find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
+          ),
+          containsSemantics(isSelected: true),
+        );
+        expect(
+          tester.getSemantics(
+            find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
+          ),
+          containsSemantics(isSelected: false),
+        );
+        semantics.dispose();
 
         expect(find.byType(BottomSheet), findsOneWidget);
         const order = <String>[
@@ -903,6 +924,11 @@ void main() {
       (tester) async {
         await _pumpPicker(tester);
         final restWidth = tester.getSize(_activePill).width;
+        final chevron = find.descendant(
+          of: _pickerButton,
+          matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+        );
+        final chevronX = tester.getTopLeft(chevron).dx;
 
         final gesture = await tester.startGesture(
           tester.getCenter(find.byType(TabBarView)),
@@ -934,6 +960,8 @@ void main() {
         expect(opacityOf(incoming), greaterThan(0));
         expect(opacityOf(outgoing), greaterThan(0));
         expect(tester.getSize(_activePill).width, greaterThan(restWidth));
+        // The outgoing title sizes the row: the chevron holds still.
+        expect(tester.getTopLeft(chevron).dx, chevronX);
 
         await gesture.up();
         await tester.pumpAndSettle();
