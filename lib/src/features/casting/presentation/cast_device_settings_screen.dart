@@ -184,6 +184,7 @@ class _CastDeviceSettingsScreenState
     Set<String>? enabledFlagIds,
     int? volumeStep,
     CastStreamMode? streamMode,
+    CastAudioProcessing? audioProcessing,
   }) => CastDeviceSettings(
     deviceId: s.deviceId,
     gapless: gapless ?? s.gapless,
@@ -192,7 +193,7 @@ class _CastDeviceSettingsScreenState
     streamMode: streamMode ?? s.streamMode,
     supportsSetNext: s.supportsSetNext,
     availableFlags: s.availableFlags,
-    audioProcessing: s.audioProcessing,
+    audioProcessing: audioProcessing ?? s.audioProcessing,
   );
 
   /// The device from the session, then discovery, then the remembered list.
@@ -443,6 +444,32 @@ class _CastDeviceSettingsScreenState
                   serverLabel: _serverLabel(),
                   state: _keyState,
                   streamFailed: _keyStreamFailed,
+                ),
+              ],
+              if (mode == CastStreamMode.proxy) ...[
+                header(l10n.castAudioProcessingTitle),
+                segmented<CastAudioProcessing>(
+                  key: const ValueKey<String>('castAudioProcessing'),
+                  label: l10n.castAudioProcessingTitle,
+                  segments: [
+                    ButtonSegment<CastAudioProcessing>(
+                      value: CastAudioProcessing.auto,
+                      label: _modeLabel(l10n.castAudioProcessingAuto),
+                    ),
+                    ButtonSegment<CastAudioProcessing>(
+                      value: CastAudioProcessing.off,
+                      label: _modeLabel(l10n.castAudioProcessingOff),
+                    ),
+                  ],
+                  selected: s.audioProcessing,
+                  onChanged: (v) =>
+                      unawaited(_save(_copy(s, audioProcessing: v))),
+                ),
+                _note(
+                  textTheme,
+                  scheme,
+                  l10n.castAudioProcessingDescription,
+                  noteKey: 'castAudioProcessingDescription',
                 ),
               ],
               if (_saveFailed)

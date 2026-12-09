@@ -12595,6 +12595,48 @@ abstract class AppLocalizations {
   /// **'Pitch isn\'t available while casting.'**
   String get castPitchUnavailable;
 
+  /// No description provided for @castNextTrackHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Applies from the next track'**
+  String get castNextTrackHint;
+
+  /// No description provided for @castApplyNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply now'**
+  String get castApplyNow;
+
+  /// No description provided for @castApplyNowHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Restarts this track with the new settings'**
+  String get castApplyNowHint;
+
+  /// No description provided for @castAudioProcessingTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis audio processing'**
+  String get castAudioProcessingTitle;
+
+  /// No description provided for @castAudioProcessingAuto.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto'**
+  String get castAudioProcessingAuto;
+
+  /// No description provided for @castAudioProcessingOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get castAudioProcessingOff;
+
+  /// No description provided for @castAudioProcessingDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Auto applies your equalizer, speed and ReplayGain while casting. Off plays the original file.'**
+  String get castAudioProcessingDescription;
+
   /// No description provided for @castRadioUnavailable.
   ///
   /// In en, this message translates to:

@@ -2,6 +2,7 @@ import 'package:navis/src/common_widgets/dock_inset.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_next_track_hint.dart';
 import 'package:navis/src/features/casting/presentation/cast_known_devices_section.dart';
 import 'package:navis/src/common_widgets/navis_section_header.dart';
 import 'package:navis/src/common_widgets/navis_slider.dart';
@@ -449,6 +450,7 @@ class _PlaybackSettingsScreenState
                           color: Theme.of(context).colorScheme.outline,
                         ),
                       ),
+                      const CastNextTrackHint(),
                       if (!castNoReplayGain)
                         ..._buildReplayGainCoverage(context, l10n),
                       if (_replayGainMode != 'off' && !castNoReplayGain) ...[

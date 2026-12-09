@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/domain/eq_workspace.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
@@ -42,12 +43,14 @@ void main() {
     Widget? child,
     VoidCallback? onOpen,
     double textScale = 1,
+    bool rendered = false,
   }) async {
     final fake = FakeEqController(initial: initial);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           audioHandlerProvider.overrideWithValue(null),
+          if (rendered) castRenderedProvider.overrideWithValue(true),
           eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
           equalizerProvider.overrideWith(() => fake),
         ],
@@ -195,6 +198,20 @@ void main() {
       initial: state(selected: 'builtin:flat').copyWith(pending: true),
     );
     expect(picker(tester).enabled, isFalse);
+  });
+
+  testWidgets('the next-track hint shows only while rendering', (tester) async {
+    await pump(tester, initial: state(selected: 'builtin:flat'));
+    expect(find.text('Applies from the next track'), findsNothing);
+    await tester.pumpWidget(const SizedBox());
+    await pump(
+      tester,
+      initial: state(selected: 'builtin:flat'),
+      rendered: true,
+      textScale: 2,
+    );
+    expect(find.text('Applies from the next track'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('graph is larger in the panel than in the inline card', (
