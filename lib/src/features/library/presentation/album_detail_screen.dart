@@ -856,7 +856,6 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                             child: Text(
                               l10n.searchSongsSection,
                               style: textTheme.titleLarge?.copyWith(
-                                fontSize: 20,
                                 fontWeight: FontWeight.w600,
                               ),
                               maxLines: 1,
