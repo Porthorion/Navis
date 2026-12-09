@@ -5853,6 +5853,12 @@ abstract class AppLocalizations {
   /// **'{owner} · {count, plural, =0{No songs} =1{1 song} other{{count} songs}}'**
   String playlistDetailMeta(String owner, int count);
 
+  /// Playlist header while a filter hides songs: how many of the playlist's songs show
+  ///
+  /// In en, this message translates to:
+  /// **'{owner} · {count} of {total, plural, =1{1 song} other{{total} songs}}'**
+  String playlistDetailMetaFiltered(String owner, int count, int total);
+
   /// No description provided for @playlistDetailNotFound.
   ///
   /// In en, this message translates to:

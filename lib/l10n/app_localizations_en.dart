@@ -3694,6 +3694,17 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String playlistDetailMetaFiltered(String owner, int count, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total songs',
+      one: '1 song',
+    );
+    return '$owner · $count of $_temp0';
+  }
+
+  @override
   String get playlistDetailNotFound => 'Playlist Not Found';
 
   @override

@@ -1654,6 +1654,21 @@
       }
     }
   },
+  "playlistDetailMetaFiltered": "{owner} · {count} of {total, plural, =1{1 song} other{{total} songs}}",
+  "@playlistDetailMetaFiltered": {
+    "description": "Playlist header while a filter hides songs: how many of the playlist's songs show",
+    "placeholders": {
+      "owner": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
   "playlistDetailNotFound": "Playlist Not Found",
   "playlistDetailNotFoundSubtitle": "It may have been deleted.",
   "playlistDetailLoadError": "Failed to load playlist",

@@ -32,6 +32,7 @@ import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 
 import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/playlist_detail_pump.dart';
 import '../../../../helpers/queue_replace_spy.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
@@ -106,53 +107,14 @@ Future<AppNoticeController> _pumpEditableDetail(
   required PlaylistActions actions,
   bool desktop = false,
   List<SongsTableData> songs = _twoSongs,
-}) async {
-  final size = desktop ? const Size(1280, 800) : const Size(390, 844);
-  setAdaptiveTestViewport(tester, size);
-  final database = createTestDatabase();
-  addTearDown(database.close);
-  final notices = AppNoticeController();
-  addTearDown(notices.dispose);
-  await tester.pumpWidget(
-    ProviderScope(
-      overrides: withTestDatabase(
-        database,
-        overrides: [
-          playlistViewerProvider.overrideWithValue(viewer),
-          playlistActionsProvider.overrideWithValue(actions),
-          playlistByIdProvider(_playlistId)
-              .overrideWith((ref) => Stream.value(playlist)),
-          playlistSongsProvider(_playlistId)
-              .overrideWith((ref) => Stream.value(songs)),
-          playlistDetailSyncProvider(_playlistId).overrideWith((ref) async {}),
-          appSettingsProvider.overrideWithValue(
-            const AsyncData(AppSettingsModel.defaults()),
-          ),
-          songDownloadStateProvider.overrideWith(
-            (ref, songId) => SongDownloadState.none,
-          ),
-        ],
-      ),
-      child: MaterialApp(
-        theme: testTheme(),
-        localizationsDelegates: navisLocalizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        builder: (context, child) =>
-            AppNoticeScope(notifier: notices, child: child!),
-        home: AdaptiveContextScope(
-          adaptiveContext: resolveAdaptiveContext(
-            desktopRuntime: desktop,
-            viewportSize: size,
-            safePadding: EdgeInsets.zero,
-          ),
-          child: const PlaylistDetailScreen(playlistId: _playlistId),
-        ),
-      ),
-    ),
-  );
-  await tester.pumpAndSettle();
-  return notices;
-}
+}) => pumpPlaylistDetail(
+  tester,
+  playlist,
+  songs,
+  viewer: viewer,
+  actions: actions,
+  desktop: desktop,
+);
 
 /// Pumps the phone detail screen of a server playlist whose stored rows are
 /// [songs] and whose server hydration is [sync]. Never settles: a loading
