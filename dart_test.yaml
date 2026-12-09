@@ -1,5 +1,0 @@
-# N3 phase tags (deleted in phase 5). A phase's regression run excludes the later phases' tags.
-tags:
-  n3-p2:
-  n3-p3:
-  n3-p4:

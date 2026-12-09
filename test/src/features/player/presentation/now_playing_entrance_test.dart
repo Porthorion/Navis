@@ -1,8 +1,4 @@
-// N3 E3 + E2 (e) (all n3-p2). This file imports `now_playing_entrance.dart` and
-// `ExpandablePlayerSheet.progressOf`, both added in phase 2, so it does not
-// compile until then (a compile error cannot be excluded by tag). It is the
-// only Phase 1 file with a direct reference to a phase 2 symbol.
-@Tags(<String>['n3-p2'])
+// N3 E3 + E2 (e): the entrance curve and `ExpandablePlayerSheet.progressOf`.
 library;
 
 import 'package:flutter_test/flutter_test.dart';

@@ -124,7 +124,6 @@ void main() {
     testWidgets(
       'Reduce Motion: swap switchers crossfade on 120, others zero at '
       '${size.width.toInt()}x${size.height.toInt()}',
-      tags: 'n3-p3',
       (tester) async {
         await _pump(tester, size: size, disableAnimations: true);
         final switchers = tester.widgetList<AnimatedSwitcher>(

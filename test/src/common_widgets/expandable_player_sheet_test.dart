@@ -951,7 +951,7 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(progress.value, 1.0);
   });
-  // N3 E2 (n3-p2): the tapped path runs 300 ms open / 240 ms close on
+  // N3 E2: the tapped path runs 300 ms open / 240 ms close on
   // Easing.standard, with explicit pumps only. The spring (`fling`) fails the
   // value checks; green once `didUpdateWidget` uses animateTo / animateBack.
   Future<(ValueNotifier<int>, ValueNotifier<int>, ValueNotifier<double>)>
@@ -983,89 +983,81 @@ void main() {
 
   Duration ms(int n) => Duration(milliseconds: n);
 
-  testWidgets(
-    'N3 (a) tap open runs 300 ms on the standard curve',
-    tags: 'n3-p2',
-    (tester) async {
-      final (_, _, progress) = await pumpN3(tester);
-      await tester.tap(find.text('expand'));
-      await start(tester);
-      expect(progress.value, closeTo(0, 1e-3));
-      await tester.pump(ms(150));
-      expect(progress.value, closeTo(Easing.standard.transform(0.5), 1e-3));
-      await tester.pump(ms(150));
-      expect(progress.value, closeTo(1, 1e-3));
-      await tester.pump(ms(1000));
-      expect(tester.binding.hasScheduledFrame, isFalse);
-    },
-  );
+  testWidgets('N3 (a) tap open runs 300 ms on the standard curve', (
+    tester,
+  ) async {
+    final (_, _, progress) = await pumpN3(tester);
+    await tester.tap(find.text('expand'));
+    await start(tester);
+    expect(progress.value, closeTo(0, 1e-3));
+    await tester.pump(ms(150));
+    expect(progress.value, closeTo(Easing.standard.transform(0.5), 1e-3));
+    await tester.pump(ms(150));
+    expect(progress.value, closeTo(1, 1e-3));
+    await tester.pump(ms(1000));
+    expect(tester.binding.hasScheduledFrame, isFalse);
+  });
 
-  testWidgets(
-    'N3 (b) tap close runs 240 ms and never re-expands',
-    tags: 'n3-p2',
-    (tester) async {
-      final (expandCalls, collapseCalls, progress) = await pumpN3(tester);
-      await openFully(tester);
-      final expands = expandCalls.value;
-      final collapses = collapseCalls.value;
-      await tester.tap(find.text('collapse'));
-      await start(tester);
-      await tester.pump(ms(120));
-      expect(progress.value, closeTo(1 - Easing.standard.transform(0.5), 1e-3));
-      await tester.pump(ms(120));
-      expect(progress.value, closeTo(0, 1e-3));
+  testWidgets('N3 (b) tap close runs 240 ms and never re-expands', (
+    tester,
+  ) async {
+    final (expandCalls, collapseCalls, progress) = await pumpN3(tester);
+    await openFully(tester);
+    final expands = expandCalls.value;
+    final collapses = collapseCalls.value;
+    await tester.tap(find.text('collapse'));
+    await start(tester);
+    await tester.pump(ms(120));
+    expect(progress.value, closeTo(1 - Easing.standard.transform(0.5), 1e-3));
+    await tester.pump(ms(120));
+    expect(progress.value, closeTo(0, 1e-3));
+    await tester.pump(const Duration(milliseconds: 16));
+    await tester.pumpAndSettle();
+    // animateTo(0) would end `completed` and report expand through onExpand.
+    expect(expandCalls.value, expands);
+    expect(collapseCalls.value, lessThanOrEqualTo(collapses + 1));
+    expect(progress.value, closeTo(0, 1e-3));
+  });
+
+  testWidgets('N3 (b2) tap open during a close restarts and reaches 1', (
+    tester,
+  ) async {
+    final (_, _, progress) = await pumpN3(tester);
+    await openFully(tester);
+    await tester.tap(find.text('collapse'));
+    await start(tester);
+    await tester.pump(ms(120));
+    // Mid-close at exactly the 240 ms curve; the spring is elsewhere.
+    expect(progress.value, closeTo(1 - Easing.standard.transform(0.5), 1e-3));
+    await tester.tap(find.text('expand'));
+    await tester.pump();
+    var last = progress.value;
+    for (var i = 0; i < 30 && progress.value < 0.999; i++) {
       await tester.pump(const Duration(milliseconds: 16));
-      await tester.pumpAndSettle();
-      // animateTo(0) would end `completed` and report expand through onExpand.
-      expect(expandCalls.value, expands);
-      expect(collapseCalls.value, lessThanOrEqualTo(collapses + 1));
-      expect(progress.value, closeTo(0, 1e-3));
-    },
-  );
+      expect(progress.value, greaterThanOrEqualTo(last - 1e-9));
+      last = progress.value;
+    }
+    expect(progress.value, closeTo(1, 1e-3));
+  });
 
-  testWidgets(
-    'N3 (b2) tap open during a close restarts and reaches 1',
-    tags: 'n3-p2',
-    (tester) async {
-      final (_, _, progress) = await pumpN3(tester);
-      await openFully(tester);
-      await tester.tap(find.text('collapse'));
-      await start(tester);
-      await tester.pump(ms(120));
-      // Mid-close at exactly the 240 ms curve; the spring is elsewhere.
-      expect(progress.value, closeTo(1 - Easing.standard.transform(0.5), 1e-3));
-      await tester.tap(find.text('expand'));
-      await tester.pump();
-      var last = progress.value;
-      for (var i = 0; i < 30 && progress.value < 0.999; i++) {
-        await tester.pump(const Duration(milliseconds: 16));
-        expect(progress.value, greaterThanOrEqualTo(last - 1e-9));
-        last = progress.value;
-      }
-      expect(progress.value, closeTo(1, 1e-3));
-    },
-  );
-
-  testWidgets(
-    'N3 (c) reversal at 150 ms of an open scales by distance',
-    tags: 'n3-p2',
-    (tester) async {
-      final (_, _, progress) = await pumpN3(tester);
-      await tester.tap(find.text('expand'));
-      await start(tester);
-      await tester.pump(ms(150));
-      final v0 = progress.value;
-      expect(v0, closeTo(Easing.standard.transform(0.5), 1e-3));
-      await tester.tap(find.text('collapse'));
-      await start(tester);
-      var elapsed = 0;
-      while (progress.value > 1e-3 && elapsed < 600) {
-        await tester.pump(const Duration(milliseconds: 16));
-        elapsed += 16;
-      }
-      expect(elapsed, lessThanOrEqualTo((240 * v0).ceil() + 16));
-    },
-  );
+  testWidgets('N3 (c) reversal at 150 ms of an open scales by distance', (
+    tester,
+  ) async {
+    final (_, _, progress) = await pumpN3(tester);
+    await tester.tap(find.text('expand'));
+    await start(tester);
+    await tester.pump(ms(150));
+    final v0 = progress.value;
+    expect(v0, closeTo(Easing.standard.transform(0.5), 1e-3));
+    await tester.tap(find.text('collapse'));
+    await start(tester);
+    var elapsed = 0;
+    while (progress.value > 1e-3 && elapsed < 600) {
+      await tester.pump(const Duration(milliseconds: 16));
+      elapsed += 16;
+    }
+    expect(elapsed, lessThanOrEqualTo((240 * v0).ceil() + 16));
+  });
 
   testWidgets('N3 (d) a drag during the open animation takes over', (
     tester,

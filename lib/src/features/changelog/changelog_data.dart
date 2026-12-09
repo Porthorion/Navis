@@ -356,6 +356,11 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
         platforms: ChangelogPlatform.desktop,
       ),
+      ChangelogEntry(
+        'Now Playing opens with a smoother rise, track changes fade in place, '
+        'and the current lyric line lights up without jumping.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(

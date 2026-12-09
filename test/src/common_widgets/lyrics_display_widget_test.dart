@@ -518,7 +518,7 @@ void main() {
     });
   });
 
-  // ---- N3 E9 (n3-p4): lyrics ink and scroll. Literal 220/120, no lyricLine. ----
+  // ---- N3 E9: lyrics ink and scroll. Literal 220/120, no lyricLine. ----
   LyricsList syncedLines(int n) => LyricsList(
     structuredLyrics: [
       StructuredLyrics(
@@ -580,33 +580,21 @@ void main() {
   Color inkOf(WidgetTester t, int i) =>
       DefaultTextStyle.of(t.element(find.text('Line $i'))).style.color!;
 
-  testWidgets(
-    'N3 synced lines: one size, one weight, ink by index',
-    tags: 'n3-p4',
-    (tester) async {
-      await pumpInk(tester);
-      final sizes = {for (var i = 0; i < 4; i++) styleOf(tester, i).fontSize};
-      final weights = {
-        for (var i = 0; i < 4; i++) styleOf(tester, i).fontWeight,
-      };
-      expect(sizes, hasLength(1));
-      expect(weights, {FontWeight.w600});
-      expect(styleOf(tester, 0).color, scheme.onSurface.withValues(alpha: 0.5));
-      expect(styleOf(tester, 1).color, scheme.primary);
-      expect(
-        styleOf(tester, 2).color,
-        scheme.onSurface.withValues(alpha: 0.62),
-      );
-      expect(
-        styleOf(tester, 3).color,
-        scheme.onSurface.withValues(alpha: 0.62),
-      );
-    },
-  );
-
-  testWidgets('N3 moving the active line does not reflow', tags: 'n3-p4', (
+  testWidgets('N3 synced lines: one size, one weight, ink by index', (
     tester,
   ) async {
+    await pumpInk(tester);
+    final sizes = {for (var i = 0; i < 4; i++) styleOf(tester, i).fontSize};
+    final weights = {for (var i = 0; i < 4; i++) styleOf(tester, i).fontWeight};
+    expect(sizes, hasLength(1));
+    expect(weights, {FontWeight.w600});
+    expect(styleOf(tester, 0).color, scheme.onSurface.withValues(alpha: 0.5));
+    expect(styleOf(tester, 1).color, scheme.primary);
+    expect(styleOf(tester, 2).color, scheme.onSurface.withValues(alpha: 0.62));
+    expect(styleOf(tester, 3).color, scheme.onSurface.withValues(alpha: 0.62));
+  });
+
+  testWidgets('N3 moving the active line does not reflow', (tester) async {
     final position = await pumpInk(tester);
     final heights = [
       for (var i = 0; i < 4; i++) tester.getSize(find.text('Line $i')).height,
@@ -619,58 +607,54 @@ void main() {
   });
 
   for (final reduced in <bool>[false, true]) {
-    testWidgets(
-      'N3 ink eases from active to past: reduced=$reduced',
-      tags: 'n3-p4',
-      (tester) async {
-        final position = await pumpInk(tester, reduced: reduced);
-        final past = scheme.onSurface.withValues(alpha: 0.5);
-        position.value = const Duration(seconds: 2);
-        await tester.pump();
-        await tester.pump();
-        if (reduced) {
-          // Reduced follows with jumpTo, and ScrollablePositionedList
-          // rebuilds its items on a jump (new Element and State, so no
-          // implicit animation runs): a mid-way ink is not observable,
-          // the line is at its end ink at once.
-          expect(inkOf(tester, 1), past);
-          return;
-        }
-        await tester.pump(const Duration(milliseconds: 110));
-        expect(inkOf(tester, 1), isNot(scheme.primary));
-        expect(inkOf(tester, 1), isNot(past));
-        await tester.pump(const Duration(milliseconds: 110));
+    testWidgets('N3 ink eases from active to past: reduced=$reduced', (
+      tester,
+    ) async {
+      final position = await pumpInk(tester, reduced: reduced);
+      final past = scheme.onSurface.withValues(alpha: 0.5);
+      position.value = const Duration(seconds: 2);
+      await tester.pump();
+      await tester.pump();
+      if (reduced) {
+        // Reduced follows with jumpTo, and ScrollablePositionedList
+        // rebuilds its items on a jump (new Element and State, so no
+        // implicit animation runs): a mid-way ink is not observable,
+        // the line is at its end ink at once.
         expect(inkOf(tester, 1), past);
-      },
-    );
+        return;
+      }
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(inkOf(tester, 1), isNot(scheme.primary));
+      expect(inkOf(tester, 1), isNot(past));
+      await tester.pump(const Duration(milliseconds: 110));
+      expect(inkOf(tester, 1), past);
+    });
   }
 
   for (final reduced in <bool>[false, true]) {
-    testWidgets(
-      'N3 lyric scroll: reduced=$reduced jumps, else animates 300',
-      tags: 'n3-p4',
-      (tester) async {
-        final position = await pumpInk(
-          tester,
-          lines: 70,
-          active: 10,
-          reduced: reduced,
-        );
-        position.value = const Duration(seconds: 11);
-        await tester.pump();
-        await tester.pump();
-        final early = tester.getTopLeft(find.text('Line 11')).dy;
-        await tester.pump(const Duration(milliseconds: 150));
-        final mid = tester.getTopLeft(find.text('Line 11')).dy;
-        await tester.pumpAndSettle();
-        final rest = tester.getTopLeft(find.text('Line 11')).dy;
-        if (reduced) {
-          expect(early, closeTo(rest, 0.5), reason: 'jumped at once');
-        } else {
-          expect(mid, isNot(closeTo(rest, 0.5)), reason: 'still moving at 150');
-        }
-      },
-    );
+    testWidgets('N3 lyric scroll: reduced=$reduced jumps, else animates 300', (
+      tester,
+    ) async {
+      final position = await pumpInk(
+        tester,
+        lines: 70,
+        active: 10,
+        reduced: reduced,
+      );
+      position.value = const Duration(seconds: 11);
+      await tester.pump();
+      await tester.pump();
+      final early = tester.getTopLeft(find.text('Line 11')).dy;
+      await tester.pump(const Duration(milliseconds: 150));
+      final mid = tester.getTopLeft(find.text('Line 11')).dy;
+      await tester.pumpAndSettle();
+      final rest = tester.getTopLeft(find.text('Line 11')).dy;
+      if (reduced) {
+        expect(early, closeTo(rest, 0.5), reason: 'jumped at once');
+      } else {
+        expect(mid, isNot(closeTo(rest, 0.5)), reason: 'still moving at 150');
+      }
+    });
   }
 
   // Pin (no tag): past and upcoming ink reach 3:1 over the Light surface.

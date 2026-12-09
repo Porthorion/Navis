@@ -55,12 +55,10 @@ void main() {
     expect(policy.track, const Duration(milliseconds: 120));
   });
 
-  // N3 (n3-p2). `dynamic`: the getters land in phase 2 and this file has to
-  // compile until then. Red today: NoSuchMethodError, the tokens do not exist.
+  // N3: the sheet surface tokens (read via `dynamic` so the policy shape is the only contract).
   for (final reduce in <bool>[false, true]) {
     testWidgets(
       'surfaceOpen is 300 and surfaceClose 240 (0 when reduced): $reduce',
-      tags: 'n3-p2',
       (tester) async {
         late dynamic policy;
         await tester.pumpWidget(

@@ -1221,11 +1221,11 @@ void main() {
     });
   });
 
-  // N3 E8 (n3-p3): Play press scale 0.96 on the three Play sites.
+  // N3 E8: Play press scale 0.96 on the three Play sites.
   group('N3 Play press scale', () {
     for (final site in <String>['regular', 'quiet', 'radio']) {
       for (final reduced in <bool>[false, true]) {
-        testWidgets('$site reduced=$reduced', tags: 'n3-p3', (tester) async {
+        testWidgets('$site reduced=$reduced', (tester) async {
           if (reduced) {
             tester.platformDispatcher.accessibilityFeaturesTestValue =
                 const FakeAccessibilityFeatures(disableAnimations: true);

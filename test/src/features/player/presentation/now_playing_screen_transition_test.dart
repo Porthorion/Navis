@@ -299,7 +299,7 @@ void main() {
       findsNothing,
     );
   }, skip: !sqliteAvailable);
-  // ---- N3 E6 (n3-p3): one skip clock (motion.track), every swap on it. ----
+  // ---- N3 E6: one skip clock (motion.track), every swap on it. ----
   Duration ms(int n) => Duration(milliseconds: n);
   double effOpacity(WidgetTester t, Finder f) {
     var o = 1.0;
@@ -358,7 +358,6 @@ void main() {
     for (final reduced in <bool>[false, true]) {
       testWidgets(
         'N3 skip on the track clock: manual=$manual reduced=$reduced',
-        tags: 'n3-p3',
         (tester) async {
           if (reduced) {
             tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -456,7 +455,6 @@ void main() {
 
   testWidgets(
     'N3 art and lyrics toggle crossfades in place on the track clock',
-    tags: 'n3-p3',
     (tester) async {
       final container = _createContainer(
         cueStream: const Stream<TransportVisualCue>.empty(),
@@ -492,7 +490,6 @@ void main() {
   for (final reduced in <bool>[false, true]) {
     testWidgets(
       'N3 boundary pulse is a scale pulse, never a nudge: reduced=$reduced',
-      tags: 'n3-p3',
       (tester) async {
         if (reduced) {
           tester.platformDispatcher.accessibilityFeaturesTestValue =
@@ -540,37 +537,34 @@ void main() {
   }
 
   for (final reduced in <bool>[false, true]) {
-    testWidgets(
-      'N3 backdrop tint rides the track clock: reduced=$reduced',
-      tags: 'n3-p3',
-      (tester) async {
-        if (reduced) {
-          tester.platformDispatcher.accessibilityFeaturesTestValue =
-              const FakeAccessibilityFeatures(disableAnimations: true);
-          addTearDown(
-            tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
-          );
-        }
-        final container = _createContainer(
-          cueStream: const Stream<TransportVisualCue>.empty(),
+    testWidgets('N3 backdrop tint rides the track clock: reduced=$reduced', (
+      tester,
+    ) async {
+      if (reduced) {
+        tester.platformDispatcher.accessibilityFeaturesTestValue =
+            const FakeAccessibilityFeatures(disableAnimations: true);
+        addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
         );
-        await pumpPlainNowPlayingScreen(
-          tester,
-          container,
-          viewport: const Size(390, 844),
-        );
-        emitNowPlayingPlayback(container, _song1Playback);
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .widget<AnimatedContainer>(
-                find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
-              )
-              .duration,
-          ms(reduced ? 120 : 240),
-        );
-      },
-      skip: !sqliteAvailable,
-    );
+      }
+      final container = _createContainer(
+        cueStream: const Stream<TransportVisualCue>.empty(),
+      );
+      await pumpPlainNowPlayingScreen(
+        tester,
+        container,
+        viewport: const Size(390, 844),
+      );
+      emitNowPlayingPlayback(container, _song1Playback);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<AnimatedContainer>(
+              find.byKey(const ValueKey<String>('nowPlayingSurfaceTint')),
+            )
+            .duration,
+        ms(reduced ? 120 : 240),
+      );
+    }, skip: !sqliteAvailable);
   }
 }
