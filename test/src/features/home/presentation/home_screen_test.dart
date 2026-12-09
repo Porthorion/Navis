@@ -1037,7 +1037,7 @@ Future<void> _pumpHomeWithAppSettings(
           likedAlbumsRecentProvider.overrideWithValue(
             const AsyncData(<AlbumsTableData>[]),
           ),
-          ...?shelfOverrides ?? _emptyShelfOverrides(),
+          ...(shelfOverrides ?? _emptyShelfOverrides()),
           ...overrides,
         ],
       ),
