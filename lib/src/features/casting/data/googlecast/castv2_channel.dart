@@ -68,23 +68,25 @@ class CastV2Channel implements CastChannel {
       port,
       timeout: const Duration(seconds: 5),
     );
+    // A peer that accepts TCP but stalls TLS is not a receiver. The manual
+    // probe passes a short cap so it can tell that from an unreachable host;
+    // sessions keep a generous one for slow receivers.
+    // `secure` takes over [tcp]: destroying [tcp] afterwards is a no-op.
+    final handshake = SecureSocket.secure(
+      tcp,
+      host: host,
+      onBadCertificate: (_) => true,
+    );
     try {
-      // A peer that accepts TCP but stalls TLS is not a receiver. The manual
-      // probe passes a short cap so it can tell that from an unreachable
-      // host; sessions keep a generous one for slow receivers.
-      final socket =
-          await SecureSocket.secure(
-            tcp,
-            host: host,
-            onBadCertificate: (_) => true,
-          ).timeout(
-            tlsTimeout,
-            onTimeout: () => throw const HandshakeException('TLS stalled'),
-          );
+      final socket = await handshake.timeout(tlsTimeout);
       return CastV2Channel.fromSocket(socket);
-    } on Object {
-      tcp.destroy();
-      rethrow;
+    } on TimeoutException {
+      // A handshake that completes after the cap is closed here.
+      // ponytail: one that never completes keeps its fd until the peer
+      // closes (dart:io cannot cancel a running handshake); a raw-socket
+      // dial that closes the fd is the upgrade if stalled ports pile up.
+      unawaited(handshake.then((s) => s.destroy(), onError: (Object _) {}));
+      throw const HandshakeException('TLS stalled');
     }
   }
 
