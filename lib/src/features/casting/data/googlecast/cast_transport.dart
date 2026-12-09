@@ -285,7 +285,8 @@ class CastTransport implements RemoteTransport {
   // ponytail: a receiver still BUFFERING when that timeout fires may drop the
   // command again; add a re-assert only if a device shows it. A link lost
   // after the ack keeps the gate until the next PLAYING/PAUSED status (or a
-  // newer load, stop, hand-back or dispose), and any such status releases it,
+  // newer load, stop, hand-back, dispose, or one reply timeout after the
+  // rejoin), and any such status releases it,
   // also another sender's pause (N3: the receiver's autoplay may then still
   // overwrite the command; the reducer filters most foreign statuses).
   Future<void> _loadSettled() => _open?.settled.future ?? Future.value();
@@ -679,8 +680,11 @@ class CastTransport implements RemoteTransport {
     }
 
     // The first BUFFERING acknowledges the load, usually before the reply.
+    // After a rejoin a receiver may never report PLAYING/PAUSED: the gate
+    // then opens after one more reply timeout, so no command waits forever.
     final sent = wire().whenComplete(() {
-      if (!lostAfterAck) _release(ack);
+      if (!lostAfterAck) return _release(ack);
+      Timer(CastReceiverSession.requestTimeout, () => _release(ack));
     })..ignore();
     await Future.any<void>([ack.done.future, sent]);
     if (ack.done.isCompleted) {

@@ -65,6 +65,9 @@ class FakeReceiver {
   /// A load is broadcast (its final state) but its reply never comes.
   var lostReply = false;
 
+  /// A load is acknowledged (BUFFERING) but never answered nor settled.
+  var stuck = false;
+
   /// A PLAY applied while the load is open survives the load's autoplay.
   var keepEarlyPlay = false;
   void Function()? beforeInsert;
@@ -267,6 +270,7 @@ class FakeReceiver {
       }
     }
 
+    if (stuck) return;
     if (replyDelay == Duration.zero) {
       answer();
     } else {
@@ -1433,6 +1437,21 @@ void main() {
       expect(op.done, isTrue);
       expect(t.fake.count('PLAY'), 1);
       expect(t.fake.state, 'PLAYING');
+    });
+
+    _t('F11s a receiver stuck BUFFERING after a rejoin opens the gate after '
+        'one reply timeout', (t) {
+      t.fake.stuck = true;
+      t.run(t.transport.load(entry(1), entry(2), play: false));
+      final op = t.run(t.transport.play());
+      t.elapse(const Duration(milliseconds: 500));
+      t.dropLink();
+      t.rig.dialGate!.complete();
+      t.elapse(const Duration(seconds: 1)); // rejoined, never settles
+      expect(t.fake.count('PLAY'), 0, reason: 'gate held after the rejoin');
+      t.elapse(const Duration(seconds: 10));
+      expect(op.done, isTrue, reason: 'no unbounded wait');
+      expect(t.fake.count('PLAY'), 1);
     });
 
     _t('F11n a link that never rejoins ends the wait: no hang, no PLAY', (t) {
