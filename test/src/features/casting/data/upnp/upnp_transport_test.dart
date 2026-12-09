@@ -394,6 +394,24 @@ void main() {
       },
     );
 
+    rigTest('a reload of the refused token is refused again: load clears the '
+        'refusal latch', (rig) {
+      rig.rendered.add(1);
+      rig.r.faults['setUri'] = [
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+        _fault('SetAVTransportURI', RendererErrorKind.rejected, 716),
+      ];
+      for (var i = 0; i < 2; i++) {
+        unawaited(rig.t.load(rig.entry(1), null));
+        rig.pump();
+      }
+      expect(rig.ev<RemoteLoadRefused>().map((e) => (e.token, e.kind)), [
+        (1, RefusalKind.refused),
+        (1, RefusalKind.refused),
+      ]);
+      expect(rig.ev<RemoteFailed>(), isEmpty);
+    });
+
     rigTest('a rejected advance SetURI on a rendered next is a refusal', (rig) {
       rig.rendered.add(2);
       rig.load(1);

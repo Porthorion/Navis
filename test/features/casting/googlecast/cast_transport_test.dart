@@ -558,6 +558,17 @@ void main() {
       expect(refusals(t), isEmpty);
     });
 
+    _t('B2c LOAD_FAILED for the current rendered item after it started is a '
+        'failure, not a refusal', (t) {
+      t.load(wav(1), entry(2));
+      expect(t.shown.where((e) => e.startsWith('started')), ['started:1']);
+      final first = t.fake.of('QUEUE_LOAD').single['requestId'] as int;
+      t.fake.push({'type': 'LOAD_FAILED', 'requestId': first});
+      t.async.flushMicrotasks();
+      expect(t.marks, ['failed']);
+      expect(refusals(t), isEmpty);
+    });
+
     _t('B3 the same failures on a passthrough entry stay terminal', (t) {
       t.load(entry(1), entry(2));
       t.fake
