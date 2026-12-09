@@ -8781,6 +8781,36 @@ abstract class AppLocalizations {
   /// **'Needs the Artists page.'**
   String get homeSectionNeedsArtistsPage;
 
+  /// No description provided for @homeJumpBackInPlayedJustNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Played just now'**
+  String get homeJumpBackInPlayedJustNow;
+
+  /// No description provided for @homeJumpBackInPlayedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 minute} other{{count} minutes}} ago'**
+  String homeJumpBackInPlayedMinutes(int count);
+
+  /// No description provided for @homeJumpBackInPlayedHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 hour} other{{count} hours}} ago'**
+  String homeJumpBackInPlayedHours(int count);
+
+  /// No description provided for @homeJumpBackInPlayedDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 day} other{{count} days}} ago'**
+  String homeJumpBackInPlayedDays(int count);
+
+  /// No description provided for @homeJumpBackInPlayedWeeks.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 week} other{{count} weeks}} ago'**
+  String homeJumpBackInPlayedWeeks(int count);
+
   /// No description provided for @homeSectionTurnOnPage.
   ///
   /// In en, this message translates to:

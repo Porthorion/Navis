@@ -2564,6 +2564,39 @@
   "homeSectionBrowseByGenre": "Browse by Genre",
   "homeSectionNeedsGenresPage": "Needs the Genres page.",
   "homeSectionNeedsArtistsPage": "Needs the Artists page.",
+  "homeJumpBackInPlayedJustNow": "Played just now",
+  "homeJumpBackInPlayedMinutes": "Played {count, plural, =1{1 minute} other{{count} minutes}} ago",
+  "@homeJumpBackInPlayedMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeJumpBackInPlayedHours": "Played {count, plural, =1{1 hour} other{{count} hours}} ago",
+  "@homeJumpBackInPlayedHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeJumpBackInPlayedDays": "Played {count, plural, =1{1 day} other{{count} days}} ago",
+  "@homeJumpBackInPlayedDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeJumpBackInPlayedWeeks": "Played {count, plural, =1{1 week} other{{count} weeks}} ago",
+  "@homeJumpBackInPlayedWeeks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "homeSectionTurnOnPage": "Turn On",
 
   "cacheSettingsCoverArtSizeLabel": "Storage used: {size}",

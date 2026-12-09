@@ -21,6 +21,8 @@ import 'package:navis/src/api/models/listenbrainz_playlist.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/features/home/presentation/home_shelves.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/common_widgets/home_notice_card.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
@@ -1251,6 +1253,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         adaptiveLayoutClass,
         compactWideLandscapeMode,
         wideHome,
+        jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
       );
       // A section that hides itself, here or as empty data, leaves no gap.
       if (built.isEmpty) continue;
@@ -1418,8 +1421,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     bool desktopMode,
     AdaptiveLayoutClass adaptiveLayoutClass,
     bool compactWideLandscapeMode,
-    bool wideHome,
-  ) {
+    bool wideHome, {
+    required bool jumpBackInShown,
+  }) {
     // Quick actions are shown inline in the desktop brand row instead.
     if (desktopMode && sectionId == HomeSectionIds.quickActions) {
       return const <Widget>[];
@@ -1710,6 +1714,65 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
         ];
 
+      case HomeSectionIds.jumpBackIn:
+        return <Widget>[
+          _HomeSection<List<AlbumsTableData>>(
+            title: l10n.homeSectionJumpBackIn,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            data: _homePlayedAlbums(
+              ref,
+              downloadedOnly: downloadedOnly,
+              likedOnly: likedOnly,
+            ).whenData((albums) => albums.take(1).toList(growable: false)),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, albums) => HomeJumpBackInCard(
+              album: albums.single,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onRetry: () => _invalidatePlayedAlbums(ref),
+          ),
+        ];
+
+      case HomeSectionIds.quickPicks:
+        return <Widget>[
+          _HomeSection<List<HomeQuickPick>>(
+            title: l10n.homeSectionQuickPicks,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Quick Picks is a Home-wide mix, so any filter hides it.
+            data: downloadedOnly || likedOnly
+                ? const AsyncData(<HomeQuickPick>[])
+                : ref.watch(homeQuickPicksProvider(jumpBackInShown)),
+            isEmpty: (picks) => picks.length < kHomeQuickPicksMin,
+            builder: (context, picks) => HomeQuickPicksGrid(
+              picks: picks,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onRetry: () {
+              _invalidatePlayedAlbums(ref);
+              ref.invalidate(homeLikedSongsProvider);
+              ref.invalidate(playlistListProvider);
+            },
+          ),
+        ];
+
       case HomeSectionIds.recentlyPlayed:
         return <Widget>[
           _HomeSection<List<AlbumsTableData>>(
@@ -1720,17 +1783,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
             wideHome: wideHome,
             template: _HomeSectionTemplate.carousel,
             density: sectionDensity,
-            data: ref
-                .watch(
-                  downloadedOnly
-                      ? homeDownloadedRecentlyPlayedAlbumsProvider
-                      : homeRecentlyPlayedAlbumsProvider,
-                )
-                .whenData(
-                  (albums) => likedOnly
-                      ? albums
-                            .where((album) => album.starred != null)
-                            .toList(growable: false)
+            // Jump Back In shows the first album; this row does not repeat it.
+            data:
+                _homePlayedAlbums(
+                  ref,
+                  downloadedOnly: downloadedOnly,
+                  likedOnly: likedOnly,
+                ).whenData(
+                  (albums) => jumpBackInShown && albums.isNotEmpty
+                      ? albums.sublist(1)
                       : albums,
                 ),
             isEmpty: (items) => items.isEmpty,
@@ -1746,7 +1807,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               onTap: (album) =>
                   NavService.openAlbumDetail(context, ref, album.id),
             ),
-            onRetry: () => ref.invalidate(homeRecentlyPlayedAlbumsProvider),
+            onRetry: () => _invalidatePlayedAlbums(ref),
           ),
         ];
 
@@ -2065,6 +2126,36 @@ class _HomeSyncLogo extends ConsumerWidget {
 }
 
 enum _HomeSectionDensity { comfortable, compact }
+
+/// The recently played albums as the Home filters show them. Jump Back In and
+/// Recently Played both read this, so they agree on which album is first.
+AsyncValue<List<AlbumsTableData>> _homePlayedAlbums(
+  WidgetRef ref, {
+  required bool downloadedOnly,
+  required bool likedOnly,
+}) {
+  // The downloaded variant emits [] until the ids load; show the shimmer
+  // instead of hiding the section.
+  if (downloadedOnly && !ref.watch(downloadedContentIdsProvider).hasValue) {
+    return const AsyncLoading();
+  }
+  return ref
+      .watch(
+        downloadedOnly
+            ? homeDownloadedRecentlyPlayedAlbumsProvider
+            : homeRecentlyPlayedAlbumsProvider,
+      )
+      .whenData(
+        (albums) => likedOnly
+            ? albums.where((album) => album.starred != null).toList()
+            : albums,
+      );
+}
+
+void _invalidatePlayedAlbums(WidgetRef ref) {
+  ref.invalidate(homeRecentlyPlayedAlbumsProvider);
+  ref.invalidate(homeDownloadedRecentlyPlayedAlbumsProvider);
+}
 
 enum _HomeSectionTemplate { carousel, compactList }
 

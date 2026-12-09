@@ -5523,6 +5523,53 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSectionNeedsArtistsPage => 'Needs the Artists page.';
 
   @override
+  String get homeJumpBackInPlayedJustNow => 'Played just now';
+
+  @override
+  String homeJumpBackInPlayedMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes',
+      one: '1 minute',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String homeJumpBackInPlayedHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours',
+      one: '1 hour',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String homeJumpBackInPlayedDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days',
+      one: '1 day',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String homeJumpBackInPlayedWeeks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weeks',
+      one: '1 week',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
   String get homeSectionTurnOnPage => 'Turn On';
 
   @override
