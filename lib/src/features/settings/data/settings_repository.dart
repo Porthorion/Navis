@@ -505,6 +505,10 @@ class SettingsRepository {
         row.desktopSidePanelStyle,
         AppSettingsModel.desktopSidePanelStyles,
       ),
+      lyricsModeStyle: _choice(
+        row.lyricsModeStyle,
+        AppSettingsModel.lyricsModeStyles,
+      ),
       queueEndStartAgain: row.queueEndStartAgain,
       albumQueueEnabled: row.albumQueueEnabled,
       matchFlowEnabled: row.matchFlowEnabled,

@@ -103,6 +103,7 @@ void main() {
     NowPlayingBackground? nowPlayingBackground,
     String? miniPlayerStyle,
     String? nowPlayingLayout,
+    String? lyricsModeStyle,
     bool flatSurfaces = false,
     FlatAreas flatAreas = const FlatAreas(),
     bool albumArtShade = false,
@@ -128,6 +129,7 @@ void main() {
       nowPlayingBackground: nowPlayingBackground,
       miniPlayerStyle: miniPlayerStyle,
       nowPlayingLayout: nowPlayingLayout,
+      lyricsModeStyle: lyricsModeStyle,
       flatSurfaces: flatSurfaces,
       flatAreas: flatAreas,
       albumArtShade: albumArtShade,
@@ -2488,18 +2490,152 @@ void main() {
       });
     }
 
-    testWidgets('desktop runtime has no row', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(1280, 1800));
+    testWidgets(
+      'desktop Layout shows the Now Playing Layout row with desktop subs',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(1280, 1400));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: true,
+            viewportSize: const Size(1280, 1400),
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        expect(selector, findsOneWidget);
+        expect(find.text('Cover beside the controls.'), findsOneWidget);
+        expect(
+          find.text(
+            'A big centred cover with the controls beneath. Looks best with '
+            'Background set to Artwork.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Classic, with the next songs beside it on wide windows and '
+            'under the controls otherwise.',
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+  });
+
+  group('Lyrics Style row', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final selector = find.byKey(
+      const ValueKey<String>('lyricsModeStyleSelector'),
+    );
+
+    testWidgets('desktop shows two segments under Now Playing Layout', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,
         page: AppearancePage.layout,
         adaptiveContext: resolveAdaptiveContext(
           desktopRuntime: true,
-          viewportSize: const Size(1280, 1800),
+          viewportSize: const Size(1280, 1400),
           safePadding: EdgeInsets.zero,
         ),
       );
+      expect(find.text(l10n.appearanceLyricsModeStyleLabel), findsOneWidget);
+      final button = tester.widget<SegmentedButton<String>>(selector);
+      expect(button.segments.map((s) => s.value), ['coverStays', 'immersive']);
+      expect(button.selected, {'coverStays'});
+      expect(
+        find.textContaining(l10n.appearanceLyricsModeStyleCoverStaysSub),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(selector).dy,
+        greaterThan(
+          tester
+              .getBottomLeft(
+                find.byKey(const ValueKey<String>('nowPlayingLayoutSelector')),
+              )
+              .dy,
+        ),
+      );
+    });
+
+    testWidgets('tapping Immersive writes it; the description follows', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 1400));
+      final container = await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      await tester.tap(
+        find.descendant(
+          of: selector,
+          matching: find.text(l10n.appearanceLyricsModeStyleImmersive),
+        ),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final stored = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(stored!.lyricsModeStyle, 'immersive');
+
+      await tester.pumpWidget(const SizedBox());
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.layout,
+        lyricsModeStyle: 'immersive',
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 1400),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(
+        find.textContaining(l10n.appearanceLyricsModeStyleImmersiveSub),
+        findsOneWidget,
+      );
+    });
+
+    for (final (size, shows) in <(Size, bool)>[
+      (const Size(1280, 800), true),
+      (const Size(800, 1280), true),
+      (const Size(1194, 834), false),
+      (const Size(390, 844), false),
+    ]) {
+      testWidgets('touch ${size.width.toInt()}x${size.height.toInt()}: the '
+          'row ${shows ? 'shows' : 'is absent'}', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: false,
+            viewportSize: size,
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        expect(
+          find.text(l10n.appearanceLyricsModeStyleLabel, skipOffstage: false),
+          shows ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
+    testWidgets('touch shows no Lyrics Style row', (tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 1800));
+      await pumpAppearance(tester, page: AppearancePage.layout);
       expect(selector, findsNothing);
+      expect(find.text(l10n.appearanceLyricsModeStyleLabel), findsNothing);
     });
   });
 
@@ -2613,7 +2749,7 @@ void main() {
       expect(stored!.miniPlayerProgress, 'fill');
     });
 
-    testWidgets('desktop Layout has no row', (tester) async {
+    testWidgets('desktop Layout has no Mini Player rows', (tester) async {
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,

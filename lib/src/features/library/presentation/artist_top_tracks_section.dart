@@ -483,7 +483,13 @@ class _TopTrackTile extends ConsumerWidget {
                           renderObject.size.center(Offset.zero),
                         );
                   unawaited(
-                    showSongContextMenu(context, ref, dbSong, anchor: anchor),
+                    showSongContextMenu(
+                      context,
+                      ref,
+                      dbSong,
+                      anchor: anchor,
+                      anchorContext: buttonContext,
+                    ),
                   );
                 },
         ),
@@ -491,39 +497,48 @@ class _TopTrackTile extends ConsumerWidget {
     }
 
     // ── Tile ────────────────────────────────────────────────────────────
-    final tile = AdaptiveTrackRow(
-      title: track.title,
-      artist: resolvedSong?.artist ?? track.artist,
-      album: resolvedSong?.album,
-      duration: resolvedSong?.duration,
-      selected: isSelected,
-      isRemote: isRemote,
-      leadingExtent: 76,
-      actionExtent: desktopRuntime
-          ? null
-          : trailing == null
-          ? 0
-          : 96,
-      padding: _topTracksRowPadding,
-      // Some tracks have no listener count; their rows keep its line.
-      reserveBadge: true,
-      badge: subtitle == null
-          ? null
-          : Text(
-              subtitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-      onTap: enabled ? onTap : null,
-      onLongPress: enabled && dbSong != null
-          ? () {
-              unawaited(showSongContextMenu(context, ref, dbSong));
-            }
-          : null,
-      leading: leading,
-      downloadStatus: downloadStatus,
-      actions: trailing,
+    final tile = Builder(
+      builder: (rowContext) => AdaptiveTrackRow(
+        title: track.title,
+        artist: resolvedSong?.artist ?? track.artist,
+        album: resolvedSong?.album,
+        duration: resolvedSong?.duration,
+        selected: isSelected,
+        isRemote: isRemote,
+        leadingExtent: 76,
+        actionExtent: desktopRuntime
+            ? null
+            : trailing == null
+            ? 0
+            : 96,
+        padding: _topTracksRowPadding,
+        // Some tracks have no listener count; their rows keep its line.
+        reserveBadge: true,
+        badge: subtitle == null
+            ? null
+            : Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+        onTap: enabled ? onTap : null,
+        onLongPress: enabled && dbSong != null
+            ? () {
+                unawaited(
+                  showSongContextMenu(
+                    context,
+                    ref,
+                    dbSong,
+                    anchorContext: rowContext,
+                  ),
+                );
+              }
+            : null,
+        leading: leading,
+        downloadStatus: downloadStatus,
+        actions: trailing,
+      ),
     );
 
     // Wrap with GestureDetector to support desktop right-click context menu.

@@ -64,6 +64,13 @@ const double kTouchSidePanelWidth = 400;
 bool touchSidePanelFits(Size window) =>
     window.width >= kSidePanelDockWidth && window.height < window.width * 0.95;
 
+/// Whether a touch device can show Now Playing's lyrics mode in some
+/// orientation (N4): at least 600 on its short side and, turned landscape, room
+/// for the side panel. The mode itself follows the window ([touchSidePanelFits]).
+bool touchLyricsModeDevice(Size window) =>
+    window.shortestSide >= 600 &&
+    touchSidePanelFits(Size(window.longestSide, window.shortestSide));
+
 /// Widths of the desktop player bar's three clusters (left metadata, centre
 /// transport and seek, right actions and volume) for a window [width], with
 /// [actions] buttons in the right cluster. The group spans the window less a

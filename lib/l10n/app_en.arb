@@ -163,6 +163,7 @@
   "settingsSearchKeywordsColorScheme": "colour accent palette seed preset tuning",
   "settingsSearchKeywordsArtworkSize": "grid covers density",
   "settingsSearchKeywordsNowPlayingLayout": "layout, cover, full screen, player, now playing",
+  "settingsSearchKeywordsLyricsModeStyle": "lyrics style cover stays immersive karaoke full screen",
   "settingsSearchKeywordsMiniPlayerStyle": "dock floating docked compact mini player",
   "settingsSearchKeywordsMiniPlayerProgress": "progress ring edge line fill cover position bar mini player",
   "settingsSearchKeywordsLibraryPages": "genres tabs pages order visible",
@@ -1096,6 +1097,13 @@
   "libraryNoPagesEnabledTitle": "No Library Pages Enabled",
   "libraryNoPagesEnabledSubtitle": "Turn on a page in Settings › Home & Library to browse your library.",
   "libraryNoPagesEnabledAction": "Open Home & Library",
+  "libraryPagePickerLabel": "Choose a page, current page {page}",
+  "@libraryPagePickerLabel": {
+    "placeholders": {
+      "page": {"type": "String"}
+    }
+  },
+  "libraryEditPages": "Edit Pages",
   "libraryLikedOnlyEmptySubtitle": "Try turning off the liked filter or like more content.",
   "libraryAlbumsEmptyTitle": "No Albums Found",
   "libraryAlbumsEmptySubtitle": "Run a sync to populate your library.",
@@ -1253,6 +1261,7 @@
   "albumDetailLikedTracksEmptyTitle": "No Liked Tracks in This Album",
   "albumDetailLikedTracksEmptySubtitle": "None of the tracks in this album have been liked yet.",
   "albumDetailShowAllTracksAction": "Show All Tracks",
+  "albumDetailFiltersEmptyTitle": "No Tracks Match the Filters",
   "albumDetailFilterLabel": "Filters",
   "@albumDetailFilterLabel": {"description": "Label above the filter chips in the album detail screen"},
   "albumDetailRefreshError": "Could not refresh this album. Check your connection and try again.",
@@ -1271,6 +1280,7 @@
   "albumDetailDownloadAction": "Download Album",
   "albumDetailStarFailure": "Could not update like status.",
   "albumDetailAboutSection": "About This Album",
+  "albumDetailAboutCredit": "Notes from your server. Links open in the browser.",
   "albumDetailMenuShowAlbumArt": "Show Album Art",
   "albumDetailTitleCopied": "Copied to clipboard",
   "albumDetailLastFm": "Last.fm",
@@ -1349,6 +1359,7 @@
   "queueTrackLoadError": "Error loading track",
   "queueTrackLoadErrorDescription": "This track couldn't be loaded. You can remove it from the queue or try again later.",
   "queueClearAction": "Clear Queue",
+  "queueClearShortAction": "Clear",
   "queueClearConfirmTitle": "Clear Queue?",
   "queueClearConfirmMessage": "This will remove all tracks from the queue.",
   "queueEmptyTitle": "Queue Is Empty",
@@ -1640,6 +1651,30 @@
         "type": "String"
       },
       "count": {
+        "type": "int"
+      }
+    }
+  },
+  "playlistDetailRemoveFilter": "Remove {filter} Filter",
+  "@playlistDetailRemoveFilter": {
+    "description": "Tooltip and screen-reader label for the delete button on a playlist filter pill.",
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
+  "playlistDetailMetaFiltered": "{owner} · {count} of {total, plural, =1{1 song} other{{total} songs}}",
+  "@playlistDetailMetaFiltered": {
+    "description": "Playlist header while a filter hides songs: how many of the playlist's songs show",
+    "placeholders": {
+      "owner": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "total": {
         "type": "int"
       }
     }
@@ -2490,8 +2525,17 @@
   "appearanceNowPlayingLayoutCoverFirstSub": "The cover fills the top of the screen. Artwork shape does not apply. Looks best with Background set to Artwork.",
   "appearanceNowPlayingLayoutUpNext": "Cover with What's Next",
   "appearanceNowPlayingLayoutUpNextSub": "Classic, with the next songs under the controls.",
+  "appearanceNowPlayingLayoutClassicSubDesktop": "Cover beside the controls.",
+  "appearanceNowPlayingLayoutCoverFirstSubDesktop": "A big centred cover with the controls beneath. Looks best with Background set to Artwork.",
+  "appearanceNowPlayingLayoutUpNextSubDesktop": "Classic, with the next songs beside it on wide windows and under the controls otherwise.",
   "appearanceNowPlayingLayoutJustTheMusic": "Just the Music",
   "appearanceNowPlayingLayoutJustTheMusicSub": "Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.",
+  "appearanceLyricsModeStyleLabel": "Lyrics Style",
+  "appearanceLyricsModeStyleSub": "How Now Playing looks when you turn on Lyrics.",
+  "appearanceLyricsModeStyleCoverStays": "Cover Stays",
+  "appearanceLyricsModeStyleImmersive": "Immersive",
+  "appearanceLyricsModeStyleCoverStaysSub": "The cover moves aside and the lyrics fill the rest.",
+  "appearanceLyricsModeStyleImmersiveSub": "The lyrics fill the stage over your artwork.",
   "appearanceMiniPlayerStyleLabel": "Mini Player Style",
   "appearanceMiniPlayerStyleSub": "The player above the navigation bar. Its card always fits around the cover.",
   "appearanceMiniPlayerStyleFloating": "Floating",
@@ -2555,6 +2599,66 @@
   "homeSectionFrequentAlbums": "Frequent Albums",
   "homeSectionNewReleases": "New Releases",
   "homeSectionQuickActions": "Quick Actions",
+  "homeSectionJumpBackIn": "Jump Back In",
+  "homeSectionQuickPicks": "Quick Picks",
+  "homeSectionYourArtists": "Your Artists",
+  "homeSectionBrowseByGenre": "Browse by Genre",
+  "homeSectionNeedsGenresPage": "Needs the Genres page.",
+  "homeSectionNeedsArtistsPage": "Needs the Artists page.",
+  "homeJumpBackInPlayedJustNow": "Played just now",
+  "homeJumpBackInPlayedMinutes": "Played {count, plural, =1{1 minute} other{{count} minutes}} ago",
+  "@homeJumpBackInPlayedMinutes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeJumpBackInPlayedHours": "Played {count, plural, =1{1 hour} other{{count} hours}} ago",
+  "@homeJumpBackInPlayedHours": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeJumpBackInPlayedDays": "Played {count, plural, =1{1 day} other{{count} days}} ago",
+  "@homeJumpBackInPlayedDays": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeJumpBackInPlayedWeeks": "Played {count, plural, =1{1 week} other{{count} weeks}} ago",
+  "@homeJumpBackInPlayedWeeks": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeSectionTurnOnPage": "Turn On",
+  "homeSectionByDecade": "By Decade",
+  "homeSectionRadio": "Radio",
+  "homeSectionOnThisDay": "On This Day",
+  "homeSectionNeedsRadioPage": "Needs the Radio page.",
+  "homeByDecadeTitle": "From the {decade}",
+  "@homeByDecadeTitle": {
+    "description": "By Decade shelf title; {decade} is the chip label, such as 2010s.",
+    "placeholders": {
+      "decade": {"type": "String"}
+    }
+  },
+  "homeDecadeLabel": "{decade}s",
+  "@homeDecadeLabel": {
+    "description": "A By Decade chip: the decade's first year, such as 2010, then s.",
+    "placeholders": {
+      "decade": {"type": "String"}
+    }
+  },
+  "homePlayedToday": "Today",
+  "homePlayedYesterday": "Yesterday",
 
   "cacheSettingsCoverArtSizeLabel": "Storage used: {size}",
   "@cacheSettingsCoverArtSizeLabel": {

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/routing/app_routes.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 
 final _l10n = lookupAppLocalizations(const Locale('en'));
 
@@ -12,7 +13,7 @@ final _l10n = lookupAppLocalizations(const Locale('en'));
 List<SettingsSearchEntry> _entries(
   Set<SettingsPage> pages, {
   bool touchDock = true,
-  bool touchNowPlaying = true,
+  bool desktop = false,
 }) => settingsSearchEntries(
   <SettingsSearchEntry>[
     for (final page in pages)
@@ -32,7 +33,7 @@ List<SettingsSearchEntry> _entries(
   ],
   _l10n,
   touchDock: touchDock,
-  touchNowPlaying: touchNowPlaying,
+  desktop: desktop,
 );
 
 const _phone = <SettingsPage>{
@@ -56,16 +57,11 @@ List<SettingsSearchItem?> _items(String query, Set<SettingsPage> pages) => [
 ];
 
 void main() {
-  test('full screen finds Now Playing Layout on touch only', () {
-    final hit = searchSettings('full screen', _entries(_phone)).first;
-    expect(hit.entry.item, SettingsSearchItem.nowPlayingLayout);
-    expect(
-      searchSettings(
-        'full screen',
-        _entries(_phone, touchNowPlaying: false),
-      ).map((h) => h.entry.item),
-      isNot(contains(SettingsSearchItem.nowPlayingLayout)),
-    );
+  test('full screen finds Now Playing Layout on every shell', () {
+    for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
+      final hit = searchSettings('full screen', _entries(pages)).first;
+      expect(hit.entry.item, SettingsSearchItem.nowPlayingLayout);
+    }
   });
 
   test('floating finds Mini Player Style on phones only', () {
@@ -87,6 +83,55 @@ void main() {
       isEmpty,
     );
   });
+
+  test('lyrics style finds Lyrics Style on desktop only', () {
+    final hit = searchSettings(
+      'lyrics style',
+      _entries(_desktop, touchDock: false, desktop: true),
+    ).first;
+    expect(hit.entry.item, SettingsSearchItem.lyricsModeStyle);
+    expect(hit.entry.title, 'Lyrics Style');
+    expect(
+      searchSettings('immersive', _entries(_desktop, desktop: true)),
+      isNotEmpty,
+    );
+    for (final query in ['lyrics style', 'immersive']) {
+      expect([
+        for (final h in searchSettings(query, _entries(_phone))) h.entry.item,
+      ], isNot(contains(SettingsSearchItem.lyricsModeStyle)));
+    }
+  });
+
+  for (final (size, shows) in <(Size, bool)>[
+    (const Size(1280, 800), true),
+    (const Size(800, 1280), true),
+    (const Size(1194, 834), false),
+    (const Size(390, 844), false),
+  ]) {
+    testWidgets('touch ${size.width.toInt()}x${size.height.toInt()}: Lyrics '
+        'Style is ${shows ? 'listed' : 'not listed'}', (tester) async {
+      late bool row;
+      await tester.pumpWidget(
+        MediaQuery(
+          data: MediaQueryData(size: size),
+          child: AdaptiveContextScope(
+            adaptiveContext: resolveAdaptiveContext(
+              desktopRuntime: false,
+              viewportSize: size,
+              safePadding: EdgeInsets.zero,
+            ),
+            child: Builder(
+              builder: (context) {
+                row = showsLyricsModeStyleRow(context);
+                return const SizedBox();
+              },
+            ),
+          ),
+        ),
+      );
+      expect(row, shows);
+    });
+  }
 
   test('rep finds the ReplayGain row first', () {
     expect(_items('rep', _phone).first, SettingsSearchItem.replayGain);

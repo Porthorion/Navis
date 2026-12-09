@@ -1,8 +1,9 @@
 /// Stable section IDs used by the configurable home screen ordering.
 library;
 
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+
 /// How Home sections cluster: more space opens between groups than inside one.
-/// [browse] gets its members with the Browse shelves.
 enum HomeSectionGroup { pickUp, discover, yours, browse, lately }
 
 class HomeSectionIds {
@@ -21,6 +22,14 @@ class HomeSectionIds {
   static const String recentlyPlayedTracks = 'recently_played_tracks';
   static const String frequentAlbums = 'frequent_albums';
   static const String quickActions = 'quick_actions';
+  static const String jumpBackIn = 'jump_back_in';
+  static const String quickPicks = 'quick_picks';
+  static const String yourArtists = 'your_artists';
+  static const String browseByGenre = 'browse_by_genre';
+  static const String madeForYou = 'made_for_you';
+  static const String byDecade = 'by_decade';
+  static const String radio = 'radio';
+  static const String onThisDay = 'on_this_day';
 
   /// Recent Deezer releases by the user's artists; hides itself until it
   /// has some.
@@ -28,23 +37,45 @@ class HomeSectionIds {
 
   /// The group [id] belongs to; an unknown id is [HomeSectionGroup.lately].
   static HomeSectionGroup groupOf(String id) => switch (id) {
-    quickActions => HomeSectionGroup.pickUp,
-    randomAlbums || newReleases || randomAlbumList => HomeSectionGroup.discover,
+    quickActions || jumpBackIn || quickPicks => HomeSectionGroup.pickUp,
+    yourArtists => HomeSectionGroup.yours,
+    browseByGenre || byDecade || radio => HomeSectionGroup.browse,
+    randomAlbums ||
+    newReleases ||
+    madeForYou ||
+    randomAlbumList => HomeSectionGroup.discover,
     recentlyLikedAlbums || likedTracks => HomeSectionGroup.yours,
     _ => HomeSectionGroup.lately,
   };
 
+  /// The Library page [id] cannot show without; null when it needs none. A
+  /// section whose page is off stays out of Home until the page is back on.
+  static LibrarySection? requiredPage(String id) => switch (id) {
+    yourArtists => LibrarySection.artists,
+    browseByGenre => LibrarySection.genres,
+    radio => LibrarySection.radio,
+    _ => null,
+  };
+
   static const List<String> defaultOrder = <String>[
+    jumpBackIn,
+    quickPicks,
     randomAlbums,
     newReleases,
+    madeForYou,
+    randomAlbumList,
     recentlyLikedAlbums,
     likedTracks,
+    yourArtists,
+    browseByGenre,
+    byDecade,
+    radio,
     recentlyAdded,
-    randomAlbumList,
-    recentlyPlayed,
     mostPlayed,
-    recentlyPlayedTracks,
+    recentlyPlayed,
+    onThisDay,
     frequentAlbums,
+    recentlyPlayedTracks,
   ];
 
   static const List<String> defaultHidden = <String>[

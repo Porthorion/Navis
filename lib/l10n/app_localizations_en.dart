@@ -526,6 +526,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'layout, cover, full screen, player, now playing';
 
   @override
+  String get settingsSearchKeywordsLyricsModeStyle =>
+      'lyrics style cover stays immersive karaoke full screen';
+
+  @override
   String get settingsSearchKeywordsMiniPlayerStyle =>
       'dock floating docked compact mini player';
 
@@ -2633,6 +2637,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get libraryNoPagesEnabledAction => 'Open Home & Library';
 
   @override
+  String libraryPagePickerLabel(String page) {
+    return 'Choose a page, current page $page';
+  }
+
+  @override
+  String get libraryEditPages => 'Edit Pages';
+
+  @override
   String get libraryLikedOnlyEmptySubtitle =>
       'Try turning off the liked filter or like more content.';
 
@@ -2913,6 +2925,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get albumDetailShowAllTracksAction => 'Show All Tracks';
 
   @override
+  String get albumDetailFiltersEmptyTitle => 'No Tracks Match the Filters';
+
+  @override
   String get albumDetailFilterLabel => 'Filters';
 
   @override
@@ -2945,6 +2960,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get albumDetailAboutSection => 'About This Album';
+
+  @override
+  String get albumDetailAboutCredit =>
+      'Notes from your server. Links open in the browser.';
 
   @override
   String get albumDetailMenuShowAlbumArt => 'Show Album Art';
@@ -3133,6 +3152,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get queueClearAction => 'Clear Queue';
+
+  @override
+  String get queueClearShortAction => 'Clear';
 
   @override
   String get queueClearConfirmTitle => 'Clear Queue?';
@@ -3672,6 +3694,22 @@ class AppLocalizationsEn extends AppLocalizations {
       zero: 'No songs',
     );
     return '$owner · $_temp0';
+  }
+
+  @override
+  String playlistDetailRemoveFilter(String filter) {
+    return 'Remove $filter Filter';
+  }
+
+  @override
+  String playlistDetailMetaFiltered(String owner, int count, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total songs',
+      one: '1 song',
+    );
+    return '$owner · $count of $_temp0';
   }
 
   @override
@@ -5288,11 +5326,44 @@ class AppLocalizationsEn extends AppLocalizations {
       'Classic, with the next songs under the controls.';
 
   @override
+  String get appearanceNowPlayingLayoutClassicSubDesktop =>
+      'Cover beside the controls.';
+
+  @override
+  String get appearanceNowPlayingLayoutCoverFirstSubDesktop =>
+      'A big centred cover with the controls beneath. Looks best with Background set to Artwork.';
+
+  @override
+  String get appearanceNowPlayingLayoutUpNextSubDesktop =>
+      'Classic, with the next songs beside it on wide windows and under the controls otherwise.';
+
+  @override
   String get appearanceNowPlayingLayoutJustTheMusic => 'Just the Music';
 
   @override
   String get appearanceNowPlayingLayoutJustTheMusicSub =>
       'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.';
+
+  @override
+  String get appearanceLyricsModeStyleLabel => 'Lyrics Style';
+
+  @override
+  String get appearanceLyricsModeStyleSub =>
+      'How Now Playing looks when you turn on Lyrics.';
+
+  @override
+  String get appearanceLyricsModeStyleCoverStays => 'Cover Stays';
+
+  @override
+  String get appearanceLyricsModeStyleImmersive => 'Immersive';
+
+  @override
+  String get appearanceLyricsModeStyleCoverStaysSub =>
+      'The cover moves aside and the lyrics fill the rest.';
+
+  @override
+  String get appearanceLyricsModeStyleImmersiveSub =>
+      'The lyrics fill the stage over your artwork.';
 
   @override
   String get appearanceMiniPlayerStyleLabel => 'Mini Player Style';
@@ -5491,6 +5562,102 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get homeSectionQuickActions => 'Quick Actions';
+
+  @override
+  String get homeSectionJumpBackIn => 'Jump Back In';
+
+  @override
+  String get homeSectionQuickPicks => 'Quick Picks';
+
+  @override
+  String get homeSectionYourArtists => 'Your Artists';
+
+  @override
+  String get homeSectionBrowseByGenre => 'Browse by Genre';
+
+  @override
+  String get homeSectionNeedsGenresPage => 'Needs the Genres page.';
+
+  @override
+  String get homeSectionNeedsArtistsPage => 'Needs the Artists page.';
+
+  @override
+  String get homeJumpBackInPlayedJustNow => 'Played just now';
+
+  @override
+  String homeJumpBackInPlayedMinutes(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count minutes',
+      one: '1 minute',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String homeJumpBackInPlayedHours(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count hours',
+      one: '1 hour',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String homeJumpBackInPlayedDays(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days',
+      one: '1 day',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String homeJumpBackInPlayedWeeks(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weeks',
+      one: '1 week',
+    );
+    return 'Played $_temp0 ago';
+  }
+
+  @override
+  String get homeSectionTurnOnPage => 'Turn On';
+
+  @override
+  String get homeSectionByDecade => 'By Decade';
+
+  @override
+  String get homeSectionRadio => 'Radio';
+
+  @override
+  String get homeSectionOnThisDay => 'On This Day';
+
+  @override
+  String get homeSectionNeedsRadioPage => 'Needs the Radio page.';
+
+  @override
+  String homeByDecadeTitle(String decade) {
+    return 'From the $decade';
+  }
+
+  @override
+  String homeDecadeLabel(String decade) {
+    return '${decade}s';
+  }
+
+  @override
+  String get homePlayedToday => 'Today';
+
+  @override
+  String get homePlayedYesterday => 'Yesterday';
 
   @override
   String cacheSettingsCoverArtSizeLabel(String size) {

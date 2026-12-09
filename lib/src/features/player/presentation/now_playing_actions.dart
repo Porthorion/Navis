@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -50,7 +48,9 @@ class NowPlayingActionRow extends StatelessWidget {
   /// Not called for a remote song: the row explains instead.
   final VoidCallback onLike;
   final VoidCallback? onLyrics;
-  final VoidCallback onSettings;
+
+  /// Gets the Settings button's own context, so the popover can anchor to it.
+  final ValueSetter<BuildContext> onSettings;
   final bool onSlotGrid;
   final bool includeCast;
 
@@ -126,14 +126,16 @@ class NowPlayingActionRow extends StatelessWidget {
         label: l10n.nowPlayingLyrics,
         onTap: vm.songId == null ? null : onLyrics,
       ),
-      _NowPlayingActionButton(
-        icon: Icon(
-          Icons.settings_outlined,
-          color: colorScheme.onSurfaceVariant,
+      Builder(
+        builder: (buttonContext) => _NowPlayingActionButton(
+          icon: Icon(
+            Icons.settings_outlined,
+            color: colorScheme.onSurfaceVariant,
+          ),
+          buttonKey: const ValueKey('nowPlayingSettingsAction'),
+          label: l10n.settingsTitle,
+          onTap: () => onSettings(buttonContext),
         ),
-        buttonKey: const ValueKey('nowPlayingSettingsAction'),
-        label: l10n.settingsTitle,
-        onTap: onSettings,
       ),
       ?castButton,
     ];
@@ -233,26 +235,26 @@ class NowPlayingActionRow extends StatelessWidget {
     TextStyle? captionStyle,
   ) {
     if (buttons.isEmpty) return const SizedBox.shrink();
-    final n = buttons.length;
-    return LayoutBuilder(
-      builder: (context, box) => Center(
-        heightFactor: 1,
-        child: SizedBox(
-          width: math.min(box.maxWidth, n * 48.0 + (n - 1) * 32),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: <Widget>[
-              for (final b in buttons)
-                if (b is CastButton && castCaption && vm.castDeviceName != null)
-                  _slotButton(
-                    b,
-                    caption: vm.castDeviceName,
-                    captionStyle: captionStyle,
-                  )
-                else
+    // Scales down rather than overflow when a button is wider than its 48 px
+    // slot (the Equalizer button) or the width is tight.
+    return Center(
+      heightFactor: 1,
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 32,
+          children: <Widget>[
+            for (final b in buttons)
+              if (b is CastButton && castCaption && vm.castDeviceName != null)
+                _slotButton(
                   b,
-            ],
-          ),
+                  caption: vm.castDeviceName,
+                  captionStyle: captionStyle,
+                )
+              else
+                b,
+          ],
         ),
       ),
     );

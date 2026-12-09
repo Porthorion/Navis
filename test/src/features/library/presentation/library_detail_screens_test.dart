@@ -1656,8 +1656,8 @@ void main() {
           find.descendant(of: find.byKey(header), matching: find.text(name));
 
       for (final (size, cover) in const <(Size, double)>[
-        (Size(762, 1376), 240),
-        (Size(1032, 1032), 280),
+        (Size(762, 1376), 200),
+        (Size(1032, 1032), 240),
       ]) {
         testWidgets('touch ${size.width.toInt()} wide: cover left of title, '
             'tracks above the fold', (tester) async {
@@ -2887,7 +2887,8 @@ void main() {
     testWidgets(
       'compact desktop album header keeps actions and first track in view',
       (tester) async {
-        setAdaptiveTestViewport(tester, const Size(800, 600));
+        // Portrait: landscape panes of 800 px or more split instead.
+        setAdaptiveTestViewport(tester, const Size(700, 800));
         await _pumpAlbumDetail(
           tester,
           database: database,
@@ -2918,7 +2919,8 @@ void main() {
           find.text('Compact Track 1'),
         );
 
-        expect(headerBox.size.height, lessThanOrEqualTo(300));
+        // Includes the Rate and genres row that moved under the actions.
+        expect(headerBox.size.height, lessThanOrEqualTo(320));
         expect(
           firstTrackBox.localToGlobal(Offset.zero).dy,
           lessThan(tester.view.physicalSize.height),
@@ -2941,9 +2943,9 @@ void main() {
     );
 
     for (final (size, cover) in const <(Size, double)>[
-      (Size(1008, 640), 140),
-      (Size(1008, 800), 200),
-      (Size(1440, 1000), 260),
+      (Size(700, 740), 140),
+      (Size(700, 800), 200),
+      (Size(1440, 1440), 260),
     ]) {
       testWidgets(
         '${size.width.toInt()}x${size.height.toInt()} desktop album header '
@@ -2971,12 +2973,13 @@ void main() {
           );
           expect(tester.getSize(find.byType(HeroCoverArt)).height, cover);
           final headerHeight = tester.getSize(header).height;
-          // Cover plus the band's padding; tall keeps 24 + 20.
-          expect(headerHeight, lessThanOrEqualTo(cover + 64));
+          // Cover plus the header's padding and the Rate row beside the
+          // text; tall is the cover with 16 + 12.
+          expect(headerHeight, lessThanOrEqualTo(cover + 72));
           if (size.height >= 960) {
-            expect(headerHeight, 304);
+            expect(headerHeight, 288);
           } else if (size.height < 760) {
-            expect(headerHeight, lessThanOrEqualTo(184));
+            expect(headerHeight, lessThanOrEqualTo(212));
           }
 
           // Rows fully visible above a player bar of this band before
@@ -3288,7 +3291,8 @@ void main() {
 
         expect(find.text('Liked Track'), findsNothing);
         expect(find.text('Downloaded Track'), findsNothing);
-        expect(find.text('No Downloaded Content'), findsOneWidget);
+        // Both filters on: neither single-filter message would be true.
+        expect(find.text('No Tracks Match the Filters'), findsOneWidget);
         await _disposeApp(tester);
       },
     );
@@ -3659,7 +3663,7 @@ void main() {
       await _disposeApp(tester);
     });
 
-    testWidgets('desktop has no field; typing filters and Esc restores', (
+    testWidgets('desktop: toolbar field, typing filters and Esc restores', (
       tester,
     ) async {
       await pumpAlbum(
@@ -3667,7 +3671,9 @@ void main() {
         context: _desktopContext,
         size: const Size(1280, 900),
       );
-      expect(find.byType(ListFilterField), findsNothing);
+      // A 200 px field sits in the Songs toolbar; typing elsewhere still
+      // filters.
+      expect(find.byType(ListFilterField), findsOneWidget);
       for (final char in 'halo'.split('')) {
         await tester.sendKeyEvent(
           LogicalKeyboardKey.findKeyByKeyId(char.codeUnitAt(0))!,

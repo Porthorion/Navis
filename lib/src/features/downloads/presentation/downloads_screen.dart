@@ -888,57 +888,65 @@ class _DownloadedTrackTile extends ConsumerWidget {
     );
     final isSelected = playbackState.isSelected;
 
-    final tile = AdaptiveTrackRow(
-      title: title,
-      artist: artist,
-      album: song?.albumName,
-      duration: song?.duration,
-      selected: isSelected,
-      isRemote: song?.isExternal ?? false,
-      actionExtent: 48,
-      leading: ArtworkPlaybackMarker(
-        state: playbackState,
-        child: SizedBox(
-          width: 48,
-          height: 48,
-          child: song?.coverArt != null
-              ? CoverArtImage(
-                  coverArtId: song!.coverArt,
-                  size: 48,
-                  width: 48,
-                  height: 48,
-                  shape: ArtworkShapeRole.cover,
-                  isExternalSource: song.isExternal,
-                  remoteSourceIndicatorPolicy:
-                      RemoteSourceIndicatorPolicy.hidden,
-                )
-              : Container(
-                  decoration: BoxDecoration(
-                    color: Theme.of(context)
-                        .colorScheme
-                        .surfaceContainerHighest,
-                    borderRadius: artworkBorderRadius(
-                      ref.watch(coverArtShapeProvider),
-                      extent: 48,
+    final tile = Builder(
+      builder: (rowContext) => AdaptiveTrackRow(
+        title: title,
+        artist: artist,
+        album: song?.albumName,
+        duration: song?.duration,
+        selected: isSelected,
+        isRemote: song?.isExternal ?? false,
+        actionExtent: 48,
+        leading: ArtworkPlaybackMarker(
+          state: playbackState,
+          child: SizedBox(
+            width: 48,
+            height: 48,
+            child: song?.coverArt != null
+                ? CoverArtImage(
+                    coverArtId: song!.coverArt,
+                    size: 48,
+                    width: 48,
+                    height: 48,
+                    shape: ArtworkShapeRole.cover,
+                    isExternalSource: song.isExternal,
+                    remoteSourceIndicatorPolicy:
+                        RemoteSourceIndicatorPolicy.hidden,
+                  )
+                : Container(
+                    decoration: BoxDecoration(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .surfaceContainerHighest,
+                      borderRadius: artworkBorderRadius(
+                        ref.watch(coverArtShapeProvider),
+                        extent: 48,
+                      ),
                     ),
+                    child: const Icon(Icons.music_note),
                   ),
-                  child: const Icon(Icons.music_note),
-                ),
+          ),
+        ),
+        badge: Text(
+          '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
+        actions: IconButton(
+          icon: const Icon(Icons.delete_outline),
+          tooltip: l10n.downloadsRemoveAction,
+          onPressed: () => _confirmAndDelete(context, ref, track, l10n),
+        ),
+        onTap: () => _playTrack(ref),
+        onLongPress: () => _showTrackMenu(
+          context,
+          ref,
+          track,
+          l10n,
+          anchorContext: rowContext,
         ),
       ),
-      badge: Text(
-        '${track.format.toUpperCase()} · ${formatBytes(track.fileSize)}',
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: Theme.of(context).textTheme.bodySmall,
-      ),
-      actions: IconButton(
-        icon: const Icon(Icons.delete_outline),
-        tooltip: l10n.downloadsRemoveAction,
-        onPressed: () => _confirmAndDelete(context, ref, track, l10n),
-      ),
-      onTap: () => _playTrack(ref),
-      onLongPress: () => _showTrackMenu(context, ref, track, l10n),
     );
     final interactiveTile = !secondaryClickMenusEnabled(context)
         ? tile
@@ -975,6 +983,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
     CachedTracksTableData track,
     AppLocalizations l10n, {
     Offset? anchor,
+    BuildContext? anchorContext,
   }) async {
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       final action = await showDesktopContextMenu<_DownloadedTrackAction>(
@@ -1020,6 +1029,7 @@ class _DownloadedTrackTile extends ConsumerWidget {
 
     await showNavisModalSheet<void>(
       context: context,
+      anchorContext: anchorContext,
       builder: (sheetContext) {
         return SafeArea(
           child: SingleChildScrollView(

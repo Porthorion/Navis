@@ -71,6 +71,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/changelog/changelog_provider.dart';
+import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
@@ -79,6 +80,7 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart'
     show AheadRangeTrackShape;
@@ -379,6 +381,7 @@ List<Override> _authenticatedShellOverrides({
   ServerReachabilityStatus reachability = ServerReachabilityStatus.online,
   bool desktopRuntime = false,
   bool instrumental = false,
+  LyricsList lyrics = const LyricsList(),
   List<ListenBrainzDiscoverPlaylist> weeklyMixes =
       const <ListenBrainzDiscoverPlaylist>[],
 }) {
@@ -416,6 +419,10 @@ List<Override> _authenticatedShellOverrides({
     homeRecentlyPlayedProvider.overrideWithValue(
       const AsyncData(<SongsTableData>[]),
     ),
+    // Home's Radio shelf reads this; a failing fetch would leave a retry timer.
+    radioStationsProvider.overrideWith(
+      (ref) async => const <InternetRadioStation>[],
+    ),
     homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
     homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
     homeRandomAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
@@ -435,7 +442,7 @@ List<Override> _authenticatedShellOverrides({
     }),
     lyricsProvider.overrideWith(
       (ref, songId) async => LyricsResolution(
-        lyrics: const LyricsList(),
+        lyrics: lyrics,
         source: LyricsSource.serverPlain,
         instrumental: instrumental,
       ),
@@ -1335,7 +1342,12 @@ void main() {
       );
       final mix = row('virtual:listenbrainz:weekly-exploration');
       expect(mix, findsOneWidget);
-      expect(find.text('Made for You'), findsOneWidget);
+      // Home also has a Made for You shelf; this is the sidebar's heading.
+      final heading = find.descendant(
+        of: find.byKey(const ValueKey<String>('desktopSidebarPlaylists')),
+        matching: find.text('Made for You'),
+      );
+      expect(heading, findsOneWidget);
       final ys = <double>[
         tester.getTopLeft(row('z')).dy,
         tester.getTopLeft(mix).dy,
@@ -1344,7 +1356,7 @@ void main() {
       expect(ys[0], lessThan(ys[1]));
       expect(ys[1], lessThan(ys[2]));
       expect(
-        tester.getTopLeft(find.text('Made for You')).dy,
+        tester.getTopLeft(heading).dy,
         allOf(greaterThan(ys[0]), lessThan(ys[1])),
       );
     });
@@ -3979,13 +3991,14 @@ void main() {
           ),
           findsNothing,
         );
-        expect(find.byType(TabBar), findsOneWidget);
+        expect(find.byType(TabBar), findsNothing);
         final before = container.read(librarySectionProvider);
         await tester.tap(
-          find.descendant(
-            of: find.byType(TabBar),
-            matching: find.text('Liked'),
-          ),
+          find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
         );
         await tester.pumpAndSettle();
         expect(container.read(librarySectionProvider), isNot(before));
@@ -4555,13 +4568,19 @@ void main() {
       WidgetTester tester,
       Size size, {
       double bottomInset = 0,
+      double gestureInset = 0,
       double topInset = 0,
       bool showQueue = true,
       TextDirection? direction,
       double? textScale,
+      LyricsList lyrics = const LyricsList(),
       List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
+      if (gestureInset > 0) {
+        tester.view.systemGestureInsets = FakeViewPadding(bottom: gestureInset);
+        addTearDown(tester.view.resetSystemGestureInsets);
+      }
       if (bottomInset > 0 || topInset > 0) {
         tester.view.padding = FakeViewPadding(
           top: topInset,
@@ -4579,7 +4598,10 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
       final container = _createContainerWithDatabase(
-        overrides: <Override>[..._authenticatedShellOverrides(), ...extra],
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(lyrics: lyrics),
+          ...extra,
+        ],
       );
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -4653,6 +4675,60 @@ void main() {
     testWidgets('1032x1376 Android: the same floating panel', (tester) async {
       await openQueue(tester, const Size(1032, 1376));
       expectFloatingPanel(tester, const Size(1032, 1376));
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    // Q1: through the real overlay, so a shell that zeroed the insets above
+    // the sheet would fail here even though a bare QueueSheet passes.
+    testWidgets('phone queue bar (Q1): 390x844 clears the gesture inset', (
+      tester,
+    ) async {
+      await openQueue(
+        tester,
+        const Size(390, 844),
+        bottomInset: 24,
+        gestureInset: 32,
+      );
+      final bar = tester.getRect(find.byKey(const ValueKey('queueBottomBar')));
+      expect(bar.bottom, 844, reason: 'the bar runs under the gesture bar');
+      for (final key in const ['queueBarSave', 'queueBarClear']) {
+        expect(
+          tester.getRect(find.byKey(ValueKey(key))).bottom,
+          lessThanOrEqualTo(844 - 32 - 12),
+          reason: key,
+        );
+      }
+      expect(
+        tester.getRect(find.byKey(const ValueKey('queueShuffleToggle'))).bottom,
+        lessThanOrEqualTo(844 - 32 - 12),
+      );
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('phone queue bar (Q1): 3-button navigation, viewPadding 48', (
+      tester,
+    ) async {
+      await openQueue(tester, const Size(390, 844), bottomInset: 48);
+      expect(
+        tester.getRect(find.byKey(const ValueKey('queueBarClear'))).bottom,
+        lessThanOrEqualTo(844 - 48 - 12),
+      );
+    }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    testWidgets('tablet queue sheet (Q1) keeps the header actions and pads '
+        'its list by the inset', (tester) async {
+      await openQueue(
+        tester,
+        const Size(834, 1194),
+        bottomInset: 24,
+        gestureInset: 32,
+      );
+      expect(find.byKey(const ValueKey('queueBottomBar')), findsNothing);
+      expect(
+        tester
+            .widget<ReorderableListView>(find.byType(ReorderableListView))
+            .padding,
+        const EdgeInsets.only(bottom: 80 + 32),
+      );
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('834x1194 bottom navigation keeps the full-width sheet', (
@@ -5056,6 +5132,245 @@ void main() {
         await tester.tap(byKey('sidePanelTab-info'));
         await settle(tester, textScale: 2);
         expect(tester.takeException(), isNull);
+      });
+
+      // N4 (T13): on a touch tablet Lyrics is a mode; its strip's Queue action
+      // docks the same 400 px Queue . Info panel, and the mode falls to its
+      // header form (no cover) beside it.
+      group('touch lyrics mode (N4)', () {
+        final strip = byKey('stageLyricsStrip');
+        final pane = byKey('stageLyrics');
+        final lyrics = LyricsList(
+          structuredLyrics: <StructuredLyrics>[
+            StructuredLyrics(
+              synced: true,
+              line: <LyricLine>[
+                for (var i = 0; i < 60; i++)
+                  LyricLine(start: i * 5000, value: 'Line $i'),
+              ],
+            ),
+          ],
+        );
+
+        // Bounded: the title marquee never settles.
+        Future<void> pumpFor(WidgetTester tester) async {
+          for (var i = 0; i < 30; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        Future<ProviderContainer> openLyrics(
+          WidgetTester tester,
+          Size size,
+          (double, double) insets,
+        ) async {
+          final container = await openQueue(
+            tester,
+            size,
+            topInset: insets.$1,
+            bottomInset: insets.$2,
+            showQueue: false,
+            lyrics: lyrics,
+          );
+          await tester.tap(byKey('nowPlayingLyricsAction'));
+          await pumpFor(tester);
+          expect(pane, findsOneWidget);
+          expect(strip, findsOneWidget);
+          return container;
+        }
+
+        // The rect after any FittedBox scale.
+        Rect visual(WidgetTester t, Finder f) =>
+            Rect.fromPoints(t.getTopLeft(f), t.getBottomRight(f));
+
+        // Strip and title lie inside Now Playing less the insets; the strip
+        // sits on the bottom inset edge.
+        void expectNoClip(
+          WidgetTester tester,
+          Size size,
+          (double, double) insets,
+        ) {
+          expect(tester.takeException(), isNull);
+          final np = tester.getRect(nowPlaying);
+          final limit = Rect.fromLTRB(
+            np.left,
+            insets.$1,
+            np.right,
+            size.height - insets.$2,
+          ).inflate(0.5);
+          expect(
+            tester.getRect(strip).bottom,
+            closeTo(size.height - insets.$2, 0.5),
+          );
+          expect(tester.getRect(strip).right, lessThanOrEqualTo(np.right));
+          for (final scope in <Finder>[
+            strip,
+            byKey('nowPlayingTrackInfoSwitcher'),
+          ]) {
+            if (scope.evaluate().isEmpty) continue;
+            final texts = find.descendant(
+              of: scope,
+              matching: find.byType(Text),
+            );
+            for (var i = 0; i < texts.evaluate().length; i++) {
+              final r = visual(tester, texts.at(i));
+              expect(limit.contains(r.topLeft), isTrue, reason: '$r in $limit');
+              expect(
+                limit.contains(r.bottomRight),
+                isTrue,
+                reason: '$r in $limit',
+              );
+            }
+          }
+        }
+
+        // [docked]: the cover's width with the 400 panel open (0 = header mode,
+        // no cover). The body is 880 at 1280 (header mode, N4 table) but 976 at
+        // 1376, where `desktopLyricsGeometry` still fits a 304 cover (>= 912).
+        for (final (size, insets, platform, cover, docked)
+            in <(Size, (double, double), TargetPlatform, double, double)>[
+              (
+                const Size(1280, 800),
+                (52.0, 32.0),
+                TargetPlatform.android,
+                440.0,
+                0.0,
+              ),
+              (
+                const Size(1376, 1032),
+                (24.0, 20.0),
+                TargetPlatform.iOS,
+                600.0,
+                304.0,
+              ),
+            ]) {
+          testWidgets(
+            '(T13) ${size.width.toInt()}x${size.height.toInt()}: the strip Queue '
+            'action docks Queue . Info beside header-mode lyrics; closing it '
+            'restores Cover Stays; back closes the panel first',
+            (tester) async {
+              final container = await openLyrics(tester, size, insets);
+              final np = tester.getRect(nowPlaying);
+              expect(np.right, size.width);
+              final coverFinder = find.descendant(
+                of: nowPlaying,
+                matching: find.byType(NowPlayingCover),
+              );
+              final coverBefore = visual(tester, coverFinder);
+              expect(coverBefore.width, closeTo(cover, 1));
+              expectNoClip(tester, size, insets);
+
+              await tester.tap(
+                find.descendant(
+                  of: strip,
+                  matching: byKey('nowPlayingQueueAction'),
+                ),
+              );
+              await pumpFor(tester);
+              expect(container.read(queueOverlayVisibleProvider), isTrue);
+              expect(panel, findsOneWidget);
+              expect(tester.getRect(panel).width, 400);
+              expect(tester.getRect(nowPlaying).right, size.width - 400);
+              // Queue . Info only: no Lyrics tab, still lyrics mode, one pane.
+              expect(find.byType(SegmentedButton<String>), findsOneWidget);
+              expect(
+                tester
+                    .widget<SegmentedButton<String>>(
+                      find.byType(SegmentedButton<String>),
+                    )
+                    .segments
+                    .map((s) => s.value),
+                <String>['queue', 'info'],
+              );
+              expect(byKey('sidePanelTab-lyrics'), findsNothing);
+              expect(pane, findsOneWidget);
+              expect(strip, findsOneWidget);
+              if (docked == 0) {
+                // Header mode: the cover is gone from Now Playing.
+                expect(coverFinder, findsNothing);
+              } else {
+                expect(visual(tester, coverFinder).width, closeTo(docked, 1));
+              }
+              expect(find.byType(QueueSheet), findsOneWidget);
+              expectNoClip(tester, size, insets);
+
+              await tester.tap(byKey('sidePanelTab-info'));
+              await pumpFor(tester);
+              expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+              expect(find.byType(QueueSheet), findsNothing);
+              expect(pane, findsOneWidget);
+              expectNoClip(tester, size, insets);
+
+              await tester.tap(byKey('sidePanelClose'));
+              await pumpFor(tester);
+              expect(panel, findsNothing);
+              expect(container.read(queueOverlayVisibleProvider), isFalse);
+              expect(pane, findsOneWidget);
+              final coverAfter = visual(tester, coverFinder);
+              expect(coverAfter.left, closeTo(coverBefore.left, 1));
+              expect(coverAfter.top, closeTo(coverBefore.top, 1));
+              expect(coverAfter.width, closeTo(coverBefore.width, 1));
+              expectNoClip(tester, size, insets);
+
+              // Back with the panel open closes the panel first, then the mode.
+              container.read(playerOverlayStackProvider.notifier).showQueue();
+              await pumpFor(tester);
+              expect(panel, findsOneWidget);
+              await tester.binding.handlePopRoute();
+              await pumpFor(tester);
+              expect(panel, findsNothing);
+              expect(pane, findsOneWidget);
+              expect(container.read(playerSheetExpandedProvider), isTrue);
+              await tester.binding.handlePopRoute();
+              await pumpFor(tester);
+              expect(pane, findsNothing);
+              expect(byKey('stageRest'), findsOneWidget);
+              expect(container.read(playerSheetExpandedProvider), isTrue);
+              expect(tester.takeException(), isNull);
+            },
+            variant: TargetPlatformVariant.only(platform),
+          );
+        }
+
+        testWidgets('(T13) portrait 834x1194 keeps the floating queue overlay '
+            'and the inline lyrics swap', (tester) async {
+          final container = await openQueue(
+            tester,
+            const Size(834, 1194),
+            showQueue: false,
+            lyrics: lyrics,
+          );
+          await tester.tap(byKey('nowPlayingLyricsAction'));
+          await pumpFor(tester);
+          expect(pane, findsNothing);
+          expect(strip, findsNothing);
+          await tester.tap(byKey('nowPlayingQueueAction'));
+          await pumpFor(tester);
+          expect(container.read(queueOverlayVisibleProvider), isTrue);
+          expect(panel, findsNothing);
+          expect(find.byKey(panelKey), findsOneWidget);
+          expect(tester.getRect(find.byKey(panelKey)).width, 834);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('golden: touch lyrics mode with the Queue panel 1280x800', (
+          tester,
+        ) async {
+          await openLyrics(tester, const Size(1280, 800), (52, 32));
+          await tester.tap(
+            find.descendant(
+              of: strip,
+              matching: byKey('nowPlayingQueueAction'),
+            ),
+          );
+          await pumpFor(tester);
+          expect(panel, findsOneWidget);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile('goldens/touch_lyrics_panel_1280x800.png'),
+          );
+          await tester.pump(const Duration(milliseconds: 201));
+        });
       });
     });
   });
@@ -8337,66 +8652,176 @@ void main() {
     expect(container.read(queueOverlayVisibleProvider), isFalse);
   });
 
-  testWidgets('touch rail library button and page tabs navigate consistently', (
-    tester,
-  ) async {
-    tester.view.devicePixelRatio = 1;
-    tester.view.physicalSize = const Size(1024, 1000);
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
+  testWidgets(
+    'touch rail library button and page picker navigate consistently',
+    (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1024, 1000);
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(),
+          showLikedPageProvider.overrideWithValue(true),
+          showArtistsPageProvider.overrideWithValue(true),
+          showPlaylistsPageProvider.overrideWithValue(true),
+          showRadioPageProvider.overrideWithValue(true),
+        ],
+      );
+
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+
+      final libraryMain = find.byKey(const ValueKey('railNavTile-1'));
+      expect(libraryMain, findsOneWidget);
+
+      await tester.tap(libraryMain);
+      await tester.pumpAndSettle();
+
+      // Touch layouts have no rail sub-links: the page owns its title picker.
+      expect(find.byType(TabBar), findsNothing);
+      expect(container.read(librarySectionProvider), LibrarySection.albums);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
+      );
+      await tester.pumpAndSettle();
+
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+
+      // Re-selecting Library keeps the section it was showing.
+      await tester.tap(libraryMain);
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      final router = container.read(appRouterProvider);
+      expect(router.state.uri.toString(), AppRoutes.librarySection('liked'));
+
+      // So does returning from another tab.
+      await tester.tap(find.byKey(const ValueKey('railNavTile-0')));
+      await tester.pumpAndSettle();
+      await tester.tap(libraryMain);
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+
+      // A Library location names its section.
+      router.go(AppRoutes.librarySection('albums'));
+      await tester.pumpAndSettle();
+      expect(container.read(librarySectionProvider), LibrarySection.albums);
+    },
+  );
+
+  group('touch Library page picker route sync (L1a)', () {
+    final button = find.byKey(
+      const ValueKey<String>('libraryPagePickerButton'),
+    );
+    final pill = find.byKey(const ValueKey<String>('libraryPageDashActive'));
+
+    Future<ProviderContainer> pump(WidgetTester tester) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final container = _createContainerWithDatabase(
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(),
+          showLikedPageProvider.overrideWithValue(true),
+          showArtistsPageProvider.overrideWithValue(true),
+          showGenresPageProvider.overrideWithValue(true),
+          showPlaylistsPageProvider.overrideWithValue(true),
+          showRadioPageProvider.overrideWithValue(true),
+        ],
+      );
+      await tester.pumpWidget(
+        UncontrolledProviderScope(container: container, child: testNavisApp),
+      );
+      await tester.pumpAndSettle();
+      return container;
+    }
+
+    String title(WidgetTester tester) => tester
+        .widget<Text>(find.descendant(of: button, matching: find.byType(Text)))
+        .data!;
+
+    int pillIndex(WidgetTester tester) {
+      final x = tester.getCenter(pill).dx;
+      var best = 0;
+      var distance = double.infinity;
+      for (var i = 0; i < 6; i++) {
+        final d =
+            (tester
+                        .getCenter(
+                          find.byKey(ValueKey<String>('libraryPageDash-$i')),
+                        )
+                        .dx -
+                    x)
+                .abs();
+        if (d < distance) {
+          best = i;
+          distance = d;
+        }
+      }
+      return best;
+    }
+
+    int pagerIndex(WidgetTester tester) =>
+        tester.widget<TabBarView>(find.byType(TabBarView)).controller!.index;
+
+    String location(ProviderContainer container) =>
+        container.read(appRouterProvider).state.uri.toString();
+
+    testWidgets('a deep link to genres shows title, pill and pager on it', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      container.read(appRouterProvider).go(AppRoutes.librarySection('genres'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(TabBar), findsNothing);
+      expect(title(tester), 'Genres');
+      expect(pillIndex(tester), 3);
+      expect(pagerIndex(tester), 3);
+      expect(container.read(librarySectionProvider), LibrarySection.genres);
     });
 
-    final container = _createContainerWithDatabase(
-      overrides: <Override>[
-        ..._authenticatedShellOverrides(),
-        showLikedPageProvider.overrideWithValue(true),
-        showArtistsPageProvider.overrideWithValue(true),
-        showPlaylistsPageProvider.overrideWithValue(true),
-        showRadioPageProvider.overrideWithValue(true),
-      ],
-    );
+    testWidgets('picking a page writes it to the location', (tester) async {
+      final container = await pump(tester);
+      container.read(appRouterProvider).go(AppRoutes.library);
+      await tester.pumpAndSettle();
 
-    await tester.pumpWidget(
-      UncontrolledProviderScope(container: container, child: testNavisApp),
-    );
-    await tester.pumpAndSettle();
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey<String>('libraryPagePickerRow-radio')),
+      );
+      await tester.pumpAndSettle();
 
-    final libraryMain = find.byKey(const ValueKey('railNavTile-1'));
-    expect(libraryMain, findsOneWidget);
+      expect(location(container), AppRoutes.librarySection('radio'));
+      expect(title(tester), 'Radio');
+      expect(pillIndex(tester), 5);
+      expect(pagerIndex(tester), 5);
+    });
 
-    await tester.tap(libraryMain);
-    await tester.pumpAndSettle();
+    testWidgets('swiping the pager updates the location and the header', (
+      tester,
+    ) async {
+      final container = await pump(tester);
+      container.read(appRouterProvider).go(AppRoutes.library);
+      await tester.pumpAndSettle();
 
-    // Touch layouts have no rail sub-links: the page owns its TabBar.
-    expect(find.byType(TabBar), findsOneWidget);
-    expect(container.read(librarySectionProvider), LibrarySection.albums);
+      await tester.fling(find.byType(TabBarView), const Offset(-300, 0), 1500);
+      await tester.pumpAndSettle();
 
-    await tester.tap(
-      find.descendant(of: find.byType(TabBar), matching: find.text('Liked')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(container.read(librarySectionProvider), LibrarySection.liked);
-
-    // Re-selecting Library keeps the section it was showing.
-    await tester.tap(libraryMain);
-    await tester.pumpAndSettle();
-    expect(container.read(librarySectionProvider), LibrarySection.liked);
-    final router = container.read(appRouterProvider);
-    expect(router.state.uri.toString(), AppRoutes.librarySection('liked'));
-
-    // So does returning from another tab.
-    await tester.tap(find.byKey(const ValueKey('railNavTile-0')));
-    await tester.pumpAndSettle();
-    await tester.tap(libraryMain);
-    await tester.pumpAndSettle();
-    expect(container.read(librarySectionProvider), LibrarySection.liked);
-
-    // A Library location names its section.
-    router.go(AppRoutes.librarySection('albums'));
-    await tester.pumpAndSettle();
-    expect(container.read(librarySectionProvider), LibrarySection.albums);
+      expect(location(container), AppRoutes.librarySection('liked'));
+      expect(container.read(librarySectionProvider), LibrarySection.liked);
+      expect(title(tester), 'Liked');
+      expect(pillIndex(tester), 1);
+    });
   });
 
   testWidgets(
@@ -8522,8 +8947,14 @@ void main() {
       findsNothing,
     );
     expect(find.text('Library - Albums'), findsNothing);
-    expect(find.byType(TabBar), findsOneWidget);
-    expect(find.text('Albums'), findsWidgets);
+    expect(find.byType(TabBar), findsNothing);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+        matching: find.text('Albums'),
+      ),
+      findsOneWidget,
+    );
   });
 
   testWidgets('expanded player takes back priority over branch detail routes', (
@@ -9542,7 +9973,6 @@ void main() {
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
         ),
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
     await tester.pumpWidget(
@@ -9594,7 +10024,6 @@ void main() {
           desktopRuntime: true,
         ),
         // Search also lists radio stations; give it an empty server list.
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
 
@@ -9638,7 +10067,6 @@ void main() {
             reachability: ServerReachabilityStatus.offline,
             desktopRuntime: true,
           ),
-          radioStationsProvider.overrideWith((ref) async => []),
         ],
       );
 
@@ -9699,7 +10127,6 @@ void main() {
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
         ),
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
 
@@ -9746,7 +10173,6 @@ void main() {
             reachability: ServerReachabilityStatus.offline,
             desktopRuntime: true,
           ),
-          radioStationsProvider.overrideWith((ref) async => []),
         ],
       );
 
@@ -9819,7 +10245,6 @@ void main() {
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
         ),
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
 
@@ -9965,7 +10390,6 @@ void main() {
         overrides: <Override>[
           ..._authenticatedShellOverrides(),
           audioHandlerProvider.overrideWithValue(handler),
-          radioStationsProvider.overrideWith((ref) async => []),
         ],
       );
       await tester.pumpWidget(
@@ -12150,12 +12574,20 @@ void main() {
       tester,
     ) async {
       await pumpSettings(tester, const Size(1280, 800));
+      // The desktop "Lyrics Style" row also matches "lyrics": skip it.
       Future<void> openResult(String query, String title) async {
         await tester.enterText(indexField(), query);
         await tester.pumpAndSettle();
         await tester.tap(
           find
-              .descendant(of: indexList(), matching: find.textContaining(title))
+              .descendant(
+                of: indexList(),
+                matching: find.byWidgetPredicate((w) {
+                  if (w is! Text) return false;
+                  final text = w.data ?? w.textSpan?.toPlainText() ?? '';
+                  return text.contains(title) && !text.contains('Style');
+                }),
+              )
               .first,
         );
         await tester.pumpAndSettle();
@@ -14356,6 +14788,7 @@ void main() {
       bool settle = true,
       List<Override> extra = const <Override>[],
       ValueNotifier<PlaybackSnapshot>? playing,
+      LyricsList lyrics = const LyricsList(),
     }) async {
       tester.platformDispatcher.accessibilityFeaturesTestValue =
           FakeAccessibilityFeatures(disableAnimations: reduce);
@@ -14378,6 +14811,7 @@ void main() {
             desktopRuntime: true,
             playback: playback,
             playing: playing,
+            lyrics: lyrics,
           ),
           ...extra,
           songByIdProvider.overrideWith(
@@ -15155,6 +15589,7 @@ void main() {
         of: bar,
         matching: find.byTooltip('Now Playing'),
       );
+      final stageLyricsPane = byKey('stageLyrics');
       final inlineLyrics = find.byWidgetPredicate((w) {
         final key = w.key;
         return key is ValueKey<String> &&
@@ -15203,10 +15638,10 @@ void main() {
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
         expect(stage, findsOneWidget);
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         await esc(tester);
         expect(stage, findsOneWidget);
-        expect(inlineLyrics, findsNothing);
+        expect(stageLyricsPane, findsNothing);
         await esc(tester);
         expect(stage, findsNothing);
         expect(bar, findsOneWidget);
@@ -15275,19 +15710,54 @@ void main() {
         await pumpPanel(tester, const Size(1280, 800));
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         await tester.tap(byKey('nowPlayingSettingsAction'));
         await settle(tester);
         expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
         await esc(tester);
         expect(byKey('nowPlayingSettingsSheet'), findsNothing);
-        expect(inlineLyrics, findsOneWidget, reason: 'sheet took the Esc');
+        expect(stageLyricsPane, findsOneWidget, reason: 'sheet took the Esc');
         expect(stage, findsOneWidget);
         await esc(tester);
-        expect(inlineLyrics, findsNothing);
+        expect(stageLyricsPane, findsNothing);
         expect(stage, findsOneWidget);
         await esc(tester);
         expect(stage, findsNothing);
+      });
+
+      // N5c: the bar's Lyrics button opens the stage in lyrics mode, never
+      // the inline swap.
+
+      testWidgets('(n5c-a) the bar Lyrics button opens the stage in lyrics '
+          'mode; Esc returns to rest, Esc closes', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
+        expect(inlineLyrics, findsNothing);
+        await esc(tester);
+        expect(stageLyricsPane, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      });
+
+      testWidgets('(n5c-b) 1280 + docked Queue + lyrics mode is header mode: '
+          'no cover in the body', (tester) async {
+        await pumpPanel(
+          tester,
+          const Size(1280, 800),
+          open: true,
+          tab: 'queue',
+        );
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(stageLyricsPane, findsOneWidget);
+        expect(
+          find.descendant(of: stage, matching: find.byType(NowPlayingCover)),
+          findsNothing,
+        );
       });
 
       testWidgets('(d3) a lyrics open does not leak into a later open', (
@@ -15296,14 +15766,14 @@ void main() {
         final container = await pumpPanel(tester, const Size(1280, 800));
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         await esc(tester);
         await esc(tester);
         expect(stage, findsNothing);
         container.read(playerOverlayStackProvider.notifier).expand();
         await settle(tester);
         expect(stage, findsOneWidget);
-        expect(inlineLyrics, findsNothing);
+        expect(stageLyricsPane, findsNothing);
       });
 
       testWidgets('(d4) the bar keeps its State across the slide back in', (
@@ -15520,14 +15990,14 @@ void main() {
         await tester.tap(byKey('desktopPlayerLyricsButton'));
         await settle(tester);
         final before = tester.state(find.byType(NowPlayingScreen));
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         // The shared resize() settles, which the marquee never allows here.
         tester.view.physicalSize = const Size(1100, 800);
         await settle(tester);
         tester.view.physicalSize = const Size(1280, 800);
         await settle(tester);
         expect(tester.state(find.byType(NowPlayingScreen)), same(before));
-        expect(inlineLyrics, findsOneWidget);
+        expect(stageLyricsPane, findsOneWidget);
         tester.view.physicalSize = const Size(800, 600);
         await settle(tester);
         expect(stage, findsOneWidget);
@@ -15664,20 +16134,16 @@ void main() {
         ),
       );
 
-      for (final (name, size, playback, casting, tab)
-          in <(String, Size, PlaybackSnapshot, bool, String?)>[
-            (
-              'classic_1280x800',
-              const Size(1280, 800),
-              _activePlayback,
-              false,
-              null,
-            ),
+      const w1280 = Size(1280, 800);
+      for (final (name, size, playback, casting, tab, layout)
+          in <(String, Size, PlaybackSnapshot, bool, String?, String?)>[
+            ('classic_1280x800', w1280, _activePlayback, false, null, null),
             (
               'classic_960x720',
               const Size(960, 720),
               _activePlayback,
               false,
+              null,
               null,
             ),
             (
@@ -15686,18 +16152,63 @@ void main() {
               _activePlayback,
               false,
               'queue',
-            ),
-            ('radio_1280x800', const Size(1280, 800), radioStage, false, null),
-            (
-              'casting_1280x800',
-              const Size(1280, 800),
-              _activePlayback,
-              true,
               null,
+            ),
+            ('radio_1280x800', w1280, radioStage, false, null, null),
+            ('casting_1280x800', w1280, _activePlayback, true, null, null),
+            // N5b: the other forms.
+            (
+              'backdrop_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              null,
+              'coverFirst',
+            ),
+            (
+              'minimal_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              null,
+              'justTheMusic',
+            ),
+            (
+              'upnext_folded_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              null,
+              'upNext',
+            ),
+            (
+              'three_columns_1920x1080',
+              const Size(1920, 1080),
+              _activePlayback,
+              false,
+              null,
+              'upNext',
+            ),
+            // Stage 680 wide: Classic stacks like Backdrop.
+            (
+              'classic_docked_queue_1280x800',
+              w1280,
+              _activePlayback,
+              false,
+              'queue',
+              null,
+            ),
+            (
+              'backdrop_radio_1280x800',
+              w1280,
+              radioStage,
+              false,
+              null,
+              'coverFirst',
             ),
           ]) {
         testWidgets('golden: stage $name', (tester) async {
-          await pumpPanel(
+          final container = await pumpPanel(
             tester,
             size,
             playback: playback,
@@ -15705,6 +16216,12 @@ void main() {
             open: tab == null ? null : true,
             tab: tab,
           );
+          if (layout != null) {
+            await container
+                .read(navisDatabaseProvider)
+                .appSettingsDao
+                .updateNowPlayingLayout(layout);
+          }
           await openStage(tester);
           expect(bar, findsNothing);
           expect(tester.takeException(), isNull);
@@ -15714,6 +16231,119 @@ void main() {
           );
         });
       }
+
+      // N5c: lyrics mode, opened through the bar's Lyrics button (the cover tap
+      // of `openStage` never shows it). C3-960 is not the 960x720 reference:
+      // the board has a 240 nav, the app a 72 rail (stage 888, header mode).
+      final syncedLyrics = LyricsList(
+        structuredLyrics: <StructuredLyrics>[
+          StructuredLyrics(
+            synced: true,
+            line: <LyricLine>[
+              for (final (i, text) in const <String>[
+                'Harbour lights, hold me where the tide begins',
+                'Say the name of the boat you came on',
+                'Count the boats as they turn for home',
+                'Count the hours that we left alone',
+                'Hold the line when the signal goes',
+                'Hold me where the tide begins',
+                'Gulls over the breakwater, grey and slow',
+                'The ferry bell answers the fog',
+                'Nothing out here is in a hurry',
+                'Let the current take the long way round',
+                'Harbour lights, hold me where the tide begins',
+                'Say the name of the boat you came on',
+              ].indexed)
+                LyricLine(start: i * 4000, value: text),
+            ],
+          ),
+        ],
+      );
+      for (final (name, size, tab, style)
+          in const <(String, Size, String?, String)>[
+            ('lyrics_cover_1280x800', Size(1280, 800), null, 'coverStays'),
+            ('lyrics_cover_1920x1080', Size(1920, 1080), null, 'coverStays'),
+            ('lyrics_cover_960x720', Size(960, 720), null, 'coverStays'),
+            (
+              'lyrics_cover_docked_queue_1280x800',
+              Size(1280, 800),
+              'queue',
+              'coverStays',
+            ),
+            ('lyrics_immersive_1280x800', Size(1280, 800), null, 'immersive'),
+            ('lyrics_immersive_1920x1080', Size(1920, 1080), null, 'immersive'),
+          ]) {
+        testWidgets('golden: stage $name', (tester) async {
+          final container = await pumpPanel(
+            tester,
+            size,
+            playback: _activePlayback.copyWith(
+              position: const Duration(seconds: 17),
+            ),
+            lyrics: syncedLyrics,
+            open: tab == null ? null : true,
+            tab: tab,
+          );
+          await container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateLyricsModeStyle(style);
+          await tester.tap(byKey('desktopPlayerLyricsButton'));
+          await settle(tester);
+          expect(stage, findsOneWidget);
+          expect(stageLyricsPane, findsOneWidget);
+          expect(bar, findsNothing);
+          expect(tester.takeException(), isNull);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile('goldens/desktop_stage_$name.png'),
+          );
+        });
+      }
+
+      // N5b: the Up Next list hides while the Queue panel is shown (docked or
+      // overlay), and its header's Queue button opens that panel.
+      final upNextPeek = find.byType(NowPlayingUpNextPeek);
+
+      testWidgets(
+        '(n5b-a) upNext: the list hides while the docked Queue panel shows',
+        (tester) async {
+          final container = await pumpPanel(tester, const Size(1920, 1080));
+          await container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateNowPlayingLayout('upNext');
+          await openStage(tester);
+          expect(upNextPeek, findsOneWidget);
+          await tester.tap(byKey('nowPlayingQueueAction'));
+          await settle(tester);
+          expect(settings(container).desktopSidePanelTab, 'queue');
+          expect(panel, findsOneWidget);
+          expect(upNextPeek, findsNothing);
+          await tester.tap(byKey('nowPlayingQueueAction'));
+          await settle(tester);
+          expect(panel, findsNothing);
+          expect(upNextPeek, findsOneWidget);
+        },
+      );
+
+      testWidgets(
+        '(n5b-b) the Up Next header Queue button opens the side panel on '
+        'Queue',
+        (tester) async {
+          final container = await pumpPanel(tester, const Size(1920, 1080));
+          await container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateNowPlayingLayout('upNext');
+          await openStage(tester);
+          await tester.tap(byKey('nowPlayingUpNextQueueButton'));
+          await settle(tester);
+          expect(panel, findsOneWidget);
+          expect(settings(container).desktopSidePanelOpen, isTrue);
+          expect(settings(container).desktopSidePanelTab, 'queue');
+        },
+      );
 
       testWidgets('(n) a notice over the stage rests at the window bottom', (
         tester,

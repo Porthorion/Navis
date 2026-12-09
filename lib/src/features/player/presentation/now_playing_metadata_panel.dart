@@ -16,6 +16,7 @@ class _TrackInfo extends NowPlayingTitleBlock {
     super.artistLinks,
     super.isExternalSource,
     super.phone,
+    super.startAligned,
   });
 }
 

@@ -1141,6 +1141,14 @@ class AppSettingsDao extends DatabaseAccessor<NavisDatabase>
     );
   }
 
+  /// Targeted update for the Lyrics mode style ('coverStays' or
+  /// 'immersive').
+  Future<void> updateLyricsModeStyle(String style) {
+    return _writeSettings(
+      AppSettingsTableCompanion(lyricsModeStyle: Value(style)),
+    );
+  }
+
   /// Opens the side panel on [tab], or closes it when that tab is the one
   /// open. Reads and writes in one transaction, so a second toggle sent before
   /// the settings stream re-emits still sees the first.

@@ -196,6 +196,30 @@ class _InterfaceSettingsScreenState
                       _HomeSectionReorder(
                         order: displayOrder,
                         hidden: sanitizedHidden,
+                        hiddenPages: <LibrarySection>{
+                          if (!ref.watch(showArtistsPageProvider))
+                            LibrarySection.artists,
+                          if (!ref.watch(showGenresPageProvider))
+                            LibrarySection.genres,
+                          if (!ref.watch(showRadioPageProvider))
+                            LibrarySection.radio,
+                        },
+                        onTurnOnPage: (page) async {
+                          final dao = ref
+                              .read(navisDatabaseProvider)
+                              .appSettingsDao;
+                          switch (page) {
+                            case LibrarySection.genres:
+                              await dao.updateShowGenresPage(enabled: true);
+                            case LibrarySection.radio:
+                              await dao.updateShowRadioPage(enabled: true);
+                            case LibrarySection.artists ||
+                                LibrarySection.albums ||
+                                LibrarySection.liked ||
+                                LibrarySection.playlists:
+                              await dao.updateShowArtistsPage(enabled: true);
+                          }
+                        },
                         onReorder: (newOrder) async {
                           final db = ref.read(navisDatabaseProvider);
                           await db.appSettingsDao.updateHomeSectionOrder(
@@ -386,10 +410,16 @@ class _HomeSectionReorder extends StatefulWidget {
     required this.hidden,
     required this.onReorder,
     required this.onToggleVisibility,
+    required this.hiddenPages,
+    required this.onTurnOnPage,
   });
 
   final List<String> order;
   final List<String> hidden;
+
+  /// The Library pages that are off; a section that needs one is disabled.
+  final Set<LibrarySection> hiddenPages;
+  final ValueChanged<LibrarySection> onTurnOnPage;
   final ValueChanged<List<String>> onReorder;
   final void Function(String sectionId, {required bool visible})
   onToggleVisibility;
@@ -439,6 +469,22 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
         return l10n.homeSectionNewReleases;
       case HomeSectionIds.quickActions:
         return l10n.homeSectionQuickActions;
+      case HomeSectionIds.jumpBackIn:
+        return l10n.homeSectionJumpBackIn;
+      case HomeSectionIds.quickPicks:
+        return l10n.homeSectionQuickPicks;
+      case HomeSectionIds.yourArtists:
+        return l10n.homeSectionYourArtists;
+      case HomeSectionIds.browseByGenre:
+        return l10n.homeSectionBrowseByGenre;
+      case HomeSectionIds.madeForYou:
+        return l10n.playlistsSectionMadeForYou;
+      case HomeSectionIds.byDecade:
+        return l10n.homeSectionByDecade;
+      case HomeSectionIds.radio:
+        return l10n.homeSectionRadio;
+      case HomeSectionIds.onThisDay:
+        return l10n.homeSectionOnThisDay;
       default:
         return id;
     }
@@ -467,6 +513,9 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
       itemBuilder: (context, index) {
         final id = _localOrder[index];
         final isHidden = widget.hidden.contains(id);
+        final needsPage = HomeSectionIds.requiredPage(id);
+        final pageOff =
+            needsPage != null && widget.hiddenPages.contains(needsPage);
         return Material(
           key: ValueKey(id),
           color: Colors.transparent,
@@ -477,16 +526,38 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
             ),
             title: Text(
               _sectionLabel(id, l10n),
-              style: isHidden
+              style: isHidden || pageOff
                   ? theme.textTheme.bodyLarge?.copyWith(
                       color: theme.colorScheme.onSurface.withAlpha(100),
                     )
                   : null,
             ),
+            subtitle: pageOff
+                ? Row(
+                    children: <Widget>[
+                      Flexible(
+                        child: Text(switch (needsPage) {
+                          LibrarySection.genres =>
+                            l10n.homeSectionNeedsGenresPage,
+                          LibrarySection.radio =>
+                            l10n.homeSectionNeedsRadioPage,
+                          _ => l10n.homeSectionNeedsArtistsPage,
+                        }),
+                      ),
+                      TextButton(
+                        key: ValueKey<String>('homeSectionTurnOn-$id'),
+                        onPressed: () => widget.onTurnOnPage(needsPage),
+                        child: Text(l10n.homeSectionTurnOnPage),
+                      ),
+                    ],
+                  )
+                : null,
             trailing: NavisSwitch(
               value: !isHidden,
-              onChanged: (visible) =>
-                  widget.onToggleVisibility(id, visible: visible),
+              onChanged: pageOff
+                  ? null
+                  : (visible) =>
+                        widget.onToggleVisibility(id, visible: visible),
             ),
           ),
         );

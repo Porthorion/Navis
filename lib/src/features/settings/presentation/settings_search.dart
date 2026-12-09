@@ -36,6 +36,7 @@ enum SettingsSearchItem {
   artworkSize(SettingsPage.appearance, AppearancePage.layout),
   artistView(SettingsPage.appearance, AppearancePage.layout),
   nowPlayingLayout(SettingsPage.appearance, AppearancePage.layout),
+  lyricsModeStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerStyle(SettingsPage.appearance, AppearancePage.layout),
   miniPlayerProgress(SettingsPage.appearance, AppearancePage.layout),
   libraryPages(SettingsPage.interface),
@@ -192,6 +193,11 @@ enum SettingsSearchItem {
         path: p(appearance, l.appearanceLayoutTitle),
         keywords: l.settingsSearchKeywordsNowPlayingLayout,
       ),
+      lyricsModeStyle => (
+        title: l.appearanceLyricsModeStyleLabel,
+        path: p(appearance, l.appearanceLayoutTitle),
+        keywords: l.settingsSearchKeywordsLyricsModeStyle,
+      ),
       miniPlayerStyle => (
         title: l.appearanceMiniPlayerStyleLabel,
         path: p(appearance, l.appearanceLayoutTitle),
@@ -338,20 +344,21 @@ String? settingsCategoryKeywords(SettingsPage? page, AppLocalizations l) =>
 /// [categories] (the index screen's listed rows) plus every row whose
 /// category is among them, so platform gating is shared with the list.
 /// [touchDock] is whether the Mini Player Style and Progress rows exist
-/// (touch shells except compact-wide landscape); [touchNowPlaying] is whether
-/// the Now Playing Layout row exists (every shell except desktop).
+/// (touch shells except compact-wide landscape); [desktop] is whether the
+/// Lyrics Style row exists (the desktop runtime and touch tablets that can show
+/// lyrics mode).
 List<SettingsSearchEntry> settingsSearchEntries(
   List<SettingsSearchEntry> categories,
   AppLocalizations l, {
   bool touchDock = true,
-  bool touchNowPlaying = true,
+  bool desktop = false,
 }) => <SettingsSearchEntry>[
   ...categories,
   for (final item in SettingsSearchItem.values)
     if ((touchDock ||
             (item != SettingsSearchItem.miniPlayerStyle &&
                 item != SettingsSearchItem.miniPlayerProgress)) &&
-        (touchNowPlaying || item != SettingsSearchItem.nowPlayingLayout))
+        (desktop || item != SettingsSearchItem.lyricsModeStyle))
       if (categories.where((c) => c.page == item.category).firstOrNull
           case final category?)
         SettingsSearchEntry(
@@ -371,11 +378,13 @@ bool showsMiniPlayerStyleRow(BuildContext context) {
   return !adaptive.useDesktopShell && !adaptive.useCompactWideLandscape;
 }
 
-/// Whether the Now Playing Layout row exists: every shell but the desktop
-/// runtime, which always renders Classic. Compact-wide shows it because the
-/// phone sheet reads the setting.
-bool showsNowPlayingLayoutRow(BuildContext context) =>
-    !resolveAdaptiveContextFor(context).desktopRuntime;
+/// Whether the Lyrics Style row exists: the desktop runtime's Now Playing
+/// stage and touch tablets that can turn to lyrics mode (N4) apply it. Not the
+/// inverse of [showsMiniPlayerStyleRow], which is also false in the
+/// compact-wide landscape layout.
+bool showsLyricsModeStyleRow(BuildContext context) =>
+    resolveAdaptiveContextFor(context).desktopRuntime ||
+    touchLyricsModeDevice(MediaQuery.sizeOf(context));
 
 /// A candidate result: a category ([item] null) or one row.
 class SettingsSearchEntry {

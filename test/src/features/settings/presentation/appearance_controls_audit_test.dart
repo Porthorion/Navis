@@ -965,6 +965,26 @@ void main() {
         ),
       ),
 
+    _Control(
+      search: SettingsSearchItem.lyricsModeStyle,
+      'Lyrics Style: Immersive',
+      page: _Page.layout,
+      desktop: true,
+      writers: {'updateLyricsModeStyle'},
+      columns: {'lyricsModeStyle'},
+      act: (t) => tap(
+        t,
+        inSelector(
+          'lyricsModeStyleSelector',
+          l10n.appearanceLyricsModeStyleImmersive,
+        ),
+      ),
+      effect: (c) => expect(
+        c.read(appSettingsProvider).asData?.value.lyricsModeStyle,
+        'immersive',
+      ),
+    ),
+
     for (final (name, label) in <(String, String)>[
       ('docked', l10n.appearanceMiniPlayerStyleDocked),
       ('compact', l10n.appearanceMiniPlayerStyleCompact),

@@ -26,9 +26,12 @@ NowPlayingViewModel _watchNowPlayingViewModel(
 /// pending, so Riverpod dropped it and the bar froze on the seek target
 /// (most visibly with Repeat One, where no song change rebuilds the bar).
 class _SeekBar extends ConsumerStatefulWidget {
-  const new({required this.vm});
+  const new({required this.vm, this.inlineTimes = false});
 
   final NowPlayingViewModel vm;
+
+  /// The times flank the slider (the desktop lyrics strip).
+  final bool inlineTimes;
 
   @override
   ConsumerState<_SeekBar> createState() => _SeekBarState();
@@ -79,6 +82,7 @@ class _SeekBarState extends ConsumerState<_SeekBar> {
   @override
   Widget build(BuildContext context) => NowPlayingSeekBar(
     vm: widget.vm,
+    inlineTimes: widget.inlineTimes,
     progress: _progress,
     readHandler: () => ref.read(audioHandlerProvider),
   );
@@ -170,7 +174,7 @@ class _ActionRow extends ConsumerWidget {
   final bool wideEmbeddedMode;
   final VoidCallback? onOpenQueuePanel;
   final VoidCallback? onOpenSettingsPanel;
-  final VoidCallback? onOpenSettingsSheet;
+  final ValueSetter<BuildContext>? onOpenSettingsSheet;
   final bool onSlotGrid;
   final bool includeCast;
   final bool castCaption;
@@ -188,12 +192,12 @@ class _ActionRow extends ConsumerWidget {
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () => _toggleLike(ref, vm),
     onLyrics: onLyricsToggle,
-    onSettings: () {
+    onSettings: (buttonContext) {
       if (wideEmbeddedMode && onOpenSettingsPanel != null) {
         onOpenSettingsPanel!.call();
         return;
       }
-      onOpenSettingsSheet?.call();
+      onOpenSettingsSheet?.call(buttonContext);
     },
   );
 }

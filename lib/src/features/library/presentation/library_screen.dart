@@ -64,10 +64,12 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/theme/motion_policy.dart';
 
 part 'library_support_widgets.dart';
 part 'library_tabs.dart';
 part 'library_genres_tab.dart';
+part 'library_page_picker.dart';
 
 enum _AlbumSort { recentlyAdded, newest, name, artist, byYear }
 
@@ -515,7 +517,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   }
 
   Widget _tabForSection(AppLocalizations l10n, LibrarySection section) {
-    return Tab(text: _sectionTitle(l10n, section));
+    return Tab(text: _sectionLabel(l10n, section));
   }
 
   Widget _viewForSection(
@@ -553,15 +555,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     };
   }
 
-  String _sectionTitle(AppLocalizations l10n, LibrarySection section) {
-    return switch (section) {
-      LibrarySection.albums => l10n.libraryTabAlbums,
-      LibrarySection.liked => l10n.libraryTabLiked,
-      LibrarySection.artists => l10n.libraryTabArtists,
-      LibrarySection.genres => l10n.libraryTabGenres,
-      LibrarySection.playlists => l10n.navPlaylists,
-      LibrarySection.radio => l10n.navRadio,
-    };
+  /// Picker selection. Reads the controller now: it is replaced when the page
+  /// set changes, so one captured when the picker opened can be disposed.
+  void _selectLibraryPage(LibrarySection section) {
+    if (!mounted) return;
+    final index = ref.read(visibleLibrarySectionsProvider).indexOf(section);
+    if (index < 0) return;
+    _tabController?.animateTo(
+      index,
+      duration: MotionPolicy.of(context).navigationForward,
+    );
   }
 
   void _handleTabControllerTick() {
@@ -637,34 +640,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       tabController.index,
       visibleSections,
     );
-    if (selectedSection != activeSection) {
+    // A picker animation reaches the route and provider once, when it ends.
+    if (selectedSection != activeSection && !tabController.indexIsChanging) {
       _scheduleSectionSync(activeSection);
     }
-    final wideHeaderTitle =
-        '${l10n.libraryTitle} - ${_sectionTitle(l10n, activeSection)}';
-    final tabLabels = visibleSections
-        .map((section) => _sectionTitle(l10n, section))
-        .toList(growable: false);
-    final labelStyle =
-        Theme.of(context).tabBarTheme.labelStyle ??
-        Theme.of(context).textTheme.titleSmall ??
-        const TextStyle();
-    final textDirection = Directionality.of(context);
-    final textScaler = MediaQuery.textScalerOf(context);
-    var widestLabel = 0.0;
-    for (final label in tabLabels) {
-      final painter = TextPainter(
-        text: TextSpan(text: label, style: labelStyle),
-        textDirection: textDirection,
-        textScaler: textScaler,
-      )..layout();
-      widestLabel = math.max(widestLabel, painter.width);
-    }
-    final horizontalLabelPadding = tabletMode ? 40.0 : 32.0;
+    // Short windows keep a section tab bar; touch pages otherwise get the
+    // title picker and dashes.
+    final pickerChrome = !desktopMode && !shortChrome;
     // A bar that is not scrollable gives every tab an equal share, so the
     // widest label decides whether they all fit. [width] is the page's own
     // width, not the screen's: beside a rail the page is much narrower.
     TabBar tabBarFor(double width) {
+      final labelStyle =
+          Theme.of(context).tabBarTheme.labelStyle ??
+          Theme.of(context).textTheme.titleSmall ??
+          const TextStyle();
+      final textDirection = Directionality.of(context);
+      final textScaler = MediaQuery.textScalerOf(context);
+      var widestLabel = 0.0;
+      for (final section in visibleSections) {
+        final painter = TextPainter(
+          text: TextSpan(text: _sectionLabel(l10n, section), style: labelStyle),
+          textDirection: textDirection,
+          textScaler: textScaler,
+        )..layout();
+        widestLabel = math.max(widestLabel, painter.width);
+      }
+      final horizontalLabelPadding = tabletMode ? 40.0 : 32.0;
       final useScrollableTabs =
           (widestLabel + horizontalLabelPadding + 4) * tabCount > width;
       return TabBar(
@@ -707,6 +709,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                         _isYearRailScrubbing ||
                         _isGenreRailScrubbing)
                     ? const NeverScrollableScrollPhysics()
+                    : pickerChrome
+                    ? const BouncingScrollPhysics()
                     : const PageScrollPhysics(),
                 children: <Widget>[
                   for (final section in visibleSections)
@@ -728,7 +732,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       final toolbarTrailing = useWideLibraryNavigation
           ? (DesktopNavigationPresentationScope.iconsOnlyOf(context)
                 ? Text(
-                    _sectionTitle(l10n, activeSection),
+                    _sectionLabel(l10n, activeSection),
                     style: Theme.of(context).textTheme.titleMedium
                         ?.copyWith(color: colors.onSurfaceVariant),
                   )
@@ -792,24 +796,21 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       );
     }
 
-    if (useWideLibraryNavigation) {
+    if (pickerChrome) {
       return Scaffold(
         body: SafeArea(
           bottom: false,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              if (!shortChrome) ...<Widget>[
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 14),
-                  child: Text(
-                    wideHeaderTitle,
-                    style: Theme.of(context).textTheme.titleLarge
-                        ?.copyWith(fontWeight: FontWeight.w700),
-                  ),
-                ),
-                const Divider(height: 1),
-              ],
+              _LibraryPageHeader(
+                controller: tabController,
+                sections: visibleSections,
+                tablet: tabletMode,
+                onSelect: _selectLibraryPage,
+                onEditPages: () =>
+                    NavService.openLibraryPagesSettings(context, ref),
+              ),
               Expanded(child: bodyContent),
             ],
           ),
@@ -817,34 +818,12 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
       );
     }
 
-    if (tabletMode) {
-      return LayoutBuilder(
-        builder: (context, constraints) => Scaffold(
-          appBar: AppBar(
-            toolbarHeight: shortChrome ? 0 : null,
-            automaticallyImplyLeading: !shortChrome,
-            title: shortChrome ? null : Text(l10n.libraryTitle),
-            bottom: tabBarFor(constraints.maxWidth),
-          ),
-          body: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(),
-              child: bodyContent,
-            ),
-          ),
-        ),
-      );
-    }
-
-    final portraitPhone =
-        MediaQuery.orientationOf(context) == Orientation.portrait;
+    // Short window (landscape phone): no room for the header, tab bar alone.
     return LayoutBuilder(
       builder: (context, constraints) => Scaffold(
         appBar: AppBar(
-          toolbarHeight: shortChrome ? 0 : (portraitPhone ? 12 : null),
-          automaticallyImplyLeading: !portraitPhone && !shortChrome,
-          title: portraitPhone || shortChrome ? null : Text(l10n.libraryTitle),
+          toolbarHeight: 0,
+          automaticallyImplyLeading: false,
           bottom: tabBarFor(constraints.maxWidth),
         ),
         body: bodyContent,
@@ -2106,35 +2085,44 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     SliverList(
                       delegate: SliverChildBuilderDelegate((context, index) {
                         final song = filteredSongs[index];
-                        return TrackListTile(
-                          song: song,
-                          actionExtent: desktopMode ? null : 96,
-                          downloadStatus: desktopMode
-                              ? null
-                              : SongDownloadStatusGlyph(songId: song.id),
-                          trailing: desktopMode
-                              ? DesktopSongActions(
-                                  song: song,
-                                  keyPrefix: 'liked-song',
-                                )
-                              : IconButton(
-                                  tooltip: MaterialLocalizations.of(context)
-                                      .showMenuTooltip,
-                                  icon: const Icon(Icons.more_vert),
-                                  onPressed: () => showSongContextMenu(
-                                    this.context,
-                                    ref,
-                                    song,
+                        return Builder(
+                          builder: (rowContext) => TrackListTile(
+                            song: song,
+                            actionExtent: desktopMode ? null : 96,
+                            downloadStatus: desktopMode
+                                ? null
+                                : SongDownloadStatusGlyph(songId: song.id),
+                            trailing: desktopMode
+                                ? DesktopSongActions(
+                                    song: song,
+                                    keyPrefix: 'liked-song',
+                                  )
+                                : Builder(
+                                    builder: (buttonContext) => IconButton(
+                                      tooltip: MaterialLocalizations.of(context)
+                                          .showMenuTooltip,
+                                      icon: const Icon(Icons.more_vert),
+                                      onPressed: () => showSongContextMenu(
+                                        this.context,
+                                        ref,
+                                        song,
+                                        anchorContext: buttonContext,
+                                      ),
+                                    ),
                                   ),
-                                ),
-                          onTap: () {
-                            _handleLikedSongTap(
+                            onTap: () {
+                              _handleLikedSongTap(
+                                song,
+                                playbackSongs: filteredPlaybackSongs,
+                              );
+                            },
+                            onLongPress: () => showSongContextMenu(
+                              this.context,
+                              ref,
                               song,
-                              playbackSongs: filteredPlaybackSongs,
-                            );
-                          },
-                          onLongPress: () =>
-                              showSongContextMenu(this.context, ref, song),
+                              anchorContext: rowContext,
+                            ),
+                          ),
                         );
                       }, childCount: filteredSongs.length),
                     ),

@@ -1,4 +1,7 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
+import 'package:navis/src/common_widgets/desktop/desktop_anchored_popover.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
 /// [showModalBottomSheet] with Navis' sheet fill.
@@ -13,6 +16,12 @@ import 'package:navis/src/theme/motion_policy.dart';
 /// where no list between the opener and the sheet can have consumed it. Root
 /// sheets and every layout without a floating card see no padding and stay
 /// untouched.
+///
+/// With an [anchorContext] on a wide window (desktop, or a touch device that
+/// is not a phone form factor, read from the anchor's own context) the same
+/// [builder] opens as a [showDesktopAnchoredPopover] [popoverWidth] wide, next
+/// to the anchor; the sheet-only parameters are ignored there. Phones, and
+/// callers without an anchor, keep the bottom sheet.
 Future<T?> showNavisModalSheet<T>({
   required BuildContext context,
   required WidgetBuilder builder,
@@ -35,7 +44,51 @@ Future<T?> showNavisModalSheet<T>({
   Offset? anchorPoint,
   AnimationStyle? sheetAnimationStyle,
   bool? requestFocus,
+  BuildContext? anchorContext,
+  double popoverWidth = 360,
+  String? popoverSemanticsLabel,
 }) {
+  if (anchorContext != null) {
+    final adaptive = resolveAdaptiveContextFor(anchorContext);
+    if (adaptive.desktopRuntime || !adaptive.isPhoneFormFactor) {
+      // The popover sits on the root navigator, above the shell's scopes:
+      // carry the anchor's notices and adaptive scopes over so actions inside
+      // it behave as they do in the sheet.
+      final notices = AppNoticeScope.maybeOf(anchorContext);
+      final scopedAdaptive = AdaptiveContextScope.maybeOf(anchorContext);
+      final policy = AdaptiveInputPolicyScope.maybeOf(anchorContext);
+      return showDesktopAnchoredPopover<T>(
+        anchorContext: anchorContext,
+        width: popoverWidth,
+        builder: (_) {
+          // A Builder, so the content's own context sees the scopes below.
+          Widget child = Builder(builder: builder);
+          if (popoverSemanticsLabel != null) {
+            child = Semantics(
+              scopesRoute: true,
+              namesRoute: true,
+              explicitChildNodes: true,
+              label: popoverSemanticsLabel,
+              child: child,
+            );
+          }
+          if (policy != null) {
+            child = AdaptiveInputPolicyScope(policy: policy, child: child);
+          }
+          if (scopedAdaptive != null) {
+            child = AdaptiveContextScope(
+              adaptiveContext: scopedAdaptive,
+              child: child,
+            );
+          }
+          if (notices != null) {
+            child = AppNoticeScope(notifier: notices, child: child);
+          }
+          return child;
+        },
+      );
+    }
+  }
   final liftsAboveDock =
       Navigator.of(context, rootNavigator: useRootNavigator) !=
       Navigator.of(context, rootNavigator: true);

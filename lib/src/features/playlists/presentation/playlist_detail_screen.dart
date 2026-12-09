@@ -14,6 +14,7 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
+import 'package:navis/src/common_widgets/liked_downloaded_filter_button.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
@@ -76,7 +77,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     clearTypeFilter();
   }
 
-  /// Whether [song] passes the in-page filter (title, artist or album).
+  /// Whether [song] passes the in-page text filter (title, artist or album).
   bool _matchesFilter(SongsTableData song) {
     final normalized = normalizeSearchText(_filterQuery);
     return normalized.isEmpty ||
@@ -86,6 +87,27 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
           song.albumName,
         ]);
   }
+
+  /// Liked / Downloaded filters, local to this page. Downloaded starts from
+  /// the library-wide switch and then never writes it back; leaving and
+  /// reopening the page resets both to that seed.
+  bool _likedOnly = false;
+  late bool _downloadedOnly;
+
+  /// The single rule for which rows show, used by the list, the header
+  /// actions and Play Now from the song menu so they never disagree.
+  List<({SongsTableData song, int playlistIndex})> _visibleEntries(
+    List<SongsTableData> songs,
+    Set<String> downloadedSongIds,
+  ) => songs.indexed
+      .where(
+        (entry) =>
+            (!_likedOnly || entry.$2.starred != null) &&
+            (!_downloadedOnly || downloadedSongIds.contains(entry.$2.id)) &&
+            _matchesFilter(entry.$2),
+      )
+      .map((entry) => (song: entry.$2, playlistIndex: entry.$1))
+      .toList(growable: false);
 
   /// The loaded playlist when the signed-in user may change its songs, else
   /// null. Set once per build: read-only and other users' playlists show no
@@ -102,6 +124,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   @override
   void initState() {
     super.initState();
+    _downloadedOnly = ref.read(downloadedOnlyFilterProvider);
     // Trigger server sync for this playlist's songs
     unawaited(
       Future.microtask(
@@ -135,8 +158,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final l10n = AppLocalizations.of(context)!;
     final playlistAsync = ref.watch(playlistByIdProvider(widget.playlistId));
     final songsAsync = ref.watch(playlistSongsProvider(widget.playlistId));
-    final downloadedOnly = ref.watch(downloadedOnlyFilterProvider);
-    final downloadedSongIds = downloadedOnly
+    final downloadedSongIds = _downloadedOnly
         ? ref.watch(downloadedSongIdsProvider).asData?.value ?? const <String>{}
         : const <String>{};
     // Keep sync alive; its first run decides whether empty stored rows mean
@@ -182,7 +204,6 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                 playlist,
                 songs,
                 isLoading: true,
-                downloadedOnly: downloadedOnly,
                 downloadedSongIds: downloadedSongIds,
               );
             }
@@ -196,7 +217,6 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
               context,
               playlist,
               songs,
-              downloadedOnly: downloadedOnly,
               downloadedSongIds: downloadedSongIds,
             );
           },
@@ -205,7 +225,6 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
             playlist,
             const [],
             isLoading: true,
-            downloadedOnly: downloadedOnly,
             downloadedSongIds: downloadedSongIds,
           ),
           error: (error, _) => ErrorState(
@@ -225,7 +244,42 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     return Scaffold(
       appBar: AppBar(
         title: Text(l10n.playlistDetailTitle),
-        actions: const <Widget>[],
+        // Hidden once the playlist is known to be missing or failed to load.
+        actions: <Widget>[
+          if (playlistAsync.isLoading || playlistAsync.asData?.value != null)
+            // The AppBar's own icon-button style flattens the selected colour;
+            // restore the accent so an active filter reads as on.
+            Builder(
+              builder: (context) {
+                final base = IconButtonTheme.of(context).style;
+                return IconButtonTheme(
+                  data: IconButtonThemeData(
+                    style: (base ?? const ButtonStyle()).copyWith(
+                      foregroundColor: WidgetStateProperty.resolveWith(
+                        (states) => states.contains(WidgetState.selected)
+                            ? Theme.of(context).colorScheme.primary
+                            : base?.foregroundColor?.resolve(states),
+                      ),
+                    ),
+                  ),
+                  child: LikedDownloadedFilterButton(
+                    buttonKey: const ValueKey<String>('playlist-filter-button'),
+                    likedKey: const ValueKey<String>('playlist-filter-liked'),
+                    downloadedKey: const ValueKey<String>(
+                      'playlist-filter-downloaded',
+                    ),
+                    outlined: false,
+                    likedOnly: _likedOnly,
+                    downloadedOnly: _downloadedOnly,
+                    onLikedOnlyChanged: (value) =>
+                        setState(() => _likedOnly = value),
+                    onDownloadedOnlyChanged: (value) =>
+                        setState(() => _downloadedOnly = value),
+                  ),
+                );
+              },
+            ),
+        ],
       ),
       body: typeFilterFrame(
         desktopMode
@@ -238,6 +292,35 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
               )
             : playlistBody,
       ),
+    );
+  }
+
+  /// One removable pill per active Liked / Downloaded filter, or null.
+  Widget? _filterPills(AppLocalizations l10n) {
+    if (!_likedOnly && !_downloadedOnly) return null;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 4,
+      children: <Widget>[
+        if (_likedOnly)
+          InputChip(
+            key: const ValueKey<String>('playlist-filter-pill-liked'),
+            label: Text(l10n.libraryLikedOnlyFilter),
+            deleteButtonTooltipMessage: l10n.playlistDetailRemoveFilter(
+              l10n.libraryLikedOnlyFilter,
+            ),
+            onDeleted: () => setState(() => _likedOnly = false),
+          ),
+        if (_downloadedOnly)
+          InputChip(
+            key: const ValueKey<String>('playlist-filter-pill-downloaded'),
+            label: Text(l10n.libraryDownloadedOnlyFilter),
+            deleteButtonTooltipMessage: l10n.playlistDetailRemoveFilter(
+              l10n.libraryDownloadedOnlyFilter,
+            ),
+            onDeleted: () => setState(() => _downloadedOnly = false),
+          ),
+      ],
     );
   }
 
@@ -267,21 +350,13 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     PlaylistsTableData playlist,
     List<SongsTableData> songs, {
     bool isLoading = false,
-    required bool downloadedOnly,
     required Set<String> downloadedSongIds,
   }) {
     final l10n = AppLocalizations.of(context)!;
     _editable = canEditPlaylist(playlist, ref.watch(playlistViewerProvider))
         ? playlist
         : null;
-    final visibleEntries = songs.indexed
-        .where(
-          (entry) =>
-              (!downloadedOnly || downloadedSongIds.contains(entry.$2.id)) &&
-              _matchesFilter(entry.$2),
-        )
-        .map((entry) => (song: entry.$2, playlistIndex: entry.$1))
-        .toList(growable: false);
+    final visibleEntries = _visibleEntries(songs, downloadedSongIds);
     final visibleSongs = visibleEntries
         .map((entry) => entry.song)
         .toList(growable: false);
@@ -291,13 +366,25 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final textScale = max(1, MediaQuery.textScalerOf(context).scale(14) / 14);
     // A filtered list is a plain list: no reordering while a filter is on.
     final filtering = _filterQuery.isNotEmpty;
-    final plainList = downloadedOnly || filtering;
+    final plainList = _likedOnly || _downloadedOnly || filtering;
+    final metaOwner = playlist.isLocal
+        ? l10n.playlistsOnDevice
+        : playlist.owner ?? '';
+    // "2 of 5 songs" while a filter hides some, else the plain count.
+    final meta = visibleSongs.length == songs.length
+        ? l10n.playlistDetailMeta(metaOwner, songs.length)
+        : l10n.playlistDetailMetaFiltered(
+            metaOwner,
+            visibleSongs.length,
+            songs.length,
+          );
     const desktopTrackPadding = EdgeInsets.fromLTRB(24, 0, 24, 0);
     // The desktop header follows the window height band; tall is the original.
     final heightClass = desktopMode
         ? desktopHeightClassOf(context)
         : DesktopHeightClass.tall;
     final shortHeader = heightClass == DesktopHeightClass.short;
+    final filterPills = _filterPills(l10n);
 
     // Reorder row keys name the song and which copy of it the row is, not
     // its index, so a drop moves rows instead of rebuilding all that follow.
@@ -372,25 +459,10 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                                                   .headlineMedium,
                                       ),
                                       const SizedBox(height: 6),
-                                      Text(
-                                        l10n.playlistDetailMeta(
-                                          playlist.isLocal
-                                              ? l10n.playlistsOnDevice
-                                              : playlist.owner ?? '',
-                                          visibleSongs.length,
-                                        ),
-                                      ),
-                                      if (downloadedOnly) ...<Widget>[
+                                      Text(meta),
+                                      if (filterPills != null) ...<Widget>[
                                         const SizedBox(height: 8),
-                                        Chip(
-                                          label: Text(
-                                            l10n.libraryDownloadedOnlyFilter,
-                                          ),
-                                          avatar: const Icon(
-                                            Icons.download_done,
-                                            size: 18,
-                                          ),
-                                        ),
+                                        filterPills,
                                       ],
                                       SizedBox(height: shortHeader ? 8 : 16),
                                       _playlistActions(
@@ -430,35 +502,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                             ),
                             Padding(
                               padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
-                              child: Text(
-                                l10n.playlistDetailMeta(
-                                  playlist.isLocal
-                                      ? l10n.playlistsOnDevice
-                                      : playlist.owner ?? '',
-                                  visibleSongs.length,
-                                ),
-                              ),
+                              child: Text(meta),
                             ),
-                            if (downloadedOnly)
+                            if (filterPills != null)
                               Padding(
                                 padding: const EdgeInsets.fromLTRB(
-                                  12,
+                                  16,
                                   0,
-                                  12,
+                                  16,
                                   10,
                                 ),
-                                child: Align(
-                                  alignment: Alignment.centerLeft,
-                                  child: Chip(
-                                    label: Text(
-                                      l10n.libraryDownloadedOnlyFilter,
-                                    ),
-                                    avatar: const Icon(
-                                      Icons.download_done,
-                                      size: 18,
-                                    ),
-                                  ),
-                                ),
+                                child: filterPills,
                               ),
                             Padding(
                               padding: const EdgeInsets.symmetric(
@@ -525,11 +579,14 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                             query: _filterQuery,
                             onClear: _clearFilter,
                           )
-                        : downloadedOnly
-                        ? EmptyState(
-                            title: l10n.libraryDownloadedOnlyEmpty,
-                            subtitle: l10n.libraryDownloadedOnlyEmptySubtitle,
-                            icon: Icons.download_done_outlined,
+                        : songs.isNotEmpty && (_likedOnly || _downloadedOnly)
+                        ? LikedDownloadedEmptyState(
+                            likedOnly: _likedOnly,
+                            downloadedOnly: _downloadedOnly,
+                            onShowAll: () => setState(() {
+                              _likedOnly = false;
+                              _downloadedOnly = false;
+                            }),
                           )
                         : EmptyState(
                             title: l10n.playlistDetailEmptyTitle,
@@ -548,36 +605,43 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                     final song = entry.song;
                     return Material(
                       type: MaterialType.transparency,
-                      child: TrackListTile(
-                        song: song,
-                        actionExtent: desktopMode ? null : 96,
-                        onTap: () => playTableSongInCollection(
-                          ref,
-                          visibleSongs,
-                          index,
-                          expandMatchFlows: true,
+                      child: Builder(
+                        builder: (rowContext) => TrackListTile(
+                          song: song,
+                          actionExtent: desktopMode ? null : 96,
+                          onTap: () => playTableSongInCollection(
+                            ref,
+                            visibleSongs,
+                            index,
+                            expandMatchFlows: true,
+                          ),
+                          onLongPress: () => _showSongActions(
+                            song,
+                            entry.playlistIndex,
+                            anchorContext: rowContext,
+                          ),
+                          onSecondaryTapDown: (details) => _showSongActions(
+                            song,
+                            entry.playlistIndex,
+                            anchor: details.globalPosition,
+                          ),
+                          downloadStatus: desktopMode
+                              ? null
+                              : SongDownloadStatusGlyph(songId: song.id),
+                          trailing: desktopMode
+                              ? DesktopSongActions(
+                                  song: song,
+                                  keyPrefix: 'playlist-song',
+                                  onMore: (anchor, anchorContext) =>
+                                      _showSongActions(
+                                        song,
+                                        entry.playlistIndex,
+                                        anchor: anchor,
+                                        anchorContext: anchorContext,
+                                      ),
+                                )
+                              : _songActionsButton(song, entry.playlistIndex),
                         ),
-                        onLongPress: () =>
-                            _showSongActions(song, entry.playlistIndex),
-                        onSecondaryTapDown: (details) => _showSongActions(
-                          song,
-                          entry.playlistIndex,
-                          anchor: details.globalPosition,
-                        ),
-                        downloadStatus: desktopMode
-                            ? null
-                            : SongDownloadStatusGlyph(songId: song.id),
-                        trailing: desktopMode
-                            ? DesktopSongActions(
-                                song: song,
-                                keyPrefix: 'playlist-song',
-                                onMore: (anchor) => _showSongActions(
-                                  song,
-                                  entry.playlistIndex,
-                                  anchor: anchor,
-                                ),
-                              )
-                            : _songActionsButton(song, entry.playlistIndex),
                       ),
                     );
                   }, childCount: visibleEntries.length),
@@ -602,49 +666,57 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
                         '${widget.playlistId}-${song.id}-${rowOccurrences[index]}',
                       ),
                       type: MaterialType.transparency,
-                      child: TrackListTile(
-                        song: song,
-                        actionExtent: desktopMode
-                            ? null
-                            : (_canEdit ? 144 : 96),
-                        onTap: () => playTableSongInCollection(
-                          ref,
-                          songs,
-                          index,
-                          expandMatchFlows: true,
-                        ),
-                        onLongPress: () => _showSongActions(song, index),
-                        onSecondaryTapDown: (details) => _showSongActions(
-                          song,
-                          index,
-                          anchor: details.globalPosition,
-                        ),
-                        downloadStatus: desktopMode
-                            ? null
-                            : SongDownloadStatusGlyph(songId: song.id),
-                        trailing: desktopMode
-                            ? Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  DesktopSongActions(
-                                    song: song,
-                                    keyPrefix: 'playlist-song',
-                                    onMore: (anchor) => _showSongActions(
-                                      song,
-                                      index,
-                                      anchor: anchor,
+                      child: Builder(
+                        builder: (rowContext) => TrackListTile(
+                          song: song,
+                          actionExtent: desktopMode
+                              ? null
+                              : (_canEdit ? 144 : 96),
+                          onTap: () => playTableSongInCollection(
+                            ref,
+                            songs,
+                            index,
+                            expandMatchFlows: true,
+                          ),
+                          onLongPress: () => _showSongActions(
+                            song,
+                            index,
+                            anchorContext: rowContext,
+                          ),
+                          onSecondaryTapDown: (details) => _showSongActions(
+                            song,
+                            index,
+                            anchor: details.globalPosition,
+                          ),
+                          downloadStatus: desktopMode
+                              ? null
+                              : SongDownloadStatusGlyph(songId: song.id),
+                          trailing: desktopMode
+                              ? Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    DesktopSongActions(
+                                      song: song,
+                                      keyPrefix: 'playlist-song',
+                                      onMore: (anchor, anchorContext) =>
+                                          _showSongActions(
+                                            song,
+                                            index,
+                                            anchor: anchor,
+                                            anchorContext: anchorContext,
+                                          ),
                                     ),
-                                  ),
-                                  if (_canEdit) _reorderHandle(index),
-                                ],
-                              )
-                            : Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: <Widget>[
-                                  _songActionsButton(song, index),
-                                  if (_canEdit) _reorderHandle(index),
-                                ],
-                              ),
+                                    if (_canEdit) _reorderHandle(index),
+                                  ],
+                                )
+                              : Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: <Widget>[
+                                    _songActionsButton(song, index),
+                                    if (_canEdit) _reorderHandle(index),
+                                  ],
+                                ),
+                        ),
                       ),
                     );
                   },
@@ -811,14 +883,17 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   Widget _songActionsButton(SongsTableData song, int songIndex) {
     final l10n = AppLocalizations.of(context)!;
     final buttonKey = GlobalKey();
-    return IconButton(
-      key: buttonKey,
-      icon: const Icon(Icons.more_vert),
-      tooltip: l10n.nowPlayingMore,
-      onPressed: () => _showSongActions(
-        song,
-        songIndex,
-        anchor: _menuAnchorFor(buttonKey.currentContext),
+    return Builder(
+      builder: (buttonContext) => IconButton(
+        key: buttonKey,
+        icon: const Icon(Icons.more_vert),
+        tooltip: l10n.nowPlayingMore,
+        onPressed: () => _showSongActions(
+          song,
+          songIndex,
+          anchor: _menuAnchorFor(buttonKey.currentContext),
+          anchorContext: buttonContext,
+        ),
       ),
     );
   }
@@ -831,7 +906,12 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     return renderObject.localToGlobal(renderObject.size.center(Offset.zero));
   }
 
-  void _showSongActions(SongsTableData song, int songIndex, {Offset? anchor}) {
+  void _showSongActions(
+    SongsTableData song,
+    int songIndex, {
+    Offset? anchor,
+    BuildContext? anchorContext,
+  }) {
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       unawaited(_showDesktopSongActions(song, songIndex, anchor: anchor));
       return;
@@ -840,6 +920,7 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
     final at = _occurrenceAt(song, songIndex);
     showNavisModalSheet<void>(
       context: context,
+      anchorContext: anchorContext,
       isScrollControlled: true,
       useSafeArea: true,
       builder: (sheetContext) => SafeArea(
@@ -1136,25 +1217,16 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
   }
 
   void _playSongFromMenu(SongsTableData song, int songIndex) {
-    final downloadedOnly = ref.read(downloadedOnlyFilterProvider);
-    final downloadedSongIds = downloadedOnly
+    final downloadedSongIds = _downloadedOnly
         ? ref.read(downloadedSongIdsProvider).asData?.value ?? const <String>{}
         : const <String>{};
     final songs =
         ref.read(playlistSongsProvider(widget.playlistId)).asData?.value ??
         const <SongsTableData>[];
-    final playableEntries = songs.indexed
-        .where(
-          (entry) =>
-              (!downloadedOnly || downloadedSongIds.contains(entry.$2.id)) &&
-              _matchesFilter(entry.$2),
-        )
-        .toList(growable: false);
-    final playableSongs = playableEntries
-        .map((entry) => entry.$2)
-        .toList(growable: false);
+    final playableEntries = _visibleEntries(songs, downloadedSongIds);
+    final playableSongs = [for (final entry in playableEntries) entry.song];
     final visibleIndex = playableEntries.indexWhere(
-      (entry) => entry.$1 == songIndex,
+      (entry) => entry.playlistIndex == songIndex,
     );
     if (visibleIndex >= 0) {
       _playNow(playableSongs, visibleIndex);

@@ -1233,44 +1233,57 @@ class _SongResultsSection extends ConsumerWidget {
             id: song.id,
             apiIsExternal: song.isExternal,
           );
-          final tile = AdaptiveTrackRow(
-            title: song.title,
-            artist: song.artist,
-            album: song.album,
-            duration: song.duration,
-            selected: isSelected,
-            isRemote: isRemote,
-            actionExtent: desktopMode ? null : 0,
-            leading: ArtworkPlaybackMarker(
-              state: playbackState,
-              child: CoverArtImage(
-                coverArtId: song.coverArt,
-                size: 80,
-                width: 48,
-                height: 48,
-                borderRadius: coverRadius,
-                isExternalSource: isRemote,
-                remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
+          final tile = Builder(
+            builder: (rowContext) => AdaptiveTrackRow(
+              title: song.title,
+              artist: song.artist,
+              album: song.album,
+              duration: song.duration,
+              selected: isSelected,
+              isRemote: isRemote,
+              actionExtent: desktopMode ? null : 0,
+              leading: ArtworkPlaybackMarker(
+                state: playbackState,
+                child: CoverArtImage(
+                  coverArtId: song.coverArt,
+                  size: 80,
+                  width: 48,
+                  height: 48,
+                  borderRadius: coverRadius,
+                  isExternalSource: isRemote,
+                  remoteSourceIndicatorPolicy:
+                      RemoteSourceIndicatorPolicy.hidden,
+                ),
               ),
-            ),
-            actions: desktopMode
-                ? DesktopSongActions.forSongId(
-                    songId: song.id,
-                    isExternal: isRemote,
-                    keyPrefix: 'search-song',
-                    onMore: (anchor) =>
-                        showSearchSongMenu(context, ref, song, anchor: anchor),
-                  )
-                : null,
-            onTap: () => unawaited(
-              ref.read(queueProvider.notifier).replaceWithSongs(<Song>[song]),
-            ),
-            onLongPress: () => showSearchSongMenu(context, ref, song),
-            onSecondaryTapDown: (details) => showSearchSongMenu(
-              context,
-              ref,
-              song,
-              anchor: details.globalPosition,
+              actions: desktopMode
+                  ? DesktopSongActions.forSongId(
+                      songId: song.id,
+                      isExternal: isRemote,
+                      keyPrefix: 'search-song',
+                      onMore: (anchor, anchorContext) => showSearchSongMenu(
+                        context,
+                        ref,
+                        song,
+                        anchor: anchor,
+                        anchorContext: anchorContext,
+                      ),
+                    )
+                  : null,
+              onTap: () => unawaited(
+                ref.read(queueProvider.notifier).replaceWithSongs(<Song>[song]),
+              ),
+              onLongPress: () => showSearchSongMenu(
+                context,
+                ref,
+                song,
+                anchorContext: rowContext,
+              ),
+              onSecondaryTapDown: (details) => showSearchSongMenu(
+                context,
+                ref,
+                song,
+                anchor: details.globalPosition,
+              ),
             ),
           );
           return SongPlaybackSemantics(state: playbackState, child: tile);

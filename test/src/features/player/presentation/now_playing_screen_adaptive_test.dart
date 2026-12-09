@@ -25,7 +25,10 @@ import 'package:navis/src/features/downloads/data/permanent_artwork_store.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
 import 'package:navis/src/features/equalizer/presentation/eq_quick_panel.dart';
-import 'package:navis/src/api/models/models.dart' show LyricsList;
+import 'package:navis/src/api/models/models.dart'
+    show LyricLine, LyricsList, StructuredLyrics;
+import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
+import 'package:navis/src/features/player/presentation/now_playing_wide_layout.dart';
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/instant_mix_notifier.dart';
@@ -156,6 +159,8 @@ Future<void> _pumpNowPlaying(
   VoidCallback onCollapse = _noopCollapse,
   TextDirection? textDirection,
   VoidCallback? onShowQueue,
+  double? screenWidth,
+  BackInterceptorSetter? onBackInterceptorChanged,
 }) async {
   await tester.pumpWidget(
     UncontrolledProviderScope(
@@ -181,11 +186,15 @@ Future<void> _pumpNowPlaying(
           tester,
           desktopRuntime,
           Scaffold(
-            body: NowPlayingScreen(
-              wideEmbeddedMode: wideEmbeddedMode,
-              compactWideLandscapeMode: compactWideLandscapeMode,
-              onCollapse: onCollapse,
-              onShowQueue: onShowQueue,
+            body: _constrainWidth(
+              screenWidth,
+              NowPlayingScreen(
+                wideEmbeddedMode: wideEmbeddedMode,
+                compactWideLandscapeMode: compactWideLandscapeMode,
+                onCollapse: onCollapse,
+                onShowQueue: onShowQueue,
+                onBackInterceptorChanged: onBackInterceptorChanged,
+              ),
             ),
           ),
         ),
@@ -204,6 +213,15 @@ Future<void> _pumpNowPlaying(
 }
 
 void _noopCollapse() {}
+
+/// The touch host's `Positioned` beside the side panel: the screen is narrower
+/// than the window (MediaQuery.size stays the window's).
+Widget _constrainWidth(double? width, Widget child) => width == null
+    ? child
+    : Align(
+        alignment: AlignmentDirectional.topStart,
+        child: SizedBox(width: width, height: double.infinity, child: child),
+      );
 
 /// The app ships English only, so a right-to-left run forces the direction.
 Widget _withDirection(TextDirection? direction, Widget child) =>
@@ -229,6 +247,7 @@ final _sheetVolumeSlider = find.descendant(
 );
 
 void main() {
+  _n4TouchLyricsGroup();
   group('N1a layout goldens', () {
     const item = MediaItem(
       id: 'song-1',
@@ -2051,7 +2070,12 @@ void main() {
           desktopRuntime: desktop,
           withSong: true,
         );
-        final sheet = tester.getRect(find.byType(BottomSheet));
+        // Desktop opens the anchored popover instead of the bottom sheet (N6).
+        final sheet = tester.getRect(
+          desktop
+              ? find.byKey(const ValueKey('desktopAnchoredPopover'))
+              : find.byType(BottomSheet),
+        );
         final scrollable = tester.state<ScrollableState>(
           find
               .descendant(of: sheetList, matching: find.byType(Scrollable))
@@ -2065,7 +2089,8 @@ void main() {
         );
         expect(sheet.bottom - lastItem.bottom, lessThan(40));
         // Content-sized, with the Track Info row included.
-        expect(sheet.height, lessThan(844 * 0.7));
+        // The popover has its own 640 px cap and the desktop volume row.
+        expect(sheet.height, lessThan(desktop ? 640 : 844 * 0.7));
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
@@ -2090,7 +2115,7 @@ void main() {
       skip: !sqliteAvailable,
     );
 
-    testWidgets('a wide desktop window keeps the sheet at 640 px, centred', (
+    testWidgets('a wide desktop window opens a 320 px popover, no sheet', (
       tester,
     ) async {
       await openSheet(
@@ -2100,10 +2125,13 @@ void main() {
         withSong: true,
         size: const Size(900, 800),
       );
-      // The BottomSheet widget itself spans the window; its content is capped.
-      final sheet = tester.getRect(sheetList);
-      expect(sheet.width, 640);
-      expect(sheet.center.dx, closeTo(450, 0.5));
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        tester
+            .getSize(find.byKey(const ValueKey('desktopAnchoredPopover')))
+            .width,
+        320,
+      );
     }, skip: !sqliteAvailable);
 
     testWidgets('dragging the body down dismisses a sheet whose content fits', (
@@ -3531,10 +3559,12 @@ void main() {
       expect(lyricsRect.bottom, lessThanOrEqualTo(bandRect.bottom - 56 + 1));
     }, skip: !sqliteAvailable);
 
+    // 1180 wide: below 1200 lyrics stay the inline swap (N4 makes them a mode
+    // from 1200 up).
     testWidgets('(i2) side form lyrics do not reserve a stack overlap', (
       tester,
     ) async {
-      await pump(tester, const Size(1280, 800), wide: true);
+      await pump(tester, const Size(1180, 800), wide: true);
       await tester.tap(byKey('nowPlayingLyricsAction'));
       await tester.pump(const Duration(seconds: 1));
       await tester.pump(const Duration(seconds: 2));
@@ -4011,39 +4041,43 @@ void main() {
     group('(g) tablet', () {
       Finder column(WidgetTester tester) => find.byType(NowPlayingScreen);
 
-      testWidgets('1280x800 side form: 3 rows (the R1 formula, no floor of 4) '
-          'under the actions, a '
-          'fling up on them opens the queue', (tester) async {
-        var calls = 0;
-        await pump(
-          tester,
-          const Size(1280, 800),
-          wide: true,
-          playback: playbackAt(1, length: 12),
-          onShowQueue: () => calls++,
-        );
-        expect(visibleRows(), 3);
-        expect(header.hitTestable(), findsOneWidget);
-        expect(
-          tester.getRect(byKey('nowPlayingQueueAction')).bottom,
-          lessThanOrEqualTo(headerTop(tester)),
-        );
-        // Beside the cover, in the controls column.
-        expect(
-          tester.getRect(find.byType(NowPlayingCover)).right,
-          lessThan(tester.getTopLeft(row(2)).dx),
-        );
-        expect(play.hitTestable(), findsOneWidget);
-        expect(column(tester), findsOneWidget);
-        await tester.flingFrom(
-          tester.getCenter(row(2)),
-          const Offset(0, -400),
-          1000,
-        );
-        await tester.pumpAndSettle();
-        expect(calls, 1);
-        expect(tester.takeException(), isNull);
-      }, skip: !sqliteAvailable);
+      testWidgets(
+        '1280x800 side form: 4 rows (the R1 formula, no floor of 4; 3 before '
+        'NP-fix1 gave the peek the bottom pad) under the actions, a '
+        'fling up on them opens the queue',
+        (tester) async {
+          var calls = 0;
+          await pump(
+            tester,
+            const Size(1280, 800),
+            wide: true,
+            playback: playbackAt(1, length: 12),
+            onShowQueue: () => calls++,
+          );
+          expect(visibleRows(), 4);
+          expect(header.hitTestable(), findsOneWidget);
+          expect(
+            tester.getRect(byKey('nowPlayingQueueAction')).bottom,
+            lessThanOrEqualTo(headerTop(tester)),
+          );
+          // Beside the cover, in the controls column.
+          expect(
+            tester.getRect(find.byType(NowPlayingCover)).right,
+            lessThan(tester.getTopLeft(row(2)).dx),
+          );
+          expect(play.hitTestable(), findsOneWidget);
+          expect(column(tester), findsOneWidget);
+          await tester.flingFrom(
+            tester.getCenter(row(2)),
+            const Offset(0, -400),
+            1000,
+          );
+          await tester.pumpAndSettle();
+          expect(calls, 1);
+          expect(tester.takeException(), isNull);
+        },
+        skip: !sqliteAvailable,
+      );
 
       for (final size in const <Size>[Size(880, 800), Size(800, 1280)]) {
         testWidgets('${size.width.toInt()}x${size.height.toInt()} stack '
@@ -4098,6 +4132,58 @@ void main() {
         expect(rowsAny.evaluate().length, visibleRows());
         expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
+
+      // NP-fix1: real devices have status/nav bar insets (the emulator has
+      // 52 dp top and 32 dp bottom), which the zero-inset tests above missed.
+      for (final inset in const <(double, double)>[
+        (0, 0),
+        (24, 48),
+        (52, 32),
+      ]) {
+        for (final size in const <Size>[Size(1280, 800), Size(951, 669)]) {
+          testWidgets('${size.width.toInt()}x${size.height.toInt()} side '
+              'form at insets ${inset.$1.toInt()}/${inset.$2.toInt()}: the '
+              'peek keeps its rows, controls and cover match Classic', (
+            tester,
+          ) async {
+            tester.view.padding = FakeViewPadding(
+              top: inset.$1,
+              bottom: inset.$2,
+            );
+            tester.view.viewPadding = FakeViewPadding(
+              top: inset.$1,
+              bottom: inset.$2,
+            );
+            addTearDown(tester.view.resetPadding);
+            addTearDown(tester.view.resetViewPadding);
+            await pump(
+              tester,
+              size,
+              wide: true,
+              layout: 'classic',
+              playback: playbackAt(1, length: 12),
+            );
+            final classicPlay = tester.getSize(play);
+            final classicCover = tester.getRect(find.byType(NowPlayingCover));
+            await pump(
+              tester,
+              size,
+              wide: true,
+              playback: playbackAt(1, length: 12),
+            );
+            final rows = visibleRows();
+            expect(tester.takeException(), isNull);
+            expect(
+              rows,
+              size.width == 1280
+                  ? (inset == (0.0, 0.0) ? 4 : greaterThanOrEqualTo(2))
+                  : greaterThanOrEqualTo(1),
+            );
+            expect(tester.getSize(play), classicPlay);
+            expect(tester.getRect(find.byType(NowPlayingCover)), classicCover);
+          }, skip: !sqliteAvailable);
+        }
+      }
     });
 
     testWidgets('(h) casting: the Classic pill top-end, the peek present, a '
@@ -4589,6 +4675,15 @@ void main() {
           expect(castAction, findsNothing);
         }, skip: !sqliteAvailable);
       }
+
+      testWidgets('(c) radio, cast off: the Equalizer alone fits the row', (
+        tester,
+      ) async {
+        await pump(tester, const Size(390, 844), playback: radio, cast: false);
+        expect(tester.takeException(), isNull);
+        expect(rowEq, findsOneWidget);
+        expect(tester.getCenter(rowEq).dx, closeTo(195, 1));
+      }, skip: !sqliteAvailable);
 
       testWidgets('(c) radio casting: "Living Room" under the row Cast', (
         tester,
@@ -5591,4 +5686,682 @@ class _RepeatSpyHandler extends InertPlaybackHandler {
   @override
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async =>
       onSet(repeatMode);
+}
+
+// N4: lyrics mode on landscape large/xl touch windows (>= 1200 wide). Pump
+// sizes are screen sizes; the body is the screen less the insets and the 56 px
+// top bar. `_stageLyricsOn` is reported after the frame, so `forceArtwork` is
+// read one `pump()` later.
+void _n4TouchLyricsGroup() {
+  group('N4 touch lyrics mode', () {
+    const item = MediaItem(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artist: 'The Night Owls',
+      album: 'City Lights',
+    );
+    const song = SongsTableData(
+      id: 'song-1',
+      title: 'Midnight Drive',
+      artistName: 'The Night Owls',
+      albumName: 'City Lights',
+      suffix: 'flac',
+      bitRate: 900,
+      duration: 210,
+      isProvisional: false,
+      isExternal: false,
+    );
+    final synced = LyricsList(
+      structuredLyrics: [
+        StructuredLyrics(
+          synced: true,
+          line: List.generate(
+            60,
+            (i) => LyricLine(start: i * 5000, value: 'Line $i'),
+          ),
+        ),
+      ],
+    );
+    const radio = RadioStationMetadata(
+      stationId: 'radio-1',
+      stationName: 'Night Drive FM',
+      streamUrl: 'https://example.com/radio',
+    );
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    Finder k(String key) => find.byKey(ValueKey<String>(key));
+    final strip = k('stageLyricsStrip');
+    final pane = k('stageLyrics');
+    final restBody = k('stageRest');
+    final cover = find.byType(NowPlayingCover);
+    var queued = 0;
+    var collapsed = 0;
+    bool Function()? interceptor;
+
+    Future<ProviderContainer> pump(
+      WidgetTester tester,
+      Size size, {
+      ProviderContainer? reuse,
+      String layout = 'classic',
+      String? lyricsStyle,
+      LyricsList? lyrics,
+      LyricsSource source = LyricsSource.serverSynced,
+      PlaybackSnapshot? playback,
+      TargetPlatform platform = TargetPlatform.android,
+      (double, double) insets = (52, 32),
+      bool wide = true,
+      bool compactWide = false,
+      bool cast = false,
+      bool reduceMotion = false,
+      TextScaler? textScaler,
+      TextDirection? dir,
+      double? screenWidth,
+      Brightness brightness = Brightness.light,
+      List<Override> overrides = const <Override>[],
+    }) async {
+      setAdaptiveTestViewport(tester, size);
+      tester.view.padding = FakeViewPadding(top: insets.$1, bottom: insets.$2);
+      tester.view.viewPadding = FakeViewPadding(
+        top: insets.$1,
+        bottom: insets.$2,
+      );
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+      final fake = FakeCastController();
+      addTearDown(fake.dispose);
+      final container =
+          reuse ??
+          _createContainer(
+            overrides: <Override>[
+              currentMediaItemProvider.overrideWithValue(const AsyncData(item)),
+              songByIdProvider.overrideWith(
+                (ref, id) => Stream<SongsTableData?>.value(song),
+              ),
+              playbackPositionProvider.overrideWith(
+                (ref) => Stream<Duration>.value(_songPlayback.position),
+              ),
+              eqCapabilitiesProvider.overrideWithValue(
+                EqCapabilities.available,
+              ),
+              equalizerProvider.overrideWith(FakeEqController.new),
+              castingEnabledProvider.overrideWithValue(cast),
+              castControllerProvider.overrideWithValue(fake),
+              lyricsProvider.overrideWith(
+                (ref, songId) async =>
+                    LyricsResolution(lyrics: lyrics ?? synced, source: source),
+              ),
+              ...overrides,
+            ],
+          );
+      if (reuse == null) {
+        container.read(nowPlayingTestPlaybackProvider.notifier).state =
+            playback ?? _songPlayback;
+        final dao = container.read(navisDatabaseProvider).appSettingsDao;
+        await dao.updateNowPlayingLayout(layout);
+        if (lyricsStyle != null) await dao.updateLyricsModeStyle(lyricsStyle);
+      }
+      queued = 0;
+      collapsed = 0;
+      await _pumpNowPlaying(
+        tester,
+        container,
+        wideEmbeddedMode: wide,
+        compactWideLandscapeMode: compactWide,
+        platform: platform,
+        reduceMotion: reduceMotion,
+        textScaler: textScaler,
+        textDirection: dir,
+        screenWidth: screenWidth,
+        brightness: brightness,
+        onShowQueue: () => queued++,
+        onCollapse: () => collapsed++,
+        onBackInterceptorChanged: (handler, {release}) {
+          if (handler != null) interceptor = handler;
+        },
+      );
+      expect(tester.takeException(), isNull);
+      return container;
+    }
+
+    // Bounded: the title marquee never settles (#569).
+    Future<void> settle(WidgetTester tester) async {
+      for (var i = 0; i < 30; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    Future<void> toggle(WidgetTester tester) async {
+      await tester.tap(k('nowPlayingLyricsAction'));
+      await settle(tester);
+    }
+
+    void setPlayback(ProviderContainer c, PlaybackSnapshot s) =>
+        c.read(nowPlayingTestPlaybackProvider.notifier).state = s;
+
+    bool forceArtwork(WidgetTester t) => t
+        .widget<NowPlayingBackdrop>(find.byType(NowPlayingBackdrop))
+        .forceArtwork;
+
+    // The rect after any FittedBox scale (getSize is the untransformed size).
+    Rect visual(WidgetTester t, Finder f) =>
+        Rect.fromPoints(t.getTopLeft(f), t.getBottomRight(f));
+
+    Rect bodyRect(Size size, (double, double) insets) =>
+        Rect.fromLTRB(0, insets.$1 + 56, size.width, size.height - insets.$2);
+
+    // The lyrics-mode cover, the strip at the bottom inset edge and no text
+    // outside the screen less its insets.
+    void expectNoClip(
+      WidgetTester tester,
+      Size size, {
+      (double, double) insets = (52, 32),
+    }) {
+      expect(tester.takeException(), isNull);
+      final s = tester.getRect(strip);
+      expect(s.bottom, closeTo(size.height - insets.$2, 0.5));
+      final limit = Rect.fromLTRB(
+        0,
+        insets.$1,
+        size.width,
+        size.height - insets.$2,
+      ).inflate(0.5);
+      for (final scope in <Finder>[strip, k('nowPlayingTrackInfoSwitcher')]) {
+        if (scope.evaluate().isEmpty) continue;
+        final texts = find.descendant(of: scope, matching: find.byType(Text));
+        for (var i = 0; i < texts.evaluate().length; i++) {
+          final r = visual(tester, texts.at(i));
+          expect(limit.contains(r.topLeft), isTrue, reason: '$r in $limit');
+          expect(limit.contains(r.bottomRight), isTrue, reason: '$r in $limit');
+        }
+      }
+      final title = k('nowPlayingTrackInfoSwitcher');
+      if (title.evaluate().isNotEmpty) {
+        expect(
+          tester.getRect(title).bottom,
+          lessThanOrEqualTo(s.top - 16 + 0.5),
+        );
+      }
+    }
+
+    // [desktopLyricsGeometry]'s cover for the body the screen gives it.
+    Rect expectedCover(
+      WidgetTester tester,
+      Size size, {
+      bool immersive = false,
+      (double, double) insets = (52, 32),
+      double? width,
+    }) {
+      final body = bodyRect(size, insets);
+      final g = desktopLyricsGeometry(
+        Size(width ?? body.width, body.height),
+        immersive: immersive,
+        strip: tester.getSize(strip).height,
+      );
+      return g.coverRect.shift(body.topLeft);
+    }
+
+    void expectRect(Rect a, Rect b) {
+      expect(a.left, closeTo(b.left, 1));
+      expect(a.top, closeTo(b.top, 1));
+      expect(a.width, closeTo(b.width, 1));
+      expect(a.height, closeTo(b.height, 1));
+    }
+
+    testWidgets('T1 1280x800 Classic: lyrics mode replaces the inline swap, '
+        'one transport, nothing clipped, toggling back restores rest', (
+      tester,
+    ) async {
+      const size = Size(1280, 800);
+      await pump(tester, size);
+      final rest = tester.getRect(cover);
+      expect(pane, findsNothing);
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      expect(strip, findsOneWidget);
+      expect(restBody, findsNothing);
+      expect(find.byType(NowPlayingTransport), findsOneWidget);
+      expect(
+        find.descendant(
+          of: k('nowPlayingArtLyricsSwitcher'),
+          matching: find.byType(PlaybackLyricsContent),
+        ),
+        findsNothing,
+      );
+      expect(find.byType(PlaybackLyricsContent), findsOneWidget);
+      final c = tester.getRect(cover);
+      expectRect(c, expectedCover(tester, size));
+      expect(c.width, closeTo(440, 1));
+      expect(
+        tester.getRect(find.byType(PlaybackLyricsContent)).left,
+        closeTo(582, 1),
+      );
+      expect(
+        tester.getSize(find.byType(PlaybackLyricsContent)).width,
+        closeTo(650, 1),
+      );
+      expect(c.width, lessThan(rest.width));
+      expectNoClip(tester, size);
+      await toggle(tester);
+      expect(pane, findsNothing);
+      expectRect(tester.getRect(cover), rest);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T2 iPad 13 inch 1376x1032 iOS (24/20): cover 600, nothing '
+        'clipped', (tester) async {
+      const size = Size(1376, 1032);
+      await pump(tester, size, platform: TargetPlatform.iOS, insets: (24, 20));
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      expect(find.byType(NowPlayingTransport), findsOneWidget);
+      expectRect(
+        tester.getRect(cover),
+        expectedCover(tester, size, insets: (24, 20)),
+      );
+      expect(tester.getSize(cover).width, closeTo(600, 1));
+      expect(
+        tester.getSize(find.byType(PlaybackLyricsContent)).width,
+        closeTo(624, 1),
+      );
+      expectNoClip(tester, size, insets: (24, 20));
+    }, skip: !sqliteAvailable);
+
+    for (final (size, platform) in <(Size, TargetPlatform)>[
+      (const Size(800, 1280), TargetPlatform.android),
+      (const Size(1032, 1376), TargetPlatform.iOS),
+      (const Size(1194, 834), TargetPlatform.iOS),
+      (const Size(951, 669), TargetPlatform.android),
+    ]) {
+      testWidgets('T3 ${size.width.toInt()}x${size.height.toInt()}: lyrics '
+          'stay the inline swap, no strip', (tester) async {
+        await pump(tester, size, platform: platform);
+        await toggle(tester);
+        expect(strip, findsNothing);
+        expect(pane, findsNothing);
+        expect(find.byType(PlaybackLyricsContent), findsOneWidget);
+        expect(
+          find.descendant(
+            of: k('nowPlayingArtLyricsSwitcher'),
+            matching: find.byType(PlaybackLyricsContent),
+          ),
+          findsOneWidget,
+        );
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('T3 compact-wide landscape 1280x600: no lyrics mode', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1280, 600), wide: false, compactWide: true);
+      final action = k('nowPlayingLyricsAction');
+      if (action.evaluate().isNotEmpty) {
+        await tester.tap(action);
+        await settle(tester);
+      }
+      expect(strip, findsNothing);
+      expect(pane, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    for (final h in <double>[564, 580]) {
+      testWidgets('T15 short touch window 1280x${h.toInt()} (52/32): Cover '
+          'Stays falls back to header mode, no overflow, nothing clipped', (
+        tester,
+      ) async {
+        final size = Size(1280, h);
+        await pump(tester, size);
+        await toggle(tester);
+        expect(pane, findsOneWidget);
+        expect(cover, findsNothing);
+        expect(find.byType(NowPlayingTransport), findsOneWidget);
+        expectNoClip(tester, size);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets(
+      'T4 standalone screen, rotation by size change: mode to inline swap and '
+      'back, artwork not forced in portrait',
+      (tester) async {
+        final c = await pump(
+          tester,
+          const Size(1280, 800),
+          lyricsStyle: 'immersive',
+        );
+        await toggle(tester);
+        await tester.pump();
+        expect(pane, findsOneWidget);
+        expect(forceArtwork(tester), isTrue);
+        tester.view.physicalSize = const Size(800, 1280);
+        await pump(tester, const Size(800, 1280), reuse: c);
+        await settle(tester);
+        await tester.pump();
+        expect(pane, findsNothing);
+        expect(strip, findsNothing);
+        expect(
+          find.descendant(
+            of: k('nowPlayingArtLyricsSwitcher'),
+            matching: find.byType(PlaybackLyricsContent),
+          ),
+          findsOneWidget,
+        );
+        expect(forceArtwork(tester), isFalse);
+        await pump(tester, const Size(1280, 800), reuse: c);
+        await settle(tester);
+        await tester.pump();
+        expect(pane, findsOneWidget);
+        expect(forceArtwork(tester), isTrue);
+      },
+      skip: !sqliteAvailable,
+    );
+
+    testWidgets('T5 the four stored layouts share the lyrics body; cast stays '
+        'in the top bar', (tester) async {
+      const size = Size(1280, 800);
+      Rect? classic;
+      for (final layout in <String>[
+        'classic',
+        'coverFirst',
+        'justTheMusic',
+        'upNext',
+      ]) {
+        await pump(tester, size, layout: layout, cast: true);
+        await toggle(tester);
+        await tester.pump();
+        expect(pane, findsOneWidget, reason: layout);
+        expect(find.byType(NowPlayingUpNextPeek), findsNothing, reason: layout);
+        final c = tester.getRect(cover);
+        classic ??= c;
+        expectRect(c, classic);
+        final castAction = k('nowPlayingCastAction');
+        expect(castAction, findsOneWidget, reason: layout);
+        expect(tester.getRect(castAction).bottom, lessThan(52 + 56 + 1));
+        expect(find.byType(NowPlayingTransport), findsOneWidget);
+        expectNoClip(tester, size);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 1));
+      }
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T6 radio has no Lyrics action; lyrics, radio, song ends at '
+        'rest; playback ending drops the mode', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        playback: _songPlayback.copyWith(radioStation: radio),
+      );
+      expect(k('nowPlayingLyricsAction'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+      final c = await pump(tester, const Size(1280, 800));
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      setPlayback(c, _songPlayback.copyWith(radioStation: radio));
+      await settle(tester);
+      expect(pane, findsNothing);
+      setPlayback(c, _songPlayback);
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      setPlayback(c, const PlaybackSnapshot.idle());
+      await settle(tester);
+      expect(pane, findsNothing);
+      setPlayback(c, _songPlayback);
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T7 Immersive: no big cover, a 48 px thumb, artwork forced '
+        'while the mode is on', (tester) async {
+      const size = Size(1280, 800);
+      await pump(tester, size, lyricsStyle: 'immersive');
+      await toggle(tester);
+      await tester.pump();
+      expect(pane, findsOneWidget);
+      expect(cover, findsOneWidget);
+      expect(tester.getSize(cover), const Size.square(48));
+      expect(
+        tester.getRect(cover).bottom,
+        lessThanOrEqualTo(tester.getRect(strip).bottom),
+      );
+      expect(
+        tester.getSize(find.byType(PlaybackLyricsContent)).width,
+        closeTo(880, 1),
+      );
+      expect(forceArtwork(tester), isTrue);
+      expectNoClip(tester, size);
+      await toggle(tester);
+      await tester.pump();
+      expect(forceArtwork(tester), isFalse);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T8 reduced motion: one pump swaps the bodies', (tester) async {
+      await pump(tester, const Size(1280, 800), reduceMotion: true);
+      await tester.tap(k('nowPlayingLyricsAction'));
+      await tester.pump();
+      expect(pane, findsOneWidget);
+      expect(restBody, findsNothing);
+    }, skip: !sqliteAvailable);
+
+    for (final style in <String>['coverStays', 'immersive']) {
+      testWidgets('T9 text scale 2.0 at 1280x800 ($style): nothing clipped', (
+        tester,
+      ) async {
+        const size = Size(1280, 800);
+        await pump(
+          tester,
+          size,
+          lyricsStyle: style,
+          textScaler: const TextScaler.linear(2),
+        );
+        await toggle(tester);
+        expect(pane, findsOneWidget);
+        expectNoClip(tester, size);
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('T9 RTL 1280x800: the cover sits on the right', (tester) async {
+      await pump(tester, const Size(1280, 800), dir: TextDirection.rtl);
+      await toggle(tester);
+      expect(tester.getRect(cover).center.dx, greaterThan(640));
+      expect(
+        tester.getRect(find.byType(PlaybackLyricsContent)).right,
+        lessThan(tester.getRect(cover).left),
+      );
+    }, skip: !sqliteAvailable);
+
+    for (final (style, screenWidth) in <(String, double?)>[
+      ('coverStays', null),
+      ('immersive', null),
+      ('coverStays', 880.0),
+      ('immersive', 880.0),
+    ]) {
+      testWidgets('T10 strip touch targets ($style, '
+          '${screenWidth == null ? 'full' : 'panel open'}): actions >= 48, '
+          'transport >= 44', (tester) async {
+        await pump(
+          tester,
+          const Size(1280, 800),
+          lyricsStyle: style,
+          screenWidth: screenWidth,
+        );
+        await toggle(tester);
+        expect(strip, findsOneWidget);
+        for (final key in <String>[
+          'nowPlayingQueueAction',
+          'nowPlayingLikeAction',
+          'nowPlayingLyricsAction',
+          'nowPlayingSettingsAction',
+        ]) {
+          final r = visual(tester, k(key));
+          expect(r.width, greaterThanOrEqualTo(47.9), reason: '$key $r');
+          expect(r.height, greaterThanOrEqualTo(47.9), reason: '$key $r');
+        }
+        final buttons = find.descendant(
+          of: find.byType(NowPlayingTransport),
+          matching: find.byWidgetPredicate((w) => w is ButtonStyleButton),
+        );
+        expect(buttons.evaluate().length, greaterThanOrEqualTo(3));
+        for (var i = 0; i < buttons.evaluate().length; i++) {
+          final r = visual(tester, buttons.at(i));
+          expect(
+            r.width,
+            greaterThanOrEqualTo(43.9),
+            reason: 'transport $i $r',
+          );
+          expect(
+            r.height,
+            greaterThanOrEqualTo(43.9),
+            reason: 'transport $i $r',
+          );
+        }
+      }, skip: !sqliteAvailable);
+    }
+
+    testWidgets('880 body (Queue panel open): header mode, no cover, lyrics '
+        '760 wide, nothing clipped', (tester) async {
+      const size = Size(1280, 800);
+      await pump(tester, size, screenWidth: 880);
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      expect(cover, findsNothing);
+      expect(
+        tester.getSize(find.byType(PlaybackLyricsContent)).width,
+        closeTo(760, 1),
+      );
+      expect(tester.getSize(strip).width, closeTo(880, 1));
+      expect(tester.takeException(), isNull);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('880 body Immersive: a 784 column', (tester) async {
+      await pump(
+        tester,
+        const Size(1280, 800),
+        screenWidth: 880,
+        lyricsStyle: 'immersive',
+      );
+      await toggle(tester);
+      expect(
+        tester.getSize(find.byType(PlaybackLyricsContent)).width,
+        closeTo(784, 1),
+      );
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T11 no lyrics: the message in the pane, the cover stays; '
+        'unsynced lyrics are plain text', (tester) async {
+      await pump(tester, const Size(1280, 800), lyrics: LyricsList());
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      expect(cover, findsOneWidget);
+      expect(
+        find.descendant(
+          of: pane,
+          matching: find.text(l10n.lyricsNoneAvailable),
+        ),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+      await pump(
+        tester,
+        const Size(1280, 800),
+        lyrics: LyricsList(value: 'Plain one\nPlain two'),
+        source: LyricsSource.serverPlain,
+      );
+      await toggle(tester);
+      expect(find.textContaining('Plain one'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T12 Fullscreen Mode Lyrics: lyrics mode, no route at '
+        '1280x800; the route still opens in portrait', (tester) async {
+      final overrides = <Override>[
+        fullscreenModeLyricsProvider.overrideWithValue(true),
+      ];
+      NavigatorState nav() =>
+          tester.state<NavigatorState>(find.byType(Navigator).first);
+      await pump(tester, const Size(1280, 800), overrides: overrides);
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      expect(nav().canPop(), isFalse);
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(milliseconds: 1));
+      await pump(tester, const Size(800, 1280), overrides: overrides);
+      await tester.tap(k('nowPlayingLyricsAction'));
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(nav().canPop(), isTrue);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T12b back in lyrics mode returns to rest first, then does '
+        'not consume', (tester) async {
+      await pump(tester, const Size(1280, 800));
+      await toggle(tester);
+      expect(pane, findsOneWidget);
+      expect(interceptor!(), isTrue);
+      await settle(tester);
+      expect(pane, findsNothing);
+      expect(restBody, findsOneWidget);
+      expect(interceptor!(), isFalse);
+    }, skip: !sqliteAvailable);
+
+    testWidgets('T14 a vertical drag on the lyrics scrolls them and never '
+        'opens the queue; the strip Queue action does', (tester) async {
+      await pump(tester, const Size(1280, 800));
+      await toggle(tester);
+      await tester.drag(
+        find.byType(PlaybackLyricsContent),
+        const Offset(0, -300),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(queued, 0);
+      expect(collapsed, 0);
+      await tester.tap(
+        find.descendant(of: strip, matching: k('nowPlayingQueueAction')),
+      );
+      await tester.pump();
+      expect(queued, 1);
+    }, skip: !sqliteAvailable);
+
+    // Goldens (Dark, synced fixture, the touch insets).
+    for (final (name, size, insets, platform, style)
+        in <(String, Size, (double, double), TargetPlatform, String)>[
+          (
+            'now_playing_touch_lyrics_cover_1280x800',
+            const Size(1280, 800),
+            (52.0, 32.0),
+            TargetPlatform.android,
+            'coverStays',
+          ),
+          (
+            'now_playing_touch_lyrics_immersive_1280x800',
+            const Size(1280, 800),
+            (52.0, 32.0),
+            TargetPlatform.android,
+            'immersive',
+          ),
+          (
+            'now_playing_touch_lyrics_cover_1376x1032',
+            const Size(1376, 1032),
+            (24.0, 20.0),
+            TargetPlatform.iOS,
+            'coverStays',
+          ),
+        ]) {
+      testWidgets('golden $name', (tester) async {
+        await pump(
+          tester,
+          size,
+          insets: insets,
+          platform: platform,
+          lyricsStyle: style,
+          brightness: Brightness.dark,
+        );
+        await toggle(tester);
+        expect(pane, findsOneWidget);
+        await expectLater(
+          find.byType(NowPlayingScreen),
+          matchesGoldenFile('goldens/$name.png'),
+        );
+      }, skip: !sqliteAvailable);
+    }
+  });
 }

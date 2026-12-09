@@ -315,8 +315,11 @@ List<Override> _overrides(
   NavisDatabase db,
   PlaybackSnapshot? playback, {
   bool desktopRuntime = false,
+  List<InternetRadioStation> radioStations = const <InternetRadioStation>[],
 }) => <Override>[
   navisDatabaseProvider.overrideWithValue(db),
+  // Home's Radio shelf reads these; a failing fetch would leave a retry timer.
+  radioStationsProvider.overrideWith((ref) async => radioStations),
   downloadServiceProvider.overrideWith((ref) => _IdleDownloads()),
   coverArtCacheManagerProvider.overrideWithValue(_NoCacheManager()),
   onboardingVersionProvider.overrideWithValue(
@@ -406,6 +409,7 @@ Future<ProviderContainer> _pumpApp(
   PlaybackSnapshot? playback = _playing,
   double textScale = 1,
   bool desktopRuntime = false,
+  List<InternetRadioStation> radioStations = const <InternetRadioStation>[],
   List<Override> extraOverrides = const <Override>[],
 }) async {
   _setView(tester, viewport);
@@ -417,7 +421,12 @@ Future<ProviderContainer> _pumpApp(
   final db = (await tester.runAsync(_seed))!;
   final container = ProviderContainer(
     overrides: <Override>[
-      ..._overrides(db, playback, desktopRuntime: desktopRuntime),
+      ..._overrides(
+        db,
+        playback,
+        desktopRuntime: desktopRuntime,
+        radioStations: radioStations,
+      ),
       ...extraOverrides,
     ],
   );
@@ -614,10 +623,6 @@ final _topResults = <SearchTopResult>[
 ];
 
 List<Override> _searchOverrides() => <Override>[
-  // Search matches stations; a failing fetch would leave a retry timer.
-  radioStationsProvider.overrideWith(
-    (ref) async => const <InternetRadioStation>[],
-  ),
   debouncedSearchProvider.overrideWith(
     (ref) => Stream.value(
       SearchResultsState(
@@ -1205,13 +1210,7 @@ void main() {
     }
 
     _testApp('D1 radio clears the strip on the Duo cover', (tester) async {
-      await _pumpApp(
-        tester,
-        _duoFolded,
-        extraOverrides: <Override>[
-          radioStationsProvider.overrideWith((ref) async => radioStations),
-        ],
-      );
+      await _pumpApp(tester, _duoFolded, radioStations: radioStations);
       await _go(tester, AppRoutes.librarySection('radio'));
 
       expect(tester.takeException(), isNull);
@@ -1513,11 +1512,7 @@ void main() {
       await _pumpApp(
         tester,
         _duoFolded,
-        extraOverrides: <Override>[
-          radioStationsProvider.overrideWith(
-            (ref) async => <InternetRadioStation>[],
-          ),
-        ],
+        radioStations: const <InternetRadioStation>[],
       );
       await _go(tester, AppRoutes.librarySection('playlists'));
       expect(
@@ -1660,30 +1655,33 @@ void main() {
       expect(paragraph.didExceedMaxLines, isFalse, reason: '$label');
     }
 
-    /// Every tab label of the Library is on one line, not squeezed.
-    void expectTabsUnclipped(WidgetTester tester) {
-      final tabs = find.byType(Tab);
-      expect(tabs, findsWidgets);
-      for (final element in tabs.evaluate()) {
-        final text = find.descendant(
-          of: find.byElementPredicate((e) => e == element),
-          matching: find.byType(Text),
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(text.first);
-        final label = (text.evaluate().first.widget as Text).data;
-        expectOneLine(paragraph, label);
-        // A label that does not fit is faded out, not wrapped.
-        expect(
-          paragraph.getMaxIntrinsicWidth(double.infinity),
-          lessThanOrEqualTo(paragraph.size.width + 0.5),
-          reason: '$label is clipped',
-        );
-      }
+    final pickerButton = find.byKey(
+      const ValueKey<String>('libraryPagePickerButton'),
+    );
+
+    /// The Library's page title is on one line, inside the pane, with its
+    /// dashes under it (touch layouts have no tab bar).
+    void expectHeaderFits(WidgetTester tester) {
+      expect(pickerButton, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('libraryPageDashes')),
+        findsOneWidget,
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: pickerButton, matching: find.byType(Text)).first,
+      );
+      expectOneLine(paragraph, 'Library page title');
+      final pane = tester.getRect(find.byType(LibraryScreen));
+      final button = tester.getRect(pickerButton);
+      expect(button.left, greaterThanOrEqualTo(pane.left));
+      expect(button.right, lessThanOrEqualTo(pane.right));
     }
 
-    /// Touch layouts have no rail sub-links (S1a): the page shows its TabBar.
+    /// Touch layouts have no rail sub-links (S1a) and no tab bar (L1a): the
+    /// page shows its title picker.
     void expectSectionsInline(WidgetTester tester) {
-      expect(find.byType(TabBar), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
+      expectHeaderFits(tester);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -1696,9 +1694,6 @@ void main() {
       );
     }
 
-    bool scrollable(WidgetTester tester) =>
-        tester.widget<TabBar>(find.byType(TabBar).first).isScrollable;
-
     _testApp('D4 Library sections fit beside the rail', (tester) async {
       await _pumpApp(tester, _duoLandscapeStrip);
       await _go(tester, AppRoutes.librarySection('albums'));
@@ -1707,34 +1702,29 @@ void main() {
       expectSectionsInline(tester);
     });
 
-    _testApp('D4 larger text scrolls the tabs (regression guard)', (
-      tester,
-    ) async {
+    _testApp('D4 larger text keeps the page title on one line', (tester) async {
       await _pumpApp(tester, _duoLandscapeStrip, textScale: 1.6);
       await _go(tester, AppRoutes.librarySection('albums'));
 
       expect(tester.takeException(), isNull);
-      expectTabsUnclipped(tester);
-      expect(scrollable(tester), isTrue);
+      expectSectionsInline(tester);
     });
 
-    // The bar fits or scrolls by the page's own width, so no size clips a
-    // label. (The test font is wider than a real one: only the absence of
-    // clipping is asserted, not which mode a size picks.)
-    for (final (name, viewport, inline) in <(String, _Viewport, bool)>[
-      ('phone 393x852', _phone, false),
-      ('Duo folded', _duoFolded, false),
-      ('Duo portrait 669', _duoPortrait, false),
-      ('iPad landscape 1024', _ipadLandscape, true),
+    // The header fits the page's own width, so no size clips the title.
+    for (final (name, viewport) in <(String, _Viewport)>[
+      ('phone 393x852', _phone),
+      ('Duo folded', _duoFolded),
+      ('Duo portrait 669', _duoPortrait),
+      ('iPad landscape 1024', _ipadLandscape),
     ]) {
-      _testApp('D4 tabs are not clipped (regression guard): $name', (
+      _testApp('D4 title is not clipped (regression guard): $name', (
         tester,
       ) async {
         await _pumpApp(tester, viewport);
         await _go(tester, AppRoutes.librarySection('albums'));
 
         expect(tester.takeException(), isNull);
-        inline ? expectSectionsInline(tester) : expectTabsUnclipped(tester);
+        expectSectionsInline(tester);
       });
     }
 

@@ -9,6 +9,7 @@ import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/common_widgets/song_context_menu.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/downloads/presentation/download_quality_sheet.dart';
 import 'package:navis/src/features/library/domain/toggle_song_star.dart';
@@ -51,7 +52,12 @@ class DesktopSongActions extends ConsumerWidget {
   final bool isExternal;
   final int? duration;
   final bool includeDuration;
-  final FutureOr<void> Function(Offset? anchor)? onMore;
+
+  /// Opens the row menu. [anchor] is the button's centre on a desktop runtime
+  /// (right-click style menu); on touch it is null and [anchorContext] is the
+  /// button, so a wide window shows the full menu as a popover next to it.
+  final FutureOr<void> Function(Offset? anchor, BuildContext anchorContext)?
+  onMore;
   final String keyPrefix;
 
   @override
@@ -145,12 +151,17 @@ class DesktopSongActions extends ConsumerWidget {
                 onPressed: () {
                   final renderBox =
                       buttonContext.findRenderObject() as RenderBox?;
-                  final anchor = renderBox?.localToGlobal(
-                    renderBox.size.center(Offset.zero),
-                  );
+                  final anchor =
+                      resolveAdaptiveContextFor(context).desktopRuntime
+                      ? renderBox?.localToGlobal(
+                          renderBox.size.center(Offset.zero),
+                        )
+                      : null;
                   final action = onMore;
                   if (action != null) {
-                    unawaited(Future<void>.sync(() => action(anchor)));
+                    unawaited(
+                      Future<void>.sync(() => action(anchor, buttonContext)),
+                    );
                   } else if (song case final localSong?) {
                     unawaited(
                       showSongContextMenu(
@@ -158,6 +169,7 @@ class DesktopSongActions extends ConsumerWidget {
                         ref,
                         localSong,
                         anchor: anchor,
+                        anchorContext: buttonContext,
                       ),
                     );
                   }

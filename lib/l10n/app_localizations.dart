@@ -1012,6 +1012,12 @@ abstract class AppLocalizations {
   /// **'layout, cover, full screen, player, now playing'**
   String get settingsSearchKeywordsNowPlayingLayout;
 
+  /// No description provided for @settingsSearchKeywordsLyricsModeStyle.
+  ///
+  /// In en, this message translates to:
+  /// **'lyrics style cover stays immersive karaoke full screen'**
+  String get settingsSearchKeywordsLyricsModeStyle;
+
   /// No description provided for @settingsSearchKeywordsMiniPlayerStyle.
   ///
   /// In en, this message translates to:
@@ -4137,6 +4143,18 @@ abstract class AppLocalizations {
   /// **'Open Home & Library'**
   String get libraryNoPagesEnabledAction;
 
+  /// No description provided for @libraryPagePickerLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a page, current page {page}'**
+  String libraryPagePickerLabel(String page);
+
+  /// No description provided for @libraryEditPages.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit Pages'**
+  String get libraryEditPages;
+
   /// No description provided for @libraryLikedOnlyEmptySubtitle.
   ///
   /// In en, this message translates to:
@@ -4557,6 +4575,12 @@ abstract class AppLocalizations {
   /// **'Show All Tracks'**
   String get albumDetailShowAllTracksAction;
 
+  /// No description provided for @albumDetailFiltersEmptyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'No Tracks Match the Filters'**
+  String get albumDetailFiltersEmptyTitle;
+
   /// Label above the filter chips in the album detail screen
   ///
   /// In en, this message translates to:
@@ -4622,6 +4646,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'About This Album'**
   String get albumDetailAboutSection;
+
+  /// No description provided for @albumDetailAboutCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Notes from your server. Links open in the browser.'**
+  String get albumDetailAboutCredit;
 
   /// No description provided for @albumDetailMenuShowAlbumArt.
   ///
@@ -4952,6 +4982,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Clear Queue'**
   String get queueClearAction;
+
+  /// No description provided for @queueClearShortAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear'**
+  String get queueClearShortAction;
 
   /// No description provided for @queueClearConfirmTitle.
   ///
@@ -5822,6 +5858,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{owner} · {count, plural, =0{No songs} =1{1 song} other{{count} songs}}'**
   String playlistDetailMeta(String owner, int count);
+
+  /// Tooltip and screen-reader label for the delete button on a playlist filter pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {filter} Filter'**
+  String playlistDetailRemoveFilter(String filter);
+
+  /// Playlist header while a filter hides songs: how many of the playlist's songs show
+  ///
+  /// In en, this message translates to:
+  /// **'{owner} · {count} of {total, plural, =1{1 song} other{{total} songs}}'**
+  String playlistDetailMetaFiltered(String owner, int count, int total);
 
   /// No description provided for @playlistDetailNotFound.
   ///
@@ -8349,6 +8397,24 @@ abstract class AppLocalizations {
   /// **'Classic, with the next songs under the controls.'**
   String get appearanceNowPlayingLayoutUpNextSub;
 
+  /// No description provided for @appearanceNowPlayingLayoutClassicSubDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover beside the controls.'**
+  String get appearanceNowPlayingLayoutClassicSubDesktop;
+
+  /// No description provided for @appearanceNowPlayingLayoutCoverFirstSubDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'A big centred cover with the controls beneath. Looks best with Background set to Artwork.'**
+  String get appearanceNowPlayingLayoutCoverFirstSubDesktop;
+
+  /// No description provided for @appearanceNowPlayingLayoutUpNextSubDesktop.
+  ///
+  /// In en, this message translates to:
+  /// **'Classic, with the next songs beside it on wide windows and under the controls otherwise.'**
+  String get appearanceNowPlayingLayoutUpNextSubDesktop;
+
   /// No description provided for @appearanceNowPlayingLayoutJustTheMusic.
   ///
   /// In en, this message translates to:
@@ -8360,6 +8426,42 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Cover, title and the three big buttons. Equalizer, Instant Mix, Repeat and Speed move to the top of Settings; hold the title for track info.'**
   String get appearanceNowPlayingLayoutJustTheMusicSub;
+
+  /// No description provided for @appearanceLyricsModeStyleLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Lyrics Style'**
+  String get appearanceLyricsModeStyleLabel;
+
+  /// No description provided for @appearanceLyricsModeStyleSub.
+  ///
+  /// In en, this message translates to:
+  /// **'How Now Playing looks when you turn on Lyrics.'**
+  String get appearanceLyricsModeStyleSub;
+
+  /// No description provided for @appearanceLyricsModeStyleCoverStays.
+  ///
+  /// In en, this message translates to:
+  /// **'Cover Stays'**
+  String get appearanceLyricsModeStyleCoverStays;
+
+  /// No description provided for @appearanceLyricsModeStyleImmersive.
+  ///
+  /// In en, this message translates to:
+  /// **'Immersive'**
+  String get appearanceLyricsModeStyleImmersive;
+
+  /// No description provided for @appearanceLyricsModeStyleCoverStaysSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The cover moves aside and the lyrics fill the rest.'**
+  String get appearanceLyricsModeStyleCoverStaysSub;
+
+  /// No description provided for @appearanceLyricsModeStyleImmersiveSub.
+  ///
+  /// In en, this message translates to:
+  /// **'The lyrics fill the stage over your artwork.'**
+  String get appearanceLyricsModeStyleImmersiveSub;
 
   /// No description provided for @appearanceMiniPlayerStyleLabel.
   ///
@@ -8726,6 +8828,126 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Quick Actions'**
   String get homeSectionQuickActions;
+
+  /// No description provided for @homeSectionJumpBackIn.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump Back In'**
+  String get homeSectionJumpBackIn;
+
+  /// No description provided for @homeSectionQuickPicks.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick Picks'**
+  String get homeSectionQuickPicks;
+
+  /// No description provided for @homeSectionYourArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'Your Artists'**
+  String get homeSectionYourArtists;
+
+  /// No description provided for @homeSectionBrowseByGenre.
+  ///
+  /// In en, this message translates to:
+  /// **'Browse by Genre'**
+  String get homeSectionBrowseByGenre;
+
+  /// No description provided for @homeSectionNeedsGenresPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Genres page.'**
+  String get homeSectionNeedsGenresPage;
+
+  /// No description provided for @homeSectionNeedsArtistsPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Artists page.'**
+  String get homeSectionNeedsArtistsPage;
+
+  /// No description provided for @homeJumpBackInPlayedJustNow.
+  ///
+  /// In en, this message translates to:
+  /// **'Played just now'**
+  String get homeJumpBackInPlayedJustNow;
+
+  /// No description provided for @homeJumpBackInPlayedMinutes.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 minute} other{{count} minutes}} ago'**
+  String homeJumpBackInPlayedMinutes(int count);
+
+  /// No description provided for @homeJumpBackInPlayedHours.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 hour} other{{count} hours}} ago'**
+  String homeJumpBackInPlayedHours(int count);
+
+  /// No description provided for @homeJumpBackInPlayedDays.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 day} other{{count} days}} ago'**
+  String homeJumpBackInPlayedDays(int count);
+
+  /// No description provided for @homeJumpBackInPlayedWeeks.
+  ///
+  /// In en, this message translates to:
+  /// **'Played {count, plural, =1{1 week} other{{count} weeks}} ago'**
+  String homeJumpBackInPlayedWeeks(int count);
+
+  /// No description provided for @homeSectionTurnOnPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn On'**
+  String get homeSectionTurnOnPage;
+
+  /// No description provided for @homeSectionByDecade.
+  ///
+  /// In en, this message translates to:
+  /// **'By Decade'**
+  String get homeSectionByDecade;
+
+  /// No description provided for @homeSectionRadio.
+  ///
+  /// In en, this message translates to:
+  /// **'Radio'**
+  String get homeSectionRadio;
+
+  /// No description provided for @homeSectionOnThisDay.
+  ///
+  /// In en, this message translates to:
+  /// **'On This Day'**
+  String get homeSectionOnThisDay;
+
+  /// No description provided for @homeSectionNeedsRadioPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Radio page.'**
+  String get homeSectionNeedsRadioPage;
+
+  /// By Decade shelf title; {decade} is the chip label, such as 2010s.
+  ///
+  /// In en, this message translates to:
+  /// **'From the {decade}'**
+  String homeByDecadeTitle(String decade);
+
+  /// A By Decade chip: the decade's first year, such as 2010, then s.
+  ///
+  /// In en, this message translates to:
+  /// **'{decade}s'**
+  String homeDecadeLabel(String decade);
+
+  /// No description provided for @homePlayedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get homePlayedToday;
+
+  /// No description provided for @homePlayedYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get homePlayedYesterday;
 
   /// No description provided for @cacheSettingsCoverArtSizeLabel.
   ///

@@ -261,6 +261,15 @@ notice needs an `AppNoticeScope` above the list: the phone sheet has one, but
 the full-screen desktop `QueueScreen` (mini-player route on the root navigator)
 has none, so there a removal shows no notice and no Undo.
 
+**queue_sheet.dart** bottom bar: on the portrait phone sheet only, Shuffle,
+Save as Playlist and Clear sit in a labelled bar under the list (icon buttons
+when the labels do not fit the text scale), padded by 12 plus the bottom
+system inset: the larger of the view padding, the system gesture inset and a
+24 dp Android floor, read from `View.of(context)` because the shell strips
+MediaQuery padding above the overlay. Tablet, desktop, side panel and phone
+landscape hosts keep these actions in the header; the tablet shell sheet adds
+the inset to the list's 80 px end padding.
+
 **queue_current_row_centering.dart**: `QueueSheet` (phone overlay, compact-wide
 overlay, embedded and wide Now Playing panels) and `QueueScreen` wrap their
 list in `QueueCurrentRowCentering`, which once per open jumps (no animation,
@@ -1424,8 +1433,8 @@ target-selection rules.
     writes. Either shade flag can be set independently. The same endpoint reads
     and writes the redesign layout settings `nowPlayingLayout`,
     `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen`,
-    `desktopSidePanelTab` and `desktopSidePanelStyle` (docked/floating;
-    targeted DAO writes; GET returns the model's normalised values).
+    `desktopSidePanelTab`, `desktopSidePanelStyle` (docked/floating) and
+    `lyricsModeStyle` (`coverStays`/`immersive`; targeted DAO writes; GET returns the model's normalised values).
   - Colour and Brightness tuning (`ColorAdjustment`) layer on every style,
     including Neutral, in Light, Dark and OLED. Vividness and depth are integer
     steps −5…+5, default zero. `buildStyledColorScheme` runs the HCT
@@ -2658,7 +2667,18 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   - **Sheets.** `showNavisModalSheet` on a branch navigator lifts its content
     by the same padding (it reads it in the sheet's own route context), so a
     sheet ends at the slot top under Floating/Compact and is untouched
-    elsewhere.
+    elsewhere. Given an `anchorContext` on a wide window (desktop runtime, or
+    a touch device that is not a phone form factor, read from the anchor's
+    context) it opens the same builder as a `showDesktopAnchoredPopover` of
+    `popoverWidth` instead: the Now Playing Settings sheet is a 320 px popover
+    on desktop and 480 px on touch tablets. The popover keeps 12 px plus the
+    system padding (and the keyboard) on each side and closes itself when the
+    window size changes, since its anchor rect is measured once at open.
+    The song menus (`showSongContextMenu`, `showSearchSongMenu`, the playlist
+    and downloads track menus) take an `anchorContext` from their touch
+    callers (the row for a long-press, the ⋯ button for a tap): on a tablet
+    they open the full sheet content as a 360 px popover, phones keep the
+    sheet, and the desktop `anchor` Offset right-click menus are unchanged.
   The sheet's `collapsedInsets` / `collapsedRadius` paint the panel through a
   card-shaped window while collapsed (none for Docked); one stable `ClipRRect` (never inserted or
   removed, so Now Playing is not remounted) lerps to full screen over the
@@ -2722,9 +2742,12 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
 Now Playing Layout) selects the full player's arrangement. `_NpLayout.parse`
 in `now_playing_screen.dart` maps `coverFirst` to Cover First, `upNext` to
 Cover with What's Next, `justTheMusic` to Just the Music and every other value
-(`classic`, garbage) to Classic. The desktop runtime and the compact-wide landscape strip always render
-Classic, and the settings row is hidden on desktop
-(`showsNowPlayingLayoutRow`). The picker is a radio list (title plus the layout's
+(`classic`, garbage) to Classic. The desktop stage renders the stored layout
+as its four forms (see the desktop stage section); the desktop Mini Player
+window, legacy desktop paths and the compact-wide landscape strip stay Classic.
+The settings row is visible on every platform; on desktop its Classic, Cover
+First and Cover with What's Next tiles use desktop subtitles
+(`appearanceNowPlayingLayout*SubDesktop`). The picker is a radio list (title plus the layout's
 own sub per tile), not segments: four names clip on phones. Looks do not capture
 the setting.
 
@@ -2785,8 +2808,8 @@ this layout, shows the device name under its glyph (the caption follows the
 Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
 available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`). The desktop runtime and compact-wide strip stay
-Classic until N5b.
+Info (`showMediaInfo`). The desktop Mini Player window and compact-wide strip
+stay Classic.
 
 ### Now Playing phone layout
 
@@ -2873,6 +2896,17 @@ Features:
   `MotionPolicy.lyricLine` (220 ms). The scroll takes 300 ms on the standard
   curve. Reduce Motion: ink and scroll jump instantly.
 - Tap to seek (synced lyrics)
+- Stage style (N5c): `PlaybackLyricsContent(stageStyle: LyricsStageStyle)`
+  is the desktop stage's lyrics mode look, null everywhere else. Synced lines
+  are start-aligned in `onSurface`, the current one w700 at the style's bigger
+  size (the list reflows, accepted here), the others w600 and falling off in
+  alpha over five lines (Cover Stays 0.5 to 0.14 before and 0.36 to 0.10 after
+  the current line; Immersive flat 0.5 / 0.36). The reading column is the
+  style's `maxWidth` (no 6% padding), the current line rests at its
+  `followAlignment`, a 24 px fade masks the pane's top and bottom edges and the
+  source and attribution labels start-align with the lines. Unsynced text is
+  plain start-aligned text. Instrumental, none, error and loading are the same
+  views.
 - Touch dragging, mouse-wheel and trackpad browsing suspend following; the
   existing 2.5-second grace period starts after the final interaction. A
   re-center button resumes immediately. Obsolete follow animations are
@@ -3077,7 +3111,7 @@ Tab shell (`StatefulShellRoute.indexedStack`, branches Home, Library, Search,
 Settings):
 
 - `/` - Home
-- `/library?section=<albums|liked|artists|playlists|radio>` - Library; the section is part of the location
+- `/library?section=<albums|liked|artists|genres|playlists|radio>` - Library; the section is part of the location
 - `/library/artists/:id` and `/library/artists/:id/top-tracks` - Artist detail
   and its top-tracks playlist; `?name=` names an artist the library may not hold
   yet
@@ -3321,11 +3355,32 @@ well as the root) and the player overlay stack before moving.
   matches) and the Liked Albums / Liked Artists "all" pages (title and artist /
   name) filter the same way. The phone and compact-wide album page opens the
   field from a search icon (phone: the pinned app bar, replacing its title;
-  compact-wide: above the song list; both costing no height until used) and
-  desktop types to filter: it matches song title or artist, combines with the
+  compact-wide: above the song list; both costing no height until used; the
+  wide layouts below put the icon in the Songs toolbar) and desktop shows a
+  200 px field in that toolbar while typing anywhere still filters: it matches song title or artist, combines with the
   Liked / Downloaded menu, hides disc headers without matches (multi-disc is
   decided from the whole album), and play, shuffle and row taps use only the
   matches; the album menu's playlist and download actions always use all songs.
+  The album page's About block is one `_AlbumAboutCard` in every layout:
+  collapsed (the default, kept in the screen state so a resize keeps it) it is
+  the heading and a one-line preview of the notes, expanded the full notes, a
+  credit line and text links to Last.fm and MusicBrainz (no other source). The
+  Liked / Downloaded menu is the shared `LikedDownloadedFilterButton`; when it
+  hides every song the page says so and offers Show All Tracks. Wide album
+  pages (header row) put search, Filters and Refresh in a Songs toolbar above
+  the table instead of the app bar. Landscape panes of 800 px or more (window
+  height under 0.95 of its width) split into a fixed info column (cover,
+  title, artists, Play with the Shuffle / Like / Download / More group on the
+  column edge, genres with Rate, About; 340, 360 or 400 px by window width) and
+  a scrolling song list capped at 1200 px; portrait and narrower panes keep the
+  cover-left header (touch cover 240 px, 200 px under 800 px) capped and
+  centred at 1200 px.
+  The playlist page uses the same `LikedDownloadedFilterButton` in its app bar
+  (accent when a filter is on). Its Liked / Downloaded flags are page-local:
+  Downloaded starts from the library-wide Downloaded switch and never writes it
+  back. Each active filter shows as a removable pill under the header, the
+  count reads "N of M songs" while songs are hidden, zero matches offer Show All
+  Tracks, and any filter (or a typed query) turns off reordering.
   The Albums tab (grid and By Year) and the Artists tab get the same touch
   field above their chips and sort row (Albums by title or artist, Artists by
   name); each tab keeps its own text, desktop keeps the typed query, and the
@@ -3605,8 +3660,16 @@ are outside it. The rail's own `SafeArea` takes no left or right inset. The
 rail-mode Now Playing layer is clipped to the window (`ClipRect`), because its
 collapsed slide is a paint transform; it supplies the bottom `viewPadding` the
 pane `SafeArea` used to, and the rail beneath it is inert while it is open.
-The Library tab bar fits or scrolls by the page's own width (the widest label
-times the tab count). On a short window
+Touch Library (phone and tablet) has no tab bar: the header is the current
+page's name as a picker button (`library_page_picker.dart`, a part of
+`library_screen.dart`; a bottom sheet on phones, a `MenuAnchor` popover on
+tablets, rows from `visibleLibrarySectionsProvider` plus Edit Pages), a row of
+dashes with an accent pill, and the existing `TabBarView` as a bouncing swipe
+pager. The header follows the `TabController` (a picker tap shows only the old
+and new page titles, a drag cross-fades neighbours); the route and
+`librarySectionProvider` still sync through the controller tick, written once
+when a picker animation ends. Desktop keeps the sidebar sections or the toolbar
+tabs, and short windows keep the tab bar. On a short window
 (`AdaptiveContext.useShortHeightChrome`: height under 600 dp on a phone
 or tablet runtime, taken from the window so the mini player and keyboard do not
 flip it) the Library page drops its title (toolbar height 0, in the phone and
@@ -3623,7 +3686,9 @@ its progress after the frame instead of during build.
 Selected destinations use filled icons on the bar and rails. When the sidebar
 or rail cannot show the Library section links (phone bottom navigation, the
 compact rail, the touch rail, icon-only or auto-hiding desktop sidebars, or a
-rail too short for them), the Library page shows its own section bar;
+rail too short for them), the Library page shows its own page navigation (the
+title picker and swipe pager, or a tab bar on a short window or the toolbar of
+a desktop without sidebar sections);
 `LibrarySectionNavigationScope` carries the sidebar's decision, which the
 sidebar reports after layout.
 
@@ -3642,13 +3707,66 @@ beside the rail and above the window bottom), built by `AppShell` when
 `playerSheetExpandedProvider` or the diagnostics `player-overlay` override is
 set (`showDesktopStage`). Clicking any cover on the player bar opens it (the
 bar's Lyrics button opens it on lyrics, `_openDesktopStage({lyrics})`); the
-chevron, Esc and the Mini Player button close it. The layout is Side by side
+chevron, Esc and the Mini Player button close it. N5b renders the stored
+`nowPlayingLayout` as four forms, picked by `desktopStageForm` from the stage
+body's width (window minus sidebar and docked panel): Classic is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
-row, so its volume row spans the column). While it is open the bar slides down
+row, so its volume row spans the column); Cover First is Backdrop (a centred
+cover, the controls in one centred group beneath); Cover with What's Next is
+three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
+Side by side with the list folded under the controls from 860 to 1399, and
+hidden for radio and while the Queue panel is shown
+(`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
+Queue tab); Just the Music is minimal (its own quiet branch, volume on its own
+row, cast in the row). Any stage under 860 px wide stacks like Backdrop. The
+Mini Player window and legacy desktop paths stay Classic.
+
+Lyrics mode (N5c) is a mode of the stage, not an inline swap: the bar's Lyrics
+button, the stage's Lyrics action or `initialShowLyrics` turns it on, the
+Fullscreen Mode Lyrics setting is ignored there (the stage is already full) and
+radio never shows it (a song to radio change also clears the flag).
+`_StageLyricsSwitcher` crossfades the rest body out and the lyrics body in
+(`MotionPolicy.tint`, a 12 px rise, instant under Reduce Motion). One body
+serves all four stored layouts (no Up Next): `_desktopLyricsBody` places the
+lyrics, the cover and the title block from `desktopLyricsGeometry` in body
+pixels (the area under the 56 px top bar), the Classic rest cover coming from
+`desktopStageRestCoverRect`. Lyrics Style (`lyrics_mode_style`) picks the look.
+Cover Stays (default): the cover shrinks in place (8 px steps, 240 to 600, big
+from a 1400 px stage) with the title block and info chip under it, lyrics beside
+it and a 72 px strip (`DesktopPlaybackProgress.playerHeight`) with the transport,
+a seek bar with inline times, the actions and the volume; under a 912 px stage
+the cover gives way to a header (title, lyrics at x 48). Immersive: no cover,
+lyrics over the Artwork backdrop (`NowPlayingBackdrop.forceArtwork`, reported
+by the body after the frame; the stored Background is never written) and an 80
+px strip with a 48 px cover, title, a centred quiet transport over the seek bar
+and the actions, so Settings opens with the quick toggles. Cast stays in the
+top bar in both styles (stored Just the Music shows it there while in lyrics
+mode). On touch (N4) the same body serves landscape windows where the side
+panel fits (`touchSidePanelFits`, 1200 px and wider, not portrait): the screen
+computes `touchLyricsMode` from the window, not the body: opening the 400 px
+Queue and Info panel keeps the mode and only narrows the body, which drops the
+cover for header mode under 912 px (880 at 1280) while a 976 px body (1376)
+keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Cover First,
+Just the Music) goes through `stageOut` with the swipe detector on the rest
+body only, so a drag scrolls the lyrics. Cover First reserves the status bar
+and top bar above its lyrics body. The strip has no volume (hardware buttons
+own it) and its Queue action opens the host's panel; its actions are 48 px and its
+transport buttons at least 44 px. Fullscreen Mode Lyrics is
+ignored there. `_showLyrics` survives rotation only where the shell keeps
+the same host mounted (an iPad 13 inch, 1376x1032 to 1032x1376, where portrait
+shows the inline cover swap). On a 1280x800 Android tablet the portrait window
+uses the bottom-nav sheet host and landscape the rail host, so Now Playing
+remounts and the lyrics state resets (unchanged by N4); portrait and the
+narrower tablets keep the inline cover swap. `touchLyricsModeDevice` (shortest side 600 and up,
+landscape panel fit) shows the Lyrics Style row on such tablets in either
+orientation. The strip never scales its buttons: below 916 px (Immersive 948) the
+volume becomes a 40 px mute button, narrow Immersive drops the title text, and
+under 656 px the seek bar moves to its own 40 px row above the controls. The
+mode ends with the playback (the next song starts at rest). While it is open the bar slides down
 and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
 Motion; `ExcludeFocus` while it moves). Esc priority: a modal over the stage,
 quick search or the queue (it dismisses itself and nothing beneath it closes),
-then quick search, the queue overlay, inline lyrics (back to the cover), then
+then quick search, the queue overlay, lyrics mode (back to the rest stage), then
 the stage. Closing the stage clears the lyrics-open flag, so a later open
 (equalizer restore, diagnostics) starts on the cover. Entering Mini Player (the gate's button or the mode
 flip) closes the stage first. Notices sit at the window bottom while it is
@@ -3659,7 +3777,7 @@ wide) is `_TouchRail`, a fixed 80 px column: four destinations (Home, Library,
 Search, Settings) as a 56x32 pill with the label under the icon, Home from the
 top at 28 px and Settings pinned to the bottom. It ignores the sidebar style
 setting (a stored `desktopNavbarStyle` is not read on touch), shows no inline
-Library section links (the Library page's own tab bar carries them) and has no
+Library section links (the Library page's own title picker carries them) and has no
 auto-hide, peek strip, history controls or indicator animation: a tab switch
 is instant. Phone-form-factor and compact-wide rails keep their own widths.
 Under Reduce Motion the shell's own transitions are instant: rail and
@@ -4788,8 +4906,57 @@ predecessor that is present; unknown and repeated ids are dropped. A saved
 hidden list decides every section the user has seen; a section hidden by
 default that is in neither saved list (added after 1.4.2) stays hidden.
 
-**Random Albums** (section id `random_album_list`, hidden by default, right
-after Recently Added; a saved hidden list that predates it leaves it hidden).
+**Home shelves.** The designed default order is Jump Back In, Quick Picks,
+You Might Like, New Releases, Made for You, Random Albums, Recently Liked
+Albums, Liked Songs, Your Artists, Browse by Genre, By Decade, Radio, Recently
+Added, Most Played, Recently Played, On This Day, then the hidden-by-default
+Recently Played Tracks and Frequent Albums. The ids `jump_back_in`,
+`quick_picks`, `your_artists`, `browse_by_genre`, `made_for_you`, `by_decade`,
+`radio` and `on_this_day` are new in 1.6 and are not hidden by default;
+upgraders get each one next to its default neighbour.
+- **Page gate.** `HomeSectionIds.requiredPage` names the Library page a section
+  needs (Your Artists: Artists, Browse by Genre: Genres, Radio: Radio). While that page is
+  off, Home skips the section and its gap and persists nothing; the settings row
+  is greyed with a Turn On button, and turning the page back on restores the
+  section where it was.
+- **De-dup.** Jump Back In and Recently Played read one list
+  (`_homePlayedAlbums`), so the first album fills Jump Back In and Recently
+  Played leaves it out while Jump Back In is shown (a lone played album hides
+  Recently Played). Quick Picks skips that album too, and shows only unfiltered:
+  Liked and Downloaded hide it. Under the Downloaded filter a failed
+  downloaded-ids load is an error with Retry, not a shimmer.
+- **Quick Picks** (`homeQuickPicksProvider`): Liked Songs, up to three own
+  playlists, then recently played albums, at most 8 tiles. It stays loading until
+  every source of a page that is on has a value, errors if one failed, and hides
+  under 4 tiles.
+- **Jump Back In** shows when the album was last played from
+  `HistoryDao.watchAlbumLastPlayedAt`.
+- **Wide pair.** On wide touch panes and desktop, when Jump Back In and Recently
+  Played both show and Recently Played still has albums after the de-dup,
+  `_buildHome` draws one row at Jump Back In's slot: Recently Played (the next
+  three albums with the day each was played) beside the Jump Back In card
+  (24 px apart on desktop and touch), and skips Recently Played's own slot. The decision is made once before the section
+  loop; phones and any other case keep the two separate sections.
+- **Made for You** is `playlistLibraryItemsProvider` filtered to its Made for
+  You section (ListenBrainz weekly mixes, Trending), shown as album-size cards
+  that open the same pages as the Library rows. Any filter hides it.
+- **By Decade** reads `LibraryDao.watchAlbumDecades` (known years from 1900,
+  oldest first) and `watchAlbumsInDecade` (most played first, 20). The chip
+  defaults to the decade with the most albums (a tie goes to the newest) and
+  resets when its decade leaves the list; it is not persisted. Under Downloaded
+  the providers filter by the downloaded album ids and shimmer while they load.
+- **Radio** merges `radioStationsProvider` (server, kept through a failed
+  reload) and `localRadioStationsProvider`, server first and de-duplicated by
+  id, at most 20; both filters hide it and it needs the Radio page. A server
+  error with no station shows Retry.
+- **On This Day** is `HistoryDao.watchSongsPlayedAround` centred on one year
+  ago (three days either side, edges included) with the date before the artist,
+  so a long artist name never cuts it. The provider returns every distinct song
+  of the window; `homeOnThisDayPicks` applies Liked/Downloaded first and keeps
+  five. It is computed when the provider builds, so it does not tick.
+
+**Random Albums** (section id `random_album_list`, hidden by default, after
+New Releases; a saved hidden list that predates it leaves it hidden).
 A plain carousel of 20 albums: `homeRandomAlbumListProvider` is its own
 `getAlbumList2(random)` draw, separate from `homeRandomAlbumsProvider` (You Might
 Like falls back to that one), and `homeDownloadedRandomAlbumsProvider` is a
@@ -6064,6 +6231,13 @@ older build opening a schema 125 file only lowers `user_version`, keeping the
 column (its SQL default lets that build's writes succeed); the next open by
 this build re-runs `from124To125`, whose `_columnExists` guard keeps the
 stored value.
+
+Schema 127 (`from126To127`, guarded by `_columnExists`) adds
+`app_settings.lyrics_mode_style` (`coverStays`; `immersive` is the other value,
+unknown values read as `coverStays`). No backfill; not part of a Look. Written
+by `updateLyricsModeStyle`; the desktop-only Appearance row (Lyrics Style, under
+Now Playing Layout) and the diagnostics `lyricsModeStyle` key are its only
+writers.
 
 Schema 126 (`from125To126`, guarded by `_columnExists`) adds
 `app_settings.cast_key_note_shown` (false), the once-per-install flag for the

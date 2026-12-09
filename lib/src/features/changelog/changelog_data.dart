@@ -218,6 +218,22 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Playlist page: a small Liked/Downloaded filter with removable pills. '
+        'Queue on phones: Shuffle, Save as Playlist and Clear move to a bottom '
+        'bar clear of the gesture area.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Now Playing settings open as a popover beside their button on tablets '
+        'and desktop, and song menus do on tablets, instead of a sheet.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Album page: About collapses with source links, Liked/Downloaded '
+        'filter, wide two-column layout.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'New Cover First layout for Now Playing: the album art fills the top '
         'of the screen. Pick it in Appearance › Layout.',
         type: ChangelogEntryType.newFeature,
@@ -231,6 +247,22 @@ const List<ChangelogVersion> changelogs = [
         'New Just the Music layout: just the cover and big controls; '
         'Equalizer, Instant Mix, Repeat and Speed sit at the top of Settings.',
         type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Lyrics on the desktop Now Playing stage become a mode: the cover '
+        'moves aside and the lyrics take the stage, or pick Immersive in '
+        'Appearance.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
+        'On tablets in landscape, Lyrics becomes a mode: the cover moves aside '
+        'and the lyrics fill the page, with the Queue one tap away.',
+        type: ChangelogEntryType.improvement,
+        platforms: <ChangelogPlatform>{
+          ChangelogPlatform.android,
+          ChangelogPlatform.ios,
+        },
       ),
       ChangelogEntry(
         'On tablets, Now Playing puts the cover beside the controls in '
@@ -295,6 +327,13 @@ const List<ChangelogVersion> changelogs = [
         'On tablets with the side rail, Now Playing now fills the whole '
         'window.',
         type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'The desktop Now Playing screen now follows the Layout setting in '
+        'Appearance: a big centred cover, three columns with the next songs '
+        'beside it, or just the music.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
       ),
       ChangelogEntry(
         'The desktop player bar is now 72 points tall at every window size, '
@@ -364,6 +403,17 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Home is calmer: sections group with more space between them, empty '
         'sections hide, and Instant Radio is quieter.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
+        'Home has new shelves: Jump Back In, Quick Picks, Made for You, Your '
+        'Artists, Browse by Genre, By Decade, Radio and On This Day. Each one '
+        'follows your hidden pages and hides when it has nothing to show. On '
+        'wide screens Recently Played sits beside Jump Back In.',
+        type: ChangelogEntryType.newFeature,
+      ),
+      ChangelogEntry(
+        'Library: tap the page title to switch pages, or swipe between them.',
         type: ChangelogEntryType.improvement,
       ),
     ],

@@ -23,6 +23,8 @@ import 'package:navis/src/features/library/domain/artist_top_track.dart';
 import 'package:navis/src/features/library/data/song_identity_cache_epoch.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
+import 'package:navis/src/features/playlists/domain/playlist_ownership.dart';
+import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/catalog_source.dart';
@@ -1939,6 +1941,201 @@ final homeRecentlyPlayedAlbumsProvider = StreamProvider<List<AlbumsTableData>>((
   final dao = ref.watch(navisDatabaseProvider).historyDao;
   return dao.watchRecentlyPlayedAlbums(limit: 20);
 });
+
+/// When an album was last played, for Jump Back In's "Played 2 hours ago".
+final homeAlbumLastPlayedAtProvider = StreamProvider.autoDispose
+    .family<DateTime?, String>(
+      (ref, albumId) => ref
+          .watch(navisDatabaseProvider)
+          .historyDao
+          .watchAlbumLastPlayedAt(albumId),
+    );
+
+/// One By Decade chip: `decade` is the first year (2010 for "2010s").
+typedef HomeDecade = ({int decade, int count});
+
+/// The Home filters By Decade follows.
+typedef HomeDecadeFilters = ({bool likedOnly, bool downloadedOnly});
+
+/// The albums of one By Decade chip under the Home filters.
+typedef HomeDecadeAlbumsKey = ({
+  int decade,
+  bool likedOnly,
+  bool downloadedOnly,
+});
+
+/// `build` with the downloaded album ids. While they load the stream stays
+/// open and silent, so the shelf shimmers instead of reading as empty; a
+/// failed read is an error.
+Stream<List<T>> _withDownloadedAlbumIds<T>(
+  Ref ref,
+  Stream<List<T>> Function(Set<String> albumIds) build,
+) {
+  final ids = ref.watch(downloadedContentIdsProvider);
+  if (ids.hasValue) return build(ids.requireValue.albumIds);
+  if (ids.hasError) return Stream.error(ids.error!, ids.stackTrace);
+  return Stream<List<T>>.empty();
+}
+
+/// By Decade's chips: decades with albums, oldest first.
+final homeAlbumDecadesProvider = StreamProvider.autoDispose
+    .family<List<HomeDecade>, HomeDecadeFilters>((ref, filters) {
+      final dao = ref.watch(navisDatabaseProvider).libraryDao;
+      if (!filters.downloadedOnly) {
+        return dao.watchAlbumDecades(likedOnly: filters.likedOnly);
+      }
+      return _withDownloadedAlbumIds<HomeDecade>(
+        ref,
+        (downloaded) =>
+            dao.watchAllAlbums(likedOnly: filters.likedOnly).map((albums) {
+              final counts = <int, int>{};
+              for (final album in albums) {
+                final year = album.year ?? 0;
+                if (year < 1900 || !downloaded.contains(album.id)) continue;
+                counts.update(year ~/ 10 * 10, (n) => n + 1, ifAbsent: () => 1);
+              }
+              return <HomeDecade>[
+                for (final decade in counts.keys.toList()..sort())
+                  (decade: decade, count: counts[decade]!),
+              ];
+            }),
+      );
+    });
+
+/// The most played albums of one decade, at most 20.
+final homeAlbumsInDecadeProvider = StreamProvider.autoDispose
+    .family<List<AlbumsTableData>, HomeDecadeAlbumsKey>((ref, key) {
+      final dao = ref.watch(navisDatabaseProvider).libraryDao;
+      if (!key.downloadedOnly) {
+        return dao.watchAlbumsInDecade(key.decade, likedOnly: key.likedOnly);
+      }
+      return _withDownloadedAlbumIds<AlbumsTableData>(
+        ref,
+        (downloaded) => dao
+            .watchAlbumsInDecade(
+              key.decade,
+              likedOnly: key.likedOnly,
+              limit: null,
+            )
+            .map(
+              (albums) => albums
+                  .where((album) => downloaded.contains(album.id))
+                  .take(20)
+                  .toList(growable: false),
+            ),
+      );
+    });
+
+/// Songs played about a year ago, newest first, all of the 7-day window so
+/// the Home filters can run before the shelf keeps five.
+// ponytail: centred on now at build, not ticking; a rebuild re-centres.
+final homeOnThisDayProvider =
+    StreamProvider.autoDispose<
+      List<({SongsTableData song, DateTime playedAt})>
+    >(
+      (ref) => ref
+          .watch(navisDatabaseProvider)
+          .historyDao
+          .watchSongsPlayedAround(
+            DateTime.now().subtract(const Duration(days: 365)),
+            limit: null,
+          ),
+    );
+
+/// On This Day's five: the Home filters run over every play in the window,
+/// then the newest five stay. [downloadedIds] is null unless Downloaded is on.
+List<({SongsTableData song, DateTime playedAt})> homeOnThisDayPicks(
+  List<({SongsTableData song, DateTime playedAt})> plays, {
+  required bool likedOnly,
+  Set<String>? downloadedIds,
+}) => plays
+    .where(
+      (play) =>
+          (downloadedIds == null || downloadedIds.contains(play.song.id)) &&
+          (!likedOnly || play.song.starred != null),
+    )
+    .take(5)
+    .toList(growable: false);
+
+enum HomeQuickPickKind { liked, playlist, album }
+
+/// One Quick Picks tile.
+class HomeQuickPick {
+  const new({
+    required this.kind,
+    required this.id,
+    required this.title,
+    this.coverArt,
+    this.playlist,
+  });
+
+  final HomeQuickPickKind kind;
+  final String id;
+  final String title;
+  final String? coverArt;
+
+  /// The row behind a playlist tile, for its cover.
+  final PlaylistsTableData? playlist;
+}
+
+const int kHomeQuickPicksMax = 8;
+const int kHomeQuickPicksMin = 4;
+
+/// Quick Picks tiles: Liked Songs, up to three of the user's playlists, then
+/// recently played albums (without the Jump Back In one when it is shown), to
+/// [kHomeQuickPicksMax]. Loading until every source of a shown page has a
+/// value; an error if one failed.
+final homeQuickPicksProvider = Provider.autoDispose
+    .family<AsyncValue<List<HomeQuickPick>>, bool>((ref, jumpBackInShown) {
+      final played = ref.watch(homeRecentlyPlayedAlbumsProvider);
+      final liked = ref.watch(showLikedPageProvider)
+          ? ref.watch(homeLikedSongsProvider)
+          : null;
+      final playlists = ref.watch(showPlaylistsPageProvider)
+          ? ref.watch(playlistListProvider)
+          : null;
+      final sources = <AsyncValue<Object?>>[played, ?liked, ?playlists];
+      for (final source in sources) {
+        if (source.hasError && !source.hasValue) {
+          return AsyncError(source.error!, source.stackTrace!);
+        }
+      }
+      if (sources.any((source) => !source.hasValue)) {
+        return const AsyncLoading();
+      }
+      final albums = played.requireValue.skip(jumpBackInShown ? 1 : 0);
+      final yours = playlists == null
+          ? const <PlaylistsTableData>[]
+          : splitPlaylistsByOwnership(
+              playlists.requireValue,
+              ref.watch(playlistViewerProvider),
+            ).yours.take(3);
+      return AsyncData(
+        <HomeQuickPick>[
+          if (liked != null && liked.requireValue.isNotEmpty)
+            const HomeQuickPick(
+              kind: HomeQuickPickKind.liked,
+              id: 'songs',
+              title: '',
+            ),
+          for (final playlist in yours)
+            HomeQuickPick(
+              kind: HomeQuickPickKind.playlist,
+              id: playlist.id,
+              title: playlist.name,
+              coverArt: playlist.coverArt,
+              playlist: playlist,
+            ),
+          for (final album in albums)
+            HomeQuickPick(
+              kind: HomeQuickPickKind.album,
+              id: album.id,
+              title: album.name,
+              coverArt: album.coverArt,
+            ),
+        ].take(kHomeQuickPicksMax).toList(growable: false),
+      );
+    });
 
 /// Re-picks the calling random row once each library sync finishes (never
 /// mid-sync). Deferred so a sync transition cannot invalidate it while Home is

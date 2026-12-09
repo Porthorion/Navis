@@ -20,6 +20,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/cache/presentation/library_cache_reset_provider.dart';
+import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/presentation/cast_device_settings_screen.dart';
@@ -447,6 +448,9 @@ void main() {
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
         ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
           const AsyncData(<Album>[]),
@@ -506,6 +510,9 @@ void main() {
             ),
             homeRecentlyPlayedProvider.overrideWithValue(
               const AsyncData(<SongsTableData>[]),
+            ),
+            radioStationsProvider.overrideWith(
+              (ref) async => const <InternetRadioStation>[],
             ),
             homeRecentlyAddedProvider.overrideWithValue(
               const AsyncData(<Album>[]),
@@ -573,6 +580,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
@@ -799,6 +809,9 @@ void main() {
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
         ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
           const AsyncData(<Album>[]),
@@ -854,6 +867,9 @@ void main() {
           homeRecentlyPlayedProvider.overrideWithValue(
             const AsyncData(<SongsTableData>[]),
           ),
+          radioStationsProvider.overrideWith(
+            (ref) async => const <InternetRadioStation>[],
+          ),
           homeRecentlyAddedProvider.overrideWithValue(
             const AsyncData(<Album>[]),
           ),
@@ -903,10 +919,15 @@ void main() {
       );
       expect(MediaQuery.paddingOf(tester.element(page)).top, 0);
       if (name == 'phone') {
-        // Only the 12px portrait toolbar sits above the Library tabs.
+        // Nothing sits above the Library title row: its 52px row starts right
+        // under the banner and centres the title picker.
         expect(
-          tester.getTopLeft(find.byType(TabBar)).dy,
-          tester.getBottomLeft(banner).dy + 12,
+          tester
+              .getCenter(
+                find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+              )
+              .dy,
+          tester.getBottomLeft(banner).dy + 26,
         );
       }
 
@@ -1027,6 +1048,9 @@ void main() {
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
         ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
           const AsyncData(<Album>[]),
@@ -1111,6 +1135,9 @@ void main() {
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
         ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
+        ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
           const AsyncData(<Album>[]),
@@ -1164,6 +1191,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
@@ -1225,6 +1255,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
@@ -1339,6 +1372,9 @@ void main() {
             homeRecentlyPlayedProvider.overrideWithValue(
               const AsyncData(<SongsTableData>[]),
             ),
+            radioStationsProvider.overrideWith(
+              (ref) async => const <InternetRadioStation>[],
+            ),
             homeRecentlyAddedProvider.overrideWithValue(
               const AsyncData(<Album>[]),
             ),
@@ -1407,6 +1443,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
@@ -1495,6 +1534,9 @@ void main() {
           homeRecentlyPlayedProvider.overrideWithValue(
             const AsyncData(<SongsTableData>[]),
           ),
+          radioStationsProvider.overrideWith(
+            (ref) async => const <InternetRadioStation>[],
+          ),
           homeRecentlyAddedProvider.overrideWithValue(
             const AsyncData(<Album>[]),
           ),
@@ -1579,6 +1621,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
@@ -1665,6 +1710,9 @@ void main() {
           ),
           homeRecentlyPlayedProvider.overrideWithValue(
             const AsyncData(<SongsTableData>[]),
+          ),
+          radioStationsProvider.overrideWith(
+            (ref) async => const <InternetRadioStation>[],
           ),
           homeRecentlyAddedProvider.overrideWithValue(
             const AsyncData(<Album>[]),
@@ -1799,6 +1847,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
@@ -2183,6 +2234,9 @@ void main() {
         ),
         homeRecentlyPlayedProvider.overrideWithValue(
           const AsyncData(<SongsTableData>[]),
+        ),
+        radioStationsProvider.overrideWith(
+          (ref) async => const <InternetRadioStation>[],
         ),
         homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
         homeFrequentAlbumsProvider.overrideWithValue(
