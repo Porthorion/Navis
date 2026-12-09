@@ -201,15 +201,23 @@ class _InterfaceSettingsScreenState
                             LibrarySection.artists,
                           if (!ref.watch(showGenresPageProvider))
                             LibrarySection.genres,
+                          if (!ref.watch(showRadioPageProvider))
+                            LibrarySection.radio,
                         },
                         onTurnOnPage: (page) async {
                           final dao = ref
                               .read(navisDatabaseProvider)
                               .appSettingsDao;
-                          if (page == LibrarySection.genres) {
-                            await dao.updateShowGenresPage(enabled: true);
-                          } else {
-                            await dao.updateShowArtistsPage(enabled: true);
+                          switch (page) {
+                            case LibrarySection.genres:
+                              await dao.updateShowGenresPage(enabled: true);
+                            case LibrarySection.radio:
+                              await dao.updateShowRadioPage(enabled: true);
+                            case LibrarySection.artists ||
+                                LibrarySection.albums ||
+                                LibrarySection.liked ||
+                                LibrarySection.playlists:
+                              await dao.updateShowArtistsPage(enabled: true);
                           }
                         },
                         onReorder: (newOrder) async {
@@ -469,6 +477,14 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
         return l10n.homeSectionYourArtists;
       case HomeSectionIds.browseByGenre:
         return l10n.homeSectionBrowseByGenre;
+      case HomeSectionIds.madeForYou:
+        return l10n.playlistsSectionMadeForYou;
+      case HomeSectionIds.byDecade:
+        return l10n.homeSectionByDecade;
+      case HomeSectionIds.radio:
+        return l10n.homeSectionRadio;
+      case HomeSectionIds.onThisDay:
+        return l10n.homeSectionOnThisDay;
       default:
         return id;
     }
@@ -520,11 +536,13 @@ class _HomeSectionReorderState extends State<_HomeSectionReorder> {
                 ? Row(
                     children: <Widget>[
                       Flexible(
-                        child: Text(
-                          needsPage == LibrarySection.genres
-                              ? l10n.homeSectionNeedsGenresPage
-                              : l10n.homeSectionNeedsArtistsPage,
-                        ),
+                        child: Text(switch (needsPage) {
+                          LibrarySection.genres =>
+                            l10n.homeSectionNeedsGenresPage,
+                          LibrarySection.radio =>
+                            l10n.homeSectionNeedsRadioPage,
+                          _ => l10n.homeSectionNeedsArtistsPage,
+                        }),
                       ),
                       TextButton(
                         key: ValueKey<String>('homeSectionTurnOn-$id'),

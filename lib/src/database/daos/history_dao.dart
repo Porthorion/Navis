@@ -101,6 +101,43 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
     return query.map((row) => row.read(newest)).watchSingle();
   }
 
+  /// Distinct songs played within [halfWindow] of [center] (edges included),
+  /// newest play first, each with its newest play inside that window.
+  Stream<List<({SongsTableData song, DateTime playedAt})>>
+  watchSongsPlayedAround(
+    DateTime center, {
+    Duration halfWindow = const Duration(days: 3),
+    int? limit = 5,
+  }) {
+    final query =
+        select(playHistoryTable).join([
+            innerJoin(
+              songsTable,
+              songsTable.id.equalsExp(playHistoryTable.songId),
+            ),
+          ])
+          ..where(
+            playHistoryTable.playedAt.isBetweenValues(
+              center.subtract(halfWindow),
+              center.add(halfWindow),
+            ),
+          )
+          ..orderBy([OrderingTerm.desc(playHistoryTable.playedAt)]);
+    // ponytail: deduplicated in Dart like watchRecentlyPlayedSongs; a window
+    // holds a few days of plays. Group in SQL if one ever holds thousands.
+    return query.watch().map((rows) {
+      final seen = <String>{};
+      final plays = <({SongsTableData song, DateTime playedAt})>[];
+      for (final row in rows) {
+        final song = row.readTable(songsTable);
+        if (!seen.add(song.id)) continue;
+        plays.add((song: song, playedAt: row.read(playHistoryTable.playedAt)!));
+        if (plays.length == limit) break;
+      }
+      return plays;
+    });
+  }
+
   Stream<List<RecentSearchesTableData>> watchRecentSearches({int limit = 20}) {
     final query = select(recentSearchesTable)
       ..orderBy([(table) => OrderingTerm.desc(table.searchedAt)])

@@ -23,6 +23,7 @@ import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/features/library/presentation/genre_providers.dart';
+import 'package:drift/drift.dart' show Value;
 import 'package:navis/src/features/home/presentation/home_shelves.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/common_widgets/home_notice_card.dart';
@@ -979,6 +980,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
   double _homePullProgress = 0;
   bool _homeImmediateTriggerRingVisible = false;
 
+  /// The By Decade chip the person picked; null follows the default.
+  int? _decadeChoice;
+
   @override
   void initState() {
     super.initState();
@@ -1224,6 +1228,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final hiddenPages = <LibrarySection>{
       if (!ref.watch(showArtistsPageProvider)) LibrarySection.artists,
       if (!ref.watch(showGenresPageProvider)) LibrarySection.genres,
+      if (!ref.watch(showRadioPageProvider)) LibrarySection.radio,
     };
 
     // 32 between sections of a group, 48 where the group changes, none extra
@@ -1235,28 +1240,56 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         : (tabletMode ? 18.0 : 16.0);
     final sections = <Widget>[];
     HomeSectionGroup? previousGroup;
+    // Wide Home draws Recently Played beside Jump Back In as one row, when
+    // both show and Recently Played still has albums after the de-dup. It
+    // takes Jump Back In's slot; Recently Played's own slot is skipped.
+    final pairAlbums =
+        (wideHome || desktopMode) &&
+            !hidden.contains(HomeSectionIds.jumpBackIn) &&
+            !hidden.contains(HomeSectionIds.recentlyPlayed)
+        ? _homePlayedAlbums(
+            ref,
+            downloadedOnly: downloadedOnly,
+            likedOnly: likedOnly,
+          ).value
+        : null;
+    final pairApplies = pairAlbums != null && pairAlbums.length >= 2;
     for (final sectionId in order) {
       if (hidden.contains(sectionId)) continue;
       // A section whose Library page is off waits for it; nothing is saved.
       if (hiddenPages.contains(HomeSectionIds.requiredPage(sectionId))) {
         continue;
       }
+      if (pairApplies && sectionId == HomeSectionIds.recentlyPlayed) continue;
       final group = HomeSectionIds.groupOf(sectionId);
-      final built = _buildSection(
-        context,
-        ref,
-        sectionId,
-        downloadedOnly,
-        likedOnly,
-        syncRunning,
-        homeDensity,
-        desktopRuntime,
-        desktopMode,
-        adaptiveLayoutClass,
-        compactWideLandscapeMode,
-        wideHome,
-        jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
-      );
+      final built = pairApplies && sectionId == HomeSectionIds.jumpBackIn
+          ? <Widget>[
+              _buildRecentlyPlayedJumpBackInPair(
+                context,
+                pairAlbums,
+                homeDensity: homeDensity,
+                desktopRuntime: desktopRuntime,
+                desktopMode: desktopMode,
+                adaptiveLayoutClass: adaptiveLayoutClass,
+                compactWideLandscapeMode: compactWideLandscapeMode,
+                wideHome: wideHome,
+              ),
+            ]
+          : _buildSection(
+              context,
+              ref,
+              sectionId,
+              downloadedOnly,
+              likedOnly,
+              syncRunning,
+              homeDensity,
+              desktopRuntime,
+              desktopMode,
+              adaptiveLayoutClass,
+              compactWideLandscapeMode,
+              wideHome,
+              jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
+            );
       // A section that hides itself, here or as empty data, leaves no gap.
       if (built.isEmpty) continue;
       final section = built.single;
@@ -1409,6 +1442,76 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           );
 
     return refreshContainer;
+  }
+
+  /// Recently Played (a compact list of the next three albums) beside the
+  /// Jump Back In card, two equal columns. [played] is the de-duplicated
+  /// recently played list: its first album is Jump Back In's.
+  Widget _buildRecentlyPlayedJumpBackInPair(
+    BuildContext context,
+    List<AlbumsTableData> played, {
+    required String homeDensity,
+    required bool desktopRuntime,
+    required bool desktopMode,
+    required AdaptiveLayoutClass adaptiveLayoutClass,
+    required bool compactWideLandscapeMode,
+    required bool wideHome,
+  }) {
+    final l10n = AppLocalizations.of(context)!;
+    final density = homeDensity == 'compact'
+        ? _HomeSectionDensity.compact
+        : _HomeSectionDensity.comfortable;
+    _HomeSection<List<AlbumsTableData>> column(
+      String title,
+      _HomeSectionTemplate template,
+      List<AlbumsTableData> albums,
+      Widget Function(BuildContext, List<AlbumsTableData>) builder, {
+      required bool left,
+    }) => _HomeSection<List<AlbumsTableData>>(
+      title: title,
+      // 12 + 12 facing sides make the 24 gap on desktop.
+      desktopInset: EdgeInsetsDirectional.only(
+        start: left ? 16 : 12,
+        end: left ? 12 : 16,
+      ),
+      desktopMode: desktopMode,
+      adaptiveLayoutClass: adaptiveLayoutClass,
+      compactWideLandscapeMode: compactWideLandscapeMode,
+      wideHome: wideHome,
+      template: template,
+      density: density,
+      data: AsyncData(albums),
+      isEmpty: (items) => items.isEmpty,
+      builder: builder,
+    );
+    // Each column carries its own section inset (12 facing sides on desktop,
+    // 2 on wide touch), so the gap is topped up to 24 on wide touch only.
+    return Row(
+      key: const ValueKey<String>('homeRecentlyPlayedJumpBackInPair'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Expanded(
+          child: column(
+            l10n.homeSectionRecentlyPlayed,
+            _HomeSectionTemplate.compactList,
+            played.sublist(1).take(3).toList(growable: false),
+            (context, albums) => HomeRecentlyPlayedList(albums: albums),
+            left: true,
+          ),
+        ),
+        SizedBox(width: desktopMode ? 0 : 20),
+        Expanded(
+          child: column(
+            l10n.homeSectionJumpBackIn,
+            _HomeSectionTemplate.carousel,
+            played.take(1).toList(growable: false),
+            (context, albums) =>
+                HomeJumpBackInCard(album: albums.single, horizontalPadding: 0),
+            left: false,
+          ),
+        ),
+      ],
+    );
   }
 
   List<Widget> _buildSection(
@@ -1849,6 +1952,263 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ),
         ];
 
+      case HomeSectionIds.madeForYou:
+        return <Widget>[
+          _HomeSection<List<PlaylistLibraryItem>>(
+            title: l10n.playlistsSectionMadeForYou,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            // Weekly mixes and Trending are neither liked nor downloaded. The
+            // shelf has no loading or error state: it appears once there is
+            // something to show, so a library without mixes never flashes one.
+            data: downloadedOnly || likedOnly
+                ? const AsyncData(<PlaylistLibraryItem>[])
+                : AsyncData(<PlaylistLibraryItem>[
+                    for (final item
+                        in ref.watch(playlistLibraryItemsProvider).value ??
+                            const <PlaylistLibraryItem>[])
+                      // Trending waits for its chart: a card with no songs
+                      // says nothing.
+                      if (item.section == PlaylistLibrarySection.madeForYou &&
+                          (!item.isTrending ||
+                              (item.trendingTracks?.isNotEmpty ?? false)))
+                        item,
+                  ]),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, items) => _PlaylistCarousel(
+              items: items,
+              density: sectionDensity,
+              desktopMode: desktopMode,
+              tabletMode:
+                  !desktopMode &&
+                  adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
+            ),
+          ),
+        ];
+
+      case HomeSectionIds.byDecade:
+        final decadeFilters = (
+          likedOnly: likedOnly,
+          downloadedOnly: downloadedOnly,
+        );
+        final decadesAsync = ref.watch(homeAlbumDecadesProvider(decadeFilters));
+        final decadePick = _pickDecade(decadesAsync.value, _decadeChoice);
+        // A chip whose decade left the list is forgotten, so it does not come
+        // back when the decade does.
+        final decadeList = decadesAsync.value;
+        if (_decadeChoice != null &&
+            decadeList != null &&
+            !decadeList.any((entry) => entry.decade == _decadeChoice)) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted) setState(() => _decadeChoice = null);
+          });
+        }
+        final decadePadding =
+            desktopMode ||
+                adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+            ? 0.0
+            : 16.0;
+        return <Widget>[
+          _HomeSection<List<HomeDecade>>(
+            title: decadePick == null
+                ? l10n.homeSectionByDecade
+                : l10n.homeByDecadeTitle(l10n.homeDecadeLabel('$decadePick')),
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            data: decadesAsync,
+            isEmpty: (decades) => decades.isEmpty,
+            builder: (context, decades) {
+              final decade = _pickDecade(decades, _decadeChoice)!;
+              final key = (
+                decade: decade,
+                likedOnly: likedOnly,
+                downloadedOnly: downloadedOnly,
+              );
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  HomeDecadeChips(
+                    decades: <int>[for (final entry in decades) entry.decade],
+                    selected: decade,
+                    onSelected: (picked) =>
+                        setState(() => _decadeChoice = picked),
+                    horizontalPadding: decadePadding,
+                  ),
+                  const SizedBox(height: 12),
+                  Consumer(
+                    builder: (context, ref, _) => ref
+                        .watch(homeAlbumsInDecadeProvider(key))
+                        .when(
+                          data: (albums) => _LocalAlbumCarousel(
+                            albums: albums,
+                            density: sectionDensity,
+                            desktopMode: desktopMode,
+                            tabletMode:
+                                !desktopMode &&
+                                adaptiveLayoutClass !=
+                                    AdaptiveLayoutClass.phoneCompact,
+                            adaptiveLayoutClass: adaptiveLayoutClass,
+                            compactWideLandscapeMode: compactWideLandscapeMode,
+                            subtitleOf: (album) => <String>[
+                              ?album.artistName,
+                              if ((album.year ?? 0) > 0) '${album.year}',
+                            ].join(' • '),
+                            onTap: (album) => NavService.openAlbumDetail(
+                              context,
+                              ref,
+                              album.id,
+                            ),
+                          ),
+                          loading: () => _CarouselShimmer(
+                            density: sectionDensity,
+                            compactWideLandscapeMode: compactWideLandscapeMode,
+                          ),
+                          error: (error, _) => Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: decadePadding,
+                            ),
+                            child: ErrorState(
+                              title: l10n.homeLoadErrorTitle,
+                              onRetry: () =>
+                                  ref.invalidate(homeAlbumsInDecadeProvider),
+                            ),
+                          ),
+                        ),
+                  ),
+                ],
+              );
+            },
+            onRetry: () => ref.invalidate(homeAlbumDecadesProvider),
+          ),
+        ];
+
+      case HomeSectionIds.radio:
+        // Stations are neither liked nor downloaded.
+        if (downloadedOnly || likedOnly) return const <Widget>[];
+        final serverStations = ref.watch(radioStationsProvider);
+        final deviceStations =
+            ref.watch(localRadioStationsProvider).value ??
+            const <InternetRadioStation>[];
+        // A failed or reloading server read keeps its last stations; device
+        // stations stand on their own.
+        final AsyncValue<List<InternetRadioStation>> stations =
+            serverStations.hasValue || deviceStations.isNotEmpty
+            ? AsyncData(
+                <InternetRadioStation>[
+                  ...?serverStations.value,
+                  for (final station in deviceStations)
+                    if (!(serverStations.value?.any(
+                          (server) => server.id == station.id,
+                        ) ??
+                        false))
+                      station,
+                ].take(20).toList(growable: false),
+              )
+            // A failed read shows Retry at once, not the shimmer of the
+            // automatic retry that follows it.
+            : serverStations.hasError
+            ? AsyncError(serverStations.error!, serverStations.stackTrace!)
+            : serverStations;
+        return <Widget>[
+          _HomeSection<List<InternetRadioStation>>(
+            title: l10n.homeSectionRadio,
+            desktopMode: desktopMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.carousel,
+            density: sectionDensity,
+            data: stations,
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, items) => HomeRadioRow(
+              stations: items,
+              compact: sectionDensity == _HomeSectionDensity.compact,
+              horizontalPadding:
+                  desktopMode ||
+                      adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact
+                  ? 0
+                  : 16,
+            ),
+            onSeeAll: () => NavService.openLibrarySection(
+              context,
+              ref,
+              LibrarySection.radio,
+            ),
+            onRetry: () => ref.invalidate(radioStationsProvider),
+          ),
+        ];
+
+      case HomeSectionIds.onThisDay:
+        final downloadedIds = downloadedOnly
+            ? ref.watch(downloadedSongIdsProvider)
+            : const AsyncData<Set<String>>(<String>{});
+        final locale = Localizations.localeOf(context).toLanguageTag();
+        return <Widget>[
+          _HomeSection<List<({SongsTableData song, DateTime playedAt})>>(
+            title: l10n.homeSectionOnThisDay,
+            desktopMode: desktopRuntime && !compactWideLandscapeMode,
+            adaptiveLayoutClass: adaptiveLayoutClass,
+            compactWideLandscapeMode: compactWideLandscapeMode,
+            wideHome: wideHome,
+            template: _HomeSectionTemplate.compactList,
+            density: sectionDensity,
+            // The downloaded ids shimmer (or fail) instead of reading empty.
+            data: !downloadedIds.hasValue
+                ? (downloadedIds.hasError
+                      ? AsyncError(
+                          downloadedIds.error!,
+                          downloadedIds.stackTrace!,
+                        )
+                      : const AsyncLoading())
+                : ref
+                      .watch(homeOnThisDayProvider)
+                      .whenData(
+                        (plays) => homeOnThisDayPicks(
+                          plays,
+                          likedOnly: likedOnly,
+                          downloadedIds: downloadedOnly
+                              ? downloadedIds.requireValue
+                              : null,
+                        ),
+                      ),
+            isEmpty: (items) => items.isEmpty,
+            builder: (context, plays) {
+              final songs = <SongsTableData>[
+                for (final play in plays) play.song,
+              ];
+              final playedAt = <String, DateTime>{
+                for (final play in plays) play.song.id: play.playedAt,
+              };
+              return _SongListSection(
+                songs: songs,
+                density: sectionDensity,
+                desktopMode: desktopRuntime && !compactWideLandscapeMode,
+                adaptiveLayoutClass: adaptiveLayoutClass,
+                compactWideLandscapeMode: compactWideLandscapeMode,
+                wideHome: wideHome,
+                // The date leads, as "Dec 5, 2025 • Artist".
+                subtitlePrefix: (song) =>
+                    DateFormat.yMMMd(locale).format(playedAt[song.id]!),
+                onTap: (song) => playTableSongInCollection(
+                  ref,
+                  songs,
+                  songs.indexWhere((item) => item.id == song.id),
+                  expandMatchFlows: true,
+                ),
+              );
+            },
+            onRetry: () => ref.invalidate(homeOnThisDayProvider),
+          ),
+        ];
+
       case HomeSectionIds.recentlyPlayed:
         return <Widget>[
           _HomeSection<List<AlbumsTableData>>(
@@ -2201,6 +2561,22 @@ class _HomeSyncLogo extends ConsumerWidget {
   }
 }
 
+/// The By Decade chip to show: [choice] while it is still a decade with
+/// albums, else the one with the most albums (a tie goes to the newest).
+int? _pickDecade(List<HomeDecade>? decades, int? choice) {
+  if (decades == null || decades.isEmpty) return null;
+  if (decades.any((entry) => entry.decade == choice)) return choice;
+  return decades
+      .reduce(
+        (best, entry) =>
+            entry.count > best.count ||
+                (entry.count == best.count && entry.decade > best.decade)
+            ? entry
+            : best,
+      )
+      .decade;
+}
+
 enum _HomeSectionDensity { comfortable, compact }
 
 /// The recently played albums as the Home filters show them. Jump Back In and
@@ -2322,9 +2698,13 @@ class _HomeSection<T> extends StatelessWidget {
     this.onSeeAll,
     this.caption,
     this.showcaseBackdrop = false,
+    this.desktopInset = const EdgeInsetsDirectional.symmetric(horizontal: 16),
   });
 
   final String title;
+
+  /// The desktop side inset; the wide pair narrows the sides facing each other.
+  final EdgeInsetsDirectional desktopInset;
 
   /// Paints the You Might Like colour wash behind the title and the body, to
   /// the page edges (see [_ShowcaseBackdrop]). The body reports its cover.
@@ -2454,7 +2834,7 @@ class _HomeSection<T> extends StatelessWidget {
     return backdrop(
       desktopMode
           ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
+              padding: desktopInset,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
@@ -2609,11 +2989,15 @@ class _LocalAlbumCarousel extends ConsumerWidget {
     required this.adaptiveLayoutClass,
     required this.compactWideLandscapeMode,
     this.limitToShelf = false,
+    this.subtitleOf,
     this.density = _HomeSectionDensity.comfortable,
   });
 
   final List<AlbumsTableData> albums;
   final void Function(AlbumsTableData album) onTap;
+
+  /// Replaces each card's artist line.
+  final String Function(AlbumsTableData album)? subtitleOf;
 
   /// Caps the shelf at what fits one row (Recently Liked).
   final bool limitToShelf;
@@ -2640,6 +3024,7 @@ class _LocalAlbumCarousel extends ConsumerWidget {
           album: album,
           size: AlbumCardSize.compact,
           extent: cardSize,
+          subtitle: subtitleOf?.call(album),
           onTap: () => onTap(album),
           onLongPress: () => showAlbumContextMenu(context, ref, album.id),
           onSecondaryTapDown: (details) => showAlbumContextMenu(
@@ -2648,6 +3033,71 @@ class _LocalAlbumCarousel extends ConsumerWidget {
             album.id,
             anchor: details.globalPosition,
           ),
+        );
+      },
+    );
+  }
+}
+
+/// Made for You: one card per weekly mix or Trending, at the album size.
+class _PlaylistCarousel extends ConsumerWidget {
+  const new({
+    required this.items,
+    required this.desktopMode,
+    required this.tabletMode,
+    this.density = _HomeSectionDensity.comfortable,
+  });
+
+  final List<PlaylistLibraryItem> items;
+  final bool desktopMode;
+  final bool tabletMode;
+  final _HomeSectionDensity density;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    return _AlbumShelf(
+      padded: !(desktopMode || tabletMode),
+      density: density,
+      itemCount: (_, _) => items.length,
+      itemBuilder: (context, index, cardSize) {
+        final item = items[index];
+        final virtual = item.virtualPlaylist;
+        final tracks = item.trendingTracks;
+        return AlbumCardContent(
+          key: ValueKey<String>('homeMadeForYou-${item.id}'),
+          name: virtual?.localizedTitle(l10n) ?? l10n.homeTrendingTitle,
+          artist: virtual != null
+              ? <String>[
+                  l10n.weeklyPlaylistServiceName,
+                  l10n.playlistsSongCount(virtual.totalCount),
+                ].join(' • ')
+              : l10n.trendingPlaylistMeta(tracks!.length),
+          size: AlbumCardSize.compact,
+          extent: cardSize,
+          artwork: LayoutBuilder(
+            builder: (context, box) => virtual != null
+                ? ListenBrainzPlaylistArtwork(
+                    playlist: virtual,
+                    size: box.maxWidth,
+                  )
+                : PlaylistCoverMosaic(
+                    coverArtIds: <String>[
+                      ...?tracks
+                          ?.map((track) => track.resolvedSong?.coverArt)
+                          .nonNulls,
+                    ],
+                    size: box.maxWidth,
+                    fallbackIcon: Icons.trending_up_rounded,
+                  ),
+          ),
+          onTap: () => virtual != null
+              ? NavService.openListenBrainzWeeklyDetail(
+                  context,
+                  ref,
+                  virtual.playlist.sourcePatch ?? '',
+                )
+              : NavService.openPlaylistDetail(context, ref, item.id),
         );
       },
     );
@@ -4642,6 +5092,7 @@ class _SongListSection extends ConsumerWidget {
     this.adaptiveLayoutClass = AdaptiveLayoutClass.phoneCompact,
     this.compactWideLandscapeMode = false,
     this.wideHome = false,
+    this.subtitlePrefix,
   });
 
   static const double _compactWideTwoColumnMinWidth = 900;
@@ -4657,6 +5108,10 @@ class _SongListSection extends ConsumerWidget {
   /// A wide touch pane: two columns at any width the pane allows.
   final bool wideHome;
 
+  /// Text shown before the artist on each row, such as a date, so a long artist
+  /// name never ellipsizes it away.
+  final String Function(SongsTableData song)? subtitlePrefix;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final compactDensity = density == _HomeSectionDensity.compact;
@@ -4664,7 +5119,14 @@ class _SongListSection extends ConsumerWidget {
 
     Widget songTile(SongsTableData song) => TrackListTile(
       key: ValueKey(song.id),
-      song: song,
+      // Display only: taps and menus below use the stored song.
+      song: subtitlePrefix == null
+          ? song
+          : song.copyWith(
+              artistName: Value<String?>(
+                <String>[subtitlePrefix!(song), ?song.artistName].join(' • '),
+              ),
+            ),
       // Shelves are sized from one-line rows.
       twoLineTitle: false,
       actionExtent: desktopMode ? null : 0,

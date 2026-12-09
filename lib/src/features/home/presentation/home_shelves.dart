@@ -1,9 +1,12 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_context_menu.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/artist_context_menu.dart';
+import 'package:navis/src/api/models/internet_radio_station.dart';
+import 'package:navis/src/common_widgets/content_shelf.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mouse_drag_scroll.dart';
 import 'package:navis/src/common_widgets/navis_haptics.dart';
@@ -11,6 +14,9 @@ import 'package:navis/src/database/daos/library_dao.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/content_layout.dart';
+import 'package:navis/src/features/player/presentation/radio_playback.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/routing/navigation_service.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
@@ -391,6 +397,323 @@ class _GenreTile extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// By Decade's chip row: one [ChoiceChip] per decade, scrolling sideways.
+class HomeDecadeChips extends StatelessWidget {
+  const new({
+    required this.decades,
+    required this.selected,
+    required this.onSelected,
+    required this.horizontalPadding,
+    super.key,
+  });
+
+  final List<int> decades;
+  final int selected;
+  final ValueChanged<int> onSelected;
+  final double horizontalPadding;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    return MouseDragScroll(
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+        child: Row(
+          children: <Widget>[
+            for (final decade in decades)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: ChoiceChip(
+                  key: ValueKey<String>('homeDecadeChip-$decade'),
+                  label: Text(l10n.homeDecadeLabel('$decade')),
+                  selected: decade == selected,
+                  onSelected: (_) => onSelected(decade),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Radio: station tiles at the album-cover size, tinted by station.
+class HomeRadioRow extends ConsumerWidget {
+  const new({
+    required this.stations,
+    required this.horizontalPadding,
+    this.compact = false,
+    super.key,
+  });
+
+  final List<InternetRadioStation> stations;
+  final double horizontalPadding;
+
+  /// Home's compact density.
+  final bool compact;
+
+  static const double _nameGap = 8;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final playingId = ref.watch(currentRadioStationIdProvider);
+    // Two name lines at the current text scale.
+    final nameHeight = MediaQuery.textScalerOf(context).scale(40);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final extent = ContentLayout.shelfCardExtent(width, compact: compact);
+        final usableWidth = (width - horizontalPadding * 2).clamp(
+          0.0,
+          double.infinity,
+        );
+        return Padding(
+          padding: EdgeInsets.symmetric(horizontal: horizontalPadding),
+          child: ContentShelf(
+            height: extent + _nameGap + nameHeight,
+            extent: extent,
+            gap: ContentLayout.gap(usableWidth),
+            itemCount: stations.length,
+            itemBuilder: (context, index) {
+              final station = stations[index];
+              final playing = playingId == station.id;
+              return _RadioTile(
+                station: station,
+                extent: extent,
+                nameHeight: nameHeight,
+                playing: playing,
+                onTap: () => toggleRadioStation(
+                  context,
+                  ref,
+                  station,
+                  isPlaying: playing,
+                ),
+              );
+            },
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _RadioTile extends StatelessWidget {
+  const new({
+    required this.station,
+    required this.extent,
+    required this.nameHeight,
+    required this.playing,
+    required this.onTap,
+  });
+
+  final InternetRadioStation station;
+  final double extent;
+  final double nameHeight;
+  final bool playing;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final (background, foreground) = homeGenreTint(
+      colors,
+      '${station.id}${station.name}',
+    );
+    // One node: the station name, a button, selected while it plays.
+    return Semantics(
+      container: true,
+      button: true,
+      selected: playing,
+      label: station.name,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: SizedBox(
+          key: ValueKey<String>('homeRadioStation-${station.id}'),
+          width: extent,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              SizedBox.square(
+                dimension: extent,
+                child: Material(
+                  color: background,
+                  borderRadius: NavisRadius.lgAll,
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onTap,
+                    child: Stack(
+                      children: <Widget>[
+                        Center(
+                          child: Icon(
+                            playing ? Icons.radio : Icons.radio_outlined,
+                            size: extent * 0.4,
+                            color: foreground,
+                          ),
+                        ),
+                        PositionedDirectional(
+                          top: 8,
+                          start: 8,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: colors.surface.withValues(alpha: 0.7),
+                              borderRadius: NavisRadius.smAll,
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.circle,
+                                    size: 6,
+                                    color: colors.error,
+                                  ),
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    l10n.radioLive,
+                                    style: theme.textTheme.labelSmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: HomeRadioRow._nameGap),
+              SizedBox(
+                height: nameHeight,
+                child: Text(
+                  station.name,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    color: playing ? colors.primary : colors.onSurface,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// "Today", "Yesterday", the short weekday within the week, then the date.
+String homePlayedDay(
+  AppLocalizations l10n,
+  String locale,
+  DateTime playedAt,
+  DateTime now,
+) {
+  final days = DateTime(
+    now.year,
+    now.month,
+    now.day,
+  ).difference(DateTime(playedAt.year, playedAt.month, playedAt.day)).inDays;
+  return switch (days) {
+    <= 0 => l10n.homePlayedToday,
+    1 => l10n.homePlayedYesterday,
+    < 7 => DateFormat.E(locale).format(playedAt),
+    _ => DateFormat.yMMMd(locale).format(playedAt),
+  };
+}
+
+/// The compact album list beside Jump Back In on wide Home: a 40 px cover,
+/// title, artist and the day each was last played.
+class HomeRecentlyPlayedList extends ConsumerWidget {
+  const new({required this.albums, super.key});
+
+  final List<AlbumsTableData> albums;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final locale = Localizations.localeOf(context).toLanguageTag();
+    final now = DateTime.now();
+    return Column(
+      children: <Widget>[
+        for (final album in albums)
+          InkWell(
+            key: ValueKey<String>('homeRecentlyPlayedRow-${album.id}'),
+            onTap: () => NavService.openAlbumDetail(context, ref, album.id),
+            enableFeedback: false,
+            onLongPress: withLongPressHaptic(
+              () => showAlbumContextMenu(context, ref, album.id),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+              child: Row(
+                children: <Widget>[
+                  CoverArtImage(
+                    coverArtId: album.coverArt,
+                    revision: album.coverArtRevision ?? 0,
+                    size: 80,
+                    width: 40,
+                    height: 40,
+                    shape: ArtworkShapeRole.cover,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          album.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleSmall,
+                        ),
+                        if (album.artistName != null)
+                          Text(
+                            album.artistName!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final playedAt = ref
+                          .watch(homeAlbumLastPlayedAtProvider(album.id))
+                          .value;
+                      if (playedAt == null) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsetsDirectional.only(start: 8),
+                        child: Text(
+                          homePlayedDay(l10n, locale, playedAt, now),
+                          maxLines: 1,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

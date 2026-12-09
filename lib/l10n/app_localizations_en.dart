@@ -5598,6 +5598,34 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeSectionTurnOnPage => 'Turn On';
 
   @override
+  String get homeSectionByDecade => 'By Decade';
+
+  @override
+  String get homeSectionRadio => 'Radio';
+
+  @override
+  String get homeSectionOnThisDay => 'On This Day';
+
+  @override
+  String get homeSectionNeedsRadioPage => 'Needs the Radio page.';
+
+  @override
+  String homeByDecadeTitle(String decade) {
+    return 'From the $decade';
+  }
+
+  @override
+  String homeDecadeLabel(String decade) {
+    return '${decade}s';
+  }
+
+  @override
+  String get homePlayedToday => 'Today';
+
+  @override
+  String get homePlayedYesterday => 'Yesterday';
+
+  @override
   String cacheSettingsCoverArtSizeLabel(String size) {
     return 'Storage used: $size';
   }

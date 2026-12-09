@@ -71,6 +71,7 @@ import 'package:navis/src/features/auth/presentation/server_config_provider.dart
 import 'package:navis/src/features/auth/presentation/server_reachability_provider.dart';
 import 'package:navis/src/features/auth/presentation/session_route_provider.dart';
 import 'package:navis/src/features/changelog/changelog_provider.dart';
+import 'package:navis/src/api/models/internet_radio_station.dart';
 import 'package:navis/src/features/home/presentation/home_providers.dart';
 import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
@@ -417,6 +418,10 @@ List<Override> _authenticatedShellOverrides({
     ),
     homeRecentlyPlayedProvider.overrideWithValue(
       const AsyncData(<SongsTableData>[]),
+    ),
+    // Home's Radio shelf reads this; a failing fetch would leave a retry timer.
+    radioStationsProvider.overrideWith(
+      (ref) async => const <InternetRadioStation>[],
     ),
     homeRecentlyAddedProvider.overrideWithValue(const AsyncData(<Album>[])),
     homeFrequentAlbumsProvider.overrideWithValue(const AsyncData(<Album>[])),
@@ -1337,7 +1342,12 @@ void main() {
       );
       final mix = row('virtual:listenbrainz:weekly-exploration');
       expect(mix, findsOneWidget);
-      expect(find.text('Made for You'), findsOneWidget);
+      // Home also has a Made for You shelf; this is the sidebar's heading.
+      final heading = find.descendant(
+        of: find.byKey(const ValueKey<String>('desktopSidebarPlaylists')),
+        matching: find.text('Made for You'),
+      );
+      expect(heading, findsOneWidget);
       final ys = <double>[
         tester.getTopLeft(row('z')).dy,
         tester.getTopLeft(mix).dy,
@@ -1346,7 +1356,7 @@ void main() {
       expect(ys[0], lessThan(ys[1]));
       expect(ys[1], lessThan(ys[2]));
       expect(
-        tester.getTopLeft(find.text('Made for You')).dy,
+        tester.getTopLeft(heading).dy,
         allOf(greaterThan(ys[0]), lessThan(ys[1])),
       );
     });
@@ -9544,7 +9554,6 @@ void main() {
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
         ),
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
     await tester.pumpWidget(
@@ -9596,7 +9605,6 @@ void main() {
           desktopRuntime: true,
         ),
         // Search also lists radio stations; give it an empty server list.
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
 
@@ -9640,7 +9648,6 @@ void main() {
             reachability: ServerReachabilityStatus.offline,
             desktopRuntime: true,
           ),
-          radioStationsProvider.overrideWith((ref) async => []),
         ],
       );
 
@@ -9701,7 +9708,6 @@ void main() {
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
         ),
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
 
@@ -9748,7 +9754,6 @@ void main() {
             reachability: ServerReachabilityStatus.offline,
             desktopRuntime: true,
           ),
-          radioStationsProvider.overrideWith((ref) async => []),
         ],
       );
 
@@ -9821,7 +9826,6 @@ void main() {
           reachability: ServerReachabilityStatus.offline,
           desktopRuntime: true,
         ),
-        radioStationsProvider.overrideWith((ref) async => []),
       ],
     );
 
@@ -9967,7 +9971,6 @@ void main() {
         overrides: <Override>[
           ..._authenticatedShellOverrides(),
           audioHandlerProvider.overrideWithValue(handler),
-          radioStationsProvider.overrideWith((ref) async => []),
         ],
       );
       await tester.pumpWidget(

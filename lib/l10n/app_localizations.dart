@@ -8859,6 +8859,54 @@ abstract class AppLocalizations {
   /// **'Turn On'**
   String get homeSectionTurnOnPage;
 
+  /// No description provided for @homeSectionByDecade.
+  ///
+  /// In en, this message translates to:
+  /// **'By Decade'**
+  String get homeSectionByDecade;
+
+  /// No description provided for @homeSectionRadio.
+  ///
+  /// In en, this message translates to:
+  /// **'Radio'**
+  String get homeSectionRadio;
+
+  /// No description provided for @homeSectionOnThisDay.
+  ///
+  /// In en, this message translates to:
+  /// **'On This Day'**
+  String get homeSectionOnThisDay;
+
+  /// No description provided for @homeSectionNeedsRadioPage.
+  ///
+  /// In en, this message translates to:
+  /// **'Needs the Radio page.'**
+  String get homeSectionNeedsRadioPage;
+
+  /// By Decade shelf title; {decade} is the chip label, such as 2010s.
+  ///
+  /// In en, this message translates to:
+  /// **'From the {decade}'**
+  String homeByDecadeTitle(String decade);
+
+  /// A By Decade chip: the decade's first year, such as 2010, then s.
+  ///
+  /// In en, this message translates to:
+  /// **'{decade}s'**
+  String homeDecadeLabel(String decade);
+
+  /// No description provided for @homePlayedToday.
+  ///
+  /// In en, this message translates to:
+  /// **'Today'**
+  String get homePlayedToday;
+
+  /// No description provided for @homePlayedYesterday.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get homePlayedYesterday;
+
   /// No description provided for @cacheSettingsCoverArtSizeLabel.
   ///
   /// In en, this message translates to:

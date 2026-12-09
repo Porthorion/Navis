@@ -48,6 +48,7 @@ void main() {
     bool focusLibraryPages = false,
     bool showGenresPage = true,
     bool showArtistsPage = true,
+    bool showRadioPage = true,
   }) async {
     final database = createTestDatabase();
     await tester.runAsync(database.appSettingsDao.getSettings);
@@ -55,6 +56,7 @@ void main() {
       homeSectionOrder: homeSectionOrder,
       showGenresPage: showGenresPage,
       showArtistsPage: showArtistsPage,
+      showRadioPage: showRadioPage,
     );
     final container = ProviderContainer(
       overrides: withTestDatabase(
@@ -299,6 +301,28 @@ void main() {
         container.read(navisDatabaseProvider).appSettingsDao.getSettings,
       );
       expect(settings?.showGenresPage, isTrue);
+    });
+
+    testWidgets('with Radio off, the Radio row is disabled and Turn On brings '
+        'the page back', (tester) async {
+      tallView(tester);
+      final container = await pumpInterface(tester, showRadioPage: false);
+      expect(find.text(l10n.homeSectionNeedsRadioPage), findsOneWidget);
+      expect(find.text(l10n.homeSectionNeedsGenresPage), findsNothing);
+      final toggle = tester.widget<NavisSwitch>(switchOf('radio'));
+      expect(toggle.onChanged, isNull);
+      expect(toggle.value, isTrue);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('homeSectionTurnOn-radio')),
+      );
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      final settings = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      expect(settings?.showRadioPage, isTrue);
     });
 
     testWidgets('with Artists off, Your Artists says so and Turn On turns '

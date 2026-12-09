@@ -26,6 +26,10 @@ class HomeSectionIds {
   static const String quickPicks = 'quick_picks';
   static const String yourArtists = 'your_artists';
   static const String browseByGenre = 'browse_by_genre';
+  static const String madeForYou = 'made_for_you';
+  static const String byDecade = 'by_decade';
+  static const String radio = 'radio';
+  static const String onThisDay = 'on_this_day';
 
   /// Recent Deezer releases by the user's artists; hides itself until it
   /// has some.
@@ -35,8 +39,11 @@ class HomeSectionIds {
   static HomeSectionGroup groupOf(String id) => switch (id) {
     quickActions || jumpBackIn || quickPicks => HomeSectionGroup.pickUp,
     yourArtists => HomeSectionGroup.yours,
-    browseByGenre => HomeSectionGroup.browse,
-    randomAlbums || newReleases || randomAlbumList => HomeSectionGroup.discover,
+    browseByGenre || byDecade || radio => HomeSectionGroup.browse,
+    randomAlbums ||
+    newReleases ||
+    madeForYou ||
+    randomAlbumList => HomeSectionGroup.discover,
     recentlyLikedAlbums || likedTracks => HomeSectionGroup.yours,
     _ => HomeSectionGroup.lately,
   };
@@ -46,6 +53,7 @@ class HomeSectionIds {
   static LibrarySection? requiredPage(String id) => switch (id) {
     yourArtists => LibrarySection.artists,
     browseByGenre => LibrarySection.genres,
+    radio => LibrarySection.radio,
     _ => null,
   };
 
@@ -54,14 +62,18 @@ class HomeSectionIds {
     quickPicks,
     randomAlbums,
     newReleases,
+    madeForYou,
     randomAlbumList,
     recentlyLikedAlbums,
     likedTracks,
     yourArtists,
     browseByGenre,
+    byDecade,
+    radio,
     recentlyAdded,
     mostPlayed,
     recentlyPlayed,
+    onThisDay,
     frequentAlbums,
     recentlyPlayedTracks,
   ];

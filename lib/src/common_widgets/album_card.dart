@@ -48,6 +48,7 @@ class AlbumCard extends ConsumerWidget {
     super.key,
     this.size = AlbumCardSize.library,
     this.extent,
+    this.subtitle,
     this.badge,
     this.onTap,
     this.onLongPress,
@@ -58,6 +59,9 @@ class AlbumCard extends ConsumerWidget {
   final AlbumCardSize size;
   final double? extent;
 
+  /// Replaces the artist line, such as "Artist • 2014".
+  final String? subtitle;
+
   final Widget? badge;
   final VoidCallback? onTap;
   final VoidCallback? onLongPress;
@@ -67,7 +71,7 @@ class AlbumCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     return AlbumCardContent(
       name: album.name,
-      artist: album.artistName,
+      artist: subtitle ?? album.artistName,
       coverArtId: album.coverArt,
       coverArtRevision: album.coverArtRevision,
       isExternalSource: album.isExternal,
