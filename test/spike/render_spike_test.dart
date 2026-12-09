@@ -140,6 +140,36 @@ void main() {
   );
 
   test(
+    'cancel while the player is still opening (server never answers)',
+    () async {
+      final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final held = <Socket>[];
+      server.listen(held.add); // accepts, never answers
+      addTearDown(() async {
+        for (final s in held) {
+          s.destroy();
+        }
+        await server.close();
+      });
+      final c = Completer<void>();
+      final run = render(
+        File('x'),
+        input: 'http://127.0.0.1:${server.port}/a.flac',
+        cancel: c.future,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+      c.complete();
+      await expectLater(
+        run.timeout(const Duration(seconds: 10)),
+        throwsA(isA<RenderCancelled>()),
+      );
+      expect(out.listSync(), isEmpty);
+    },
+    skip: skip,
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
+  test(
     'cancel before start and mid-render throw RenderCancelled, no files',
     () async {
       final src = tone('t44.flac');

@@ -2,7 +2,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:just_audio/just_audio.dart';
+import 'package:navis/src/features/casting/data/cast_media_server.dart'
+    show isRadioItem;
 import 'package:navis/src/features/casting/data/render/track_renderer.dart';
 import 'package:navis/src/features/downloads/data/download_storage_capacity.dart';
 import 'package:navis/src/features/player/data/lock_cache_follower_source.dart';
@@ -142,7 +145,7 @@ class RenderCache {
     if (j == null) {
       j = _Job(
         key,
-        File(p.join(dir.path, '$key-${_ids++}.wav')),
+        _freshFile(key),
         input,
         spec,
         duration,
@@ -158,6 +161,16 @@ class RenderCache {
       }
     }
     return (key: key, result: j.result.future);
+  }
+
+  /// A path no earlier job or session used: a leftover whose delete failed
+  /// (Windows open handle) is never reused.
+  File _freshFile(String key) {
+    File f;
+    do {
+      f = File(p.join(dir.path, '$key-${_ids++}.wav'));
+    } while (f.existsSync() || File('${f.path}.part').existsSync());
+    return f;
   }
 
   void _pump() {
@@ -274,7 +287,11 @@ class RenderCache {
   /// once its final file exists (the `.part` is renamed on completion); a
   /// follower uses its leader's.
   static Future<String?> renderInputOf(IndexedAudioSource source) async {
-    if (source.positionOffset > Duration.zero) return null;
+    final tag = source.tag;
+    if (source.positionOffset > Duration.zero ||
+        (tag is MediaItem && isRadioItem(tag))) {
+      return null;
+    }
     switch (source) {
       case HlsAudioSource():
       case DashAudioSource():

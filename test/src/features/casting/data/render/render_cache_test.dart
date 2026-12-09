@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/features/casting/data/render/render_cache.dart';
 import 'package:navis/src/features/casting/data/render/track_renderer.dart';
@@ -147,6 +148,20 @@ void main() {
       final a = job('s1');
       await expectLater(a.result, throwsA(isA<RenderFailed>()));
       expect(fake.calls, isEmpty);
+    });
+  });
+
+  group('paths', () {
+    test('a leftover of an earlier session is never reused', () {
+      final key = RenderCache.keyOf(
+        songId: 's1',
+        input: '/m/a.flac',
+        spec: _rg,
+      );
+      dir.createSync(recursive: true);
+      final leftover = File('${dir.path}/$key-0.wav')..writeAsBytesSync([1]);
+      job('s1'); // this cache's ids restart at 0
+      expect(fake.calls.single.out.path, isNot(leftover.path));
     });
   });
 
@@ -413,6 +428,18 @@ void main() {
           AudioSource.uri(Uri.parse('ftp://h/a')),
           ClippingAudioSource(child: AudioSource.uri(Uri.parse('https://h/a'))),
           SilenceAudioSource(duration: const Duration(seconds: 1)),
+          AudioSource.uri(
+            Uri.parse('https://h/live'),
+            tag: const MediaItem(id: 'radio:1', title: 'Station'),
+          ),
+          AudioSource.uri(
+            Uri.parse('https://h/live2'),
+            tag: const MediaItem(
+              id: 'x',
+              title: 'Station',
+              extras: {'isRadio': true},
+            ),
+          ),
         ]) {
           expect(await RenderCache.renderInputOf(s), isNull, reason: '$s');
         }

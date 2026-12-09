@@ -235,6 +235,8 @@ Future<RenderedTrack> renderTrack({
         '@navis_s16:lavfi=[$tail]',
       ].join(',');
       onAf?.call(af);
+      // Verified for 96 kHz (header says 48 kHz); whether it is needed beyond
+      // the chain's own aresample is unproven (open: drop and re-run).
       if (inRate > outRate) await set('audio-samplerate', '$outRate');
       await set('audio-pitch-correction', 'no');
       await set('speed', chain.speed);
