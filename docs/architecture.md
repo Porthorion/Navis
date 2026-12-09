@@ -3310,6 +3310,9 @@ calls one handler, and desktop Escape starts from the same first steps:
 7. at Home root, press back twice within two seconds to exit.
 
 Escape stops after step 4 (then closes a root dialog); it never pops pages.
+A modal route above the stage, quick search or the queue (settings sheet,
+dialog) shadows steps 1-4: Escape returns early and the modal dismisses itself,
+so one Escape never closes two surfaces.
 iOS detail pages use `CupertinoPage`, so edge-swipe back works.
 
 ### Desktop history
@@ -3578,9 +3581,11 @@ chevron, Esc and the Mini Player button close it. The layout is Side by side
 (`desktopStageGeometry`: cover left, Classic column right; radio has no action
 row, so its volume row spans the column). While it is open the bar slides down
 and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
-Motion; `ExcludeFocus` while it moves). Esc priority: quick search, a modal
-over the stage (it dismisses itself), the queue overlay, inline lyrics (back to
-the cover), then the stage. Entering Mini Player (the gate's button or the mode
+Motion; `ExcludeFocus` while it moves). Esc priority: a modal over the stage,
+quick search or the queue (it dismisses itself and nothing beneath it closes),
+then quick search, the queue overlay, inline lyrics (back to the cover), then
+the stage. Closing the stage clears the lyrics-open flag, so a later open
+(equalizer restore, diagnostics) starts on the cover. Entering Mini Player (the gate's button or the mode
 flip) closes the stage first. Notices sit at the window bottom while it is
 open.
 

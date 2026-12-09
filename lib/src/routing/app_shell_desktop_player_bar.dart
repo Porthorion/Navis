@@ -2,6 +2,7 @@ part of 'app_shell.dart';
 
 class _DesktopPlayerBar extends ConsumerStatefulWidget {
   const new({
+    super.key,
     required this.playback,
     required this.songTitle,
     required this.songArtist,

@@ -711,6 +711,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   /// Closing never toggles: Escape reaches this twice (the global key handler
   /// and the stage's own shortcut), and a toggle would reopen it.
   void _closeDesktopStage() {
+    _desktopStageLyrics = false;
     if (ref.read(desktopNowPlayingDiagnosticsProvider) != null) {
       ref.read(desktopNowPlayingDiagnosticsProvider.notifier).clear();
     }
@@ -718,7 +719,7 @@ class _AppShellState extends ConsumerState<AppShell> {
   }
 
   /// Opens the stage, on lyrics when [lyrics]; the flag is read when the
-  /// stage mounts, so it needs no reset.
+  /// stage mounts and reset by [_closeDesktopStage].
   void _openDesktopStage({bool lyrics = false}) {
     _desktopStageLyrics = lyrics;
     ref.read(playerOverlayStackProvider.notifier).expand();
@@ -1742,16 +1743,21 @@ class _AppShellState extends ConsumerState<AppShell> {
           await toggleSidePanel('queue');
           return;
         case DesktopCommandAction.toggleNowPlaying:
+          // A modal above the stage, quick search or queue (settings sheet,
+          // dialog) takes this Escape itself and closes alone; nothing
+          // beneath it is dismissed.
+          final modalOnTop = !(ModalRoute.of(context)?.isCurrent ?? true);
+          if (modalOnTop &&
+              (expanded ||
+                  _showQuickSearchOverlay ||
+                  ref.read(queueOverlayVisibleProvider))) {
+            return;
+          }
           // Escape: close the top-most surface without leaving the page.
           if (_dismissTopShellSurface()) {
             return;
           }
           if (expanded) {
-            // A modal over the stage (settings sheet, dialog) closes alone:
-            // it takes this Escape itself, and the stage stays.
-            if (!(ModalRoute.of(context)?.isCurrent ?? true)) {
-              return;
-            }
             AppLogger.debug(
               '[ACP_INPUT] desktopCommand escape collapsed now-playing',
             );

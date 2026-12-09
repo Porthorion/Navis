@@ -15270,6 +15270,80 @@ void main() {
         expect(stage, findsOneWidget);
       });
 
+      testWidgets('(d2) lyrics + NP settings sheet: Esc closes the sheet, '
+          'then lyrics, then the stage', (tester) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(inlineLyrics, findsOneWidget);
+        await tester.tap(byKey('nowPlayingSettingsAction'));
+        await settle(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsOneWidget);
+        await esc(tester);
+        expect(byKey('nowPlayingSettingsSheet'), findsNothing);
+        expect(inlineLyrics, findsOneWidget, reason: 'sheet took the Esc');
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(inlineLyrics, findsNothing);
+        expect(stage, findsOneWidget);
+        await esc(tester);
+        expect(stage, findsNothing);
+      });
+
+      testWidgets('(d3) a lyrics open does not leak into a later open', (
+        tester,
+      ) async {
+        final container = await pumpPanel(tester, const Size(1280, 800));
+        await tester.tap(byKey('desktopPlayerLyricsButton'));
+        await settle(tester);
+        expect(inlineLyrics, findsOneWidget);
+        await esc(tester);
+        await esc(tester);
+        expect(stage, findsNothing);
+        container.read(playerOverlayStackProvider.notifier).expand();
+        await settle(tester);
+        expect(stage, findsOneWidget);
+        expect(inlineLyrics, findsNothing);
+      });
+
+      testWidgets('(d4) the bar keeps its State across the slide back in', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await tester.tap(byKey('nowPlayingCloseButton'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 40));
+        final barState = find.ancestor(
+          of: bar,
+          matching: find.byWidgetPredicate(
+            (w) => w.runtimeType.toString() == '_DesktopPlayerBar',
+          ),
+        );
+        expect(barState, findsOneWidget, reason: 'bar is mid-slide');
+        final during = tester.state(barState);
+        await settle(tester);
+        expect(identical(tester.state(barState), during), isTrue);
+      });
+
+      testWidgets('(d5) the outgoing stage ignores pointers while it fades', (
+        tester,
+      ) async {
+        await pumpPanel(tester, const Size(1280, 800));
+        await openStage(tester);
+        await tester.tap(byKey('nowPlayingCloseButton'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(stage, findsOneWidget, reason: 'still fading out');
+        final ignoring = tester
+            .widgetList<IgnorePointer>(
+              find.ancestor(of: stage, matching: find.byType(IgnorePointer)),
+            )
+            .any((w) => w.ignoring);
+        expect(ignoring, isTrue);
+        await settle(tester);
+      });
+
       testWidgets('(e) one Esc closes once and the stage stays closed', (
         tester,
       ) async {
@@ -15506,9 +15580,13 @@ void main() {
         await tester.pump();
         expect(stage, findsOneWidget);
         expect(bar, findsNothing);
-        for (final f in tester.widgetList<FadeTransition>(
-          find.ancestor(of: stage, matching: find.byType(FadeTransition)),
-        )) {
+        final fades = tester
+            .widgetList<FadeTransition>(
+              find.ancestor(of: stage, matching: find.byType(FadeTransition)),
+            )
+            .toList();
+        expect(fades, isNotEmpty);
+        for (final f in fades) {
           expect(f.opacity.value, 1);
         }
       });
@@ -15528,6 +15606,14 @@ void main() {
         final focus = FocusManager.instance.primaryFocus;
         expect(focus, isNotNull);
         expect(focus!.context, isNotNull, reason: 'a focused widget exists');
+        // The shell route's own modal scope: past the stage, below the root.
+        expect(focus, isNot(FocusManager.instance.rootScope));
+        expect(
+          focus.context!.findAncestorStateOfType<NavigatorState>(),
+          isNotNull,
+          reason: 'focus sits inside the shell navigator',
+        );
+        expect(focus.ancestors, contains(FocusManager.instance.rootScope));
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         await tester.pump();
         expect(handler.calls, contains('pause'));

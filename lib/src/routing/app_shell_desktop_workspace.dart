@@ -97,6 +97,8 @@ class _DesktopWorkspace extends StatefulWidget {
 }
 
 class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
+  final _barKey = GlobalKey();
+
   // Opening is a little slower than closing; both ease out.
   static const Duration _openDuration = Duration(milliseconds: 220);
   static const Duration _closeDuration = Duration(milliseconds: 180);
@@ -343,6 +345,26 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                                     child: AnimatedSwitcher(
                                       duration: MotionPolicy.of(context)
                                           .surface,
+                                      // The outgoing stage fades inert.
+                                      transitionBuilder: (child, animation) =>
+                                          AnimatedBuilder(
+                                            animation: animation,
+                                            builder: (context, _) {
+                                              final out =
+                                                  animation.status ==
+                                                  AnimationStatus.reverse;
+                                              return IgnorePointer(
+                                                ignoring: out,
+                                                child: ExcludeFocus(
+                                                  excluding: out,
+                                                  child: FadeTransition(
+                                                    opacity: animation,
+                                                    child: child,
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                          ),
                                       child:
                                           widget.stage ??
                                           const SizedBox.shrink(),
@@ -492,7 +514,10 @@ class _DesktopWorkspaceState extends State<_DesktopWorkspace> {
                 ),
               );
             },
+            // The key keeps the bar's State when t reaches 1 and the wrapper
+            // above goes away.
             child: _DesktopPlayerBar(
+              key: _barKey,
               playback: widget.playback,
               songTitle: widget.songTitle,
               songArtist: widget.songArtist,
