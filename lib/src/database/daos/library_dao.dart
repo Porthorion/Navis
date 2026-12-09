@@ -1048,6 +1048,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   Future<ArtistAlbumBuckets> _loadArtistAlbumBuckets(
     String artistId,
     String? artistName,
+    AlbumSortOrder sort,
   ) async {
     final related = await customSelect(
       '''
@@ -1074,6 +1075,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       songAddedAt: await _latestSongCreatedByAlbum(
         candidates.map((album) => album.id),
       ),
+      sort: sort,
     );
   }
 
@@ -1104,8 +1106,12 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// The artist page's primary and Featured In albums. Each album or song
   /// write re-reads only the artist's candidate albums (see
   /// [_artistAlbumCandidates]) at most four times a second, and a bucket set
-  /// is emitted only when it changed.
-  Stream<ArtistAlbumBuckets> watchArtistAlbumBuckets(String artistId) {
+  /// is emitted only when it changed. [sort] orders both buckets (see
+  /// [_compareArtistAlbums]); the default is the page's year-first order.
+  Stream<ArtistAlbumBuckets> watchArtistAlbumBuckets(
+    String artistId, {
+    AlbumSortOrder sort = AlbumSortOrder.newest,
+  }) {
     final id = artistId.trim();
     if (id.isEmpty) {
       return Stream<ArtistAlbumBuckets>.value(const ArtistAlbumBuckets());
@@ -1126,7 +1132,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
                   )
                   .switchMap(
                     (_) => Stream.fromFuture(
-                      _loadArtistAlbumBuckets(id, artistName),
+                      _loadArtistAlbumBuckets(id, artistName, sort),
                     ),
                   ),
         )
@@ -1149,8 +1155,9 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
   /// the library; the reference for [watchArtistAlbumBuckets] in tests.
   @visibleForTesting
   Future<ArtistAlbumBuckets> debugArtistAlbumBucketsByFullScan(
-    String artistId,
-  ) async {
+    String artistId, {
+    AlbumSortOrder sort = AlbumSortOrder.newest,
+  }) async {
     final id = artistId.trim();
     final artist = await getArtistById(id);
     final albums =
@@ -1172,6 +1179,7 @@ class LibraryDao extends DatabaseAccessor<NavisDatabase>
       songAddedAt: await _latestSongCreatedByAlbum(
         albums.map((album) => album.id),
       ),
+      sort: sort,
     );
   }
 
@@ -4755,6 +4763,7 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     required String? artistName,
     required Set<String> relatedSongAlbumIds,
     Map<String, DateTime> songAddedAt = const {},
+    AlbumSortOrder sort = AlbumSortOrder.newest,
   }) {
     final primaryAlbumsById = <String, AlbumsTableData>{};
     final featuredAlbumsById = <String, AlbumsTableData>{};
@@ -4785,7 +4794,7 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     }
 
     int compare(AlbumsTableData a, AlbumsTableData b) =>
-        _compareArtistAlbums(a, b, songAddedAt);
+        _compareArtistAlbums(a, b, songAddedAt, sort);
     final primaryAlbums = primaryAlbumsById.values.toList(growable: false)
       ..sort(compare);
     final featuredInAlbums =
@@ -4835,29 +4844,32 @@ CASE WHEN navis_fold($column) = ?1 THEN $base
     return false;
   }
 
+  /// Artist page album order. `newest` (also the fallback for `artist`, which
+  /// means nothing on one artist's page) is year then added date; `name` and
+  /// `recentlyAdded` lead with their key. Every key ends on name then id so
+  /// the order is total.
   int _compareArtistAlbums(
     AlbumsTableData a,
     AlbumsTableData b,
     Map<String, DateTime> songAddedAt,
+    AlbumSortOrder sort,
   ) {
-    final yearCompare = _compareNullableIntDesc(a.year, b.year);
-    if (yearCompare != 0) {
-      return yearCompare;
-    }
-
-    final createdCompare = _compareNullableDateTimeDesc(
+    int byName() => a.name.toLowerCase().compareTo(b.name.toLowerCase());
+    int byYear() => _compareNullableIntDesc(a.year, b.year);
+    int byAdded() => _compareNullableDateTimeDesc(
       _albumAddedAt(a, songAddedAt),
       _albumAddedAt(b, songAddedAt),
     );
-    if (createdCompare != 0) {
-      return createdCompare;
+    final keys = switch (sort) {
+      AlbumSortOrder.name => [byName, byYear],
+      AlbumSortOrder.recentlyAdded => [byAdded, byYear, byName],
+      AlbumSortOrder.newest ||
+      AlbumSortOrder.artist => [byYear, byAdded, byName],
+    };
+    for (final key in keys) {
+      final result = key();
+      if (result != 0) return result;
     }
-
-    final nameCompare = a.name.toLowerCase().compareTo(b.name.toLowerCase());
-    if (nameCompare != 0) {
-      return nameCompare;
-    }
-
     return a.id.compareTo(b.id);
   }
 

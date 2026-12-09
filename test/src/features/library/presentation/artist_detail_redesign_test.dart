@@ -1,0 +1,496 @@
+import 'package:drift/drift.dart' show Value;
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/api/models/deezer_models.dart';
+import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/common_widgets/album_card.dart';
+import 'package:navis/src/common_widgets/song_download_status_icon.dart';
+import 'package:navis/src/database/daos/library_dao.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/library/domain/similar_artist_entry.dart';
+import 'package:navis/src/features/library/presentation/artist_deezer_providers.dart';
+import 'package:navis/src/features/library/presentation/artist_detail_screen.dart';
+import 'package:navis/src/features/library/presentation/artist_top_tracks_provider.dart';
+import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/utils/connectivity.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/test_database.dart';
+import '../../../../helpers/test_theme.dart';
+
+const _id = 'artist-1';
+const _key = (artistId: _id, name: 'Artist 1');
+const _bio = 'A long biography sentence about the artist.';
+
+/// The artist page's rows come from the real database so the sort is the
+/// DAO's; everything online is stubbed.
+Future<ProviderContainer> _pump(
+  WidgetTester tester, {
+  Size size = const Size(390, 4000),
+  bool desktop = false,
+  int albumCount = 4,
+  int featuredCount = 1,
+  bool withBio = true,
+  bool topSongs = true,
+  bool withRelated = true,
+  bool withMissing = false,
+  double textScale = 1,
+  bool reduceMotion = true,
+  bool rtl = false,
+  ThemeData? theme,
+}) async {
+  setAdaptiveTestViewport(tester, size);
+  final database = createTestDatabase();
+  addTearDown(database.close);
+  await tester.runAsync(() async {
+    await database.libraryDao.upsertArtists([
+      ArtistsTableCompanion.insert(id: _id, name: 'Artist 1'),
+      ArtistsTableCompanion.insert(id: 'other', name: 'Other'),
+    ]);
+    await database.libraryDao.upsertAlbums([
+      for (var i = 0; i < albumCount; i++)
+        AlbumsTableCompanion.insert(
+          id: 'album-$i',
+          name: 'Album ${String.fromCharCode(90 - i % 26)}$i',
+          artistId: const Value(_id),
+          artistName: const Value('Artist 1'),
+          year: Value(2020 - i % 20),
+        ),
+      for (var i = 0; i < featuredCount; i++)
+        AlbumsTableCompanion.insert(
+          id: 'feat-$i',
+          name: 'Compilation $i',
+          artistId: const Value('other'),
+          artistName: const Value('Other'),
+        ),
+    ]);
+    await database.libraryDao.upsertSongs([
+      for (var i = 0; i < featuredCount; i++)
+        SongsTableCompanion.insert(
+          id: 'feat-song-$i',
+          title: 'Song',
+          albumId: Value('feat-$i'),
+          artistId: const Value(_id),
+        ),
+    ]);
+  });
+  final context = resolveAdaptiveContext(
+    desktopRuntime: desktop,
+    viewportSize: size,
+    safePadding: EdgeInsets.zero,
+  );
+  final scope = ProviderScope(
+    overrides: [
+      navisDatabaseProvider.overrideWithValue(database),
+      serverConfigStateProvider.overrideWithValue(const AsyncData(null)),
+      subsonicApiProvider.overrideWith((_) => null),
+      connectivityProvider.overrideWith(
+        (_) => Stream.value(const [ConnectivityResult.wifi]),
+      ),
+      networkTypeProvider.overrideWithValue(NetworkType.wifi),
+      appSettingsProvider.overrideWithValue(
+        const AsyncData(AppSettingsModel.defaults()),
+      ),
+      // The page's skeleton while this stream connects is not under test.
+      artistByIdProvider(_id).overrideWithValue(
+        const AsyncData(
+          ArtistsTableData(
+            isProvisional: false,
+            isExternal: false,
+            id: _id,
+            name: 'Artist 1',
+          ),
+        ),
+      ),
+      artistTopSongsAllowedProvider.overrideWithValue(topSongs),
+      artistTopTrackSeedsProvider.overrideWith(
+        (ref, key) async => const <ArtistTopTrackSeed>[],
+      ),
+      artistTopTracksProvider(_key).overrideWith(
+        (ref) => Stream.value([
+          for (var i = 1; i <= 3; i++)
+            ResolvedArtistTopTrack(
+              rank: i,
+              title: 'Hit $i',
+              artist: 'Artist 1',
+              resolvedSong: Song(id: 'top-$i', title: 'Hit $i', artist: 'A'),
+            ),
+        ]),
+      ),
+      songByIdProvider.overrideWith((ref, id) => Stream.value(null)),
+      songDownloadStateProvider.overrideWith(
+        (ref, id) => SongDownloadState.none,
+      ),
+      artistDeezerIdProvider.overrideWith((ref, key) async => null),
+      artistInfoProvider(_id).overrideWithValue(
+        AsyncData(ArtistInfo(biography: withBio ? _bio : null)),
+      ),
+      artistFansAlsoLikeProvider(_key).overrideWith(
+        (ref) async => withRelated
+            ? [
+                for (var i = 0; i < 4; i++)
+                  SimilarArtistEntry(name: 'Fan $i', deezerArtistId: 100 + i),
+              ]
+            : const <SimilarArtistEntry>[],
+      ),
+      if (withMissing)
+        artistMissingAlbumsProvider(_key).overrideWithValue([
+          const DeezerAlbum(
+            id: 7,
+            title: 'Gap Album',
+            recordType: 'album',
+            releaseDate: '2010-01-01',
+          ),
+        ]),
+    ],
+    child: MaterialApp(
+      theme: testTheme(theme),
+      localizationsDelegates: navisLocalizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      builder: (context, child) => Directionality(
+        textDirection: rtl ? TextDirection.rtl : TextDirection.ltr,
+        child: MediaQuery(
+          data: MediaQuery.of(context).copyWith(
+            disableAnimations: reduceMotion,
+            textScaler: TextScaler.linear(textScale),
+          ),
+          child: child!,
+        ),
+      ),
+      home: AdaptiveContextScope(
+        adaptiveContext: context,
+        child: const ArtistDetailScreen(artistId: _id),
+      ),
+    ),
+  );
+  await tester.pumpWidget(scope);
+  await _settle(tester);
+  return ProviderScope.containerOf(
+    tester.element(find.byType(ArtistDetailScreen)),
+  );
+}
+
+/// The artist page keeps a progress animation alive; fixed pumps instead of
+/// pumpAndSettle, long enough for the DAO's 250 ms throttle.
+Future<void> _settle(WidgetTester tester) async {
+  for (var i = 0; i < 4; i++) {
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+}
+
+List<String> _gridOrder(WidgetTester tester) => tester
+    .widgetList<AlbumCard>(find.byType(AlbumCard))
+    .map((card) => card.album.id)
+    .toList();
+
+double _top(WidgetTester tester, Finder finder) =>
+    tester.getTopLeft(finder.first).dy;
+
+const _sortButton = ValueKey<String>('artist-albums-sort');
+const _titleKey = ValueKey<String>('artist-appbar-title');
+
+void main() {
+  group('discography sort', () {
+    testWidgets('the menu reorders the grid and holds the provider value', (
+      tester,
+    ) async {
+      final container = await _pump(tester, featuredCount: 0);
+      // Newest: the latest year first.
+      expect(_gridOrder(tester), ['album-0', 'album-1', 'album-2', 'album-3']);
+      expect(find.text('Newest (Year)'), findsOneWidget);
+
+      await tester.tap(find.byKey(_sortButton));
+      await _settle(tester);
+      expect(find.text('Recently Added'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('artist-albums-sort-name')).first,
+      );
+      await _settle(tester);
+
+      expect(container.read(artistAlbumSortProvider), AlbumSortOrder.name);
+      expect(_gridOrder(tester), ['album-3', 'album-2', 'album-1', 'album-0']);
+    });
+
+    testWidgets('the menu is hidden with a single album', (tester) async {
+      await _pump(tester, albumCount: 1, featuredCount: 0);
+      expect(find.byKey(_sortButton), findsNothing);
+      expect(find.byType(AlbumCard), findsOneWidget);
+    });
+
+    testWidgets('the sort also orders Featured In and survives a rebuild', (
+      tester,
+    ) async {
+      final container = await _pump(tester, featuredCount: 2);
+      container
+          .read(artistAlbumSortProvider.notifier)
+          .select(AlbumSortOrder.name);
+      await _settle(tester);
+      expect(_gridOrder(tester), [
+        'album-3',
+        'album-2',
+        'album-1',
+        'album-0',
+        'feat-0',
+        'feat-1',
+      ]);
+    });
+  });
+
+  group('order', () {
+    testWidgets('the biography sits below the albums and Missing Albums', (
+      tester,
+    ) async {
+      await _pump(tester, withMissing: true);
+      final order = [
+        _top(tester, find.text('Top Tracks')),
+        _top(tester, find.byKey(const ValueKey<String>('artist-this-is-card'))),
+        _top(tester, find.text('Albums')),
+        _top(tester, find.text('Featured In')),
+        _top(tester, find.text('Missing Albums')),
+        _top(tester, find.textContaining('Biography')),
+        _top(tester, find.text('Fans Also Like')),
+      ];
+      expect(order, orderedEquals([...order]..sort()));
+      expect(
+        _top(tester, find.byKey(const ValueKey<String>('artist-play'))),
+        lessThan(order.first),
+      );
+    });
+
+    testWidgets('wide: the biography sits beside the related artists', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(1280, 4000));
+      final bio = find.textContaining('Biography');
+      final related = find.text('Fans Also Like');
+      expect(_top(tester, bio), closeTo(_top(tester, related), 1));
+      expect(
+        tester.getTopLeft(related).dx,
+        greaterThan(tester.getTopLeft(bio).dx + 300),
+      );
+    });
+
+    testWidgets('narrow: the biography stacks above the related artists', (
+      tester,
+    ) async {
+      await _pump(tester);
+      expect(
+        _top(tester, find.text('Fans Also Like')),
+        greaterThan(_top(tester, find.textContaining('Biography'))),
+      );
+      expect(
+        tester.getTopLeft(find.text('Fans Also Like')).dx,
+        tester.getTopLeft(find.textContaining('Biography')).dx,
+      );
+    });
+
+    testWidgets('without a biography the related artists take the full width', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(1280, 4000), withBio: false);
+      expect(find.textContaining('Biography'), findsNothing);
+      expect(tester.getTopLeft(find.text('Fans Also Like')).dx, lessThan(60));
+    });
+
+    testWidgets('This Is sits beside Top Tracks on a wide desktop pane', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(1920, 4000), desktop: true);
+      final card = find.byKey(const ValueKey<String>('artist-this-is-card'));
+      // The card's box starts 28 above its Material, level with the title.
+      expect(
+        _top(tester, card) + 28,
+        closeTo(_top(tester, find.text('Top Tracks')), 2),
+      );
+      expect(
+        tester.getTopLeft(card).dx,
+        greaterThan(tester.getTopLeft(find.text('Top Tracks')).dx + 600),
+      );
+    });
+
+    testWidgets('This Is stays under Top Tracks on a narrower desktop pane', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(1024, 4000), desktop: true);
+      final card = find.byKey(const ValueKey<String>('artist-this-is-card'));
+      expect(
+        _top(tester, card),
+        greaterThan(_top(tester, find.text('Top Tracks')) + 100),
+      );
+    });
+
+    testWidgets('no top songs: no Top Tracks, no This Is, no gap', (
+      tester,
+    ) async {
+      await _pump(
+        tester,
+        size: const Size(1920, 4000),
+        desktop: true,
+        topSongs: false,
+      );
+      expect(find.text('Top Tracks'), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('artist-this-is-card')),
+        findsNothing,
+      );
+      expect(find.text('Albums'), findsOneWidget);
+    });
+
+    testWidgets('hundreds of albums stay lazy', (tester) async {
+      await _pump(
+        tester,
+        size: const Size(390, 800),
+        albumCount: 200,
+        featuredCount: 0,
+      );
+      expect(find.byType(AlbumCard).evaluate().length, lessThan(60));
+    });
+
+    testWidgets('semantics read header, Top Tracks, Albums, then biography', (
+      tester,
+    ) async {
+      final handle = tester.ensureSemantics();
+      await _pump(tester);
+      final labels = tester.semantics
+          .simulatedAccessibilityTraversal()
+          .map((node) => node.label)
+          .toList();
+      int at(String text) => labels.indexWhere((l) => l.contains(text));
+      expect(at('Artist 1'), greaterThanOrEqualTo(0));
+      expect(at('Top Tracks'), greaterThan(at('Artist 1')));
+      expect(at('Albums'), greaterThan(at('Top Tracks')));
+      expect(at('Biography'), greaterThan(at('Albums')));
+      handle.dispose();
+    });
+  });
+
+  group('slim header', () {
+    Future<void> scrollPast(WidgetTester tester) async {
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+      await tester.pump();
+    }
+
+    testWidgets('the title shows once the hero has scrolled away', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(1280, 800), albumCount: 60);
+      expect(find.byKey(_titleKey), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('artist-appbar-play')),
+        findsNothing,
+      );
+      await scrollPast(tester);
+      expect(find.byKey(_titleKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('artist-appbar-play')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('artist-appbar-like')),
+        findsOneWidget,
+      );
+      // Back at the top the hero carries the name again.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 5000));
+      await tester.pump();
+      expect(find.byKey(_titleKey), findsNothing);
+    });
+
+    testWidgets('a phone keeps only the name: no Play, no Like', (
+      tester,
+    ) async {
+      await _pump(tester, size: const Size(390, 800), albumCount: 60);
+      await scrollPast(tester);
+      expect(find.byKey(_titleKey), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('artist-appbar-play')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('artist-appbar-like')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('the Like heart toggles the star', (tester) async {
+      await _pump(tester, size: const Size(1280, 800), albumCount: 60);
+      await scrollPast(tester);
+      expect(find.byIcon(Icons.favorite_border), findsWidgets);
+      await tester.tap(
+        find.byKey(const ValueKey<String>('artist-appbar-like')),
+      );
+      await _settle(tester);
+      expect(find.byIcon(Icons.favorite), findsWidgets);
+    });
+
+    testWidgets(
+      'animated motion fades the title in over the surface duration',
+      (tester) async {
+        await _pump(
+          tester,
+          size: const Size(1280, 800),
+          albumCount: 60,
+          reduceMotion: false,
+        );
+        await scrollPast(tester);
+        // Mid-fade: the title is in the tree but not yet opaque.
+        await tester.pump(const Duration(milliseconds: 60));
+        final fade = tester.widget<FadeTransition>(
+          find
+              .ancestor(
+                of: find.byKey(_titleKey),
+                matching: find.byType(FadeTransition),
+              )
+              .first,
+        );
+        expect(fade.opacity.value, inExclusiveRange(0, 1));
+        await tester.pump(const Duration(milliseconds: 300));
+      },
+    );
+  });
+
+  group('layout', () {
+    for (final width in <double>[320, 390]) {
+      testWidgets('text scale 2.0 at $width has no overflow', (tester) async {
+        await _pump(
+          tester,
+          size: Size(width, 4000),
+          textScale: 2,
+          withMissing: true,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.drag(find.byType(CustomScrollView), const Offset(0, -900));
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final dark in <bool>[false, true]) {
+      testWidgets('builds in ${dark ? 'dark' : 'light'}', (tester) async {
+        await _pump(
+          tester,
+          size: const Size(1280, 4000),
+          theme: dark ? ThemeData.dark() : ThemeData.light(),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.textContaining('Biography'), findsOneWidget);
+      });
+    }
+
+    testWidgets('right-to-left mirrors the wide biography row', (tester) async {
+      await _pump(tester, size: const Size(1280, 4000), rtl: true);
+      expect(tester.takeException(), isNull);
+      // The biography starts at the right edge, the related artists left.
+      expect(
+        tester.getTopLeft(find.textContaining('Biography')).dx,
+        greaterThan(tester.getTopLeft(find.text('Fans Also Like')).dx + 300),
+      );
+    });
+  });
+}
