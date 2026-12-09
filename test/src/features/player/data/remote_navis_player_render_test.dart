@@ -66,6 +66,7 @@ void main() {
       mime: 'audio/mpeg',
       duration: id == 'radio' ? null : durations[id] ?? _min3,
       live: id == 'radio',
+      ranged: id != 'tc', // a transcoded stream cannot be sought
     );
   }
 
@@ -78,6 +79,7 @@ void main() {
     Duration callTimeout = const Duration(milliseconds: 50),
     Duration renderDeadline = const Duration(seconds: 8),
     bool rendering = true,
+    void Function(int, RefusalKind, int)? onRetry,
   }) {
     final player = RemoteNavisPlayer(
       transport,
@@ -86,6 +88,7 @@ void main() {
       callTimeout: callTimeout,
       renderDeadline: renderDeadline,
       render: rendering ? cache : null,
+      onPassthroughRetry: onRetry,
       now: () => clock,
     );
     addTearDown(player.dispose);
@@ -647,6 +650,385 @@ void main() {
         expect(transport.setNexts.map((e) => e?.source), [
           player.audioSources[1],
         ]);
+      },
+    );
+  });
+
+  // -- BE-15 R1 C2 ---------------------------------------------------------
+
+  EqualizerConfigurationMessage eqOn() => EqualizerConfigurationMessage(
+    enabled: true,
+    preampDb: 0,
+    autoHeadroom: false,
+    filters: const [],
+  );
+
+  void finishJob(int i, Duration d) {
+    if (!jobs[i].done.isCompleted) jobs[i].finish(d);
+  }
+
+  group('rate mapping (C2)', () {
+    test('at 1.25 the renderer position is source time and extrapolates at '
+        '1.25x', () async {
+      final player = build();
+      await player.setSpeed(1.25);
+      await player.setAudioSources([_song('a')]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      finishJob(0, const Duration(seconds: 144)); // 180 s at 1.25
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 16)));
+      await settle();
+      expect(player.duration, const Duration(seconds: 180));
+      expect(player.position, const Duration(seconds: 20));
+      clock = clock.add(const Duration(seconds: 4));
+      expect(player.position, const Duration(seconds: 25));
+    });
+
+    test('current rate 1, next 1.5: the advance re-anchors without a jump '
+        'and takes the next rate', () async {
+      final player = build();
+      await player.setAudioSources([
+        _song('a', rg: -6),
+        _song('b', rg: -3),
+        _song('c'),
+      ]);
+      unawaited(player.play());
+      await until(() => jobs.length == 2);
+      finishJob(0, _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await player.setSpeed(1.5); // next b re-rendered at 1.5
+      await until(() => jobs.length == 3);
+      finishJob(2, const Duration(seconds: 120));
+      await until(() => transport.next?.media.renderedFile != null);
+      await settle();
+      final next = transport.next!;
+      expect(next.media.duration, const Duration(seconds: 120));
+      expect(player.speed, 1, reason: 'current is a 1x entry');
+      clock = clock.add(const Duration(seconds: 7));
+      transport.emit(RemoteAdvanced(next.token));
+      await settle();
+      expect(player.currentIndex, 1);
+      expect(player.speed, 1.5);
+      expect(player.duration, const Duration(seconds: 180));
+      expect(player.position, Duration.zero);
+      clock = clock.add(const Duration(seconds: 4));
+      expect(player.position, const Duration(seconds: 6));
+    });
+
+    test('Cast: an advance keeps the native speed', () async {
+      transport = FakeRateTransport();
+      final player = build(
+        capabilities: const CastCapabilities(seek: true, speed: true),
+      );
+      await player.setSpeed(1.5);
+      await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
+      await until(() => jobs.length == 2);
+      finishJob(0, _min3);
+      await until(() => transport.loads.isNotEmpty);
+      finishJob(1, _min3);
+      await until(() => transport.next != null);
+      transport.emit(RemoteAdvanced(transport.next!.token));
+      await settle();
+      expect(player.currentIndex, 1);
+      expect(player.speed, 1.5);
+    });
+
+    test('an EQ change mid-track gives next a new token and leaves current '
+        'alone', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
+      await until(() => jobs.length == 2);
+      finishJob(0, _min3);
+      finishJob(1, _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      final before = transport.next!;
+      await player.setEqualizer(eqOn());
+      await until(() => jobs.length == 3);
+      expect(jobs[2].spec.eq?.enabled, isTrue);
+      finishJob(2, _min3);
+      await until(() => transport.next != null && transport.next != before);
+      final after = transport.next!;
+      expect(after.token, isNot(before.token));
+      expect(transport.loads, hasLength(1), reason: 'current untouched');
+      expect(transport.seeks, isEmpty);
+    });
+
+    test('a flip to the replaced next still counts', () async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), _song('b', rg: -3)]);
+      await until(() => jobs.length == 2);
+      finishJob(0, _min3);
+      finishJob(1, _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      final old = transport.next!;
+      await player.setEqualizer(eqOn()); // new next pending, old replaced
+      await until(() => jobs.length == 3);
+      transport.emit(RemoteAdvanced(old.token));
+      await settle();
+      expect(player.currentIndex, 1);
+    });
+  });
+
+  group('apply now (C2)', () {
+    // a rendered at 1x and playing at 40 s; speed 1.25 pushed afterwards, so
+    // next b renders (jobs[1]) and Apply now renders a at 1.25 (jobs[2]).
+    Future<RemoteNavisPlayer> rendered({bool paused = false}) async {
+      final player = build();
+      await player.setAudioSources([_song('a', rg: -6), _song('b')]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      finishJob(0, _min3);
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      clock = clock.add(const Duration(seconds: 5));
+      transport.emit(const RemotePositionChanged(Duration(seconds: 40)));
+      await settle();
+      if (paused) await player.pause();
+      await player.setSpeed(1.25);
+      return player;
+    }
+
+    test('restarts the current track at the mapped position and rate, '
+        'keeping the next job', () async {
+      final player = await rendered();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      expect(jobs[2].spec.speed, 1.25);
+      expect(transport.loads, hasLength(1), reason: 'plays on while rendering');
+      await settle();
+      expect(jobs[1].cancelled, isFalse, reason: 'next job retained');
+      expect(jobs[2].cancelled, isFalse);
+      expect(cache.retains.last, hasLength(3));
+      finishJob(2, const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+      final load = transport.loads.last;
+      expect(load.current.token, isNot(transport.loads.first.current.token));
+      expect(load.current.media.renderedFile, jobs[2].out);
+      expect(load.position, const Duration(seconds: 32)); // 40 s / 1.25
+      expect(load.play, isTrue);
+      expect(player.speed, 1.25);
+      expect(player.duration, _min3);
+    });
+
+    test('a paused deck stays paused', () async {
+      final player = await rendered(paused: true);
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      finishJob(2, const Duration(seconds: 144));
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.play, isFalse);
+      expect(player.playing, isFalse);
+    });
+
+    test('twice: the second request wins', () async {
+      final player = await rendered();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      await player.setSpeed(1.5);
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 5);
+      expect(jobs[4].spec.speed, 1.5);
+      await until(() => jobs[2].cancelled);
+      finishJob(2, const Duration(seconds: 144));
+      finishJob(4, const Duration(seconds: 120));
+      await until(() => transport.loads.length == 2);
+      await settle();
+      expect(transport.loads, hasLength(2), reason: 'one restart only');
+      expect(transport.loads.last.current.media.renderedFile, jobs[4].out);
+      expect(player.speed, 1.5);
+    });
+
+    test('the track ending first abandons the restart', () async {
+      final player = await rendered();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      transport.emit(const RemoteEnded());
+      await settle();
+      finishJob(2, const Duration(seconds: 144));
+      await settle();
+      expect(transport.loads, hasLength(1));
+    });
+
+    test('a stop abandons the restart', () async {
+      final player = await rendered();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      await player.stop();
+      finishJob(2, const Duration(seconds: 144));
+      await settle();
+      expect(transport.loads, hasLength(1));
+    });
+
+    test('a failed render leaves the track playing', () async {
+      final player = await rendered();
+      unawaited(player.applyProcessingNow());
+      await until(() => jobs.length == 3);
+      jobs[2].fail();
+      await settle();
+      expect(transport.loads, hasLength(1));
+      expect(player.capabilities.rendered, isTrue);
+    });
+
+    test('is a no-op unless the track is rendered on a transport without a '
+        'native rate', () async {
+      final player = build();
+      await player.setAudioSources([_song('a')]);
+      await until(() => transport.loads.isNotEmpty);
+      await player.applyProcessingNow();
+      await settle();
+      expect(jobs, isEmpty);
+      expect(transport.loads, hasLength(1));
+    });
+  });
+
+  group('passthrough retry (C2)', () {
+    Future<RemoteNavisPlayer> loadedRendered(
+      List<(int, RefusalKind, int)> retries,
+    ) async {
+      final player = build(onRetry: (a, k, b) => retries.add((a, k, b)));
+      await player.setSpeed(1.25);
+      await player.setAudioSources([_song('a'), _song('b', rg: -6)]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      finishJob(0, const Duration(seconds: 144));
+      await until(() => transport.loads.isNotEmpty);
+      await settle();
+      return player;
+    }
+
+    test('a refused rendered current is reloaded as passthrough at the mapped '
+        'position and rate 1', () async {
+      final retries = <(int, RefusalKind, int)>[];
+      final player = await loadedRendered(retries);
+      await player.seek(const Duration(seconds: 20));
+      final refused = transport.loads.single.current;
+      expect(refused.media.renderedFile, isNotNull);
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await until(() => transport.loads.length == 2);
+      final retry = transport.loads.last;
+      expect(retry.current.media.renderedFile, isNull);
+      expect(retry.current.token, isNot(refused.token));
+      expect(retry.current.source, refused.source);
+      expect(retry.current.media.duration, _min3);
+      expect(retry.position, const Duration(seconds: 20));
+      expect(retry.play, isTrue);
+      expect(player.speed, 1);
+      expect(player.duration, _min3);
+      expect(player.capabilities.rendered, isFalse);
+      expect(retries, [
+        (refused.token, RefusalKind.refused, retry.current.token),
+      ]);
+    });
+
+    test('a never-started rendered current is retried too, and a paused '
+        'deck stays paused', () async {
+      final retries = <(int, RefusalKind, int)>[];
+      final player = await loadedRendered(retries);
+      await player.pause();
+      final refused = transport.loads.single.current;
+      transport.emit(
+        RemoteLoadRefused(refused.token, RefusalKind.neverStarted),
+      );
+      await until(() => transport.loads.length == 2);
+      expect(transport.loads.last.play, isFalse);
+      expect(retries.single.$2, RefusalKind.neverStarted);
+    });
+
+    test('a refusal for a stale or unrendered token is ignored', () async {
+      final retries = <(int, RefusalKind, int)>[];
+      final player = await loadedRendered(retries);
+      final refused = transport.loads.single.current;
+      transport.emit(const RemoteLoadRefused(999, RefusalKind.refused));
+      await settle();
+      expect(transport.loads, hasLength(1));
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await until(() => transport.loads.length == 2);
+      // the passthrough retry itself is refused: nothing to retry again
+      transport.emit(
+        RemoteLoadRefused(
+          transport.loads.last.current.token,
+          RefusalKind.refused,
+        ),
+      );
+      // and the old token is stale now
+      transport.emit(RemoteLoadRefused(refused.token, RefusalKind.refused));
+      await settle();
+      expect(transport.loads, hasLength(2));
+      expect(retries, hasLength(1));
+      expect(player.currentIndex, 0);
+    });
+  });
+
+  group('deferred review fixes (C2)', () {
+    test(
+      'a plain load queued behind a hung call dies with a newer skip',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('a'), _song('b'), _song('c')]);
+        unawaited(player.play());
+        await until(() => transport.loads.isNotEmpty);
+        transport.hung = true; // holds the lane up to the call cap
+        await player.pause();
+        await player.seek(null, index: 1); // its load queues behind the pause
+        await player.seek(null, index: 2); // newer: the first must not run
+        transport.hung = false;
+        await until(() => transport.loads.length >= 2);
+        await settle();
+        expect(transport.loads.map((l) => l.current.source), [
+          player.audioSources[0],
+          player.audioSources[2],
+        ]);
+      },
+    );
+
+    test(
+      'a seek during the wait on a non-ranged track loads the WAV at it',
+      () async {
+        final player = build();
+        await player.setAudioSources([_song('tc', rg: -6)]);
+        unawaited(player.play());
+        await until(() => jobs.isNotEmpty);
+        await player.seek(const Duration(seconds: 20));
+        expect(player.position, const Duration(seconds: 20));
+        finishJob(0, _min3);
+        await until(() => transport.loads.isNotEmpty);
+        expect(transport.loads.single.current.media.renderedFile, isNotNull);
+        expect(transport.loads.single.position, const Duration(seconds: 20));
+      },
+    );
+
+    test('a non-ranged passthrough fallback starts at zero', () async {
+      final player = build(renderDeadline: const Duration(milliseconds: 60));
+      await player.setAudioSources([_song('tc', rg: -6)]);
+      unawaited(player.play());
+      await until(() => jobs.isNotEmpty);
+      await player.seek(const Duration(seconds: 20));
+      await until(() => transport.loads.isNotEmpty);
+      expect(transport.loads.single.current.media.renderedFile, isNull);
+      expect(transport.loads.single.position, Duration.zero);
+      expect(player.position, Duration.zero);
+    });
+
+    test(
+      'pushed levels of sources that left the queue are forgotten',
+      () async {
+        final a = _song('a', rg: -6);
+        final player = build();
+        await player.setAudioSources([_song('x'), a]);
+        await until(() => transport.loads.isNotEmpty);
+        await until(() => jobs.length == 1); // next a at its stamped -6
+        await player.setReplayGainLevels(bySource: {a: -2});
+        await until(() => jobs.length == 2);
+        expect(jobs.last.spec.rgDb, -2);
+        await player.removeAudioSourceAt(1); // a leaves the queue
+        await player.insertAudioSources(1, [a]); // and comes back
+        await until(() => jobs.length == 3);
+        expect(jobs.last.spec.rgDb, -6, reason: 'the stale push is gone');
       },
     );
   });

@@ -40,6 +40,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     this._callTimeout = const Duration(seconds: 3),
     this._render,
     this._renderDeadline = const Duration(seconds: 8),
+    this.onPassthroughRetry,
     @visibleForTesting this._now = DateTime.now,
   }) : _device = capabilities {
     _subscription = _transport.events.listen(_onTransportEvent);
@@ -56,6 +57,12 @@ class RemoteNavisPlayer implements NavisPlayer {
   final Duration _callTimeout;
   final RenderCache? _render;
   final Duration _renderDeadline;
+
+  /// A refused rendered current was reloaded as passthrough: (refused token,
+  /// why, retry token). The controller matches the retry token against
+  /// [RemoteStarted] to count renderers that reject WAVs.
+  final void Function(int refused, RefusalKind kind, int retry)?
+  onPassthroughRetry;
   final DateTime Function() _now;
   StreamSubscription<RemoteTransportEvent>? _subscription;
 
@@ -74,6 +81,9 @@ class RemoteNavisPlayer implements NavisPlayer {
   /// The last [replacedNextCap] next entries a queue edit replaced: the renderer may still
   /// advance to one of them before it has seen the new setNext.
   final _replaced = <RemoteEntry>[];
+
+  /// The Apply now entry being rendered: live until it is handed over.
+  RemoteEntry? _applying;
 
   /// Render state per entry token (current, next and the replaced nexts).
   final _renders = <int, _Render>{};
@@ -307,6 +317,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       _sources = previous; // the mapper refused: the old queue stays whole
       rethrow;
     }
+    _forgetUnqueuedLevels();
     _emit();
     return null; // the renderer's duration is not awaited
   }
@@ -356,6 +367,7 @@ class RemoteNavisPlayer implements NavisPlayer {
         _index = current - (end - start);
       }
     });
+    _forgetUnqueuedLevels();
     _queueChanged();
   }
 
@@ -445,7 +457,8 @@ class RemoteNavisPlayer implements NavisPlayer {
     }
     // A transcoded (non-ranged) stream or a renderer that cannot seek only
     // restarts: seek(0) reloads, any other position is refused.
-    final canSeek = _canSeek;
+    // A pending render will be ranged: the position waits for the hand-over.
+    final canSeek = _canSeek || (_device.seek && _pending(_current));
     if (!canSeek && to != Duration.zero) return;
     final finished = _state == ProcessingState.completed;
     _anchor(to);
@@ -565,10 +578,8 @@ class RemoteNavisPlayer implements NavisPlayer {
     bool live = false,
   }) async {
     if (_render == null) return;
-    final queued = Set<Object>.identity()..addAll(sequence);
-    _pushedRg
-      ..removeWhere((source, _) => !queued.contains(source))
-      ..addAll(bySource);
+    _forgetUnqueuedLevels();
+    _pushedRg.addAll(bySource);
     _queueChanged();
   }
 
@@ -578,6 +589,95 @@ class RemoteNavisPlayer implements NavisPlayer {
     Map<IndexedAudioSource, double> bySource = const {},
     Map<IndexedAudioSource, int> durationMsBySource = const {},
   }) async {}
+
+  /// Apply now: renders the current track with today's processing and
+  /// restarts it at the position it has reached, keeping play/pause. The
+  /// track plays on meanwhile; a newer request, a skip, a stop or the track
+  /// ending first abandons this one, and a failed render leaves it playing.
+  /// Completes when the restart is queued (the UI shows a busy state until).
+  Future<void> applyProcessingNow() async {
+    final base = _current;
+    if (base == null || _render == null || !capabilities.applyNow) return;
+    if (_detached || _closed) return;
+    final gen = ++_gen;
+    final older = _applying;
+    if (older != null) _endApply(older); // the newer request wins
+    final entry = RemoteEntry(
+      token: ++_tokens,
+      source: base.source,
+      media: _renders[base.token]!.plain,
+    );
+    _applying = entry;
+    _startRender(entry, true);
+    final r = _renders[entry.token]!;
+    // An identity spec has no job: the restart plays the track untouched.
+    final identity = r.done;
+    final track = identity ? null : await r.result.future;
+    bool stale() =>
+        gen != _gen ||
+        _detached ||
+        _closed ||
+        !identical(_current, base) ||
+        _state == ProcessingState.completed;
+    if (stale()) return _endApply(entry);
+    if (track == null && !identity) {
+      AppLogger.warning('Apply now: render failed, the track plays on');
+      _endApply(entry);
+      // A next upgrade queued before the request died with its gen.
+      return _run(() async {
+        if (gen == _gen) await _transport.setNext(_handable(_next));
+      });
+    }
+    _run(() async {
+      if (stale()) return _endApply(entry);
+      final loaded = track == null ? entry : _withTrack(entry, track);
+      _current = loaded;
+      _applying = null;
+      _gc();
+      final at = position;
+      _anchor(at);
+      _startBuffering();
+      _emit();
+      await _handOver(loaded, _handable(_next), at, _playing);
+    });
+  }
+
+  /// Lets go of an Apply now render that will not be used.
+  void _endApply(RemoteEntry entry) {
+    if (identical(_applying, entry)) _applying = null;
+    final r = _renders.remove(entry.token);
+    if (r != null) _drop(r);
+    _rates.remove(entry.token);
+    _retain();
+  }
+
+  /// The renderer refused the Navis-rendered current: play the file as it is
+  /// (new token, rate 1) where the refused load started. Any kind retries;
+  /// a stale token, or a current that is not rendered, is ignored.
+  void _retryPassthrough(int token, RefusalKind kind) {
+    final current = _current;
+    final r = _renders[token];
+    if (current == null ||
+        current.token != token ||
+        current.media.renderedFile == null ||
+        r == null) {
+      AppLogger.info('Remote load refusal for $token ignored');
+      return;
+    }
+    AppLogger.warning('Remote refused rendered $token (${kind.name}): retry');
+    final retry = RemoteEntry(
+      token: ++_tokens,
+      source: current.source,
+      media: r.plain,
+    );
+    _gen++; // an Apply now waiting would restart the refused file
+    _current = retry;
+    _gc();
+    _anchor(_anchorPosition); // the refused load never played
+    onPassthroughRetry?.call(token, kind, retry.token);
+    _load(_anchorPosition);
+    _emit();
+  }
 
   // -- Internals -----------------------------------------------------------
 
@@ -636,7 +736,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     final cache = _render;
     if (cache == null || _detached) return;
     final spec = _specOf(entry.source);
-    final r = _renders[entry.token] = _Render(spec);
+    final r = _renders[entry.token] = _Render(spec, entry.media);
     if (!_renderable(entry) || spec.isIdentity) return;
     r.done = false;
     unawaited(
@@ -715,6 +815,13 @@ class RemoteNavisPlayer implements NavisPlayer {
     if (file != null) unawaited(_render?.release(file) ?? Future.value());
   }
 
+  /// Pushed levels of sources that left the queue; a later push may name
+  /// sources not queued yet, so only queue removals prune.
+  void _forgetUnqueuedLevels() {
+    final queued = Set<Object>.identity()..addAll(sequence);
+    _pushedRg.removeWhere((source, _) => !queued.contains(source));
+  }
+
   /// Forgets what left current, next and the replaced nexts; the cache keeps
   /// only the jobs still named.
   void _gc() {
@@ -722,6 +829,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     final live = {
       _current?.token,
       _next?.token,
+      _applying?.token,
       for (final e in _replaced) e.token,
     };
     _renders.removeWhere((token, r) {
@@ -879,8 +987,12 @@ class RemoteNavisPlayer implements NavisPlayer {
     _loaded = true;
     final next = _handable(_next);
     final play = _playing;
+    final gen = _gen;
     _startBuffering();
-    _run(() => _handOver(_swapped(current), next, position, play));
+    _run(() async {
+      // A skip or stop queued behind a hung call wins.
+      if (gen == _gen) await _handOver(_swapped(current), next, position, play);
+    });
   }
 
   /// [current] with its finished render, if it has one (same token: the
@@ -937,7 +1049,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       if (gen == _gen && !_detached && !_closed) {
         AppLogger.warning('Render of ${current.token} too slow: passthrough');
         _drop(r);
-        _renders[current.token] = _Render(r.spec);
+        _renders[current.token] = _Render(r.spec, r.plain);
         _retain();
       }
     }
@@ -945,6 +1057,10 @@ class RemoteNavisPlayer implements NavisPlayer {
       if (gen != _gen || _detached || _closed) return;
       _waitingGen = null;
       final entry = track == null ? current : _swapped(current);
+      if (!entry.media.ranged && _anchorPosition != Duration.zero) {
+        _anchor(Duration.zero); // a seek during the wait cannot apply to it
+        _emit();
+      }
       _loaded = true;
       _run(() async {
         // Re-read at run time: a skip or stop queued behind a hung call wins.
@@ -1096,8 +1212,7 @@ class RemoteNavisPlayer implements NavisPlayer {
       case RemoteFailed() || RemoteExternalTakeover():
         break; // the cast controller hands playback back
       case RemoteLoadRefused(:final token, :final kind):
-        // ponytail: the passthrough retry arrives with the deck's DSP (C2).
-        AppLogger.info('Remote load refused: token $token (${kind.name})');
+        _retryPassthrough(token, kind);
       case RemoteStarted():
         break;
     }
@@ -1148,8 +1263,11 @@ class RemoteNavisPlayer implements NavisPlayer {
 /// What one entry's render is doing. A spec with nothing to apply (or a job
 /// that could not be made) is [done] from the start with no [track].
 class _Render {
-  new(this.spec);
+  new(this.spec, this.plain);
   final RenderSpec spec;
+
+  /// The entry's untouched media: what a passthrough retry plays.
+  final RemoteMedia plain;
   bool done = true;
   bool dropped = false;
   String? key;
