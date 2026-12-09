@@ -79,6 +79,7 @@ import 'package:navis/src/features/onboarding/presentation/onboarding_provider.d
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
+import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
 import 'package:navis/src/features/player/presentation/playback_seek_bar_style.dart'
     show AheadRangeTrackShape;
@@ -15714,6 +15715,52 @@ void main() {
           );
         });
       }
+
+      // N5b: the Up Next list hides while the Queue panel is shown (docked or
+      // overlay), and its header's Queue button opens that panel.
+      final upNextPeek = find.byType(NowPlayingUpNextPeek);
+
+      testWidgets(
+        '(n5b-a) upNext: the list hides while the docked Queue panel shows',
+        (tester) async {
+          final container = await pumpPanel(tester, const Size(1920, 1080));
+          await container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateNowPlayingLayout('upNext');
+          await openStage(tester);
+          expect(upNextPeek, findsOneWidget);
+          await tester.tap(byKey('nowPlayingQueueAction'));
+          await settle(tester);
+          expect(settings(container).desktopSidePanelTab, 'queue');
+          expect(panel, findsOneWidget);
+          expect(upNextPeek, findsNothing);
+          await tester.tap(byKey('nowPlayingQueueAction'));
+          await settle(tester);
+          expect(panel, findsNothing);
+          expect(upNextPeek, findsOneWidget);
+        },
+        tags: 'n5b-p2',
+      );
+
+      testWidgets(
+        '(n5b-b) the Up Next header Queue button opens the side panel on '
+        'Queue',
+        (tester) async {
+          final container = await pumpPanel(tester, const Size(1920, 1080));
+          await container
+              .read(navisDatabaseProvider)
+              .appSettingsDao
+              .updateNowPlayingLayout('upNext');
+          await openStage(tester);
+          await tester.tap(byKey('nowPlayingUpNextQueueButton'));
+          await settle(tester);
+          expect(panel, findsOneWidget);
+          expect(settings(container).desktopSidePanelOpen, isTrue);
+          expect(settings(container).desktopSidePanelTab, 'queue');
+        },
+        tags: 'n5b-p2',
+      );
 
       testWidgets('(n) a notice over the stage rests at the window bottom', (
         tester,

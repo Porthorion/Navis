@@ -2488,19 +2488,38 @@ void main() {
       });
     }
 
-    testWidgets('desktop runtime has no row', (tester) async {
-      setAdaptiveTestViewport(tester, const Size(1280, 1800));
-      await pumpAppearance(
-        tester,
-        page: AppearancePage.layout,
-        adaptiveContext: resolveAdaptiveContext(
-          desktopRuntime: true,
-          viewportSize: const Size(1280, 1800),
-          safePadding: EdgeInsets.zero,
-        ),
-      );
-      expect(selector, findsNothing);
-    });
+    testWidgets(
+      'desktop Layout shows the Now Playing Layout row with desktop subs',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(1280, 1400));
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: true,
+            viewportSize: const Size(1280, 1400),
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        expect(selector, findsOneWidget);
+        expect(find.text('Cover beside the controls.'), findsOneWidget);
+        expect(
+          find.text(
+            'A big centred cover with the controls beneath. Looks best with '
+            'Background set to Artwork.',
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.text(
+            'Classic, with the next songs beside it on wide windows and '
+            'under the controls otherwise.',
+          ),
+          findsOneWidget,
+        );
+      },
+      tags: 'n5b-p2',
+    );
   });
 
   group('Mini Player Style row', () {
@@ -2613,7 +2632,7 @@ void main() {
       expect(stored!.miniPlayerProgress, 'fill');
     });
 
-    testWidgets('desktop Layout has no row', (tester) async {
+    testWidgets('desktop Layout has no Mini Player rows', (tester) async {
       setAdaptiveTestViewport(tester, const Size(1280, 1400));
       await pumpAppearance(
         tester,

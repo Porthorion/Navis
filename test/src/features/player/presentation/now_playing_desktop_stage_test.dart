@@ -1,30 +1,14 @@
-import 'package:audio_service/audio_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/l10n/navis_localizations.dart';
-import 'package:navis/src/api/models/models.dart' show LyricsList;
-import 'package:navis/src/database/navis_database.dart';
-import 'package:navis/src/features/casting/casting_providers.dart';
-import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
-import 'package:navis/src/features/casting/domain/cast_models.dart';
-import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
-import 'package:navis/src/features/equalizer/presentation/eq_controller.dart';
-import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
-import 'package:navis/src/providers/app_providers.dart';
-import 'package:navis/src/routing/desktop_layout.dart';
 
-import '../../../../helpers/adaptive_test_harness.dart';
-import '../../../../helpers/fake_eq_controller.dart';
-import '../../../../helpers/now_playing_harness.dart';
+import '../../../../helpers/desktop_stage_harness.dart';
 import '../../../../helpers/test_database.dart';
 
 // N5a phase 1 (T3): the desktop Now Playing stage = `NowPlayingScreen` with
@@ -36,40 +20,8 @@ import '../../../../helpers/test_database.dart';
 // carries the chevron at the start and cast + `topBarTrailing` at the end, and
 // there is no vertical-drag collapse.
 
-const _playback = PlaybackSnapshot(
-  queueSongIds: <String>['song-1'],
-  currentSongId: 'song-1',
-  currentIndex: 0,
-  playing: true,
-  processingState: AudioProcessingState.ready,
-  position: Duration(seconds: 42),
-  duration: Duration(minutes: 3, seconds: 30),
-  bufferedPosition: Duration(minutes: 1),
-  shuffleMode: AudioServiceShuffleMode.none,
-  repeatMode: AudioServiceRepeatMode.none,
-);
-const _radioStation = RadioStationMetadata(
-  stationId: 'radio-1',
-  stationName: 'Night Drive FM',
-  streamUrl: 'https://example.com/radio',
-);
-const _item = MediaItem(
-  id: 'song-1',
-  title: 'Midnight Drive',
-  artist: 'The Night Owls',
-  album: 'City Lights',
-);
-const _song = SongsTableData(
-  id: 'song-1',
-  title: 'Midnight Drive',
-  artistName: 'The Night Owls',
-  albumName: 'City Lights',
-  suffix: 'flac',
-  bitRate: 900,
-  duration: 210,
-  isProvisional: false,
-  isExternal: false,
-);
+const _playback = stagePlayback;
+const _radioStation = stageRadioStation;
 
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
 
@@ -95,100 +47,29 @@ void main() {
       TextScaler? textScaler,
       TextDirection? direction,
       List<Widget> trailing = const <Widget>[],
-    }) async {
+    }) {
       collapsed = 0;
       interceptor = null;
-      setAdaptiveTestViewport(tester, size);
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      if (casting) {
-        fake.forceSession(
-          CastSessionState(
-            status: CastStatus.casting,
-            device: CastDevice(
-              id: 'lr',
-              name: 'Living Room',
-              kind: CastDeviceKind.upnp,
-              lastSeen: DateTime(2026),
-            ),
-            capabilities: const CastCapabilities(seek: true, volume: true),
-            volume: 0.4,
-            volumeStep: 5,
-            streamMode: CastStreamMode.proxy,
-            queueOnReceiver: false,
-          ),
-        );
-      }
-      final container = createNowPlayingContainer(
-        overrides: <Override>[
-          currentMediaItemProvider.overrideWithValue(const AsyncData(_item)),
-          songByIdProvider.overrideWith(
-            (ref, id) => Stream<SongsTableData?>.value(_song),
-          ),
-          playbackPositionProvider.overrideWith(
-            (ref) => Stream<Duration>.value(_playback.position),
-          ),
-          eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
-          equalizerProvider.overrideWith(FakeEqController.new),
-          castingEnabledProvider.overrideWithValue(cast || casting),
-          castControllerProvider.overrideWithValue(fake),
-          lyricsProvider.overrideWith(
-            (ref, songId) async => LyricsResolution(
-              lyrics: LyricsList(
-                value: List.generate(40, (i) => 'Line $i').join('\n'),
-              ),
-              source: LyricsSource.serverPlain,
-            ),
-          ),
-        ],
-      );
-      container.read(nowPlayingTestPlaybackProvider.notifier).state = playback;
-      if (layout != null) {
-        await container
-            .read(navisDatabaseProvider)
-            .appSettingsDao
-            .updateNowPlayingLayout(layout);
-      }
-      await tester.pumpWidget(
-        UncontrolledProviderScope(
-          container: container,
-          child: MaterialApp(
-            theme: ThemeData(platform: TargetPlatform.linux),
-            localizationsDelegates: navisLocalizationsDelegates,
-            supportedLocales: AppLocalizations.supportedLocales,
-            builder: (context, child) => MediaQuery(
-              data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-              child: direction == null
-                  ? child!
-                  : Directionality(textDirection: direction, child: child!),
-            ),
-            home: AdaptiveContextScope(
-              adaptiveContext: resolveAdaptiveContext(
-                desktopRuntime: true,
-                viewportSize: size,
-                safePadding: EdgeInsets.zero,
-              ),
-              child: Scaffold(
-                body: NowPlayingScreen(
-                  wideEmbeddedMode: true,
-                  desktopStage: true,
-                  initialShowLyrics: initialShowLyrics,
-                  topBarTrailing: trailing,
-                  onCollapse: () => collapsed++,
-                  onBackInterceptorChanged: (handler, {release}) {
-                    if (handler != null) interceptor = handler;
-                  },
-                ),
-              ),
-            ),
-          ),
+      return pumpDesktopStageScreen(
+        tester,
+        size,
+        playback: playback,
+        cast: cast,
+        casting: casting,
+        layout: layout,
+        textScaler: textScaler,
+        direction: direction,
+        screen: NowPlayingScreen(
+          wideEmbeddedMode: true,
+          desktopStage: true,
+          initialShowLyrics: initialShowLyrics,
+          topBarTrailing: trailing,
+          onCollapse: () => collapsed++,
+          onBackInterceptorChanged: (handler, {release}) {
+            if (handler != null) interceptor = handler;
+          },
         ),
       );
-      // Bounded pumps: a long title scrolls forever (#569).
-      for (var i = 0; i < 10; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      return container;
     }
 
     const stage = Size(1039, 800);
@@ -298,23 +179,46 @@ void main() {
       expect(v.right, closeTo(t.right, 1));
     }, skip: !sqliteAvailable);
 
-    for (final layout in const <String>['coverFirst', 'upNext', 'garbage']) {
-      testWidgets('(f) stored "$layout" still renders Side by side', (
-        tester,
-      ) async {
-        await pump(tester, stage, layout: layout, cast: true);
+    // N5b flipped the coverFirst / upNext cases to per-form tests in
+    // now_playing_desktop_stage_forms_test.dart; a value no form knows still
+    // falls back to Side by side.
+    testWidgets('(f) stored "garbage" still renders Side by side', (
+      tester,
+    ) async {
+      await pump(tester, stage, layout: 'garbage', cast: true);
+      expect(tester.takeException(), isNull);
+      expect(_key('nowPlayingCoverFirstBand'), findsNothing);
+      final art = tester.getRect(cover);
+      expect(art.width, closeTo(439, 1));
+      expect(art.right, lessThan(tester.getRect(transport).left));
+      // One cast entry, in the top bar.
+      expect(castAction, findsOneWidget);
+      expect(tester.getRect(castAction).top, lessThan(60));
+      expect(_key('nowPlayingCloseButton'), findsOneWidget);
+    }, skip: !sqliteAvailable);
+
+    // N5b (f10) pin: the Mini Player window (embedded, no stage) never reads
+    // the stored layout on the desktop runtime: a stored coverFirst lays out
+    // exactly like a stored classic.
+    testWidgets('(f10) Mini Player embed with a stored coverFirst renders '
+        'Classic', (tester) async {
+      Future<(Rect, Rect)> rects(String layout) async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(milliseconds: 1));
+        await pumpDesktopStageScreen(
+          tester,
+          stage,
+          layout: layout,
+          cast: true,
+          screen: const NowPlayingScreen(wideEmbeddedMode: true),
+        );
         expect(tester.takeException(), isNull);
         expect(_key('nowPlayingCoverFirstBand'), findsNothing);
-        final art = tester.getRect(cover);
-        expect(art.width, closeTo(439, 1));
-        expect(art.right, lessThan(tester.getRect(transport).left));
-        // One cast entry, in the top bar (R1: includeCast keeps its
-        // coverFirst term, so the stage must not draw a second one).
-        expect(castAction, findsOneWidget);
-        expect(tester.getRect(castAction).top, lessThan(60));
-        expect(_key('nowPlayingCloseButton'), findsOneWidget);
-      }, skip: !sqliteAvailable);
-    }
+        return (tester.getRect(cover), tester.getRect(transport));
+      }
+
+      expect(await rects('coverFirst'), await rects('classic'));
+    }, skip: !sqliteAvailable);
 
     testWidgets('(g) initialShowLyrics shows inline lyrics; the back '
         'interceptor closes them once, then declines', (tester) async {
