@@ -75,6 +75,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
   TextDirection? direction,
   LyricsList? lyrics,
   String? lyricsStyle,
+  SongsTableData song = stageSong,
   List<Override> overrides = const <Override>[],
 }) async {
   setAdaptiveTestViewport(tester, size);
@@ -102,7 +103,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
     overrides: <Override>[
       currentMediaItemProvider.overrideWithValue(const AsyncData(stageItem)),
       songByIdProvider.overrideWith(
-        (ref, id) => Stream<SongsTableData?>.value(stageSong),
+        (ref, id) => Stream<SongsTableData?>.value(song),
       ),
       playbackPositionProvider.overrideWith(
         (ref) => Stream<Duration>.value(stagePlayback.position),

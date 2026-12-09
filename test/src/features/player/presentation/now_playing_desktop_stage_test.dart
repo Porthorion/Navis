@@ -5,10 +5,13 @@ import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/common_widgets/desktop_playback_progress.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
+import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 import 'package:navis/src/features/player/presentation/now_playing_actions.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/player/presentation/now_playing_cover.dart';
+import 'package:navis/src/features/player/presentation/now_playing_info_chip.dart';
 import 'package:navis/src/features/player/presentation/now_playing_wide_layout.dart';
 import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
@@ -314,6 +317,7 @@ void main() {
       LyricsList? lyrics,
       TextScaler? textScaler,
       TextDirection? direction,
+      SongsTableData song = stageSong,
       List<Override> overrides = const <Override>[],
     }) {
       collapsed = 0;
@@ -327,6 +331,7 @@ void main() {
         textScaler: textScaler,
         direction: direction,
         lyricsStyle: lyricsStyle,
+        song: song,
         lyrics: lyrics ?? _synced,
         overrides: overrides,
         screen: NowPlayingScreen(
@@ -394,20 +399,74 @@ void main() {
       );
     }, skip: _skipN5c);
 
+    // The title text's own box (a start-aligned title shrink-wraps), not the
+    // block's.
+    Rect titleText(WidgetTester t) => t.getRect(
+      find.descendant(
+        of: _key('nowPlayingTrackInfoSwitcher'),
+        matching: find.text('Midnight Drive'),
+      ),
+    );
+
     testWidgets(
       '(l3) Cover Stays 888x720: header mode, no cover, title at 48',
       (tester) async {
         await pump(tester, const Size(888, 720));
         await toggleLyrics(tester);
         expect(cover, findsNothing);
-        // The header spans x 48..808 (the shared title block centres its text).
-        expect(
-          tester.getRect(_key('nowPlayingTrackInfoSwitcher')).center.dx,
-          closeTo(48 + 380, 2),
-        );
+        // C3: the title starts at the lyrics' left edge (the header at 48).
+        final lyricsLeft = tester.getRect(find.byType(PlaybackLyricsContent));
+        expect(titleText(tester).left, closeTo(48, 1));
+        expect(titleText(tester).left, closeTo(lyricsLeft.left, 1));
+        // No chip in header mode (it needs a cover).
+        expect(find.byType(NowPlayingInfoChip), findsNothing);
       },
       skip: _skipN5c,
     );
+
+    testWidgets('(l3b) Cover Stays 1040x744: title and chip start at the cover '
+        'left', (tester) async {
+      await pump(tester, const Size(1040, 800));
+      await toggleLyrics(tester);
+      final coverLeft = tester.getRect(cover).left;
+      expect(titleText(tester).left, closeTo(coverLeft, 1));
+      expect(
+        tester.getRect(find.byType(NowPlayingInfoChip)).left,
+        closeTo(coverLeft, 1),
+      );
+    }, skip: _skipN5c);
+
+    testWidgets('(l3c) RTL: the title starts at the cover right', (
+      tester,
+    ) async {
+      await pump(tester, const Size(1040, 800), direction: TextDirection.rtl);
+      await toggleLyrics(tester);
+      expect(titleText(tester).right, closeTo(tester.getRect(cover).right, 1));
+    }, skip: _skipN5c);
+
+    testWidgets('(l3d) a long title still scrolls start-aligned', (
+      tester,
+    ) async {
+      final long =
+          'A very long song title that cannot fit beside the cover ' * 2;
+      await pump(
+        tester,
+        const Size(1040, 800),
+        song: stageSong.copyWith(title: long),
+      );
+      await toggleLyrics(tester);
+      // Past the start pause, mid-travel.
+      await tester.pump(const Duration(seconds: 4));
+      expect(tester.takeException(), isNull);
+      final marquee = find.descendant(
+        of: _key('nowPlayingTrackInfoSwitcher'),
+        matching: find.byType(MarqueeText),
+      );
+      expect(
+        tester.getRect(marquee.first).left,
+        closeTo(tester.getRect(cover).left, 1),
+      );
+    }, skip: _skipN5c);
 
     testWidgets('(l4) Immersive 1040x744: no big cover, 48 thumb in an 80 '
         'strip, artwork backdrop, quick toggles in Settings', (tester) async {

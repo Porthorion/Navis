@@ -48,6 +48,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
     this.artistLinks,
     this.isExternalSource = false,
     this.phone,
+    this.startAligned = false,
   });
 
   final String title;
@@ -72,6 +73,10 @@ class NowPlayingTitleBlock extends StatelessWidget {
   /// The portrait phone layout; its type steps replace [compact]'s and its
   /// short class folds the album into the artist line.
   final NowPlayingPhoneLayout? phone;
+
+  /// Every line starts at the block's start edge (the desktop stage's lyrics
+  /// mode, where the title shares the cover's left edge) instead of centring.
+  final bool startAligned;
 
   @override
   Widget build(BuildContext context) {
@@ -105,7 +110,11 @@ class NowPlayingTitleBlock extends StatelessWidget {
     final titleStrut = phone?.titleStrut(titleStyle!);
     final artistStrut = phone?.artistStrut(artistStyle!);
     final albumStrut = phone?.albumStrut(albumStyle!);
+    final textAlign = startAligned ? TextAlign.start : TextAlign.center;
     return Column(
+      crossAxisAlignment: startAligned
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       children: <Widget>[
         withNowPlayingHoldHint(
           (
@@ -123,7 +132,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
               strutStyle: titleStrut,
               // Repeats for as long as Now Playing is shown (#569); the artist
               // and album lines below rest after a few passes.
-              textAlign: TextAlign.center,
+              textAlign: textAlign,
             ),
           ),
         ),
@@ -157,7 +166,9 @@ class NowPlayingTitleBlock extends StatelessWidget {
           )
         else if (links != null && links.isNotEmpty)
           Wrap(
-            alignment: WrapAlignment.center,
+            alignment: startAligned
+                ? WrapAlignment.start
+                : WrapAlignment.center,
             spacing: 0,
             runSpacing: 0,
             children: [
@@ -222,7 +233,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
               style: artistStyle!,
               strutStyle: artistStrut,
               passes: 3,
-              textAlign: TextAlign.center,
+              textAlign: textAlign,
             ),
           ),
         if (!foldAlbum) ...<Widget>[
@@ -235,7 +246,7 @@ class NowPlayingTitleBlock extends StatelessWidget {
               style: albumStyle!,
               strutStyle: albumStrut,
               passes: 3,
-              textAlign: TextAlign.center,
+              textAlign: textAlign,
             ),
           ),
         ],
