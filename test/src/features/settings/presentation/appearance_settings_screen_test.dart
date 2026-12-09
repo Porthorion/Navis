@@ -2606,6 +2606,31 @@ void main() {
       );
     });
 
+    for (final (size, shows) in <(Size, bool)>[
+      (const Size(1280, 800), true),
+      (const Size(800, 1280), true),
+      (const Size(1194, 834), false),
+      (const Size(390, 844), false),
+    ]) {
+      testWidgets('touch ${size.width.toInt()}x${size.height.toInt()}: the '
+          'row ${shows ? 'shows' : 'is absent'}', (tester) async {
+        setAdaptiveTestViewport(tester, size);
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.layout,
+          adaptiveContext: resolveAdaptiveContext(
+            desktopRuntime: false,
+            viewportSize: size,
+            safePadding: EdgeInsets.zero,
+          ),
+        );
+        expect(
+          find.text(l10n.appearanceLyricsModeStyleLabel, skipOffstage: false),
+          shows ? findsOneWidget : findsNothing,
+        );
+      });
+    }
+
     testWidgets('touch shows no Lyrics Style row', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 1800));
       await pumpAppearance(tester, page: AppearancePage.layout);

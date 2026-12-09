@@ -4572,6 +4572,7 @@ void main() {
       bool showQueue = true,
       TextDirection? direction,
       double? textScale,
+      LyricsList lyrics = const LyricsList(),
       List<Override> extra = const <Override>[],
     }) async {
       setAdaptiveTestViewport(tester, size);
@@ -4592,7 +4593,10 @@ void main() {
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
       }
       final container = _createContainerWithDatabase(
-        overrides: <Override>[..._authenticatedShellOverrides(), ...extra],
+        overrides: <Override>[
+          ..._authenticatedShellOverrides(lyrics: lyrics),
+          ...extra,
+        ],
       );
       await tester.pumpWidget(
         UncontrolledProviderScope(
@@ -5069,6 +5073,245 @@ void main() {
         await tester.tap(byKey('sidePanelTab-info'));
         await settle(tester, textScale: 2);
         expect(tester.takeException(), isNull);
+      });
+
+      // N4 (T13): on a touch tablet Lyrics is a mode; its strip's Queue action
+      // docks the same 400 px Queue . Info panel, and the mode falls to its
+      // header form (no cover) beside it.
+      group('touch lyrics mode (N4)', () {
+        final strip = byKey('stageLyricsStrip');
+        final pane = byKey('stageLyrics');
+        final lyrics = LyricsList(
+          structuredLyrics: <StructuredLyrics>[
+            StructuredLyrics(
+              synced: true,
+              line: <LyricLine>[
+                for (var i = 0; i < 60; i++)
+                  LyricLine(start: i * 5000, value: 'Line $i'),
+              ],
+            ),
+          ],
+        );
+
+        // Bounded: the title marquee never settles.
+        Future<void> pumpFor(WidgetTester tester) async {
+          for (var i = 0; i < 30; i++) {
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+        }
+
+        Future<ProviderContainer> openLyrics(
+          WidgetTester tester,
+          Size size,
+          (double, double) insets,
+        ) async {
+          final container = await openQueue(
+            tester,
+            size,
+            topInset: insets.$1,
+            bottomInset: insets.$2,
+            showQueue: false,
+            lyrics: lyrics,
+          );
+          await tester.tap(byKey('nowPlayingLyricsAction'));
+          await pumpFor(tester);
+          expect(pane, findsOneWidget);
+          expect(strip, findsOneWidget);
+          return container;
+        }
+
+        // The rect after any FittedBox scale.
+        Rect visual(WidgetTester t, Finder f) =>
+            Rect.fromPoints(t.getTopLeft(f), t.getBottomRight(f));
+
+        // Strip and title lie inside Now Playing less the insets; the strip
+        // sits on the bottom inset edge.
+        void expectNoClip(
+          WidgetTester tester,
+          Size size,
+          (double, double) insets,
+        ) {
+          expect(tester.takeException(), isNull);
+          final np = tester.getRect(nowPlaying);
+          final limit = Rect.fromLTRB(
+            np.left,
+            insets.$1,
+            np.right,
+            size.height - insets.$2,
+          ).inflate(0.5);
+          expect(
+            tester.getRect(strip).bottom,
+            closeTo(size.height - insets.$2, 0.5),
+          );
+          expect(tester.getRect(strip).right, lessThanOrEqualTo(np.right));
+          for (final scope in <Finder>[
+            strip,
+            byKey('nowPlayingTrackInfoSwitcher'),
+          ]) {
+            if (scope.evaluate().isEmpty) continue;
+            final texts = find.descendant(
+              of: scope,
+              matching: find.byType(Text),
+            );
+            for (var i = 0; i < texts.evaluate().length; i++) {
+              final r = visual(tester, texts.at(i));
+              expect(limit.contains(r.topLeft), isTrue, reason: '$r in $limit');
+              expect(
+                limit.contains(r.bottomRight),
+                isTrue,
+                reason: '$r in $limit',
+              );
+            }
+          }
+        }
+
+        // [docked]: the cover's width with the 400 panel open (0 = header mode,
+        // no cover). The body is 880 at 1280 (header mode, N4 table) but 976 at
+        // 1376, where `desktopLyricsGeometry` still fits a 304 cover (>= 912).
+        for (final (size, insets, platform, cover, docked)
+            in <(Size, (double, double), TargetPlatform, double, double)>[
+              (
+                const Size(1280, 800),
+                (52.0, 32.0),
+                TargetPlatform.android,
+                440.0,
+                0.0,
+              ),
+              (
+                const Size(1376, 1032),
+                (24.0, 20.0),
+                TargetPlatform.iOS,
+                600.0,
+                304.0,
+              ),
+            ]) {
+          testWidgets(
+            '(T13) ${size.width.toInt()}x${size.height.toInt()}: the strip Queue '
+            'action docks Queue . Info beside header-mode lyrics; closing it '
+            'restores Cover Stays; back closes the panel first',
+            (tester) async {
+              final container = await openLyrics(tester, size, insets);
+              final np = tester.getRect(nowPlaying);
+              expect(np.right, size.width);
+              final coverFinder = find.descendant(
+                of: nowPlaying,
+                matching: find.byType(NowPlayingCover),
+              );
+              final coverBefore = visual(tester, coverFinder);
+              expect(coverBefore.width, closeTo(cover, 1));
+              expectNoClip(tester, size, insets);
+
+              await tester.tap(
+                find.descendant(
+                  of: strip,
+                  matching: byKey('nowPlayingQueueAction'),
+                ),
+              );
+              await pumpFor(tester);
+              expect(container.read(queueOverlayVisibleProvider), isTrue);
+              expect(panel, findsOneWidget);
+              expect(tester.getRect(panel).width, 400);
+              expect(tester.getRect(nowPlaying).right, size.width - 400);
+              // Queue . Info only: no Lyrics tab, still lyrics mode, one pane.
+              expect(find.byType(SegmentedButton<String>), findsOneWidget);
+              expect(
+                tester
+                    .widget<SegmentedButton<String>>(
+                      find.byType(SegmentedButton<String>),
+                    )
+                    .segments
+                    .map((s) => s.value),
+                <String>['queue', 'info'],
+              );
+              expect(byKey('sidePanelTab-lyrics'), findsNothing);
+              expect(pane, findsOneWidget);
+              expect(strip, findsOneWidget);
+              if (docked == 0) {
+                // Header mode: the cover is gone from Now Playing.
+                expect(coverFinder, findsNothing);
+              } else {
+                expect(visual(tester, coverFinder).width, closeTo(docked, 1));
+              }
+              expect(find.byType(QueueSheet), findsOneWidget);
+              expectNoClip(tester, size, insets);
+
+              await tester.tap(byKey('sidePanelTab-info'));
+              await pumpFor(tester);
+              expect(find.byType(NowPlayingInfoSidePanel), findsOneWidget);
+              expect(find.byType(QueueSheet), findsNothing);
+              expect(pane, findsOneWidget);
+              expectNoClip(tester, size, insets);
+
+              await tester.tap(byKey('sidePanelClose'));
+              await pumpFor(tester);
+              expect(panel, findsNothing);
+              expect(container.read(queueOverlayVisibleProvider), isFalse);
+              expect(pane, findsOneWidget);
+              final coverAfter = visual(tester, coverFinder);
+              expect(coverAfter.left, closeTo(coverBefore.left, 1));
+              expect(coverAfter.top, closeTo(coverBefore.top, 1));
+              expect(coverAfter.width, closeTo(coverBefore.width, 1));
+              expectNoClip(tester, size, insets);
+
+              // Back with the panel open closes the panel first, then the mode.
+              container.read(playerOverlayStackProvider.notifier).showQueue();
+              await pumpFor(tester);
+              expect(panel, findsOneWidget);
+              await tester.binding.handlePopRoute();
+              await pumpFor(tester);
+              expect(panel, findsNothing);
+              expect(pane, findsOneWidget);
+              expect(container.read(playerSheetExpandedProvider), isTrue);
+              await tester.binding.handlePopRoute();
+              await pumpFor(tester);
+              expect(pane, findsNothing);
+              expect(byKey('stageRest'), findsOneWidget);
+              expect(container.read(playerSheetExpandedProvider), isTrue);
+              expect(tester.takeException(), isNull);
+            },
+            variant: TargetPlatformVariant.only(platform),
+          );
+        }
+
+        testWidgets('(T13) portrait 834x1194 keeps the floating queue overlay '
+            'and the inline lyrics swap', (tester) async {
+          final container = await openQueue(
+            tester,
+            const Size(834, 1194),
+            showQueue: false,
+            lyrics: lyrics,
+          );
+          await tester.tap(byKey('nowPlayingLyricsAction'));
+          await pumpFor(tester);
+          expect(pane, findsNothing);
+          expect(strip, findsNothing);
+          await tester.tap(byKey('nowPlayingQueueAction'));
+          await pumpFor(tester);
+          expect(container.read(queueOverlayVisibleProvider), isTrue);
+          expect(panel, findsNothing);
+          expect(find.byKey(panelKey), findsOneWidget);
+          expect(tester.getRect(find.byKey(panelKey)).width, 834);
+          expect(tester.takeException(), isNull);
+        });
+
+        testWidgets('golden: touch lyrics mode with the Queue panel 1280x800', (
+          tester,
+        ) async {
+          await openLyrics(tester, const Size(1280, 800), (52, 32));
+          await tester.tap(
+            find.descendant(
+              of: strip,
+              matching: byKey('nowPlayingQueueAction'),
+            ),
+          );
+          await pumpFor(tester);
+          expect(panel, findsOneWidget);
+          await expectLater(
+            find.byKey(const ValueKey<String>('appShellScaffold')),
+            matchesGoldenFile('goldens/touch_lyrics_panel_1280x800.png'),
+          );
+          await tester.pump(const Duration(milliseconds: 201));
+        });
       });
     });
   });

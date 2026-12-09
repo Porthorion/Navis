@@ -271,8 +271,8 @@ class _DesktopLyricsStrip extends StatelessWidget {
     required this.transport,
     required this.seek,
     required this.actions,
-    required this.volume,
-    required this.volumeIcon,
+    this.volume,
+    this.volumeIcon,
     this.thumb,
     this.title,
     this.artist,
@@ -283,10 +283,12 @@ class _DesktopLyricsStrip extends StatelessWidget {
   final Widget transport;
   final Widget seek;
   final Widget actions;
-  final Widget volume;
 
-  /// The volume as a 40 px mute button, for strips too narrow for the slider.
-  final Widget volumeIcon;
+  /// The volume slider, and as [volumeIcon] a 40 px mute button for strips too
+  /// narrow for it. Both null on touch (hardware buttons own the volume): the
+  /// end cluster is then the actions alone.
+  final Widget? volume;
+  final Widget? volumeIcon;
   final Widget? thumb;
   final String? title;
   final String? artist;
@@ -323,15 +325,23 @@ class _DesktopLyricsStrip extends StatelessWidget {
           final w = box.maxWidth;
           final big = w >= 1400;
           final narrow = w < (immersive ? _immersiveFullFrom : _fullFrom);
-          final volumeWidth = narrow ? 40.0 : (w >= 1300 ? 160.0 : 112.0);
+          final hasVolume = volume != null;
+          final volumeWidth = !hasVolume
+              ? 0.0
+              : (narrow ? 40.0 : (w >= 1300 ? 160.0 : 112.0));
           final actionsWidth = narrow ? _narrowActionsWidth : _actionsWidth;
-          final endGap = narrow ? 8.0 : 16.0;
+          final endGap = !hasVolume ? 0.0 : (narrow ? 8.0 : 16.0);
           final end = Row(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               SizedBox(width: actionsWidth, child: actions),
-              SizedBox(width: endGap),
-              SizedBox(width: volumeWidth, child: narrow ? volumeIcon : volume),
+              if (hasVolume) ...<Widget>[
+                SizedBox(width: endGap),
+                SizedBox(
+                  width: volumeWidth,
+                  child: narrow ? volumeIcon : volume,
+                ),
+              ],
             ],
           );
           final endWidth = actionsWidth + endGap + volumeWidth;
@@ -376,9 +386,11 @@ class _DesktopLyricsStrip extends StatelessWidget {
               fit: BoxFit.scaleDown,
               child: SizedBox(
                 width: width,
-                // Narrow: the box's own height (the top hairline takes 1 px),
-                // so nothing scales; wide keeps the original, byte-equal fit.
-                height: narrow ? box.maxHeight : height,
+                // Narrow, or touch (no volume): the box's own height (the top
+                // hairline takes 1 px), so nothing scales and the 48 px touch
+                // targets stay 48; wide desktop keeps the original, byte-equal
+                // fit.
+                height: narrow || !hasVolume ? box.maxHeight : height,
                 child: Row(
                   children: <Widget>[
                     SizedBox(width: margin),

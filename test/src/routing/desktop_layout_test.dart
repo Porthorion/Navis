@@ -28,6 +28,26 @@ void main() {
     });
   });
 
+  group('touchLyricsModeDevice', () {
+    // The window or its rotation: shortest side >= 600 and, landscape, the
+    // touch side panel fits.
+    const table = <(double, double, bool)>[
+      (1280, 800, true),
+      (800, 1280, true),
+      (1376, 1032, true),
+      (1032, 1376, true),
+      (1194, 834, false),
+      (834, 1194, false),
+      (1200, 540, false),
+      (951, 669, false),
+    ];
+    for (final (width, height, shows) in table) {
+      test('${width}x$height -> $shows', () {
+        expect(touchLyricsModeDevice(Size(width, height)), shows);
+      });
+    }
+  });
+
   group('desktopSidePanelDocks', () {
     const table = <(double, String, bool)>[
       (1200, 'docked', true),

@@ -568,11 +568,17 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
         (s) => s.asData?.value.lyricsModeStyle ?? 'coverStays',
       ),
     );
+    // N4: lyrics mode on the touch tablet host where the side panel fits (the
+    // window decides, so opening the panel keeps the mode).
+    final touchLyricsMode =
+        !adaptiveContext.desktopRuntime &&
+        widget.wideEmbeddedMode &&
+        !widget.compactWideLandscapeMode &&
+        touchSidePanelFits(MediaQuery.sizeOf(context));
     final nowPlayingSurface = NowPlayingBackdrop(
       // Immersive lyrics mode shows the artwork, whatever the stored
       // Background says (which stays untouched).
-      forceArtwork:
-          widget.desktopStage && _stageLyricsOn && lyricsStyle == 'immersive',
+      forceArtwork: _stageLyricsOn && lyricsStyle == 'immersive',
       // Fully expanded in compact wide, the shell's full-screen backdrop sits
       // behind the rail and pane, so the pane adds none (no seam at the rail
       // edge). While the sheet moves the pane stays opaque.
@@ -610,6 +616,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 onCompactWideQueueRequestChanged:
                     widget.onCompactWideQueueRequestChanged,
                 desktopStage: widget.desktopStage,
+                touchLyricsMode: touchLyricsMode,
                 initialShowLyrics: widget.initialShowLyrics,
                 upNextHidden: widget.upNextHidden,
                 lyricsStyle: lyricsStyle,
@@ -662,12 +669,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                           child: SafeArea(
                             bottom: false,
                             child: _NowPlayingTopBar(
-                              // Songs have cast in the action row.
-                              showCast: showCast && playback.isRadioMode,
+                              // Songs have cast in the action row; lyrics mode
+                              // has none in its strip, and no art under the bar.
+                              showCast:
+                                  showCast &&
+                                  (playback.isRadioMode || _stageLyricsOn),
                               chevronAtStart: chevronAtStart,
                               castDeviceName: castDeviceName,
-                              onArt: true,
-                              castOnArt: !g.side,
+                              onArt: !_stageLyricsOn,
+                              castOnArt: !g.side && !_stageLyricsOn,
                               handleOverStartHalf: g.side,
                             ),
                           ),
@@ -690,7 +700,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             showCast:
                                 showCast &&
                                 (layout != _NpLayout.justTheMusic ||
-                                    (widget.desktopStage && _stageLyricsOn)),
+                                    _stageLyricsOn),
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
                             showHandle: !widget.desktopStage,
@@ -1220,6 +1230,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
     this.desktopStage = false,
+    this.touchLyricsMode = false,
     this.initialShowLyrics = false,
     this.upNextHidden = false,
     this.lyricsStyle = 'coverStays',
@@ -1228,6 +1239,10 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
 
   final _NpLayout layout;
   final bool desktopStage;
+
+  /// N4: the touch tablet window can show lyrics mode (the screen decides from
+  /// the window, so the Queue panel narrowing the body does not turn it off).
+  final bool touchLyricsMode;
 
   /// The stored Lyrics Style (`coverStays` or `immersive`); the stage reads it.
   final String lyricsStyle;
@@ -1966,9 +1981,10 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
     final song = widget.song;
     final playback = widget.playback;
     final isRadio = playback.isRadioMode;
-    // N5c: the stage's lyrics mode. Radio never shows it.
+    // N5c/N4: lyrics mode (the desktop stage, the touch tablet host). Radio
+    // never shows it.
     final stageLyrics =
-        widget.desktopStage &&
+        (widget.desktopStage || widget.touchLyricsMode) &&
         _showLyrics &&
         !isRadio &&
         playback.currentSongId != null;
@@ -2673,7 +2689,8 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             _showLyrics &&
             playback.currentSongId != null &&
             !supportsSplitPanelOverlay &&
-            !widget.desktopStage;
+            !widget.desktopStage &&
+            !widget.touchLyricsMode;
         // [bleed] (Cover First): fill the band edge to edge, the cover ignoring
         // its shape, the lyrics clear of the status bar and the controls.
         Widget buildArtOrLyrics(
@@ -2830,7 +2847,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             ? null
             : () {
                 // The stage is already full: lyrics mode, never a route.
-                if (fullscreenLyricsMode && !widget.desktopStage) {
+                if (fullscreenLyricsMode &&
+                    !widget.desktopStage &&
+                    !widget.touchLyricsMode) {
                   unawaited(
                     _openLyricsFullscreen(
                       context,
@@ -2986,7 +3005,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
 
         // N5c: lyrics mode replaces the stage body (all four layouts) with one
         // crossfaded body.
-        Widget stageOut(Widget rest) {
+        // [topReserve]: Cover First's body runs under the status bar, its
+        // lyrics body starts below the floating bar like Classic's.
+        Widget stageOut(Widget rest, {double topReserve = 0}) {
           if (!stageLyrics) {
             return _StageLyricsSwitcher(rest: rest, lyrics: null);
           }
@@ -3018,57 +3039,70 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               ),
               onOpenQueuePanel: widget.onShowQueue,
             ),
-            volume: const _NowPlayingEmbeddedVolumeControl(),
-            volumeIcon: const _NowPlayingEmbeddedVolumeControl(iconOnly: true),
+            // Touch has no volume control: hardware buttons own it.
+            volume: widget.touchLyricsMode
+                ? null
+                : const _NowPlayingEmbeddedVolumeControl(),
+            volumeIcon: widget.touchLyricsMode
+                ? null
+                : const _NowPlayingEmbeddedVolumeControl(iconOnly: true),
             thumb: stageImmersive ? buildCurrentArt(48) : null,
             title: title,
             artist: artist,
           );
           return _StageLyricsSwitcher(
             rest: rest,
-            lyrics: _desktopLyricsBody(
-              constraints: constraints,
-              immersive: stageImmersive,
-              stripHeight: stripHeight,
-              lyrics: (g) => PlaybackLyricsContent(
-                key: ValueKey<String>('stage-lyrics-$nowPlayingVisualKey'),
-                songId: playback.currentSongId!,
-                stageStyle: LyricsStageStyle(
-                  currentSize: g.currentSize,
-                  currentHeight: g.currentHeight,
-                  lineSize: g.lineSize,
-                  lineHeight: g.lineHeight,
-                  gap: g.gap,
-                  maxWidth: g.lyricsWidth,
-                  followAlignment: g.followAlignment,
-                  pastAlpha: stageImmersive ? (0.5, 0.5) : (0.5, 0.14),
-                  futureAlpha: stageImmersive ? (0.36, 0.36) : (0.36, 0.10),
+            lyrics: Padding(
+              padding: EdgeInsets.only(top: topReserve),
+              child: _desktopLyricsBody(
+                constraints: BoxConstraints.tight(
+                  Size(
+                    constraints.maxWidth,
+                    math.max(constraints.maxHeight - topReserve, 0),
+                  ),
                 ),
+                immersive: stageImmersive,
+                stripHeight: stripHeight,
+                lyrics: (g) => PlaybackLyricsContent(
+                  key: ValueKey<String>('stage-lyrics-$nowPlayingVisualKey'),
+                  songId: playback.currentSongId!,
+                  stageStyle: LyricsStageStyle(
+                    currentSize: g.currentSize,
+                    currentHeight: g.currentHeight,
+                    lineSize: g.lineSize,
+                    lineHeight: g.lineHeight,
+                    gap: g.gap,
+                    maxWidth: g.lyricsWidth,
+                    followAlignment: g.followAlignment,
+                    pastAlpha: stageImmersive ? (0.5, 0.5) : (0.5, 0.14),
+                    futureAlpha: stageImmersive ? (0.36, 0.36) : (0.36, 0.10),
+                  ),
+                ),
+                cover: (size) => songSwapArtSwitcher(
+                  KeyedSubtree(
+                    key: ValueKey<String>('stage-cover-$artVisualKey'),
+                    child: buildCurrentArt(size),
+                  ),
+                ),
+                // C3: the title starts at the cover's left edge, like the lyrics.
+                title: AnimatedSwitcher(
+                  key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
+                  duration: motion.track,
+                  transitionBuilder: songSwapTransitionBuilder,
+                  layoutBuilder: (current, previous) => Stack(
+                    alignment: AlignmentDirectional.topStart,
+                    children: <Widget>[...previous, ?current],
+                  ),
+                  child: buildTrackInfo(
+                    key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
+                    compact: compactSpacing,
+                    phone: phoneLayout,
+                    startAligned: true,
+                  ),
+                ),
+                chip: infoPanel,
+                strip: strip,
               ),
-              cover: (size) => songSwapArtSwitcher(
-                KeyedSubtree(
-                  key: ValueKey<String>('stage-cover-$artVisualKey'),
-                  child: buildCurrentArt(size),
-                ),
-              ),
-              // C3: the title starts at the cover's left edge, like the lyrics.
-              title: AnimatedSwitcher(
-                key: const ValueKey<String>('nowPlayingTrackInfoSwitcher'),
-                duration: motion.track,
-                transitionBuilder: songSwapTransitionBuilder,
-                layoutBuilder: (current, previous) => Stack(
-                  alignment: AlignmentDirectional.topStart,
-                  children: <Widget>[...previous, ?current],
-                ),
-                child: buildTrackInfo(
-                  key: ValueKey<String>('track-info-$nowPlayingVisualKey'),
-                  compact: compactSpacing,
-                  phone: phoneLayout,
-                  startAligned: true,
-                ),
-              ),
-              chip: infoPanel,
-              strip: strip,
             ),
           );
         }
@@ -3204,7 +3238,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             return cfLayout;
           }
           final onSwipeUp = tablet ? showQueue : null;
-          return GestureDetector(
+          final cfSwipe = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onVerticalDragStart: _handleWideVerticalDragStart,
             onVerticalDragUpdate: (details) =>
@@ -3214,6 +3248,13 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             onVerticalDragCancel: _handleWideVerticalDragCancel,
             child: cfLayout,
           );
+          // Lyrics drags scroll the lyrics: the swipe wraps the rest body only.
+          return widget.touchLyricsMode
+              ? stageOut(
+                  cfSwipe,
+                  topReserve: MediaQuery.paddingOf(context).top + 56,
+                )
+              : cfSwipe;
         }
 
         if (widget.layout == _NpLayout.justTheMusic &&
@@ -3360,7 +3401,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           if (widget.desktopStage) return stageOut(quiet);
           if (!widget.wideEmbeddedMode) return quiet;
           final onSwipeUp = tablet ? showQueue : null;
-          return GestureDetector(
+          final jtmSwipe = GestureDetector(
             behavior: HitTestBehavior.opaque,
             onVerticalDragStart: _handleWideVerticalDragStart,
             onVerticalDragUpdate: (details) =>
@@ -3370,6 +3411,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             onVerticalDragCancel: _handleWideVerticalDragCancel,
             child: quiet,
           );
+          return widget.touchLyricsMode ? stageOut(jtmSwipe) : jtmSwipe;
         }
 
         if (phoneLayout != null) {
@@ -3542,7 +3584,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
               child: classicLayout,
             );
           }
-          return classicLayout;
+          return widget.touchLyricsMode
+              ? stageOut(classicLayout)
+              : classicLayout;
         }
 
         if (!isSplitNowPlaying) {

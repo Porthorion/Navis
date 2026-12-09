@@ -3700,7 +3700,25 @@ by the body after the frame; the stored Background is never written) and an 80
 px strip with a 48 px cover, title, a centred quiet transport over the seek bar
 and the actions, so Settings opens with the quick toggles. Cast stays in the
 top bar in both styles (stored Just the Music shows it there while in lyrics
-mode). The strip never scales its buttons: below 916 px (Immersive 948) the
+mode). On touch (N4) the same body serves landscape windows where the side
+panel fits (`touchSidePanelFits`, 1200 px and wider, not portrait): the screen
+computes `touchLyricsMode` from the window, not the body: opening the 400 px
+Queue and Info panel keeps the mode and only narrows the body, which drops the
+cover for header mode under 912 px (880 at 1280) while a 976 px body (1376)
+keeps a 304 px cover. It passes it to `_NowPlayingBody` and every tablet return (Classic, Cover First,
+Just the Music) goes through `stageOut` with the swipe detector on the rest
+body only, so a drag scrolls the lyrics. Cover First reserves the status bar
+and top bar above its lyrics body. The strip has no volume (hardware buttons
+own it) and its Queue action opens the host's panel; its actions are 48 px and its
+transport buttons at least 44 px. Fullscreen Mode Lyrics is
+ignored there. `_showLyrics` survives rotation only where the shell keeps
+the same host mounted (an iPad 13 inch, 1376x1032 to 1032x1376, where portrait
+shows the inline cover swap). On a 1280x800 Android tablet the portrait window
+uses the bottom-nav sheet host and landscape the rail host, so Now Playing
+remounts and the lyrics state resets (unchanged by N4); portrait and the
+narrower tablets keep the inline cover swap. `touchLyricsModeDevice` (shortest side 600 and up,
+landscape panel fit) shows the Lyrics Style row on such tablets in either
+orientation. The strip never scales its buttons: below 916 px (Immersive 948) the
 volume becomes a 40 px mute button, narrow Immersive drops the title text, and
 under 656 px the seek bar moves to its own 40 px row above the controls. The
 mode ends with the playback (the next song starts at rest). While it is open the bar slides down
