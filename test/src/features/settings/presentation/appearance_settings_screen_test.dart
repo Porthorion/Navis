@@ -2878,13 +2878,15 @@ void main() {
       );
     });
 
-    testWidgets('a short window is a plain list with every row', (
-      tester,
-    ) async {
+    testWidgets('a short window is a plain list', (tester) async {
       setAdaptiveTestViewport(tester, const Size(390, 520));
       await pumpAppearance(tester, page: AppearancePage.layout);
       expect(find.byType(SectionPreviewScrollView), findsOneWidget);
       expect(find.text(l10n.appearancePreviewCounter(1, 4)), findsNothing);
+      expect(
+        find.byKey(const ValueKey<String>('nowPlayingLayout-classic')),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     });
 

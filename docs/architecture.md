@@ -1870,8 +1870,8 @@ target-selection rules.
     the edge rule's); otherwise the last heading at the frame's edge. `held`
     is set by an indicator tap or Enter, by a pointer-down or focus in a
     section only on a non-scrolling page or in the active section, and cleared
-    by any scroll that is not its own jump. The indicator is five dashes plus
-    an "n / 5" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
+    by any scroll that is not its own jump. The indicator is one dash per section
+    plus an "n / count" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
     `TabBar` tabs in every other band and a list under the column; tapping
     animates the heading to the edge (`MotionPolicy.navigationForward`, a jump
     under Reduce Motion), clamped at the end. Headings are read from layout, so text

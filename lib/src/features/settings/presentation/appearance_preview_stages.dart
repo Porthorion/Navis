@@ -528,9 +528,12 @@ class DensityRowsPreviewStage extends ConsumerWidget {
 }
 
 /// Artwork Size and Artist View Mode: an album grid with the columns and tile
-/// size this device's pane gets at the chosen size, beside the artists as
-/// avatars or list rows. The pane is drawn at a fixed width, so the tile
-/// count and size are the thing that changes.
+/// size a full-width pane of this window gets at the chosen size, beside the
+/// artists as avatars or list rows. The pane is drawn at a fixed width, so the
+/// tile count and size are the thing that changes.
+// ponytail: window width, not the Library pane (a desktop sidebar or tablet
+// rail leaves less), so wide forms may show a column more than the Library;
+// pass the real pane width if that ever reads as wrong.
 class GridPreviewStage extends ConsumerWidget {
   const new({super.key});
 
