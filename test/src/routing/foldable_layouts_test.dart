@@ -1655,30 +1655,33 @@ void main() {
       expect(paragraph.didExceedMaxLines, isFalse, reason: '$label');
     }
 
-    /// Every tab label of the Library is on one line, not squeezed.
-    void expectTabsUnclipped(WidgetTester tester) {
-      final tabs = find.byType(Tab);
-      expect(tabs, findsWidgets);
-      for (final element in tabs.evaluate()) {
-        final text = find.descendant(
-          of: find.byElementPredicate((e) => e == element),
-          matching: find.byType(Text),
-        );
-        final paragraph = tester.renderObject<RenderParagraph>(text.first);
-        final label = (text.evaluate().first.widget as Text).data;
-        expectOneLine(paragraph, label);
-        // A label that does not fit is faded out, not wrapped.
-        expect(
-          paragraph.getMaxIntrinsicWidth(double.infinity),
-          lessThanOrEqualTo(paragraph.size.width + 0.5),
-          reason: '$label is clipped',
-        );
-      }
+    final pickerButton = find.byKey(
+      const ValueKey<String>('libraryPagePickerButton'),
+    );
+
+    /// The Library's page title is on one line, inside the pane, with its
+    /// dashes under it (touch layouts have no tab bar).
+    void expectHeaderFits(WidgetTester tester) {
+      expect(pickerButton, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey<String>('libraryPageDashes')),
+        findsOneWidget,
+      );
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: pickerButton, matching: find.byType(Text)).first,
+      );
+      expectOneLine(paragraph, 'Library page title');
+      final pane = tester.getRect(find.byType(LibraryScreen));
+      final button = tester.getRect(pickerButton);
+      expect(button.left, greaterThanOrEqualTo(pane.left));
+      expect(button.right, lessThanOrEqualTo(pane.right));
     }
 
-    /// Touch layouts have no rail sub-links (S1a): the page shows its TabBar.
+    /// Touch layouts have no rail sub-links (S1a) and no tab bar (L1a): the
+    /// page shows its title picker.
     void expectSectionsInline(WidgetTester tester) {
-      expect(find.byType(TabBar), findsOneWidget);
+      expect(find.byType(TabBar), findsNothing);
+      expectHeaderFits(tester);
       expect(
         find.byWidgetPredicate(
           (w) =>
@@ -1691,9 +1694,6 @@ void main() {
       );
     }
 
-    bool scrollable(WidgetTester tester) =>
-        tester.widget<TabBar>(find.byType(TabBar).first).isScrollable;
-
     _testApp('D4 Library sections fit beside the rail', (tester) async {
       await _pumpApp(tester, _duoLandscapeStrip);
       await _go(tester, AppRoutes.librarySection('albums'));
@@ -1702,34 +1702,29 @@ void main() {
       expectSectionsInline(tester);
     });
 
-    _testApp('D4 larger text scrolls the tabs (regression guard)', (
-      tester,
-    ) async {
+    _testApp('D4 larger text keeps the page title on one line', (tester) async {
       await _pumpApp(tester, _duoLandscapeStrip, textScale: 1.6);
       await _go(tester, AppRoutes.librarySection('albums'));
 
       expect(tester.takeException(), isNull);
-      expectTabsUnclipped(tester);
-      expect(scrollable(tester), isTrue);
+      expectSectionsInline(tester);
     });
 
-    // The bar fits or scrolls by the page's own width, so no size clips a
-    // label. (The test font is wider than a real one: only the absence of
-    // clipping is asserted, not which mode a size picks.)
-    for (final (name, viewport, inline) in <(String, _Viewport, bool)>[
-      ('phone 393x852', _phone, false),
-      ('Duo folded', _duoFolded, false),
-      ('Duo portrait 669', _duoPortrait, false),
-      ('iPad landscape 1024', _ipadLandscape, true),
+    // The header fits the page's own width, so no size clips the title.
+    for (final (name, viewport) in <(String, _Viewport)>[
+      ('phone 393x852', _phone),
+      ('Duo folded', _duoFolded),
+      ('Duo portrait 669', _duoPortrait),
+      ('iPad landscape 1024', _ipadLandscape),
     ]) {
-      _testApp('D4 tabs are not clipped (regression guard): $name', (
+      _testApp('D4 title is not clipped (regression guard): $name', (
         tester,
       ) async {
         await _pumpApp(tester, viewport);
         await _go(tester, AppRoutes.librarySection('albums'));
 
         expect(tester.takeException(), isNull);
-        inline ? expectSectionsInline(tester) : expectTabsUnclipped(tester);
+        expectSectionsInline(tester);
       });
     }
 

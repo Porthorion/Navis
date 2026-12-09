@@ -919,10 +919,15 @@ void main() {
       );
       expect(MediaQuery.paddingOf(tester.element(page)).top, 0);
       if (name == 'phone') {
-        // Only the 12px portrait toolbar sits above the Library tabs.
+        // Nothing sits above the Library title row: its 52px row starts right
+        // under the banner and centres the title picker.
         expect(
-          tester.getTopLeft(find.byType(TabBar)).dy,
-          tester.getBottomLeft(banner).dy + 12,
+          tester
+              .getCenter(
+                find.byKey(const ValueKey<String>('libraryPagePickerButton')),
+              )
+              .dy,
+          tester.getBottomLeft(banner).dy + 26,
         );
       }
 

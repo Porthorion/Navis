@@ -3091,7 +3091,7 @@ Tab shell (`StatefulShellRoute.indexedStack`, branches Home, Library, Search,
 Settings):
 
 - `/` - Home
-- `/library?section=<albums|liked|artists|playlists|radio>` - Library; the section is part of the location
+- `/library?section=<albums|liked|artists|genres|playlists|radio>` - Library; the section is part of the location
 - `/library/artists/:id` and `/library/artists/:id/top-tracks` - Artist detail
   and its top-tracks playlist; `?name=` names an artist the library may not hold
   yet
@@ -3619,8 +3619,16 @@ are outside it. The rail's own `SafeArea` takes no left or right inset. The
 rail-mode Now Playing layer is clipped to the window (`ClipRect`), because its
 collapsed slide is a paint transform; it supplies the bottom `viewPadding` the
 pane `SafeArea` used to, and the rail beneath it is inert while it is open.
-The Library tab bar fits or scrolls by the page's own width (the widest label
-times the tab count). On a short window
+Touch Library (phone and tablet) has no tab bar: the header is the current
+page's name as a picker button (`library_page_picker.dart`, a part of
+`library_screen.dart`; a bottom sheet on phones, a `MenuAnchor` popover on
+tablets, rows from `visibleLibrarySectionsProvider` plus Edit Pages), a row of
+dashes with an accent pill, and the existing `TabBarView` as a bouncing swipe
+pager. The header follows the `TabController` (a picker tap shows only the old
+and new page titles, a drag cross-fades neighbours); the route and
+`librarySectionProvider` still sync through the controller tick, written once
+when a picker animation ends. Desktop keeps the sidebar sections or the toolbar
+tabs, and short windows keep the tab bar. On a short window
 (`AdaptiveContext.useShortHeightChrome`: height under 600 dp on a phone
 or tablet runtime, taken from the window so the mini player and keyboard do not
 flip it) the Library page drops its title (toolbar height 0, in the phone and
@@ -3637,7 +3645,9 @@ its progress after the frame instead of during build.
 Selected destinations use filled icons on the bar and rails. When the sidebar
 or rail cannot show the Library section links (phone bottom navigation, the
 compact rail, the touch rail, icon-only or auto-hiding desktop sidebars, or a
-rail too short for them), the Library page shows its own section bar;
+rail too short for them), the Library page shows its own page navigation (the
+title picker and swipe pager, or a tab bar on a short window or the toolbar of
+a desktop without sidebar sections);
 `LibrarySectionNavigationScope` carries the sidebar's decision, which the
 sidebar reports after layout.
 
@@ -3708,7 +3718,7 @@ wide) is `_TouchRail`, a fixed 80 px column: four destinations (Home, Library,
 Search, Settings) as a 56x32 pill with the label under the icon, Home from the
 top at 28 px and Settings pinned to the bottom. It ignores the sidebar style
 setting (a stored `desktopNavbarStyle` is not read on touch), shows no inline
-Library section links (the Library page's own tab bar carries them) and has no
+Library section links (the Library page's own title picker carries them) and has no
 auto-hide, peek strip, history controls or indicator animation: a tab switch
 is instant. Phone-form-factor and compact-wide rails keep their own widths.
 Under Reduce Motion the shell's own transitions are instant: rail and

@@ -387,6 +387,10 @@ const List<ChangelogVersion> changelogs = [
         'wide screens Recently Played sits beside Jump Back In.',
         type: ChangelogEntryType.newFeature,
       ),
+      ChangelogEntry(
+        'Library: tap the page title to switch pages, or swipe between them.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(
