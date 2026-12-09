@@ -290,7 +290,7 @@ class _LibraryPageDashes extends StatelessWidget {
       key: key,
       decoration: BoxDecoration(
         color: color,
-        borderRadius: BorderRadius.circular(2),
+        borderRadius: BorderRadius.circular(NavisRadius.pill),
       ),
     );
     return ExcludeSemantics(
