@@ -577,10 +577,10 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
           colors: const [
-            Color(0x00000000),
-            Color(0xFF000000),
-            Color(0xFF000000),
-            Color(0x00000000),
+            Colors.transparent,
+            Colors.black,
+            Colors.black,
+            Colors.transparent,
           ],
           stops: [0, edge, 1 - edge, 1],
         ).createShader(rect);
@@ -622,32 +622,49 @@ class _LyricsDisplayWidgetState extends State<LyricsDisplayWidget> {
   Widget _buildFooter(BuildContext context) {
     final source = widget.sourceLabel;
     final attribution = widget.attribution;
+    // The stage look keeps one left edge: the labels start-align with the lines.
+    final stage = widget.stageStyle;
+    final align = stage == null ? TextAlign.center : TextAlign.start;
+    final labels = Column(
+      crossAxisAlignment: stage == null
+          ? CrossAxisAlignment.center
+          : CrossAxisAlignment.start,
+      children: <Widget>[
+        if (source != null && source.trim().isNotEmpty)
+          Text(
+            source,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.85),
+            ),
+            textAlign: align,
+          ),
+        if (attribution != null && attribution.trim().isNotEmpty)
+          Text(
+            attribution,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: Theme.of(context).colorScheme.onSurfaceVariant
+                  .withValues(alpha: 0.75),
+            ),
+            textAlign: align,
+          ),
+      ],
+    );
+    if (stage != null) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 8, bottom: 12),
+        child: Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: stage.maxWidth),
+            child: labels,
+          ),
+        ),
+      );
+    }
     return Padding(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-      child: _readingColumn(
-        Column(
-          children: <Widget>[
-            if (source != null && source.trim().isNotEmpty)
-              Text(
-                source,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant
-                      .withValues(alpha: 0.85),
-                ),
-                textAlign: TextAlign.center,
-              ),
-            if (attribution != null && attribution.trim().isNotEmpty)
-              Text(
-                attribution,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant
-                      .withValues(alpha: 0.75),
-                ),
-                textAlign: TextAlign.center,
-              ),
-          ],
-        ),
-      ),
+      child: _readingColumn(labels),
     );
   }
 

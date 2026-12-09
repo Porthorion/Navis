@@ -1424,8 +1424,8 @@ target-selection rules.
     writes. Either shade flag can be set independently. The same endpoint reads
     and writes the redesign layout settings `nowPlayingLayout`,
     `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen`,
-    `desktopSidePanelTab` and `desktopSidePanelStyle` (docked/floating;
-    targeted DAO writes; GET returns the model's normalised values).
+    `desktopSidePanelTab`, `desktopSidePanelStyle` (docked/floating) and
+    `lyricsModeStyle` (`coverStays`/`immersive`; targeted DAO writes; GET returns the model's normalised values).
   - Colour and Brightness tuning (`ColorAdjustment`) layer on every style,
     including Neutral, in Light, Dark and OLED. Vividness and depth are integer
     steps −5…+5, default zero. `buildStyledColorScheme` runs the HCT
@@ -2876,6 +2876,17 @@ Features:
   `MotionPolicy.lyricLine` (220 ms). The scroll takes 300 ms on the standard
   curve. Reduce Motion: ink and scroll jump instantly.
 - Tap to seek (synced lyrics)
+- Stage style (N5c): `PlaybackLyricsContent(stageStyle: LyricsStageStyle)`
+  is the desktop stage's lyrics mode look, null everywhere else. Synced lines
+  are start-aligned in `onSurface`, the current one w700 at the style's bigger
+  size (the list reflows, accepted here), the others w600 and falling off in
+  alpha over five lines (Cover Stays 0.5 to 0.14 before and 0.36 to 0.10 after
+  the current line; Immersive flat 0.5 / 0.36). The reading column is the
+  style's `maxWidth` (no 6% padding), the current line rests at its
+  `followAlignment`, a 24 px fade masks the pane's top and bottom edges and the
+  source and attribution labels start-align with the lines. Unsynced text is
+  plain start-aligned text. Instrumental, none, error and loading are the same
+  views.
 - Touch dragging, mouse-wheel and trackpad browsing suspend following; the
   existing 2.5-second grace period starts after the final interaction. A
   re-center button resumes immediately. Obsolete follow animations are
@@ -3657,11 +3668,33 @@ hidden for radio and while the Queue panel is shown
 (`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
 Queue tab); Just the Music is minimal (its own quiet branch, volume on its own
 row, cast in the row). Any stage under 860 px wide stacks like Backdrop. The
-Mini Player window and legacy desktop paths stay Classic. While it is open the bar slides down
+Mini Player window and legacy desktop paths stay Classic.
+
+Lyrics mode (N5c) is a mode of the stage, not an inline swap: the bar's Lyrics
+button, the stage's Lyrics action or `initialShowLyrics` turns it on, the
+Fullscreen Mode Lyrics setting is ignored there (the stage is already full) and
+radio never shows it (a song to radio change also clears the flag).
+`_StageLyricsSwitcher` crossfades the rest body out and the lyrics body in
+(`MotionPolicy.tint`, a 12 px rise, instant under Reduce Motion). One body
+serves all four stored layouts (no Up Next): `_desktopLyricsBody` places the
+lyrics, the cover and the title block from `desktopLyricsGeometry` in body
+pixels (the area under the 56 px top bar), the Classic rest cover coming from
+`desktopStageRestCoverRect`. Lyrics Style (`lyrics_mode_style`) picks the look.
+Cover Stays (default): the cover shrinks in place (8 px steps, 240 to 600, big
+from a 1400 px stage) with the title block and info chip under it, lyrics beside
+it and a 72 px strip (`DesktopPlaybackProgress.playerHeight`) with the transport,
+a seek bar with inline times, the actions and the volume; under a 912 px stage
+the cover gives way to a header (title, lyrics at x 48). Immersive: no cover,
+lyrics over the Artwork backdrop (`NowPlayingBackdrop.forceArtwork`, reported
+by the body after the frame; the stored Background is never written) and an 80
+px strip with a 48 px cover, title, a centred quiet transport over the seek bar
+and the actions, so Settings opens with the quick toggles. Cast stays in the
+top bar in both styles (stored Just the Music shows it there while in lyrics
+mode). While it is open the bar slides down
 and unmounts (`_DesktopWorkspace`, `MotionPolicy.surface`, instant under Reduce
 Motion; `ExcludeFocus` while it moves). Esc priority: a modal over the stage,
 quick search or the queue (it dismisses itself and nothing beneath it closes),
-then quick search, the queue overlay, inline lyrics (back to the cover), then
+then quick search, the queue overlay, lyrics mode (back to the rest stage), then
 the stage. Closing the stage clears the lyrics-open flag, so a later open
 (equalizer restore, diagnostics) starts on the cover. Entering Mini Player (the gate's button or the mode
 flip) closes the stage first. Notices sit at the window bottom while it is
@@ -6101,6 +6134,13 @@ older build opening a schema 125 file only lowers `user_version`, keeping the
 column (its SQL default lets that build's writes succeed); the next open by
 this build re-runs `from124To125`, whose `_columnExists` guard keeps the
 stored value.
+
+Schema 127 (`from126To127`, guarded by `_columnExists`) adds
+`app_settings.lyrics_mode_style` (`coverStays`; `immersive` is the other value,
+unknown values read as `coverStays`). No backfill; not part of a Look. Written
+by `updateLyricsModeStyle`; the desktop-only Appearance row (Lyrics Style, under
+Now Playing Layout) and the diagnostics `lyricsModeStyle` key are its only
+writers.
 
 Schema 126 (`from125To126`, guarded by `_columnExists`) adds
 `app_settings.cast_key_note_shown` (false), the once-per-install flag for the

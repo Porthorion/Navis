@@ -33,6 +33,7 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
     required this.artUrl,
     required this.child,
     this.drawsSurface = true,
+    this.forceArtwork = false,
     this.previewTint,
     this.artworkFailedKey,
     super.key,
@@ -51,6 +52,11 @@ class NowPlayingBackdrop extends ConsumerStatefulWidget {
   /// the background behind this one: no surface, tint or artwork is painted,
   /// but the artwork scope still tells the content which colours to use.
   final bool drawsSurface;
+
+  /// Paints the Artwork background whatever the stored Background is (the
+  /// desktop stage's Immersive lyrics mode). Flat and no-art fallbacks apply
+  /// as usual; the stored setting is never written.
+  final bool forceArtwork;
 
   /// Settings previews: paints this tint as if it were the cover's, so the
   /// Flat Now Playing area can be shown without playback. Null (every other
@@ -268,7 +274,10 @@ class _NowPlayingBackdropState extends ConsumerState<NowPlayingBackdrop> {
   @override
   Widget build(BuildContext context) {
     final motion = MotionPolicy.of(context);
-    final background = ref.watch(nowPlayingBackgroundProvider);
+    final storedBackground = ref.watch(nowPlayingBackgroundProvider);
+    final background = widget.forceArtwork
+        ? NowPlayingBackground.artwork
+        : storedBackground;
     final brightness = Theme.of(context).brightness;
     final colors = Theme.of(context).colorScheme;
     final colorStyle = NavisColorStyleData.of(context);

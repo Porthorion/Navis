@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/api/models/models.dart';
@@ -12,6 +13,7 @@ import 'package:navis/src/features/player/presentation/now_playing_screen.dart';
 import 'package:navis/src/features/player/presentation/now_playing_up_next.dart';
 import 'package:navis/src/features/player/presentation/now_playing_seek_bar.dart';
 import 'package:navis/src/features/player/presentation/playback_lyrics_content.dart';
+import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/features/player/presentation/now_playing_transport_controls.dart';
 
 import '../../../../helpers/desktop_stage_harness.dart';
@@ -31,16 +33,18 @@ const _radioStation = stageRadioStation;
 
 Finder _key(String key) => find.byKey(ValueKey<String>(key));
 
+final _quickToggle = find.byWidgetPredicate((w) {
+  final key = w.key;
+  return key is ValueKey<String> &&
+      key.value.startsWith('nowPlayingQuickToggle-');
+});
+
 final _inlineLyrics = find.byWidgetPredicate((w) {
   final key = w.key;
   return key is ValueKey<String> && key.value.startsWith('inline-lyrics-');
 });
 
-/// N5c phase 3 turns the lyrics mode tests below on: they are written, red
-/// against today's stage, and skipped so the phase 2 commit stays green.
-const bool _phase3 = true;
-
-bool get _skipN5c => !sqliteAvailable || _phase3;
+bool get _skipN5c => !sqliteAvailable;
 
 /// Synced lyrics: one line per 5 s, so the 42 s fixture position is line 8.
 final _synced = LyricsList(
@@ -59,7 +63,6 @@ void main() {
   group('N5a desktop stage', () {
     // Records what the shell would read from the screen.
     var collapsed = 0;
-    bool Function()? interceptor;
 
     Future<ProviderContainer> pump(
       WidgetTester tester,
@@ -76,7 +79,6 @@ void main() {
       LyricsList? lyrics,
     }) {
       collapsed = 0;
-      interceptor = null;
       return pumpDesktopStageScreen(
         tester,
         size,
@@ -94,9 +96,6 @@ void main() {
           initialShowLyrics: initialShowLyrics,
           topBarTrailing: trailing,
           onCollapse: () => collapsed++,
-          onBackInterceptorChanged: (handler, {release}) {
-            if (handler != null) interceptor = handler;
-          },
         ),
       );
     }
@@ -249,19 +248,6 @@ void main() {
       expect(await rects('coverFirst'), await rects('classic'));
     }, skip: !sqliteAvailable);
 
-    testWidgets('(g) initialShowLyrics shows inline lyrics; the back '
-        'interceptor closes them once, then declines', (tester) async {
-      await pump(tester, stage, initialShowLyrics: true);
-      expect(_inlineLyrics, findsOneWidget);
-      expect(interceptor, isNotNull);
-      expect(interceptor!(), isTrue);
-      await tester.pump(); // starts the swap
-      await tester.pump(const Duration(seconds: 1));
-      expect(_inlineLyrics, findsNothing);
-      expect(interceptor!(), isFalse);
-      expect(collapsed, 0);
-    }, skip: !sqliteAvailable);
-
     testWidgets('(h) a vertical drag never collapses the stage', (
       tester,
     ) async {
@@ -326,6 +312,7 @@ void main() {
       LyricsList? lyrics,
       TextScaler? textScaler,
       TextDirection? direction,
+      List<Override> overrides = const <Override>[],
     }) {
       collapsed = 0;
       interceptor = null;
@@ -339,6 +326,7 @@ void main() {
         direction: direction,
         lyricsStyle: lyricsStyle,
         lyrics: lyrics ?? _synced,
+        overrides: overrides,
         screen: NowPlayingScreen(
           wideEmbeddedMode: true,
           desktopStage: true,
@@ -367,9 +355,9 @@ void main() {
     final pane = _key('stageLyrics');
     final restBody = _key('stageRest');
     final strip = _key('stageLyricsStrip');
-    bool forceArtwork(WidgetTester t) =>
-        (t.widget(find.byType(NowPlayingBackdrop)) as dynamic).forceArtwork
-            as bool;
+    bool forceArtwork(WidgetTester t) => t
+        .widget<NowPlayingBackdrop>(find.byType(NowPlayingBackdrop))
+        .forceArtwork;
     Rect restCover(Size body) => desktopStageRestCoverRect(body);
 
     testWidgets('(l1) Cover Stays 1040x744: cover 368 in place, lyrics x 472, '
@@ -410,9 +398,10 @@ void main() {
         await pump(tester, const Size(888, 720));
         await toggleLyrics(tester);
         expect(cover, findsNothing);
+        // The header spans x 48..808 (the shared title block centres its text).
         expect(
-          tester.getRect(find.text('Midnight Drive')).left,
-          closeTo(48, 1),
+          tester.getRect(_key('nowPlayingTrackInfoSwitcher')).center.dx,
+          closeTo(48 + 380, 2),
         );
       },
       skip: _skipN5c,
@@ -434,7 +423,7 @@ void main() {
       );
       await tester.tap(_key('nowPlayingSettingsAction'));
       await settle(tester);
-      expect(_key('nowPlayingEqualizerButton'), findsWidgets);
+      expect(_quickToggle, findsWidgets);
       await tester.tap(_key('nowPlayingSettingsAction'));
       await settle(tester);
       await toggleLyrics(tester);
@@ -536,6 +525,25 @@ void main() {
       expect(
         tester.getRect(cover).left,
         greaterThan(tester.getRect(find.byType(PlaybackLyricsContent)).right),
+      );
+    }, skip: _skipN5c);
+
+    testWidgets('(l10) Fullscreen Mode Lyrics on: the stage enters lyrics '
+        'mode and pushes no route', (tester) async {
+      await pump(
+        tester,
+        const Size(1040, 800),
+        overrides: <Override>[
+          fullscreenModeLyricsProvider.overrideWithValue(true),
+        ],
+      );
+      await toggleLyrics(tester);
+      expect(pane, findsOneWidget);
+      expect(find.byType(NowPlayingScreen), findsOneWidget);
+      expect(find.byType(PlaybackLyricsContent), findsOneWidget);
+      expect(
+        Navigator.of(tester.element(find.byType(NowPlayingScreen))).canPop(),
+        isFalse,
       );
     }, skip: _skipN5c);
 

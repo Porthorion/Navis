@@ -233,6 +233,13 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.newFeature,
       ),
       ChangelogEntry(
+        'Lyrics on the desktop Now Playing stage become a mode: the cover '
+        'moves aside and the lyrics take the stage, or pick Immersive in '
+        'Appearance.',
+        type: ChangelogEntryType.improvement,
+        platforms: ChangelogPlatform.desktop,
+      ),
+      ChangelogEntry(
         'On tablets, Now Playing puts the cover beside the controls in '
         'landscape, and the cast button moves to the top right, showing the '
         'device you are playing on.',

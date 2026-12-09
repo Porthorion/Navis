@@ -14,12 +14,7 @@ import 'package:navis/src/providers/app_providers.dart';
 /// fullscreen, embedded and standalone lyrics surfaces. [maxSize] frames it as
 /// a clamped square; leave it null for unframed content.
 class PlaybackLyricsContent extends ConsumerWidget {
-  const new({
-    super.key,
-    required this.songId,
-    this.maxSize,
-    this.stageStyle,
-  });
+  const new({super.key, required this.songId, this.maxSize, this.stageStyle});
 
   final String songId;
   final double? maxSize;
