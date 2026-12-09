@@ -1,3 +1,6 @@
+import 'dart:math' as math;
+import 'dart:ui' show ImageFilter;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/l10n/app_localizations.dart';
@@ -7,9 +10,12 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
+import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/theme/motion_policy.dart';
+import 'package:navis/src/theme/navis_density_scope.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 
 // Preview stages for the Appearance pages. Each one draws what an option
@@ -24,6 +30,10 @@ const String _sampleAlbumArtist = 'M. Vey';
 /// gaps between them are the same. A card's caption has 10 px of inset each
 /// side, so this also leaves the two sample titles room to show whole.
 const double _gridTile = 80;
+
+/// A stand-in for the playing cover's tint, so the Now Playing backdrop shows
+/// its gradient (or the Flat solid wash) with nothing playing.
+const Color _sampleTint = Color(0xFF7C6FD8);
 
 /// Room an artist card's one-line name needs below its square avatar.
 const double _artistNameHeight = NavisSpace.xl;
@@ -246,13 +256,15 @@ class NowPlayingArtPreviewStage extends ConsumerWidget {
             shape: ref.watch(nowPlayingArtShapeProvider),
             child: _MiniPlayerSample(
               shape: ref.watch(nowPlayingArtShapeProvider),
-              docked:
+              style:
                   ref.watch(
-                    appSettingsProvider.select(
-                      (s) => s.asData?.value.miniPlayerStyle,
-                    ),
-                  ) ==
-                  'docked',
+                        appSettingsProvider.select(
+                          (s) => s.asData?.value.miniPlayerStyle,
+                        ),
+                      ) ==
+                      'docked'
+                  ? MiniDockStyle.docked
+                  : MiniDockStyle.floating,
             ),
           ),
         ),
@@ -261,49 +273,140 @@ class NowPlayingArtPreviewStage extends ConsumerWidget {
   }
 }
 
-/// The phone mini player drawn at 200 px: cover, two text bars, play.
+/// A sample bar standing for a line of text.
+Widget _bar(ColorScheme scheme, double width) => Container(
+  width: width,
+  height: 6,
+  decoration: BoxDecoration(
+    color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
+    borderRadius: NavisRadius.xsAll,
+  ),
+);
+
+/// How far the sample song has played, for the progress variants.
+const double _sampleProgress = 0.4;
+
+/// The phone mini player drawn at 200 px: cover, text bars, play, and the
+/// song position in the [progress] style. Floating and Compact sit on a card,
+/// Docked on a strip with a top hairline.
 class _MiniPlayerSample extends StatelessWidget {
-  const new({required this.shape, required this.docked});
+  const new({
+    required this.shape,
+    required this.style,
+    this.progress = MiniProgressStyle.off,
+  });
 
   final String shape;
-  final bool docked;
+  final MiniDockStyle style;
+  final MiniProgressStyle progress;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    Widget bar(double width) => Container(
-      width: width,
-      height: 6,
-      decoration: BoxDecoration(
-        color: scheme.onSurfaceVariant.withValues(alpha: 0.5),
-        borderRadius: NavisRadius.xsAll,
+    final docked = style == MiniDockStyle.docked;
+    final compact = style == MiniDockStyle.compact;
+    final slot = miniDockGeometry(style).coverExtent;
+    final track = scheme.onSurfaceVariant.withValues(alpha: 0.3);
+    final coverRing = progress == MiniProgressStyle.coverRing;
+    // The progress rings are the app's own painters, drawn over a box that
+    // overflows the cover or the play button.
+    Widget ring(double box, double cornerRadius) => Positioned.fill(
+      child: OverflowBox(
+        minWidth: box,
+        maxWidth: box,
+        minHeight: box,
+        maxHeight: box,
+        child: CustomPaint(
+          painter: MiniProgressRingPainter(
+            value: _sampleProgress,
+            cornerRadius: cornerRadius,
+            track: track,
+            color: scheme.primary,
+          ),
+        ),
       ),
+    );
+    final art = _cover(
+      coverRing ? slot - 4 : slot,
+      ArtworkShapeRole.nowPlaying,
+    );
+    final play = Container(
+      width: 32,
+      height: 32,
+      decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+      child: Icon(Icons.play_arrow, size: 20, color: scheme.onPrimary),
     );
     final row = Padding(
       padding: const EdgeInsets.all(kMiniDockInset),
       child: Row(
         spacing: NavisSpace.xs,
         children: <Widget>[
-          _cover(48, ArtworkShapeRole.nowPlaying),
+          SizedBox.square(
+            dimension: slot,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                art,
+                if (coverRing)
+                  ring(slot + 6, miniCoverRingRadius(shape, slot - 4)),
+              ],
+            ),
+          ),
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               spacing: NavisSpace.xxs,
-              children: <Widget>[bar(80), bar(52)],
+              children: <Widget>[
+                _bar(scheme, 80),
+                if (!compact) _bar(scheme, 52),
+              ],
             ),
           ),
-          Container(
-            width: 32,
-            height: 32,
-            decoration: BoxDecoration(
-              color: scheme.primary,
-              shape: BoxShape.circle,
+          SizedBox.square(
+            dimension: 32,
+            child: Stack(
+              alignment: Alignment.center,
+              clipBehavior: Clip.none,
+              children: <Widget>[
+                play,
+                if (progress == MiniProgressStyle.ring)
+                  ring(32 + 2 * kMiniRingStroke, 16 + kMiniRingStroke / 2),
+              ],
             ),
-            child: Icon(Icons.play_arrow, size: 20, color: scheme.onPrimary),
           ),
         ],
       ),
+    );
+    final body = Stack(
+      children: <Widget>[
+        if (progress == MiniProgressStyle.fill)
+          Positioned.fill(
+            child: CustomPaint(
+              painter: MiniProgressFillPainter(
+                value: _sampleProgress,
+                color: scheme.primary.withValues(
+                  alpha: miniProgressFillAlpha(Theme.of(context).brightness),
+                ),
+                edge: scheme.primary.withValues(alpha: 0.7),
+                textDirection: Directionality.of(context),
+              ),
+            ),
+          ),
+        row,
+        if (progress == MiniProgressStyle.edgeLine)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: FractionallySizedBox(
+              widthFactor: _sampleProgress,
+              alignment: AlignmentDirectional.centerStart,
+              child: Container(height: 2.5, color: scheme.primary),
+            ),
+          ),
+      ],
     );
     return SizedBox(
       width: 200,
@@ -313,9 +416,231 @@ class _MiniPlayerSample extends StatelessWidget {
                 color: scheme.surfaceContainerHigh,
                 border: Border(top: BorderSide(color: scheme.outlineVariant)),
               ),
-              child: row,
+              child: body,
             )
-          : MiniDockCard(radius: miniDockCardRadius(shape, 48), child: row),
+          : MiniDockCard(radius: miniDockCardRadius(shape, slot), child: body),
+    );
+  }
+}
+
+/// Mini Player Style and Progress: the dock as it will look, with a song 40 %
+/// played.
+class MiniPlayerPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final style = MiniDockStyle.fromKey(
+      ref.watch(
+        appSettingsProvider.select(
+          (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+        ),
+      ),
+    );
+    final progress = MiniProgressStyle.fromKey(
+      ref.watch(
+        appSettingsProvider.select(
+          (s) => s.asData?.value.miniPlayerProgress ?? 'ring',
+        ),
+      ),
+    );
+    final shape = ref.watch(nowPlayingArtShapeProvider);
+    return _Stage(
+      children: <Widget>[
+        _Captioned(
+          caption: switch (style) {
+            MiniDockStyle.floating => l10n.appearanceMiniPlayerStyleFloating,
+            MiniDockStyle.docked => l10n.appearanceMiniPlayerStyleDocked,
+            MiniDockStyle.compact => l10n.appearanceMiniPlayerStyleCompact,
+          },
+          child: _ShapeSwitcher(
+            shape: '${style.name}-${progress.name}-$shape',
+            child: _MiniPlayerSample(
+              shape: shape,
+              style: style,
+              progress: progress,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Density: song rows at the setting's own row height, cover size and
+/// padding ([NavisDensityData], what the real lists read). The window is as
+/// tall as three comfortable rows, so a compact list shows more of them.
+class DensityRowsPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  static const double _width = 240;
+  static const int _rows = 4;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final scheme = Theme.of(context).colorScheme;
+    final density = NavisDensityData(ref.watch(densityProvider));
+    return _Stage(
+      children: <Widget>[
+        SizedBox(
+          width: _width,
+          height: 3 * NavisDensityData.comfortable.trackRowMinHeight,
+          child: ClipRect(
+            child: OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: 0,
+              maxHeight: double.infinity,
+              child: Column(
+                children: <Widget>[
+                  for (var i = 0; i < _rows; i++)
+                    AnimatedContainer(
+                      key: ValueKey<String>('densityPreviewRow-$i'),
+                      duration: MotionPolicy.of(context).tint,
+                      constraints: BoxConstraints(
+                        minHeight: density.trackRowMinHeight,
+                      ),
+                      padding: density.trackRowPadding,
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Row(
+                        spacing: NavisSpace.sm,
+                        children: <Widget>[
+                          _cover(density.listCover, ArtworkShapeRole.cover),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: NavisSpace.xxs,
+                            children: <Widget>[
+                              _bar(scheme, 120),
+                              _bar(scheme, 76),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Artwork Size and Artist View Mode: an album grid with the columns and tile
+/// size a full-width pane of this window gets at the chosen size, beside the
+/// artists as avatars or list rows. The pane is drawn at a fixed width, so the
+/// tile count and size are the thing that changes.
+// ponytail: window width, not the Library pane (a desktop sidebar or tablet
+// rail leaves less), so wide forms may show a column more than the Library;
+// pass the real pane width if that ever reads as wrong.
+class GridPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  static const double _pane = 220;
+  static const double _paneHeight = 112;
+
+  /// The tiles of [geometry] scaled from the real pane to the drawn one: as
+  /// many rows as fit, never more than two.
+  Widget _tiles(
+    ContentGridGeometry geometry,
+    double realPane,
+    ArtworkShapeRole role,
+    Key key,
+  ) {
+    final k = _pane / realPane;
+    final side = math.min(geometry.extent * k, _paneHeight);
+    final gap = geometry.gap * k;
+    final rows = ((_paneHeight + gap) / (side + gap)).floor().clamp(1, 2);
+    return Column(
+      key: key,
+      mainAxisSize: MainAxisSize.min,
+      spacing: gap,
+      children: <Widget>[
+        for (var r = 0; r < rows; r++)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: gap,
+            children: <Widget>[
+              for (var c = 0; c < geometry.columns; c++) _cover(side, role),
+            ],
+          ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final scheme = Theme.of(context).colorScheme;
+    final size = ref.watch(gridArtworkSizeProvider);
+    final list = ref.watch(artistViewModeProvider) == 'list';
+    final width = MediaQuery.sizeOf(context).width;
+    final realPane = math.max<double>(
+      1,
+      width - 2 * ContentLayout.padding(width),
+    );
+    return _Stage(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: NavisSpace.xl,
+      children: <Widget>[
+        _Captioned(
+          caption: l10n.libraryTabAlbums,
+          child: SizedBox(
+            width: _pane,
+            height: _paneHeight,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: _ShapeSwitcher(
+                shape: '${size.name}-${ref.watch(coverArtShapeProvider)}',
+                child: _tiles(
+                  ContentLayout.albums(realPane, size),
+                  realPane,
+                  ArtworkShapeRole.cover,
+                  const ValueKey<String>('gridPreviewAlbums'),
+                ),
+              ),
+            ),
+          ),
+        ),
+        _Captioned(
+          caption: l10n.libraryTabArtists,
+          child: SizedBox(
+            width: _pane,
+            height: _paneHeight,
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: _ShapeSwitcher(
+                shape:
+                    '${list ? 'list' : size.name}-'
+                    '${ref.watch(artistCardShapeProvider)}',
+                child: list
+                    ? Column(
+                        key: const ValueKey<String>('gridPreviewArtistList'),
+                        mainAxisSize: MainAxisSize.min,
+                        spacing: NavisSpace.xs,
+                        children: <Widget>[
+                          for (var i = 0; i < 3; i++)
+                            Row(
+                              spacing: NavisSpace.sm,
+                              children: <Widget>[
+                                _cover(32, ArtworkShapeRole.artist),
+                                _bar(scheme, 96),
+                              ],
+                            ),
+                        ],
+                      )
+                    : _tiles(
+                        ContentLayout.artists(realPane, size),
+                        realPane,
+                        ArtworkShapeRole.artist,
+                        const ValueKey<String>('gridPreviewArtists'),
+                      ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
@@ -324,10 +649,6 @@ class _MiniPlayerSample extends StatelessWidget {
 /// cover, and text over artwork. Each reads its own Flat area from the theme.
 class FlatPreviewStage extends StatelessWidget {
   const new({super.key});
-
-  /// A stand-in for the playing cover's tint, so the Now Playing backdrop
-  /// shows its gradient (or the Flat solid wash) with nothing playing.
-  static const Color _tint = Color(0xFF7C6FD8);
 
   @override
   Widget build(BuildContext context) {
@@ -354,7 +675,7 @@ class FlatPreviewStage extends StatelessWidget {
               height: 96,
               child: NowPlayingBackdrop(
                 hasActivePlayback: false,
-                previewTint: _tint,
+                previewTint: _sampleTint,
                 coverArtId: null,
                 coverArtRevision: 0,
                 artUrl: null,
@@ -368,6 +689,168 @@ class FlatPreviewStage extends StatelessWidget {
           child: const AlbumCardContent(name: 'Slow Bloom', extent: 96),
         ),
       ],
+    );
+  }
+}
+
+/// Now Playing Layout and Background: a phone-portrait schematic of the
+/// selected layout over the selected background. An unknown stored layout
+/// draws Classic, like the radio list.
+class NowPlayingLayoutPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  /// Natural size of the drawn phone; [_Stage] scales it to the frame.
+  static const double _width = 72;
+  static const double _height = 136;
+
+  /// Inside the 1 px outline.
+  static const double _inner = _width - 2;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final stored = ref.watch(
+      appSettingsProvider.select(
+        (s) => s.asData?.value.nowPlayingLayout ?? 'classic',
+      ),
+    );
+    final layout =
+        const <String>{'coverFirst', 'upNext', 'justTheMusic'}.contains(stored)
+        ? stored
+        : 'classic';
+    final background = ref.watch(nowPlayingBackgroundProvider);
+    return _Stage(
+      children: <Widget>[
+        _Captioned(
+          caption: switch (layout) {
+            'coverFirst' => l10n.appearanceNowPlayingLayoutCoverFirst,
+            'upNext' => l10n.appearanceNowPlayingLayoutUpNext,
+            'justTheMusic' => l10n.appearanceNowPlayingLayoutJustTheMusic,
+            _ => l10n.appearanceNowPlayingLayoutClassic,
+          },
+          child: _ShapeSwitcher(
+            shape: '$layout-${background.name}',
+            child: _schematic(context, layout, background),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _schematic(
+    BuildContext context,
+    String layout,
+    NowPlayingBackground background,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    Widget dot(double d, {bool primary = false}) => Container(
+      width: d,
+      height: d,
+      decoration: BoxDecoration(
+        color: primary
+            ? scheme.primary
+            : scheme.onSurfaceVariant.withValues(alpha: 0.5),
+        shape: BoxShape.circle,
+      ),
+    );
+    Widget transport(double side, double middle) => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: NavisSpace.xs,
+      children: <Widget>[dot(side), dot(middle, primary: true), dot(side)],
+    );
+    Widget text() => Column(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 3,
+      children: <Widget>[_bar(scheme, 40), _bar(scheme, 28)],
+    );
+    Widget seek() => Container(
+      width: 56,
+      height: 3,
+      decoration: BoxDecoration(
+        color: scheme.onSurfaceVariant.withValues(alpha: 0.3),
+        borderRadius: NavisRadius.pillAll,
+      ),
+    );
+    Widget nextRow() => Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: NavisSpace.xs,
+      children: <Widget>[_cover(8, ArtworkShapeRole.cover), _bar(scheme, 32)],
+    );
+    final body = switch (layout) {
+      'coverFirst' => <Widget>[
+        // Edge to edge, with no corner shape.
+        const CoverArtImage(coverArtId: null, width: _inner, height: _inner),
+        text(),
+        seek(),
+        transport(10, 18),
+      ],
+      'upNext' => <Widget>[
+        _cover(36, ArtworkShapeRole.nowPlaying),
+        text(),
+        seek(),
+        transport(8, 14),
+        Column(
+          mainAxisSize: MainAxisSize.min,
+          spacing: 3,
+          children: <Widget>[nextRow(), nextRow()],
+        ),
+      ],
+      'justTheMusic' => <Widget>[
+        _cover(52, ArtworkShapeRole.nowPlaying),
+        text(),
+        transport(14, 24),
+      ],
+      _ => <Widget>[
+        _cover(48, ArtworkShapeRole.nowPlaying),
+        text(),
+        seek(),
+        transport(10, 18),
+      ],
+    };
+    return Container(
+      key: ValueKey<String>('nowPlayingLayoutSchematic-$layout'),
+      width: _width,
+      height: _height,
+      decoration: BoxDecoration(
+        borderRadius: NavisRadius.mdAll,
+        border: Border.all(color: scheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: NowPlayingBackdrop(
+        hasActivePlayback: false,
+        // Plain is the bare surface: no tint to pass.
+        previewTint: background == NowPlayingBackground.plain
+            ? null
+            : _sampleTint,
+        coverArtId: null,
+        coverArtRevision: 0,
+        artUrl: null,
+        child: Stack(
+          fit: StackFit.expand,
+          children: <Widget>[
+            // No cover to blur without playback: a blurred placeholder
+            // stands in for the Artwork background.
+            if (background == NowPlayingBackground.artwork)
+              Opacity(
+                key: const ValueKey<String>('nowPlayingLayoutArtworkBackdrop'),
+                opacity: 0.5,
+                child: ImageFiltered(
+                  imageFilter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+                  child: _cover(_height, ArtworkShapeRole.nowPlaying),
+                ),
+              ),
+            Padding(
+              padding: EdgeInsets.only(
+                top: layout == 'coverFirst' ? 0 : NavisSpace.sm,
+              ),
+              child: Column(
+                spacing: layout == 'coverFirst' ? 6 : 5,
+                children: body,
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

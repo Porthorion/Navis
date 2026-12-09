@@ -1846,7 +1846,16 @@ target-selection rules.
     only), Color (Color Style, Accent Color, Dynamic Album Color directly under
     the accent grid, whose note names the switch, Fine-Tune Colors, Night
     Schedule, then Album Art Shade with its Use Cover Color sub-switch).
-    **Layout**: Now Playing Background, Density, Artwork Size, Artist View Mode.
+    **Layout**: four sections on the same preview frame (three on desktop,
+    which has no mini player rows): Now Playing (Now Playing Layout, Lyrics
+    Style on desktop, Now Playing Background; `NowPlayingLayoutPreviewStage`
+    draws a phone schematic of the selected layout over the selected
+    background), Mini Player (style and progress; `MiniPlayerPreviewStage`
+    reuses the dock's own progress painters from `mini_dock_card.dart`),
+    Density (`DensityRowsPreviewStage`, rows at `NavisDensityData`) and
+    Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
+    result into the page scrolls its row below the pinned band
+    (`SectionPreviewBand`) and builds every section (`scrollCacheExtent`).
     **Shape**: five sections, each with a preview stage: Corner Style, Now
     Playing Art, Library & Carousel Art, Artist Card Art and Flat Surfaces with
     its three area switches revealed while Flat is on. The page is a
@@ -1861,8 +1870,8 @@ target-selection rules.
     the edge rule's); otherwise the last heading at the frame's edge. `held`
     is set by an indicator tap or Enter, by a pointer-down or focus in a
     section only on a non-scrolling page or in the active section, and cleared
-    by any scroll that is not its own jump. The indicator is five dashes plus
-    an "n / 5" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
+    by any scroll that is not its own jump. The indicator is one dash per section
+    plus an "n / count" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
     `TabBar` tabs in every other band and a list under the column; tapping
     animates the heading to the edge (`MotionPolicy.navigationForward`, a jump
     under Reduce Motion), clamped at the end. Headings are read from layout, so text
@@ -2763,7 +2772,25 @@ laid out first and the band takes what is left, fading into the backdrop over
 the overlap (56 dp phone, 80 dp tablet). The geometry is computed once from the
 body size and shared by the top bar and the body. Cast sits in the action row
 (five buttons on slots 0, 2, 3, 4, 6 of the slot grid) with the device name under
-it while casting; radio has no action row, so cast stays in the top bar.
+it while casting; radio has no action row, so cast stays in the top bar. On the
+phone the band is capped by the page height (not its width) so the art fills
+down to the title, cropped at the sides.
+
+**Phone action row (NP-o1).** On the portrait phone the four layouts share one
+row of five equal slots over the full body width, in order Queue, Like, Lyrics,
+Cast, Settings (`NowPlayingActionRow.phoneGrid`; slot 4 stays empty when casting
+is off; radio in Just the Music keeps Cast and Equalizer on slots 4 and 5; Classic,
+Cover First and Up Next radio have no row). The grid is centred on the body's
+axis, so Lyrics sits under Play, and its outer slots sit under the transport's
+outer buttons: the transport row measures the distance after layout
+(`NowPlayingTransport.outerHalfSpan`, published like `quickActionsShown`) and
+the row reads it (Just the Music's quiet transport has no outer buttons and
+uses an outer inset of 48). The step is 56-73 dp, so the cast device name shows
+under the glyph only from a 64 dp step (390 dp yes, 320 dp no). Cast moves out
+of the phone top bar for songs (it stays there for radio). The row ends on the
+safe area; in Cover with What's Next it ends 14 dp above the peek, which
+becomes header-only (and drops the info line) when the body is under 700 dp or
+no row fits above the cover floor.
 
 Cover with What's Next (`upNext`, `now_playing_up_next.dart`) is Classic plus a
 peek of the next songs under the controls: an "Up Next" header with a Queue
@@ -2800,10 +2827,12 @@ column capped at 440. The branch builds its own `_TransportControls(quiet:
 true)` and `_ActionRow(quiet: true)`; the shared transport and row used by
 the other layouts are unchanged. The quiet transport is Previous, a large Play
 (88/96) and Next; radio is Play and a Stop button. The quiet row is Queue,
-Lyrics, Settings and Cast, laid out centred (radio: Equalizer, only when
-supported and not cast-blocked, then Cast), and Cast, hidden from the top bar in
-this layout, shows the device name under its glyph (the caption follows the
-`CastButton`'s position, not index 4). The sheet's Sound section is replaced by
+Lyrics, Cast and Settings on tablets and the stage, laid out centred (radio:
+Equalizer, only when supported and not cast-blocked, then Cast), and Cast,
+hidden from the top bar in this layout, shows the device name under its glyph.
+The phone's Just the Music body is its own column (cover centred in the room
+above the pinned controls, hidden under 80 dp; the title alone and centred, no
+Like beside it) ending on the phone grid below. The sheet's Sound section is replaced by
 `_NowPlayingQuickToggles` (`now_playing_quick_toggles.dart`): Equalizer, Instant
 Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
@@ -2829,14 +2858,15 @@ layouts keep their own geometry. With cast available the phone top bar is
   button (`_TransportControls.large`) with 34 dp icon and 32 dp skip icons.
 - **Priority order.** Controls get their real height first and are pinned to
   the bottom: title block, info pager (line and dots), seek bar, transport,
-  action row, bottom gap. Block heights are modelled from the Material 3 line
+  action row (songs end on it: the body's bottom padding is the safe area, so
+  the bottom gap is 0; radio keeps 8-16), bottom gap. Block heights are modelled from the Material 3 line
   heights (`ceil`ed like the rendered text) and pinned to the rendered widgets
   by `now_playing_phone_layout_widget_test.dart`. The artwork is the flexible
   element: it shrinks on short screens and grows up to the width minus its
   margin (24 dp, easing to 16 dp between 780 and 860 dp of body height).
 - **Gaps (min to max dp).** Handle to art 4-16, art to title 12-28, title to
   info 8-16, info to seek 8-20, seek to transport 8-24, transport to actions
-  8-16, bottom 8-16. One shared factor `t` interpolates every gap.
+  8-16, bottom 0 (radio 8-16). One shared factor `t` interpolates every gap.
 - **Sizing order.** (1) Artwork up to its maximum with minimum gaps; (2) raise
   `t` until the gaps reach their maximum; (3) the remaining slack goes 60%
   above the artwork (lowering the composition toward the thumb) and 40% between

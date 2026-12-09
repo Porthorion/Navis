@@ -50,56 +50,79 @@ double nowPlayingUpNextPeekHeight(BuildContext context, int rows) =>
         ) +
     8;
 
+/// The gap between the action row and the phone peek's top.
+const double nowPlayingUpNextRowGap = 14;
+
 /// How many rows the phone peek gets and the layout that leaves room for it.
 ///
-/// [layout] is computed at the full body height (so the tier and the album line
-/// do not change); the cover gives up the peek's height. Rows drop 2, 1, 0
-/// while the cover would fall under [NowPlayingPhoneLayout.artFloorMin]; a
-/// layout that already scales its upper part gets no peek.
+/// [layout] is computed at the full body height ([bodyHeight]; so the tier and
+/// the album line do not change); the cover gives up the peek's height and the
+/// [nowPlayingUpNextRowGap] above it. Rows drop 2, 1, 0 while the cover would
+/// fall under [NowPlayingPhoneLayout.artFloorMin]; a body under 700 dp, or one
+/// that already scales its upper part, gets the header-only peek (it still
+/// opens the queue) and drops the info line.
 ({int rows, NowPlayingPhoneLayout layout}) nowPlayingUpNextPhoneFit(
   BuildContext context,
-  NowPlayingPhoneLayout layout,
-) {
-  if (!layout.scalesUpper) {
+  NowPlayingPhoneLayout layout, {
+  required double bodyHeight,
+}) {
+  if (!layout.scalesUpper && bodyHeight >= 700) {
     for (final n in const <int>[2, 1]) {
-      final peek = nowPlayingUpNextPeekHeight(context, n);
-      if (layout.artSize - peek >= NowPlayingPhoneLayout.artFloorMin) {
-        return (rows: n, layout: _withArt(layout, layout.artSize - peek));
+      final cover =
+          layout.artSize -
+          nowPlayingUpNextPeekHeight(context, n) -
+          nowPlayingUpNextRowGap;
+      if (cover >= NowPlayingPhoneLayout.artFloorMin) {
+        return (rows: n, layout: _withArt(layout, cover));
       }
     }
   }
-  return (rows: 0, layout: layout);
+  return (
+    rows: 0,
+    layout: _withArt(
+      layout,
+      layout.artSize -
+          nowPlayingUpNextPeekHeight(context, 0) -
+          nowPlayingUpNextRowGap +
+          layout.infoBlock +
+          layout.afterInfo,
+      headerOnly: true,
+    ),
+  );
 }
 
-NowPlayingPhoneLayout _withArt(NowPlayingPhoneLayout l, double art) =>
-    NowPlayingPhoneLayout(
-      tier: l.tier,
-      artSize: art,
-      artMargin: l.artMargin,
-      t: l.t,
-      slack: l.slack,
-      scalesUpper: l.scalesUpper,
-      showInfo: l.showInfo,
-      foldAlbum: l.foldAlbum,
-      largeTransport: l.largeTransport,
-      titleSize: l.titleSize,
-      artistSize: l.artistSize,
-      albumSize: l.albumSize,
-      titleGap: l.titleGap,
-      albumGap: l.albumGap,
-      titleBlock: l.titleBlock,
-      infoBlock: l.infoBlock,
-      seekBlock: l.seekBlock,
-      transportBlock: l.transportBlock,
-      actionBlock: l.actionBlock,
-      aboveArt: l.aboveArt,
-      artToTitle: l.artToTitle,
-      afterTitle: l.afterTitle,
-      afterInfo: l.afterInfo,
-      afterSeek: l.afterSeek,
-      afterTransport: l.afterTransport,
-      bottom: l.bottom,
-    );
+NowPlayingPhoneLayout _withArt(
+  NowPlayingPhoneLayout l,
+  double art, {
+  bool headerOnly = false,
+}) => NowPlayingPhoneLayout(
+  tier: l.tier,
+  artSize: art,
+  artMargin: l.artMargin,
+  t: l.t,
+  slack: l.slack,
+  scalesUpper: l.scalesUpper,
+  showInfo: l.showInfo && !headerOnly,
+  foldAlbum: l.foldAlbum,
+  largeTransport: l.largeTransport,
+  titleSize: l.titleSize,
+  artistSize: l.artistSize,
+  albumSize: l.albumSize,
+  titleGap: l.titleGap,
+  albumGap: l.albumGap,
+  titleBlock: l.titleBlock,
+  infoBlock: headerOnly ? 0 : l.infoBlock,
+  seekBlock: l.seekBlock,
+  transportBlock: l.transportBlock,
+  actionBlock: l.actionBlock,
+  aboveArt: l.aboveArt,
+  artToTitle: l.artToTitle,
+  afterTitle: l.afterTitle,
+  afterInfo: headerOnly ? 0 : l.afterInfo,
+  afterSeek: l.afterSeek,
+  afterTransport: l.afterTransport,
+  bottom: nowPlayingUpNextRowGap,
+);
 
 /// The Up Next panel under the Now Playing controls: a header with a Queue
 /// button and [rows] tappable upcoming songs. It keeps its height whatever the

@@ -31,6 +31,7 @@ void main() {
   Future<void> connect({
     required bool rendered,
     required bool applyNow,
+    bool renderable = false,
     bool casting = true,
     FakeCastController? controller,
   }) async {
@@ -39,6 +40,7 @@ void main() {
         seek: true,
         volume: true,
         rendered: rendered,
+        renderable: renderable,
         applyNow: applyNow,
       )
       ..addDevice(
@@ -137,6 +139,16 @@ void main() {
     await tester.pump();
     await tester.tap(find.text('Apply now'));
     expect(fake.applyProcessingNowCalls, 2);
+  });
+
+  testWidgets('a renderable passthrough track shows the hint, no Apply now', (
+    tester,
+  ) async {
+    // Cast-like: nothing rendered yet, processing would apply next track.
+    await connect(rendered: false, renderable: true, applyNow: false);
+    await mount(tester);
+    expect(find.text('Applies from the next track'), findsOneWidget);
+    expect(find.text('Apply now'), findsNothing);
   });
 
   testWidgets('follows a capability change without remounting', (tester) async {

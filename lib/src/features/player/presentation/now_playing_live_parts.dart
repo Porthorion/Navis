@@ -102,9 +102,11 @@ class _TransportControls extends ConsumerWidget {
     this.onSkipNext,
     this.spanColumn = false,
     this.quiet = false,
+    this.outerHalfSpan,
   });
 
   final NowPlayingViewModel vm;
+  final ValueNotifier<double?>? outerHalfSpan;
   final bool compact;
   final bool large;
   final bool showVolumeControl;
@@ -123,6 +125,7 @@ class _TransportControls extends ConsumerWidget {
     spanColumn: spanColumn,
     quiet: quiet,
     quickActionsShown: quickActionsShown,
+    outerHalfSpan: outerHalfSpan,
     onPlayPause: () => unawaited(togglePlayPause(ref, isPlaying: vm.playing)),
     onPrevious:
         onSkipPrevious ??
@@ -165,9 +168,13 @@ class _ActionRow extends ConsumerWidget {
     this.castCaption = false,
     this.trailing,
     this.quiet = false,
+    this.phoneGrid = false,
+    this.phoneHalfSpan,
   });
 
   final NowPlayingViewModel vm;
+  final bool phoneGrid;
+  final ValueListenable<double?>? phoneHalfSpan;
   final bool showLyrics;
   final Widget? trailing;
   final VoidCallback? onLyricsToggle;
@@ -188,6 +195,8 @@ class _ActionRow extends ConsumerWidget {
     includeCast: includeCast,
     castCaption: castCaption,
     quiet: quiet,
+    phoneGrid: phoneGrid,
+    phoneHalfSpan: phoneHalfSpan,
     trailing: trailing,
     onQueue: onOpenQueuePanel ?? () => NavService.showQueue(context, ref),
     onLike: () => _toggleLike(ref, vm),
