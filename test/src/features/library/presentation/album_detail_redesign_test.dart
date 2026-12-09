@@ -12,6 +12,7 @@ import 'package:navis/src/api/models/artist_ref.dart';
 import 'package:navis/src/common_widgets/adaptive_track_row.dart';
 import 'package:navis/src/common_widgets/hero_cover_art.dart';
 import 'package:navis/src/common_widgets/liked_downloaded_filter_button.dart';
+import 'package:navis/src/common_widgets/song_sheet_header.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
 import 'package:navis/src/features/library/presentation/album_detail_screen.dart';
@@ -537,5 +538,56 @@ void main() {
         await dispose(tester);
       });
     }
+  });
+
+  // N6 P2b: the song menu opens as an anchored popover on tablets, the bottom
+  // sheet on phones.
+  group('song menu', () {
+    final popover = find.byKey(
+      const ValueKey<String>('desktopAnchoredPopover'),
+    );
+
+    // The host may be a desktop; these are touch devices.
+    setUp(() {
+      debugDesktopRuntimeOverride = false;
+      addTearDown(() => debugDesktopRuntimeOverride = null);
+    });
+
+    void expectPopover() {
+      expect(popover, findsOneWidget);
+      expect(find.byType(BottomSheet), findsNothing);
+      expect(
+        find.descendant(of: popover, matching: find.byType(SongSheetHeader)),
+        findsOneWidget,
+      );
+    }
+
+    testWidgets('tablet: the more button opens the popover', (tester) async {
+      await pump(tester, size: const Size(1024, 1366), context: _touch);
+      // Index 0 is the header's More button, 1 the first song's.
+      final more = find.byIcon(Icons.more_vert).at(1);
+      await tester.ensureVisible(more);
+      await tester.tap(more);
+      await tester.pump(const Duration(seconds: 1));
+      expectPopover();
+      await dispose(tester);
+    });
+
+    testWidgets('tablet: long-press opens the popover', (tester) async {
+      await pump(tester, size: const Size(1024, 1366), context: _touch);
+      await tester.longPress(find.text('Wide Track 1'));
+      await tester.pump(const Duration(seconds: 1));
+      expectPopover();
+      await dispose(tester);
+    });
+
+    testWidgets('phone: long-press keeps the bottom sheet', (tester) async {
+      await pump(tester, size: const Size(390, 844), context: _phone);
+      await tester.longPress(find.text('Wide Track 1'));
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(BottomSheet), findsOneWidget);
+      expect(popover, findsNothing);
+      await dispose(tester);
+    });
   });
 }

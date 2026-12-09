@@ -554,42 +554,53 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
                                 discNumber,
                                 isFirst,
                               ),
-                            _SongItem(:final song) => TrackListTile(
-                              song: song,
-                              showAlbumArt: false,
-                              showAlbumColumn: false,
-                              actionExtent: desktopMode ? null : 96,
-                              contentPadding: compactWideMode
-                                  ? const EdgeInsetsDirectional.only(
-                                      start: 8,
-                                      end: 4,
-                                    )
-                                  : null,
-                              horizontalTitleGap: 6,
-                              onTap: () => _playNow(song),
-                              onLongPress: () =>
-                                  unawaited(_showSongActions(song)),
-                              onSecondaryTapDown: (details) => unawaited(
-                                _showSongActions(
-                                  song,
-                                  anchor: details.globalPosition,
+                            _SongItem(:final song) => Builder(
+                              builder: (rowContext) => TrackListTile(
+                                song: song,
+                                showAlbumArt: false,
+                                showAlbumColumn: false,
+                                actionExtent: desktopMode ? null : 96,
+                                contentPadding: compactWideMode
+                                    ? const EdgeInsetsDirectional.only(
+                                        start: 8,
+                                        end: 4,
+                                      )
+                                    : null,
+                                horizontalTitleGap: 6,
+                                onTap: () => _playNow(song),
+                                onLongPress: () => unawaited(
+                                  _showSongActions(
+                                    song,
+                                    anchorContext: rowContext,
+                                  ),
                                 ),
-                              ),
-                              downloadStatus: desktopMode
-                                  ? null
-                                  : song.isExternal
-                                  ? const SizedBox.shrink()
-                                  : SongDownloadStatusGlyph(songId: song.id),
-                              trailing: desktopMode
-                                  ? DesktopSongActions(
-                                      song: song,
-                                      keyPrefix: 'album-song',
-                                    )
-                                  : _AlbumSongMoreButton(
-                                      onPressed: (anchor) => unawaited(
-                                        _showSongActions(song, anchor: anchor),
+                                onSecondaryTapDown: (details) => unawaited(
+                                  _showSongActions(
+                                    song,
+                                    anchor: details.globalPosition,
+                                  ),
+                                ),
+                                downloadStatus: desktopMode
+                                    ? null
+                                    : song.isExternal
+                                    ? const SizedBox.shrink()
+                                    : SongDownloadStatusGlyph(songId: song.id),
+                                trailing: desktopMode
+                                    ? DesktopSongActions(
+                                        song: song,
+                                        keyPrefix: 'album-song',
+                                      )
+                                    : _AlbumSongMoreButton(
+                                        onPressed: (anchor, anchorContext) =>
+                                            unawaited(
+                                              _showSongActions(
+                                                song,
+                                                anchor: anchor,
+                                                anchorContext: anchorContext,
+                                              ),
+                                            ),
                                       ),
-                                    ),
+                              ),
                             ),
                           };
                         }, childCount: renderItems.length + 1),
@@ -2027,13 +2038,18 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen>
     );
   }
 
-  Future<void> _showSongActions(SongsTableData song, {Offset? anchor}) async {
+  Future<void> _showSongActions(
+    SongsTableData song, {
+    Offset? anchor,
+    BuildContext? anchorContext,
+  }) async {
     if (anchor != null && secondaryClickMenusEnabled(context)) {
       await _showDesktopSongActions(song, anchor: anchor);
       return;
     }
     await showNavisModalSheet<void>(
       context: context,
+      anchorContext: anchorContext,
       isScrollControlled: true,
       builder: (context) {
         final l10n = AppLocalizations.of(this.context)!;
@@ -3455,7 +3471,7 @@ enum _AlbumSongContextAction {
 class _AlbumSongMoreButton extends StatefulWidget {
   const new({required this.onPressed});
 
-  final ValueChanged<Offset?> onPressed;
+  final void Function(Offset? anchor, BuildContext anchorContext) onPressed;
 
   @override
   State<_AlbumSongMoreButton> createState() => _AlbumSongMoreButtonState();
@@ -3476,7 +3492,7 @@ class _AlbumSongMoreButtonState extends State<_AlbumSongMoreButton> {
       icon: const Icon(Icons.more_vert),
       padding: EdgeInsets.zero,
       constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
-      onPressed: () => widget.onPressed(_anchor()),
+      onPressed: () => widget.onPressed(_anchor(), context),
     );
   }
 }
