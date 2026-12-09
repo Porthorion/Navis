@@ -4,6 +4,7 @@
 import 'dart:convert';
 
 import 'package:navis/src/features/casting/data/googlecast/cast_receiver_channel.dart';
+import 'package:navis/src/features/player/data/remote_transport.dart';
 
 /// One entry of a receiver queue as MEDIA_STATUS reports it.
 class CastQueueItemInfo {
@@ -61,6 +62,11 @@ class MediaStatusInfo {
 
   /// CAF `supportedMediaCommands` bit mask (PLAYBACK_RATE is 8192).
   final int supportedMediaCommands;
+
+  /// The receiver accepts SET_PLAYBACK_RATE (bit 8192); a receiver that
+  /// reports no mask at all is given the benefit of the doubt.
+  bool get canSetRate =>
+      supportedMediaCommands == 0 || supportedMediaCommands & 8192 != 0;
 }
 
 /// A receiver-reported failure (media namespace or receiver namespace).
@@ -237,7 +243,7 @@ class CastMediaChannel {
   String buildSetPlaybackRate(double rate) => jsonEncode({
     'type': 'SET_PLAYBACK_RATE',
     'mediaSessionId': _session,
-    'playbackRate': rate.isNaN ? 1.0 : rate.clamp(0.5, 2.0),
+    'playbackRate': RemoteRateControl.clamp(rate),
     'requestId': ids.next(),
   });
 

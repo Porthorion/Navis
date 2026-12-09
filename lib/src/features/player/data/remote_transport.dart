@@ -79,6 +79,13 @@ class RemotePositionChanged extends RemoteTransportEvent {
   final Duration position;
 }
 
+/// The renderer plays at [rate] now (1 when it refused or cannot change it).
+class RemoteRateChanged extends RemoteTransportEvent {
+  const new(this.rate);
+
+  final double rate;
+}
+
 /// The last entry finished with nothing queued after it.
 class RemoteEnded extends RemoteTransportEvent {
   const new();
@@ -96,6 +103,16 @@ class RemoteExternalTakeover extends RemoteTransportEvent {
   /// The renderer plays one of our own URIs (evicted or already played), not
   /// another sender's: it is still ours to stop.
   final bool ownContent;
+}
+
+/// Optional: a renderer that can change its playback rate (Cast only; UPnP
+/// has no such control). Detected with `is`. Best-effort: a refusal reports
+/// [RemoteRateChanged] with 1 and never throws.
+abstract interface class RemoteRateControl {
+  /// The range a renderer takes; NaN means 1.
+  static double clamp(double rate) => rate.isNaN ? 1 : rate.clamp(0.5, 2.0);
+
+  Future<void> setSpeed(double speed);
 }
 
 /// The wire to one renderer. UPnP implements it in B6b; Cast in phase 4.

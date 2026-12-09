@@ -17,6 +17,7 @@ import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/equalizer/domain/eq_configuration.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart';
 import 'package:navis/src/features/player/data/navis_player.dart';
+import 'package:navis/src/features/player/domain/playback_adjustments.dart';
 import 'package:navis/src/features/player/data/remote_navis_player.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:navis/src/features/player/data/scrobble_service.dart';
@@ -38,16 +39,14 @@ RemoteMedia _map(AudioSource source) {
 
 /// A remote deck that records every local-only write the handler makes.
 class _Deck extends RemoteNavisPlayer {
-  new(RemoteTransport transport)
-    : super(
-        transport,
-        _map,
-        capabilities: const CastCapabilities(
-          seek: true,
-          gapless: true,
-          volume: true,
-        ),
-      );
+  new(
+    RemoteTransport transport, {
+    CastCapabilities capabilities = const CastCapabilities(
+      seek: true,
+      gapless: true,
+      volume: true,
+    ),
+  }) : super(transport, _map, capabilities: capabilities);
   final volumes = <double>[];
   final speeds = <double>[];
   var abandoned = false;
@@ -103,6 +102,19 @@ class _Deck extends RemoteNavisPlayer {
       durationMsBySource: durationMsBySource,
     );
   }
+}
+
+/// A Cast-like remote deck: its renderer can change its rate.
+class _RateDeck extends _Deck {
+  new(FakeRateTransport super.transport)
+    : super(
+        capabilities: const CastCapabilities(
+          seek: true,
+          gapless: true,
+          volume: true,
+          speed: true,
+        ),
+      );
 }
 
 /// A remote deck whose renderer refuses every queue.
@@ -289,6 +301,47 @@ void main() {
       await handler.debugRebuildPlayerWithoutEqualizer();
       expect(decks, hasLength(before));
       expect(handler.debugActivePlayer, same(decks.last));
+    });
+  });
+
+  group('speed on a rate-capable remote deck (C7)', () {
+    late FakeRateTransport rates;
+
+    Future<void> makeRate() => make(
+      build: () {
+        final built = _RateDeck(rates);
+        decks.add(built);
+        return built;
+      },
+    );
+
+    setUp(() => rates = FakeRateTransport());
+
+    test('speed reaches the renderer, pitch never does', () async {
+      await makeRate();
+      await start();
+      await handler.setPlaybackAdjustments(
+        const PlaybackAdjustments(speed: 1.5, pitchSemitones: 3),
+      );
+      await pumpEventQueue();
+      expect(rates.rates, [1.5]);
+      expect(deck().pitch, 1);
+    });
+
+    test('a station stays at 1x; songs get the saved speed back', () async {
+      await makeRate();
+      await start();
+      await handler.setPlaybackSpeed(1.5);
+      await pumpEventQueue();
+      expect(rates.rates, [1.5]);
+      await handler.playRadioStream(
+        stationId: 'fixture',
+        stationName: 'Fixture',
+        streamUrl: 'https://radio.example/live',
+      );
+      await settle();
+      expect(rates.rates.last, 1, reason: 'radio plays at 1x');
+      expect(deck().speed, 1);
     });
   });
 
@@ -543,6 +596,27 @@ void main() {
         expect(handler.playbackState.value.playing, isTrue);
       },
     );
+
+    test('hand-back restores the local speed and pitch (C7)', () async {
+      await makeLocal();
+      await start();
+      await handler.setPlaybackAdjustments(
+        const PlaybackAdjustments(speed: 1.5, pitchSemitones: 3),
+      );
+      final rateTransport = FakeRateTransport();
+      await handler.switchOutput(() {
+        final built = _RateDeck(rateTransport);
+        decks.add(built);
+        return built;
+      });
+      await settle();
+      expect(rateTransport.rates, [1.5]);
+      expect(decks.single.pitch, 1);
+      await handler.switchOutput(null);
+      await pumpEventQueue(times: 30);
+      expect(active().speed, 1.5);
+      expect(active().pitch, isNot(1));
+    });
 
     test('timeout recovery while remote stays remote', () async {
       await makeLocal();

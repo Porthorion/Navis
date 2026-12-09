@@ -341,7 +341,11 @@ shared `UpnpPresenter`, `unregister` and the stored `supportsSetNext` (false = p
 inside the shared prologue and catch arms (phase 4 C6b-C). It reuses `_openHost` (the relay host, `cast://ip:port`
 parses as the renderer address), `UpnpSourceBridge(cast: true, sink: castSinkProtocols)`, a `CastReceiverSession` dialled
 through `CastDiscovery.dial(location)` (the manual probe's seam), a `CastTransport` and `_goLive` (seek on, gapless,
-speed and volume off for now). `_resolveMode(cast: true)` picks the mode: `directToken` is `directApiKey` (the account token never
+speed on, volume off for now). Speed (C7): `CastTransport` alone implements `RemoteRateControl`; `RemoteNavisPlayer` clamps to
+0.5-2x (`RemoteRateControl.clamp`), sends SET_PLAYBACK_RATE behind the load gate, re-sends it (at most twice) when a status reports
+another rate, and scales its position extrapolation, re-anchored on every change. A refusal or a status without the PLAYBACK_RATE bit
+(8192) latches speed off silently (`RemoteRateChanged(1)`), and `_syncCapabilities` copies that into the session so the UI hides speed.
+The handler sends remote decks speed only with `capabilities.speed`, never pitch; radio stays 1x; hand-back restores local speed and pitch. `_resolveMode(cast: true)` picks the mode: `directToken` is `directApiKey` (the account token never
 goes to a Cast device), which first mints a dedicated session key (after the launch sweep, once per account and run, and never while a
 connect or session holds its key; a sweep that is still pending after 2 s no longer holds the mint: the key side queues both per server), else uses the stored
 key if it still verifies, else falls back to the proxy (no `ApiKeyNeeded`, no abort). A proxy item is never a credential;

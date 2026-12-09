@@ -67,6 +67,9 @@ class RemoteNavisPlayer implements NavisPlayer {
   LoopMode _loop = LoopMode.off;
   bool _shuffle = false;
   double _volume = 1;
+
+  /// The rate the renderer plays at; scales the position extrapolation.
+  double _speed = 1;
   Duration _anchorPosition = Duration.zero;
   late DateTime _anchorAt = _now();
   PlaybackEvent _event = PlaybackEvent();
@@ -106,7 +109,14 @@ class RemoteNavisPlayer implements NavisPlayer {
     seek: _canSeek,
     gapless: _device.gapless,
     volume: _device.volume,
+    speed: _canSpeed,
   );
+
+  /// The renderer refused a rate (or lacks the command): speed stays 1.
+  bool _rateOff = false;
+
+  bool get _canSpeed =>
+      _device.speed && !_rateOff && _transport is RemoteRateControl;
 
   @override
   List<AudioSource> get audioSources => UnmodifiableListView(_sources);
@@ -149,7 +159,7 @@ class RemoteNavisPlayer implements NavisPlayer {
     _settle();
     var value = _anchorPosition;
     if (_playing && _state == ProcessingState.ready) {
-      value += _now().difference(_anchorAt);
+      value += _now().difference(_anchorAt) * _speed;
     }
     final length = duration;
     return length != null && value > length ? length : value;
@@ -165,7 +175,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   double get volume => _volume;
 
   @override
-  double get speed => 1;
+  double get speed => _speed;
 
   @override
   double get pitch => 1;
@@ -436,10 +446,38 @@ class RemoteNavisPlayer implements NavisPlayer {
     ]);
   }
 
-  // -- Refused: the renderer plays the file as it is ------------------------
-
+  // Only a rate-capable renderer (Cast) changes speed; the position is
+  // re-anchored so it never jumps. Pitch is never sent.
   @override
-  Future<void> setSpeed(double speed) async {}
+  Future<void> setSpeed(double speed) async {
+    final rate = RemoteRateControl.clamp(speed);
+    if (!_canSpeed || rate == _speed) return;
+    final control = _transport as RemoteRateControl;
+    _setRate(rate);
+    _run(() => control.setSpeed(rate));
+  }
+
+  /// Rate 1 comes only from a refusal: speed is off for good, loaded or not,
+  /// and listeners re-read the capabilities.
+  void _onRate(double rate) {
+    final refused = rate == 1;
+    if (refused) _rateOff = true;
+    if (rate != _speed && _loaded) {
+      _setRate(rate);
+    } else {
+      _speed = rate;
+      if (refused) _emit();
+    }
+  }
+
+  void _setRate(double rate) {
+    _settle();
+    _anchor(position); // up to now at the old rate
+    _speed = rate;
+    _emit();
+  }
+
+  // -- Refused: the renderer plays the file as it is ------------------------
 
   @override
   Future<void> setPitch(double pitch) async {}
@@ -676,6 +714,7 @@ class RemoteNavisPlayer implements NavisPlayer {
   }
 
   void _onTransportEvent(RemoteTransportEvent event) {
+    if (event case RemoteRateChanged(:final rate)) return _onRate(rate);
     if (!_loaded) return; // after stop() the renderer is not ours to follow
     _settle();
     switch (event) {
@@ -706,6 +745,8 @@ class RemoteNavisPlayer implements NavisPlayer {
         _anchor(duration ?? position);
         _state = ProcessingState.completed;
         _emit();
+      case RemoteRateChanged():
+        break; // handled before the loaded check
       case RemoteFailed() || RemoteExternalTakeover():
         break; // the cast controller hands playback back
     }

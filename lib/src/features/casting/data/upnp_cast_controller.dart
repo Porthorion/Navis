@@ -1101,8 +1101,9 @@ class UpnpCastController implements CastController {
           _persistSetNext(device.id, supported),
     );
     _wire(transport, hostSession);
-    // ponytail: speed stays off until C7. `stepInterval` is ignored: the
-    // store returns 5 when no row exists, so "no step stored" can't be seen.
+    // ponytail: `stepInterval` is ignored: the store returns 5 when no row
+    // exists, so "no step stored" can't be seen. Speed is on: the transport
+    // drops it silently when the receiver lacks PLAYBACK_RATE.
     final live = await _goLive(
       transport: transport,
       map: bridge.map,
@@ -1110,6 +1111,7 @@ class UpnpCastController implements CastController {
         seek: true,
         gapless: false,
         volume: volume != null,
+        speed: true,
       ),
       icyTitles: icy.stream,
       device: device,
@@ -1323,11 +1325,11 @@ class UpnpCastController implements CastController {
     _station = _radioNow?.call() ?? false;
     _radioSub = _radioMode?.call().listen((isRadio) {
       _station = isRadio;
-      _syncSeek();
+      _syncCapabilities();
     });
     // A transcode is not ranged: the deck refuses seeks in it, so the UI
     // must not offer them (its seek is `_deviceSeek && ranged`).
-    _trackSub = deck?.playbackEventStream.listen((_) => _syncSeek());
+    _trackSub = deck?.playbackEventStream.listen((_) => _syncCapabilities());
     _deck = deck;
     // Direct mode has no host session and never touches the Wi-Fi lock.
     if (hasHost) {
@@ -1341,6 +1343,7 @@ class UpnpCastController implements CastController {
           seek: seek && !_station && _deckRanged,
           gapless: capabilities.gapless,
           volume: hasVolume,
+          speed: capabilities.speed,
           groups: groups,
           memberVolume: groups,
         ),
@@ -1763,18 +1766,22 @@ class UpnpCastController implements CastController {
     members: members ?? s.members,
   );
 
-  CastCapabilities _with(CastCapabilities c, {bool? seek, bool? volume}) =>
-      CastCapabilities(
-        seek: seek ?? c.seek,
-        gapless: c.gapless,
-        volume: volume ?? c.volume,
-        crossfade: c.crossfade,
-        replayGain: c.replayGain,
-        eq: c.eq,
-        speed: c.speed,
-        groups: c.groups,
-        memberVolume: c.memberVolume,
-      );
+  CastCapabilities _with(
+    CastCapabilities c, {
+    bool? seek,
+    bool? volume,
+    bool? speed,
+  }) => CastCapabilities(
+    seek: seek ?? c.seek,
+    gapless: c.gapless,
+    volume: volume ?? c.volume,
+    crossfade: c.crossfade,
+    replayGain: c.replayGain,
+    eq: c.eq,
+    speed: speed ?? c.speed,
+    groups: c.groups,
+    memberVolume: c.memberVolume,
+  );
 
   // ---- events -------------------------------------------------------------
 
@@ -2019,12 +2026,18 @@ class UpnpCastController implements CastController {
 
   /// Session seek: the device can, no station plays, the current track is
   /// ranged.
-  void _syncSeek() {
+  void _syncCapabilities() {
     final s = _session;
     if (s.status != CastStatus.casting) return;
     final seek = _deviceSeek && !_station && _deckRanged;
-    if (seek == s.capabilities.seek) return;
-    _emit(_copy(s, capabilities: _with(s.capabilities, seek: seek)));
+    final speed = _deck?.capabilities.speed ?? s.capabilities.speed;
+    if (seek == s.capabilities.seek && speed == s.capabilities.speed) return;
+    _emit(
+      _copy(
+        s,
+        capabilities: _with(s.capabilities, seek: seek, speed: speed),
+      ),
+    );
   }
 
   void _release() {
