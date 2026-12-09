@@ -1655,6 +1655,15 @@
       }
     }
   },
+  "playlistDetailRemoveFilter": "Remove {filter} Filter",
+  "@playlistDetailRemoveFilter": {
+    "description": "Tooltip and screen-reader label for the delete button on a playlist filter pill.",
+    "placeholders": {
+      "filter": {
+        "type": "String"
+      }
+    }
+  },
   "playlistDetailMetaFiltered": "{owner} · {count} of {total, plural, =1{1 song} other{{total} songs}}",
   "@playlistDetailMetaFiltered": {
     "description": "Playlist header while a filter hides songs: how many of the playlist's songs show",

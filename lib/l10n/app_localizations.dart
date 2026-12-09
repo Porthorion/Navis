@@ -5859,6 +5859,12 @@ abstract class AppLocalizations {
   /// **'{owner} · {count, plural, =0{No songs} =1{1 song} other{{count} songs}}'**
   String playlistDetailMeta(String owner, int count);
 
+  /// Tooltip and screen-reader label for the delete button on a playlist filter pill.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove {filter} Filter'**
+  String playlistDetailRemoveFilter(String filter);
+
   /// Playlist header while a filter hides songs: how many of the playlist's songs show
   ///
   /// In en, this message translates to:

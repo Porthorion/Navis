@@ -84,7 +84,12 @@ Future<void> _toggle(WidgetTester tester, String item) async {
 
 Future<void> _removePill(WidgetTester tester, Finder pill) async {
   await tester.tap(
-    find.descendant(of: pill, matching: find.byTooltip('Delete')),
+    find.descendant(
+      of: pill,
+      matching: find.byWidgetPredicate(
+        (w) => w is Tooltip && (w.message ?? '').startsWith('Remove '),
+      ),
+    ),
   );
   await tester.pumpAndSettle();
 }
@@ -125,6 +130,9 @@ void main() {
       expect(find.text('Song 2'), findsOneWidget);
       expect(find.text('Song 1'), findsNothing);
       expect(find.text('Navis · 1 of 5 songs'), findsOneWidget);
+      // Screen readers hear which filter a pill's delete button removes.
+      expect(find.byTooltip('Remove Liked Filter'), findsOneWidget);
+      expect(find.byTooltip('Remove Downloaded Filter'), findsOneWidget);
 
       await _removePill(tester, _pillLiked);
       expect(_pillLiked, findsNothing);
@@ -283,7 +291,10 @@ void main() {
       expect(find.byTooltip('Filters'), findsOneWidget);
       await _toggle(tester, 'liked');
       expect(
-        find.descendant(of: _pillLiked, matching: find.byTooltip('Delete')),
+        find.descendant(
+          of: _pillLiked,
+          matching: find.byTooltip('Remove Liked Filter'),
+        ),
         findsOneWidget,
       );
       handle.dispose();

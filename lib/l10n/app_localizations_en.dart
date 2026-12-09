@@ -3697,6 +3697,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String playlistDetailRemoveFilter(String filter) {
+    return 'Remove $filter Filter';
+  }
+
+  @override
   String playlistDetailMetaFiltered(String owner, int count, int total) {
     String _temp0 = intl.Intl.pluralLogic(
       total,

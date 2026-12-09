@@ -306,12 +306,18 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen>
           InputChip(
             key: const ValueKey<String>('playlist-filter-pill-liked'),
             label: Text(l10n.libraryLikedOnlyFilter),
+            deleteButtonTooltipMessage: l10n.playlistDetailRemoveFilter(
+              l10n.libraryLikedOnlyFilter,
+            ),
             onDeleted: () => setState(() => _likedOnly = false),
           ),
         if (_downloadedOnly)
           InputChip(
             key: const ValueKey<String>('playlist-filter-pill-downloaded'),
             label: Text(l10n.libraryDownloadedOnlyFilter),
+            deleteButtonTooltipMessage: l10n.playlistDetailRemoveFilter(
+              l10n.libraryDownloadedOnlyFilter,
+            ),
             onDeleted: () => setState(() => _downloadedOnly = false),
           ),
       ],
