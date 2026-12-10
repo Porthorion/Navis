@@ -15477,6 +15477,25 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    // NT1: a toast centres on the whole window, never on the page beside
+    // the sidebar or the docked panel.
+    for (final open in <bool>[true, false]) {
+      testWidgets('1440x900: a toast centres on the window, panel '
+          '${open ? 'open' : 'closed'}', (tester) async {
+        await pumpPanel(tester, const Size(1440, 900), open: open);
+        expect(panel, open ? findsOneWidget : findsNothing);
+        AppNoticeScope.maybeOf(
+          tester.element(find.byType(DesktopNavigationPresentationScope)),
+        )!.show(message: 'Centred', duration: const Duration(seconds: 30));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+        expect(tester.getCenter(pill).dx, closeTo(720, 1));
+        await tester.pump(const Duration(seconds: 31));
+        await tester.pumpAndSettle();
+      });
+    }
+
     testWidgets('1280x800: the buttons dock the panel beside the page', (
       tester,
     ) async {

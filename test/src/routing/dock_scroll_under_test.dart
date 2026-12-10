@@ -851,6 +851,15 @@ void main() {
       });
     }
 
+    for (final size in const <Size>[Size(834, 1194), Size(1032, 1376)]) {
+      _testApp('${size.width.toInt()}x${size.height.toInt()}: centred on the '
+          'window', (tester) async {
+        await _pump(tester, size);
+        await notice(tester);
+        expect(tester.getCenter(pill).dx, closeTo(size.width / 2, 1));
+      });
+    }
+
     _testApp('no song: 8 above the navigation bar', (tester) async {
       await _pump(tester, phone, padding: homeBar, playback: null);
       await notice(tester);
