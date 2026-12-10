@@ -218,6 +218,11 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'On small phones with large text, the Downloads tabs scroll instead '
+        'of cutting their names short.',
+        type: ChangelogEntryType.fix,
+      ),
+      ChangelogEntry(
         'Appearance › Colors now previews your choices on a sample screen as '
         'you scroll: Theme Mode, Color Style, Accent Color, Dynamic Album '
         'Color, Fine-Tune Colors, Night Schedule and Album Art Shade. Corner '
