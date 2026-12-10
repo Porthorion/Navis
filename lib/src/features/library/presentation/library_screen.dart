@@ -331,6 +331,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     double? inset,
     LibrarySection? desktopSection,
     List<Widget> desktopActions = const <Widget>[],
+    bool desktopList = false,
   }) {
     if (desktopSection != null) {
       return LibraryDesktopPage(
@@ -347,6 +348,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         onClearTyped: clearTypeFilter,
         actions: desktopActions,
         inset: inset,
+        capWidth: desktopList,
         child: child,
       );
     }
@@ -1027,6 +1029,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     return _withTouchToolbar(
       show: toolbarShown,
       desktopSection: desktopMode ? LibrarySection.artists : null,
+      desktopList: !isGridMode,
       desktopActions: <Widget>[
         ..._desktopPills(
           l10n,
@@ -1343,6 +1346,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     return _withTouchToolbar(
       show: !desktopMode && totalAlbums != 0,
       desktopSection: desktopMode ? LibrarySection.albums : null,
+      desktopList: _albumSort == _AlbumSort.byYear,
       desktopActions: <Widget>[
         ..._desktopPills(
           l10n,

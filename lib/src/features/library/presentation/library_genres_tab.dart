@@ -77,6 +77,14 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
     super.dispose();
   }
 
+  /// Editing the field drops the typed filter at once, so the field's own
+  /// query must apply at once too: waiting out the debounce would show the
+  /// unfiltered list for a moment.
+  void _onDesktopFieldChanged(String text) {
+    if (widget.typeFilterQuery.isNotEmpty) query = text.trim();
+    onSearchChanged(text);
+  }
+
   void _clearQuery() {
     clearSearch();
     widget.onClearTypeFilter?.call();
@@ -206,7 +214,7 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
         controller: search,
         hint: l10n.genresSearchHint,
         typedQuery: widget.typeFilterQuery,
-        onChanged: onSearchChanged,
+        onChanged: _onDesktopFieldChanged,
         onClear: _clearQuery,
         onClearTyped: () => widget.onClearTypeFilter?.call(),
         actions: <Widget>[

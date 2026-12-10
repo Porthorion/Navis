@@ -1,4 +1,5 @@
 import 'package:drift/drift.dart' show Value, driftRuntimeOptions;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
@@ -350,7 +351,7 @@ void main() {
 
     for (final size in const [Size(1280, 800), Size(1920, 1080)]) {
       testWidgets('desktop ${size.width.toInt()}: toolbar with count, field, '
-          'sort and Downloaded; capped at 1200', (tester) async {
+          'sort and Downloaded; the grid is not capped', (tester) async {
         setAdaptiveTestViewport(tester, size);
         await tester.pumpWidget(
           _app(<Object?>[..._commonOverrides(genres: many)]),
@@ -363,7 +364,10 @@ void main() {
         final bar = tester.getRect(
           find.byKey(const ValueKey<String>('libraryDesktopToolbar')),
         );
-        expect(bar.width, lessThanOrEqualTo(1200));
+        // Grids add columns instead of stopping at 1200: the toolbar spans the
+        // window, lined up with the grid's inset.
+        expect(bar.left, ContentLayout.padding(size.width));
+        expect(bar.width, size.width - 2 * ContentLayout.padding(size.width));
 
         await _pickNameSort(tester);
         await tester.pumpAndSettle();
@@ -381,6 +385,40 @@ void main() {
         expect(tester.takeException(), isNull);
       });
     }
+
+    testWidgets('desktop 1920: the genres grid uses more than 1200', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1920, 1080));
+      final plenty = <GenreSummary>[
+        for (var i = 0; i < 24; i++)
+          GenreSummary(
+            key: 'g$i',
+            name: 'Genre $i',
+            songCount: 10 + i,
+            albumCount: 2,
+          ),
+      ];
+      await tester.pumpWidget(
+        _app(<Object?>[..._commonOverrides(genres: plenty)]),
+      );
+      await tester.pumpAndSettle();
+
+      // More columns than a 1200-wide page would hold; the cards don't grow.
+      final lefts = <double>{
+        for (final genre in plenty) tester.getTopLeft(card(genre.key)).dx,
+      };
+      expect(
+        lefts.length,
+        greaterThan(ContentLayout.genres(1200 - 48).columns),
+      );
+      expect(
+        tester.getSize(
+          find.byKey(const ValueKey<String>('libraryDesktopPage')),
+        ),
+        isA<Size>().having((s) => s.width, 'page width', 1920),
+      );
+    });
 
     testWidgets('show uniform cards in a grid and open the genre', (
       tester,
@@ -408,13 +446,12 @@ void main() {
         for (final genre in many) tester.getTopLeft(card(genre.key)).dy,
       };
       expect(tops.length, lessThan(many.length));
-      // The page stops at 1200 and centres: (1400 - 1200) / 2 = 100 margin.
-      final geometry = ContentLayout.genres(1200 - 48);
+      final geometry = ContentLayout.genres(1400 - 48);
       expect(
         <double>[
           for (final genre in many) tester.getTopLeft(card(genre.key)).dx,
         ].reduce((a, b) => a < b ? a : b),
-        closeTo(100 + 24 + (1152 - geometry.occupiedWidth) / 2, 0.01),
+        closeTo(24 + (1352 - geometry.occupiedWidth) / 2, 0.01),
       );
       expect(find.text('40 songs • 5 albums'), findsOneWidget);
 
@@ -443,17 +480,14 @@ void main() {
         final rects = <Rect>[
           for (final genre in genres) tester.getRect(card(genre.key)),
         ];
-        // The page stops at 1200 and centres.
-        final page = width > 1200 ? 1200.0 : width;
-        final margin = (width - page) / 2;
-        final inset = ContentLayout.padding(page);
+        final inset = ContentLayout.padding(width);
         expect(
           rects.map((r) => r.left).reduce((a, b) => a < b ? a : b),
-          closeTo(margin + inset, 0.01),
+          closeTo(inset, 0.01),
         );
         expect(
           rects.map((r) => r.right).reduce((a, b) => a > b ? a : b),
-          closeTo(width - margin - inset, 0.01),
+          closeTo(width - inset, 0.01),
         );
       });
     }
@@ -479,16 +513,14 @@ void main() {
         final rects = <Rect>[
           for (final genre in genres) tester.getRect(card(genre.key)),
         ];
-        final page = width > 1200 ? 1200.0 : width;
-        final margin = (width - page) / 2;
-        final inset = ContentLayout.padding(page);
+        final inset = ContentLayout.padding(width);
         expect(
           rects.map((r) => r.left).reduce((a, b) => a < b ? a : b),
-          closeTo(margin + inset, 0.01),
+          closeTo(inset, 0.01),
         );
         expect(
           rects.map((r) => r.right).reduce((a, b) => a > b ? a : b),
-          closeTo(width - margin - inset - 28, 0.01),
+          closeTo(width - inset - 28, 0.01),
         );
       });
     }
@@ -552,6 +584,32 @@ void main() {
       tester.widget<TextField>(find.byType(TextField)).controller?.text,
       '',
     );
+  });
+
+  testWidgets('desktop: editing the field after type-to-filter never shows '
+      'the unfiltered list', (tester) async {
+    setAdaptiveTestViewport(tester, const Size(1280, 800));
+    await tester.pumpWidget(
+      _app(_commonOverrides(genres: const [_hipHop, _rock])),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR, character: 'r');
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyO, character: 'o');
+    await tester.pumpAndSettle();
+    expect(find.text('Hip-Hop'), findsNothing);
+    expect(find.text('Rock'), findsOneWidget);
+
+    // The field takes the filter over; its own query lands after the debounce
+    // but the list must stay filtered meanwhile.
+    await tester.enterText(find.byType(TextField), 'roc');
+    await tester.pump();
+    expect(find.text('Hip-Hop'), findsNothing);
+    expect(find.text('Rock'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(find.text('Hip-Hop'), findsNothing);
+    expect(_requests.last.query, 'roc');
   });
 
   testWidgets('typing waits for a pause before asking for the text', (

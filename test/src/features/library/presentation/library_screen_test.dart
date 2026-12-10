@@ -42,7 +42,6 @@ import 'package:navis/src/features/library/domain/library_sync_state.dart';
 import 'package:navis/src/features/library/domain/library_sync_request.dart';
 import 'package:navis/src/features/library/presentation/library_browse_models.dart';
 import 'package:navis/src/features/library/presentation/library_screen.dart';
-import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
@@ -4924,7 +4923,7 @@ void main() {
       for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
         _testWidgetsWithCleanup(
           'Albums at ${size.width.toInt()}: title, count, field, pills, sort; '
-          'toolbar capped at 1200 and centred',
+          'the grid page uses the full width',
           (tester) async {
             await pumpAlbumsArtists(tester, size, sidebarShowsSections: true);
             expect(find.text('Albums'), findsOneWidget);
@@ -4944,15 +4943,67 @@ void main() {
             final bar = tester.getRect(
               find.byKey(const ValueKey<String>('libraryDesktopToolbar')),
             );
-            expect(bar.width, lessThanOrEqualTo(1200));
-            // Capped and centred: the title and toolbar line up with it.
+            // A grid adds columns instead of stopping at 1200: the page spans
+            // the window and the toolbar sits on the grid's inset.
             final page = tester.getRect(
               find.byKey(const ValueKey<String>('libraryDesktopPage')),
             );
-            expect(page.width, lessThanOrEqualTo(1200));
-            expect(page.center.dx, closeTo(size.width / 2, 1));
-            expect(bar.left, greaterThanOrEqualTo(page.left));
-            expect(bar.right, lessThanOrEqualTo(page.right));
+            expect(page.width, size.width);
+            expect(bar.left, ContentLayout.padding(size.width));
+            expect(bar.right, size.width - ContentLayout.padding(size.width));
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
+      for (final (mode, capped) in const <(String, bool)>[
+        ('list', true),
+        ('grid', false),
+      ]) {
+        _testWidgetsWithCleanup(
+          'Artists $mode at 1920: ${capped ? 'toolbar and list stop at 1200 '
+                    'and centre' : 'the grid page spans the window'}',
+          (tester) async {
+            const width = 1920.0;
+            setAdaptiveTestViewport(tester, const Size(width, 1000));
+            await _pumpLibraryScreen(
+              tester,
+              artistViewMode: mode,
+              overrides: [
+                artistsProvider.overrideWithValue(
+                  const AsyncData(<ArtistsTableData>[
+                    ArtistsTableData(
+                      isProvisional: false,
+                      isExternal: false,
+                      id: 'wide-artist',
+                      name: 'Aardvark',
+                      albumCount: 1,
+                    ),
+                  ]),
+                ),
+                albumCountProvider.overrideWithValue(const AsyncData(0)),
+                pagedAlbumsProvider.overrideWith(
+                  (ref, request) => Stream.value(const <AlbumsTableData>[]),
+                ),
+              ],
+            );
+            await _switchToArtistsTab(tester);
+
+            final page = tester.getRect(
+              find.byKey(const ValueKey<String>('libraryDesktopPage')),
+            );
+            final bar = tester.getRect(
+              find.byKey(const ValueKey<String>('libraryDesktopToolbar')),
+            );
+            if (capped) {
+              expect(page.width, 1200);
+              expect(page.center.dx, closeTo(width / 2, 1));
+              expect(bar.left, greaterThanOrEqualTo(page.left));
+              expect(bar.right, lessThanOrEqualTo(page.right));
+            } else {
+              expect(page.width, width);
+              expect(bar.left, ContentLayout.padding(width));
+            }
             expect(tester.takeException(), isNull);
           },
         );
@@ -5751,10 +5802,12 @@ void main() {
             );
             await _switchToArtistsTab(tester);
 
-            // Desktop (1920) caps and centres the page at 1200: the toolbar
-            // title and the content share that page's left edge.
-            final left = width >= 1920 ? (width - 1200) / 2 : 0.0;
-            final pageWidth = width >= 1920 ? 1200.0 : width;
+            // Desktop (1920) caps and centres a list page at 1200, a grid page
+            // spans the window: the toolbar title and the content share the
+            // page's left edge.
+            final capped = width >= 1920 && mode == 'list';
+            final left = capped ? (width - 1200) / 2 : 0.0;
+            final pageWidth = capped ? 1200.0 : width;
             final count = tester.getTopLeft(find.text('1 artist')).dx;
             final header = tester.getTopLeft(find.text('A').first).dx;
             final firstItem = tester.getTopLeft(find.byType(ArtistCard)).dx;

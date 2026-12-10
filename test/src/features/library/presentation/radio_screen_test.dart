@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -788,7 +789,16 @@ void main() {
         final bar = tester.getRect(
           find.byKey(const ValueKey('libraryDesktopToolbar')),
         );
-        expect(bar.width, lessThanOrEqualTo(1200));
+        // The station grid adds columns: the page spans the window.
+        final page = tester.getRect(
+          find.byKey(const ValueKey('libraryDesktopPage')),
+        );
+        expect(
+          page.width,
+          tester.view.physicalSize.width / tester.view.devicePixelRatio,
+        );
+        expect(page.left, 0);
+        expect(bar.left, ContentLayout.padding(page.width));
         await tester.enterText(find.byType(TextField), 'jazz');
         await tester.pumpAndSettle();
         expect(find.text('Basement Jazz'), findsOneWidget);

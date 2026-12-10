@@ -31,6 +31,7 @@ import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/entity_action_bar.dart';
+import 'package:navis/src/common_widgets/liked_downloaded_filter_button.dart';
 import 'package:navis/src/features/library/presentation/library_sync_provider.dart';
 import 'package:navis/src/features/onboarding/presentation/onboarding_provider.dart';
 import 'package:navis/src/features/player/domain/lyrics_resolution.dart';
@@ -1109,7 +1110,19 @@ void main() {
     });
 
     _testApp('Radio button stays left of the strip', (tester) async {
-      await _pumpApp(tester, _duoFolded);
+      // With no stations the empty state carries the Add Station button, so
+      // the toolbar's plus only exists beside a list.
+      await _pumpApp(
+        tester,
+        _duoFolded,
+        radioStations: <InternetRadioStation>[
+          InternetRadioStation(
+            id: 'st-0',
+            name: 'Late Night Station',
+            streamUrl: 'https://radio.example.com/0',
+          ),
+        ],
+      );
       await _go(tester, AppRoutes.librarySection('radio'));
 
       final fab = tester.getRect(find.byKey(const ValueKey('radioAddFab')));
@@ -1211,10 +1224,11 @@ void main() {
         };
         expectLeftOfStrip(tester, content, name);
         if (section == 'albums') {
+          // The sort lives in the toolbar's funnel on touch layouts.
           expectLeftOfStrip(
             tester,
-            find.byKey(const ValueKey<String>('libraryAlbumSortControl')),
-            'albums sort control',
+            find.byType(LikedDownloadedFilterButton),
+            'albums funnel',
           );
         }
       });
@@ -1225,7 +1239,20 @@ void main() {
       await _go(tester, AppRoutes.librarySection('radio'));
 
       expect(tester.takeException(), isNull);
-      expectLeftOfStrip(tester, find.byType(TextField), 'filter field');
+      // The filter field opens from the toolbar's search icon.
+      expectLeftOfStrip(
+        tester,
+        find.descendant(
+          of: find.byType(LibraryToolbar),
+          matching: find.byIcon(Icons.search),
+        ),
+        'search icon',
+      );
+      expectLeftOfStrip(
+        tester,
+        find.byKey(const ValueKey<String>('radioAddFab')),
+        'add station plus',
+      );
       expectLeftOfStrip(
         tester,
         find.byKey(const ValueKey<String>('radioStation-st-0')),
@@ -1286,10 +1313,7 @@ void main() {
         lessThanOrEqualTo(paneRight),
       );
       expect(
-        maxRight(
-          tester,
-          find.byKey(const ValueKey<String>('libraryAlbumSortControl')),
-        ),
+        maxRight(tester, find.byType(LikedDownloadedFilterButton)),
         lessThanOrEqualTo(paneRight),
       );
     });
@@ -1523,25 +1547,34 @@ void main() {
       await _pumpApp(
         tester,
         _duoFolded,
-        radioStations: const <InternetRadioStation>[],
+        radioStations: <InternetRadioStation>[
+          InternetRadioStation(
+            id: 'st-0',
+            name: 'Late Night Station',
+            streamUrl: 'https://radio.example.com/0',
+          ),
+        ],
       );
+      // A toolbar button's glyph sits 12 dp inside its tap box, so the glyph
+      // keeps the gutter clear of the strip while the box ends at the page edge.
+      double glyphRight(Finder button) => tester
+          .getRect(
+            find.descendant(of: button, matching: find.byType(Icon)).first,
+          )
+          .right;
       await _go(tester, AppRoutes.librarySection('playlists'));
       expect(
-        tester.getRect(find.byType(FloatingActionButton)).right,
+        glyphRight(find.byKey(const ValueKey<String>('libraryPlaylistsAdd'))),
         lessThanOrEqualTo(stripLeft - gutter),
       );
       await _go(tester, AppRoutes.librarySection('radio'));
       expect(
-        tester.getRect(find.byKey(const ValueKey<String>('radioAddFab'))).right,
+        glyphRight(find.byKey(const ValueKey<String>('radioAddFab'))),
         lessThanOrEqualTo(stripLeft - gutter),
       );
       await _go(tester, AppRoutes.librarySection('albums'));
       expect(
-        tester
-            .getRect(
-              find.byKey(const ValueKey<String>('libraryAlbumSortControl')),
-            )
-            .right,
+        glyphRight(find.byType(LikedDownloadedFilterButton)),
         lessThanOrEqualTo(stripLeft - gutter),
       );
     });

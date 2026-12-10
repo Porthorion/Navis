@@ -151,13 +151,14 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   }
 }
 
-/// Desktop pages stop here and centre: the toolbar and the content under it
-/// line up on wide windows.
+/// Desktop list pages stop here and centre: the toolbar and the list under it
+/// line up on wide windows. Grids add columns instead and use the full width.
 const double kLibraryDesktopMaxWidth = 1200;
 
 /// A Library page on desktop: the per-page toolbar (title and count left, a
-/// search field and the page's [actions] right) over [child], the whole page
-/// capped at [kLibraryDesktopMaxWidth] and centred.
+/// search field and the page's [actions] right) over [child]. A page whose
+/// content is a list ([capWidth]) is capped at [kLibraryDesktopMaxWidth] and
+/// centred; a grid page spans the window, its toolbar on the grid's inset.
 ///
 /// The field shares [controller] with the page, which reads it like the touch
 /// field. Text typed on the page (type-to-filter, [typedQuery]) is mirrored
@@ -177,9 +178,14 @@ class LibraryDesktopPage extends StatefulWidget {
     this.count,
     this.actions = const <Widget>[],
     this.inset,
+    this.capWidth = false,
   });
 
   final String title;
+
+  /// True when [child] is a list: the page stops at [kLibraryDesktopMaxWidth]
+  /// and centres.
+  final bool capWidth;
 
   /// The start inset; null follows [ContentLayout.padding] (see
   /// [LibraryToolbar.inset]).
@@ -252,7 +258,9 @@ class _LibraryDesktopPageState extends State<LibraryDesktopPage> {
       alignment: Alignment.topCenter,
       child: ConstrainedBox(
         key: const ValueKey<String>('libraryDesktopPage'),
-        constraints: const BoxConstraints(maxWidth: kLibraryDesktopMaxWidth),
+        constraints: BoxConstraints(
+          maxWidth: widget.capWidth ? kLibraryDesktopMaxWidth : double.infinity,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[

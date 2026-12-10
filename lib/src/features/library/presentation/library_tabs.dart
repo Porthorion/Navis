@@ -274,6 +274,7 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
             onClear: _clearFilter,
             onClearTyped: () => widget.onClearTypeFilter?.call(),
             actions: <Widget>[createButton],
+            capWidth: true,
             child: list,
           )
         else
