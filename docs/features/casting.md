@@ -124,10 +124,13 @@ a burst of presses writes the first level, then only the latest target, and
 `stepVolume` counts from that target. On Android 11+ the same state is
 also published as a system media route (`AndroidCastRoute`, channel
 `com.navis.app/cast_route`; updated before the session reports remote), so the
-system output chip shows the renderer's name; the system volume slider drives
-the renderer, and picking "This phone" there hands the cast back, paused
-(`disconnect`). A fixed-volume renderer publishes no route, and Android 10 and
-older keep the generic label. iOS hardware volume keys do not drive a cast
+system output chip shows the renderer's name (Android 11+ stock SystemUI; OEM
+SystemUIs may differ) and the system volume slider drives the renderer. The
+provider is `SELF_SCAN_ONLY`, so the system binds it only while the app holds
+an active-scan `MediaRouter2` route callback, registered for the length of a
+cast. The system dialog's Stop calls `disconnect`; picking "This phone" there
+is unproven and not claimed. A fixed-volume renderer publishes no route, and
+Android 10 and older keep the generic label. iOS hardware volume keys do not drive a cast
 renderer (no public API; not planned).
 
 On the phone info chip, tapping cycles pages and holding "Playing on {device}"

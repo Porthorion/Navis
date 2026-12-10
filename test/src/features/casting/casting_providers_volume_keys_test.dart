@@ -69,9 +69,19 @@ CastSessionState _state(
   double volume = 0.4,
   bool volumeCapable = true,
   String? device,
+  String? deviceId,
 }) => CastSessionState(
   status: status,
-  device: device == null ? null : _device(device),
+  device: device == null
+      ? null
+      : deviceId == null
+      ? _device(device)
+      : CastDevice(
+          id: deviceId,
+          name: device,
+          kind: CastDeviceKind.upnp,
+          lastSeen: DateTime(2026),
+        ),
   capabilities: CastCapabilities(volume: volumeCapable),
   volume: volume,
   volumeStep: 5,
@@ -135,6 +145,11 @@ void main() {
         (name: 'Kitchen', volume: 70),
         (name: 'Den', volume: 70),
       ]);
+    });
+
+    test('an unnamed renderer shows its id', () async {
+      await push(_state(CastStatus.casting, device: '', deviceId: 'uuid-1'));
+      expect(route.updates, [(name: 'uuid-1', volume: 40)]);
     });
 
     test('a fixed-volume renderer gets no route', () async {

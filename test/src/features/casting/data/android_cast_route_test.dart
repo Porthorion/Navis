@@ -70,6 +70,30 @@ void main() {
     expect(calls.length, 2);
   });
 
+  test('a failed call is retried by the next identical update', () async {
+    reply = (_) => throw PlatformException(code: 'boom');
+    route.update((name: 'A', volume: 1));
+    await route.settled;
+    reply = (_) => throw MissingPluginException('gone');
+    route.update((name: 'A', volume: 1));
+    await route.settled;
+    reply = (_) => null;
+    route.update((name: 'A', volume: 1));
+    route.update((name: 'A', volume: 1));
+    await route.settled;
+    expect(calls.map((c) => c.method), ['update', 'update', 'update']);
+  });
+
+  test('a failure of an older state does not forget a newer one', () async {
+    reply = (c) =>
+        c.arguments['volume'] == 1 ? throw PlatformException(code: 'x') : null;
+    route.update((name: 'A', volume: 1));
+    route.update((name: 'A', volume: 2));
+    route.update((name: 'A', volume: 2));
+    await route.settled;
+    expect(calls.length, 2);
+  });
+
   test('no native handler (MissingPluginException) is swallowed', () async {
     messenger.setMockMethodCallHandler(AndroidCastRoute.channel, null);
     route.update((name: 'A', volume: 1));
@@ -94,6 +118,18 @@ void main() {
     await route.settled;
     expect(calls.map((c) => c.method), ['update', 'update']);
   });
+
+  test(
+    'a clear after a release is still sent, ending with native cleared',
+    () async {
+      route.onReleased = () => route.update(null);
+      route.update((name: 'A', volume: 10));
+      route.update((name: 'A', volume: 11));
+      await fromNative('released');
+      await route.settled;
+      expect(calls.map((c) => c.method), ['update', 'update', 'clear']);
+    },
+  );
 
   test('an unknown method is not implemented', () async {
     expect(await fromNative('nope'), isNull);

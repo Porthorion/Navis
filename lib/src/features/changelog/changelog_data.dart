@@ -219,8 +219,8 @@ const List<ChangelogVersion> changelogs = [
     entries: [
       ChangelogEntry(
         'On Android 11 and newer, the output button in the media notification '
-        'and quick settings shows the name of the speaker or TV you are casting '
-        'to, and its volume slider and "This phone" work with the cast.',
+        'shows the name of the speaker or TV you are casting to, and the '
+        'system volume slider controls its volume.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

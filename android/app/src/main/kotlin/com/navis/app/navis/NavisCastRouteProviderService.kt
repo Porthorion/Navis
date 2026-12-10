@@ -46,8 +46,8 @@ class NavisCastRouteProviderService : MediaRoute2ProviderService(), NavisCastRou
         if (published) {
             notifySessionUpdated(session)
         } else {
-            published = true
             notifySessionCreated(REQUEST_ID_NONE, session)
+            published = true
         }
     }
 

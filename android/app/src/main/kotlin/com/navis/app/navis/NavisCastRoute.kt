@@ -77,20 +77,23 @@ object NavisCastRoute {
     fun update(next: State?) {
         val op = reduce(state, next)
         state = next
-        runCatching {
-            when (op) {
-                Op.Create -> {
-                    startScan()
-                    sink?.publish(next!!)
-                }
-                Op.Update -> sink?.publish(next!!)
-                Op.Release -> {
-                    sink?.clear()
-                    stopScan()
-                }
-                Op.None -> Unit
+        // Each step is its own try, so one failing never skips the other.
+        when (op) {
+            Op.Create -> {
+                attempt("scan") { startScan() }
+                attempt("publish") { sink?.publish(next!!) }
             }
-        }.onFailure { Log.w(TAG, "Route $op failed", it) }
+            Op.Update -> attempt("publish") { sink?.publish(next!!) }
+            Op.Release -> {
+                attempt("clear") { sink?.clear() }
+                attempt("stop scan") { stopScan() }
+            }
+            Op.None -> Unit
+        }
+    }
+
+    private fun attempt(step: String, block: () -> Unit) {
+        runCatching(block).onFailure { Log.w(TAG, "Route $step failed", it) }
     }
 
     @Synchronized
@@ -113,8 +116,10 @@ object NavisCastRoute {
     /** The user picked another output in the system switcher: hand the cast back, paused. */
     @Synchronized
     internal fun releasedBySystem() {
+        // A late release (state already cleared) must not disconnect a newer connection.
+        val held = reduce(state, null) == Op.Release
         update(null)
-        channel?.invokeMethod("released", null)
+        if (held) channel?.invokeMethod("released", null)
     }
 
     /**
@@ -137,10 +142,13 @@ object NavisCastRoute {
     private fun registerScan(app: Context): AutoCloseable {
         val router = MediaRouter2.getInstance(app)
         val callback = object : MediaRouter2.RouteCallback() {}
+        // AOSP only binds a SELF_SCAN_ONLY provider for a package that is actively scanning
+        // (MediaRoute2ProviderServiceProxy.shouldBind), and a passive callback never counts.
+        // The scan is registered only while casting, so its cost is scoped to a cast.
         router.registerRouteCallback(
             app.mainExecutor,
             callback,
-            RouteDiscoveryPreference.Builder(listOf(FEATURE), false).build(),
+            RouteDiscoveryPreference.Builder(listOf(FEATURE), true).build(),
         )
         return AutoCloseable { router.unregisterRouteCallback(callback) }
     }

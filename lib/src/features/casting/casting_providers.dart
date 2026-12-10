@@ -62,8 +62,8 @@ final castIsAndroidProvider = Provider<bool>((ref) => Platform.isAndroid);
 /// A fixed-volume renderer stays local on purpose: dead keys would be worse.
 /// With a [route] the same state is published as a system media route (Android
 /// 11+), so the output chip shows the renderer's name; it is updated before the
-/// session reports remote so the system finds it when it re-matches. Picking
-/// "This phone" in the system switcher hands the cast back, paused.
+/// session reports remote so the system finds it when it re-matches. Stopping
+/// the cast from the system output dialog disconnects it.
 /// Call `apply` again when the handler changes, passing the old one so it
 /// stops reporting remote.
 ({void Function([Object? previous]) apply, void Function() dispose})
@@ -87,7 +87,11 @@ bindRemoteVolumeKeys(
         s.status == CastStatus.casting &&
         s.capabilities.volume;
     final volume = (s.volume * 100).round();
-    final name = s.device?.name;
+    final device = s.device;
+    // An unnamed renderer shows its id: the system rejects an empty route name.
+    final name = device == null || device.name.isNotEmpty
+        ? device?.name
+        : device.id;
     route?.update(remote && name != null ? (name: name, volume: volume) : null);
     if (h is! OutputSwitchingHandler) return;
     h.setRemoteVolume(
