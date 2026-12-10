@@ -88,16 +88,24 @@ class _ShowcasePlaylistArtwork extends StatelessWidget {
 /// Titles live in [_ShowcaseInfoPanel] below the carousel so the artwork is
 /// never darkened or covered; only the focused cover shows a Play button.
 class _ShowcaseCoverCard extends ConsumerWidget {
-  const new({required this.item, required this.focused});
+  const new({
+    required this.item,
+    required this.focused,
+    this.playAlways = false,
+  });
 
   static const Key playKey = ValueKey<String>('home-showcase-play');
 
   final HomeRandomShowcaseItem item;
   final bool focused;
 
+  /// Phone shelf: every card shows its Play button, not only the focused one.
+  final bool playAlways;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
+    final playVisible = focused || playAlways;
     final radius = artworkBorderRadius(
       ref.watch(coverArtShapeProvider),
       extent: double.infinity,
@@ -180,11 +188,11 @@ class _ShowcaseCoverCard extends ConsumerWidget {
                     end: NavisSpace.sm,
                     bottom: NavisSpace.sm,
                     child: IgnorePointer(
-                      ignoring: !focused,
+                      ignoring: !playVisible,
                       child: ExcludeFocus(
-                        excluding: !focused,
+                        excluding: !playVisible,
                         child: AnimatedOpacity(
-                          opacity: focused ? 1 : 0,
+                          opacity: playVisible ? 1 : 0,
                           duration: motion.reduceMotion
                               ? Duration.zero
                               : motion.surface,
@@ -222,27 +230,109 @@ class _ShowcaseCoverCard extends ConsumerWidget {
 /// a script whose fallback font has taller metrics (Arabic, Japanese) cannot
 /// make the section taller than Latin text does.
 class _ShowcaseLine extends StatelessWidget {
-  const new(this.text, {required this.style});
+  const new(
+    this.text, {
+    required this.style,
+    this.textAlign = TextAlign.center,
+  });
 
   final String text;
   final TextStyle? style;
+  final TextAlign textAlign;
+
+  /// The fixed height a line of [style] takes at the current text scale.
+  static double heightOf(BuildContext context, TextStyle? style) {
+    final style0 = style ?? DefaultTextStyle.of(context).style;
+    return (MediaQuery.textScalerOf(context).scale(style0.fontSize ?? 14) *
+            (style0.height ?? 1.2))
+        .ceilToDouble();
+  }
 
   @override
   Widget build(BuildContext context) {
     final style = this.style ?? DefaultTextStyle.of(context).style;
-    final line =
-        MediaQuery.textScalerOf(context).scale(style.fontSize ?? 14) *
-        (style.height ?? 1.2);
     return SizedBox(
-      height: line.ceilToDouble(),
+      height: heightOf(context, style),
       child: Text(
         text,
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
-        textAlign: TextAlign.center,
+        textAlign: textAlign,
         style: style,
         strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
       ),
+    );
+  }
+}
+
+/// Title and second line of a showcase item, and what tapping the title opens.
+({String title, String subtitle, VoidCallback? open}) _showcaseTexts(
+  BuildContext context,
+  WidgetRef ref,
+  AppLocalizations l10n,
+  HomeRandomShowcaseItem item,
+) => switch (item) {
+  HomeRandomShowcaseAlbum() => (
+    title: item.name,
+    subtitle: item.artist?.trim() ?? '',
+    open: () => NavService.openAlbumDetail(context, ref, item.id),
+  ),
+  HomeRandomShowcasePlaylist() => (
+    title: item.localizedTitle(l10n),
+    subtitle: _showcasePlaylistAvailability(l10n, item),
+    open: _showcasePlaylistOpener(context, ref, item),
+  ),
+};
+
+/// Phone shelf caption under one card: the same three fixed-height lines as
+/// [_ShowcaseInfoPanel], start-aligned.
+class _ShowcaseCaption extends ConsumerWidget {
+  const new({required this.item, required this.focused});
+
+  final HomeRandomShowcaseItem item;
+
+  /// Only the focused card's caption carries [_ShowcaseInfoPanel.panelKey].
+  final bool focused;
+
+  static double heightOf(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+    return _ShowcaseLine.heightOf(context, textTheme.titleMedium) +
+        _ShowcaseLine.heightOf(context, textTheme.bodyMedium) +
+        NavisSpace.xxs +
+        _ShowcaseLine.heightOf(context, textTheme.bodySmall);
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final textTheme = Theme.of(context).textTheme;
+    final muted = Theme.of(context).colorScheme.onSurfaceVariant;
+    final texts = _showcaseTexts(context, ref, l10n, item);
+    return Column(
+      key: focused ? _ShowcaseInfoPanel.panelKey : null,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        InkWell(
+          onTap: texts.open,
+          borderRadius: NavisShapeData.of(context).smAll,
+          child: _ShowcaseLine(
+            texts.title,
+            style: textTheme.titleMedium,
+            textAlign: TextAlign.start,
+          ),
+        ),
+        _ShowcaseLine(
+          texts.subtitle,
+          style: textTheme.bodyMedium?.copyWith(color: muted),
+          textAlign: TextAlign.start,
+        ),
+        const SizedBox(height: NavisSpace.xxs),
+        _ShowcaseLine(
+          _showcaseMetaLine(l10n, item),
+          style: textTheme.bodySmall?.copyWith(color: muted),
+          textAlign: TextAlign.start,
+        ),
+      ],
     );
   }
 }

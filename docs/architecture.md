@@ -2162,14 +2162,24 @@ anchored popovers; `NavisTokens` no longer duplicates that shape value.
 `you_might_like_widgets.dart` (a part of `home_screen.dart`) renders the
 recommendation showcase.
 
-**Phones and tablets: a focused cover flow.**
+**Phones: a left-aligned shelf.** `AdaptiveLayoutClass.phoneCompact` shows
+~220 px cards (capped at 42% of the screen height) starting at the 16 px page
+inset, 12 px apart, with the next card peeking. Each card has its title,
+artist and "year • songs" (or playlist source credit) below it
+(`_ShowcaseCaption`, the same three fixed-height lines) and its own Play
+button; there are no page dots, no neighbour scale or dimming and no colour
+wash (`showcaseBackdrop` is false). Paging, loop, auto-advance and the
+height rules below are unchanged. The cover radius follows the cover-art
+shape setting.
+
+**Tablets: a focused cover flow.**
 - **Cover size:** square and uncropped, 62% of the width, capped at 260 px
   (300–320 px on tablets) and at 42% of the screen height so landscape
   still fits.
 - **Neighbours:** the page controller's viewport fraction is derived from
   that size so neighbours peek. Their scale and opacity follow the page
   offset continuously.
-- **Play:** only the focused cover shows Play, which calls
+- **Play:** only the focused cover shows Play (phones: every card), which calls
   `playAlbumById` in `album_context_menu.dart`. ListenBrainz picks open
   their weekly playlist instead.
 - **Info panel:** `_ShowcaseInfoPanel` under the carousel crossfades the

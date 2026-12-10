@@ -2247,7 +2247,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
         return <Widget>[
           _HomeSection<List<HomeRandomShowcaseItem>>(
             title: l10n.homeRandomTitle,
-            showcaseBackdrop: true,
+            // The phone shelf has no colour wash; tablet keeps it.
+            showcaseBackdrop:
+                desktopMode ||
+                adaptiveLayoutClass != AdaptiveLayoutClass.phoneCompact,
             desktopMode: desktopMode,
             adaptiveLayoutClass: adaptiveLayoutClass,
             compactWideLandscapeMode: compactWideLandscapeMode,
@@ -4335,6 +4338,13 @@ class _RandomAlbumsHeroCarouselState
   Timer? _viewportFractionTimer;
   late List<HomeRandomShowcaseItem> _displayedAlbums;
   late final RecommendationAutoAdvance _autoAdvance;
+
+  /// Phone: a left-aligned shelf of ~220 cards with captions below, no dots.
+  bool get _phoneShelf =>
+      !widget.desktopMode &&
+      widget.adaptiveLayoutClass == AdaptiveLayoutClass.phoneCompact;
+  static const double _phoneCardSide = 220;
+  static const double _phonePageInset = 16;
   final GlobalKey _viewportKey = GlobalKey();
   ScrollPosition? _homeScrollPosition;
   bool _visibilityCheckPending = false;
@@ -4362,6 +4372,11 @@ class _RandomAlbumsHeroCarouselState
       initialPage,
       _displayedAlbums.length,
     );
+    // The width is unknown here: start from a 390 phone's fraction so the
+    // swap to the measured one is invisible on common phones.
+    if (_phoneShelf) {
+      _viewportFraction = (_phoneCardSide + 12) / (390 - _phonePageInset);
+    }
     _pageController = PageController(
       viewportFraction: _viewportFraction,
       initialPage: initialPage,
@@ -4600,6 +4615,9 @@ class _RandomAlbumsHeroCarouselState
   /// Side of the focused square cover: a generous share of the width, but
   /// capped so tablets and landscape phones keep the whole section in view.
   double _coverSideFor(double availableWidth, Size screen) {
+    if (_phoneShelf) {
+      return math.min(_phoneCardSide, math.max(140.0, screen.height * 0.42));
+    }
     final compact = widget.density == _HomeSectionDensity.compact;
     final cap = switch (widget.adaptiveLayoutClass) {
       AdaptiveLayoutClass.phoneCompact => compact ? 236.0 : 260.0,
@@ -4671,9 +4689,11 @@ class _RandomAlbumsHeroCarouselState
     );
     final currentItem = _displayedAlbums[currentIndex];
     final currentPageLabel = 'home-random-hero-carousel-page-$currentIndex';
+    final phone = _phoneShelf;
     const shadowTop = 8.0;
-    const shadowBottom = 24.0;
-    const peekGap = 16.0;
+    final shadowBottom = phone ? 0.0 : 24.0;
+    final peekGap = phone ? 12.0 : 16.0;
+    final captionHeight = phone ? _ShowcaseCaption.heightOf(context) : 0.0;
 
     Widget buildSection() => Column(
       children: <Widget>[
@@ -4686,8 +4706,11 @@ class _RandomAlbumsHeroCarouselState
               availableWidth,
               MediaQuery.sizeOf(context),
             );
+            final pageWidth = phone
+                ? availableWidth - _phonePageInset
+                : availableWidth;
             _syncViewportFraction(
-              ((side + peekGap) / availableWidth).clamp(0.2, 1.0),
+              ((side + peekGap) / pageWidth).clamp(0.2, 1.0),
             );
 
             final carouselViewport = PageView.builder(
@@ -4696,6 +4719,7 @@ class _RandomAlbumsHeroCarouselState
               // Full-width carousel: let cover shadows fall off softly
               // instead of being cut at the viewport edges.
               clipBehavior: Clip.none,
+              padEnds: !phone,
               itemCount: _displayedAlbums.length <= 1 ? 1 : null,
               onPageChanged: (index) {
                 if (!mounted) {
@@ -4714,11 +4738,36 @@ class _RandomAlbumsHeroCarouselState
                   index,
                   _displayedAlbums.length,
                 );
+                final focused = _currentVirtualPage == index;
+                if (phone) {
+                  final item = _displayedAlbums[logicalIndex];
+                  return Align(
+                    alignment: AlignmentDirectional.topStart,
+                    child: SizedBox(
+                      width: side,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          SizedBox.square(
+                            dimension: side,
+                            child: _ShowcaseCoverCard(
+                              item: item,
+                              focused: focused,
+                              playAlways: true,
+                            ),
+                          ),
+                          const SizedBox(height: NavisSpace.sm),
+                          _ShowcaseCaption(item: item, focused: focused),
+                        ],
+                      ),
+                    ),
+                  );
+                }
                 final card = SizedBox.square(
                   dimension: side,
                   child: _ShowcaseCoverCard(
                     item: _displayedAlbums[logicalIndex],
-                    focused: _currentVirtualPage == index,
+                    focused: focused,
                   ),
                 );
                 // Neighbours shrink and dim with the swipe itself rather
@@ -4784,9 +4833,14 @@ class _RandomAlbumsHeroCarouselState
 
             return SizedBox(
               key: _viewportKey,
-              height: side + shadowTop + shadowBottom,
+              height:
+                  side +
+                  shadowTop +
+                  shadowBottom +
+                  (phone ? NavisSpace.sm + captionHeight : 0),
               child: Padding(
-                padding: const EdgeInsets.only(
+                padding: EdgeInsetsDirectional.only(
+                  start: phone ? _phonePageInset : 0,
                   top: shadowTop,
                   bottom: shadowBottom,
                 ),
@@ -4795,8 +4849,13 @@ class _RandomAlbumsHeroCarouselState
             );
           },
         ),
-        _ShowcaseInfoPanel(item: currentItem),
-        if (_displayedAlbums.length > 1) ...[
+        // The phone shelf has no dots; this empty marker keeps the current
+        // page observable under the same key.
+        if (phone)
+          SizedBox.shrink(key: ValueKey<String>(currentPageLabel))
+        else
+          _ShowcaseInfoPanel(item: currentItem),
+        if (!phone && _displayedAlbums.length > 1) ...[
           const SizedBox(height: NavisSpace.sm),
           Wrap(
             key: ValueKey<String>(currentPageLabel),

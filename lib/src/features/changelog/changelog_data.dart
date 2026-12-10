@@ -227,8 +227,9 @@ const List<ChangelogVersion> changelogs = [
         'Home is more consistent: one title style for every section, track '
         'rows with a More button, larger Jump Back In and Quick Picks art, '
         'steadier Genre and Radio tiles, a By Decade row that opens on the '
-        'selected decade, and an update notice with Install, Release Notes '
-        'and Dismiss in reading order.',
+        'selected decade, an update notice with Install, Release Notes '
+        'and Dismiss in reading order, and You Might Like as a swipeable '
+        'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
         'Starter Looks: four ready-made Looks (Navis, Paper, Cinema, Evening) '

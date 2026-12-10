@@ -3627,11 +3627,103 @@ void main() {
       },
     );
 
-    testWidgets('colour mode keeps the wash behind the phone section', (
-      tester,
-    ) async {
+    testWidgets('the phone shelf has no colour wash', (tester) async {
       await pump(tester, desktop: false, flat: false);
-      expect(find.byKey(washKey), findsOneWidget);
+      expect(find.byKey(washKey), findsNothing);
+    });
+
+    group('phone shelf', () {
+      final carousel = find.byKey(
+        const ValueKey<String>('home-random-hero-carousel'),
+      );
+      Finder covers() =>
+          find.descendant(of: carousel, matching: find.byType(CoverArtImage));
+
+      testWidgets('is left-aligned with ~220 cards, captions below, no dots', (
+        tester,
+      ) async {
+        await pump(tester, desktop: false, flat: false);
+        final first = tester.getRect(covers().first);
+        expect(first.left, 16);
+        expect(first.size, const Size(220, 220));
+        // The second card peeks in after a 12 gap.
+        expect(
+          tester.getRect(covers().at(1)).left,
+          closeTo(16 + 220 + 12, 0.5),
+        );
+        final info = find.byKey(const ValueKey<String>('home-showcase-info'));
+        expect(tester.getRect(info).top, greaterThan(first.bottom));
+        expect(tester.getRect(info).left, first.left);
+        final title = find.descendant(of: info, matching: find.byType(Text));
+        expect(tester.getTopLeft(title.first).dx, first.left);
+        // Rounded cover, no page dots, a Play button on every visible card.
+        final material = find.descendant(
+          of: carousel,
+          matching: find.byWidgetPredicate(
+            (w) => w is Material && w.borderRadius != null,
+          ),
+        );
+        expect(material, findsWidgets);
+        expect(find.byType(Wrap), findsNothing);
+        expect(
+          find.byWidgetPredicate(
+            (w) => w is AnimatedContainer && w.constraints?.maxWidth == 16,
+          ),
+          findsNothing,
+        );
+        expect(
+          find.descendant(of: carousel, matching: find.byType(IconButton)),
+          findsNWidgets(2),
+        );
+        // The shelf is flat: neighbours are not scaled down.
+        expect(tester.getSize(covers().at(1)), const Size(220, 220));
+      });
+
+      for (final scale in <double>[1.3, 2]) {
+        for (final (name, theme) in <(String, ThemeData)>[
+          ('light', buildLightTheme(const Color(0xFF009688))),
+          ('dark', buildDarkTheme(const Color(0xFF009688))),
+          ('oled', buildOledTheme(const Color(0xFF009688))),
+        ]) {
+          testWidgets('lays out at text scale $scale in $name', (tester) async {
+            setAdaptiveTestViewport(tester, const Size(390, 844));
+            await _pumpRandomSectionHome(
+              tester,
+              database: database,
+              nativeTouch: true,
+              baseTheme: theme,
+              textScale: scale,
+              overrides: overridesFor(),
+              randomAlbums: albumsFor(scripts[0].$2, scripts[0].$3),
+            );
+            expect(tester.takeException(), isNull);
+            expect(tester.getSize(covers().first), const Size(220, 220));
+            expect(find.byKey(washKey), findsNothing);
+          });
+        }
+      }
+
+      testWidgets('tablet keeps the coverflow, dots and wash', (tester) async {
+        setAdaptiveTestViewport(tester, const Size(834, 1194));
+        await _pumpRandomSectionHome(
+          tester,
+          database: database,
+          nativeTouch: true,
+          overrides: overridesFor(),
+          randomAlbums: albumsFor('Midnight Drive', 'The Night Owls'),
+        );
+        expect(find.byKey(washKey), findsOneWidget);
+        expect(
+          find.descendant(of: carousel, matching: find.byType(Transform)),
+          findsWidgets,
+        );
+        expect(
+          find.byKey(
+            const ValueKey<String>('home-random-hero-carousel-page-0'),
+          ),
+          findsOneWidget,
+        );
+      });
     });
 
     testWidgets('toggling Flat keeps the desktop pager on its page', (
@@ -3736,12 +3828,6 @@ void main() {
         final body = tester.getRect(section(desktop: size.width > 1000));
         expect(rect.bottom, greaterThanOrEqualTo(body.bottom));
       }
-
-      testWidgets('phone: behind the title, edge to edge', (tester) async {
-        const size = Size(390, 844);
-        await pumpAt(tester, size, nativeTouch: true);
-        expectCoversTitleAndPage(tester, size);
-      });
 
       testWidgets('desktop: behind the title, past the list inset', (
         tester,
