@@ -601,7 +601,8 @@ void main() {
       await hold(tester, tester.getCenter(_infoIcon));
       expect(mediaInfoOpen(), isTrue);
       expect(tester.widget<Text>(_infoText).data, _quality);
-      await tester.tap(find.byKey(const ValueKey('mediaInfoClose')));
+      // The phone sheet has no close button: tap its barrier.
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
       await showReplayGainPage(tester);
     }, skip: !sqliteAvailable);
@@ -631,7 +632,8 @@ void main() {
       expect(mediaInfoOpen(), isTrue);
       expect(await spy.take(tester), isEmpty, reason: 'category off');
       expect(spy.takeFramework(), isEmpty);
-      await tester.tap(find.byKey(const ValueKey('mediaInfoClose')));
+      // The phone sheet has no close button: tap its barrier.
+      await tester.tapAt(const Offset(10, 10));
       await tester.pumpAndSettle();
 
       NavisHaptics.prefs = HapticsPrefs.fromColumns(

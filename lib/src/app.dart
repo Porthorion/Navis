@@ -124,7 +124,7 @@ class _NavisAppState extends ConsumerState<NavisApp>
   @override
   Widget build(BuildContext context) {
     final router = ref.watch(appRouterProvider);
-    // Media info is ready before the dialog opens (desktop and mobile).
+    // Media info is ready before Track Info opens (desktop and mobile).
     ref.listen(mediaInfoPrefetchProvider, (_, _) {});
     if (isDesktopRuntime) {
       // Keep history recording from launch, not from the first Back press.

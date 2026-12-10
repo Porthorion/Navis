@@ -115,7 +115,14 @@ Future<void> Function()? _infoPageOpen(
     return () => showCastDevicePicker(context, ref);
   }
   if (page.isQualityPage) {
-    return canOpenTrackInfo ? () => showMediaInfo(context) : null;
+    return canOpenTrackInfo
+        ? () => showMediaInfo(
+            context,
+            anchorContext: context,
+            onOpenQueue:
+                onOpenQueue ?? () => NavService.showQueue(context, ref),
+          )
+        : null;
   }
   if (page.isReplayGainPage) {
     return () async => NavService.openPlaybackReplayGainSettings(context, ref);

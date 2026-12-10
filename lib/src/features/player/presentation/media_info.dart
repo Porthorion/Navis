@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:audio_service/audio_service.dart' show MediaItem;
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,8 +12,13 @@ import 'package:navis/src/common_widgets/cover_art_image.dart';
 import 'package:navis/src/common_widgets/remote_source_indicator.dart';
 import 'package:navis/src/common_widgets/song_download_status_icon.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
+import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
+import 'package:navis/src/features/casting/presentation/cast_device_picker.dart';
 import 'package:navis/src/features/player/data/playback_source_resolver.dart';
 import 'package:navis/src/features/player/presentation/audio_quality_format.dart';
+import 'package:navis/src/features/player/presentation/playback_adjustment_controller.dart';
+import 'package:navis/src/features/player/presentation/playback_adjustment_panel.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/app_logger.dart';
 import 'package:navis/src/utils/connectivity.dart';
@@ -26,9 +33,9 @@ class _MediaInfoDeferred implements Exception {
   const new();
 }
 
-/// The getSong fields the library DB does not keep (path, bit depth,
-/// channels, BPM, comment). [mediaInfoPrefetchProvider] loads them when a
-/// song starts and keeps them for the dialog. Null when the song is not on
+/// The getSong fields the library DB does not keep (the sheet shows the bit
+/// depth). [mediaInfoPrefetchProvider] loads them when a song starts and keeps
+/// them for the sheet. Null when the song is not on
 /// the server or nobody is signed in.
 ///
 /// Rebuilds only when the account changes (not on every Wi-Fi/cellular
@@ -71,9 +78,8 @@ final songServerDetailsProvider = FutureProvider.autoDispose
     }, retry: (_, _) => null);
 
 /// Keeps the current song's media info ready: its row, server details and
-/// album, so the dialog opens nearly complete (the admin-only rows follow
-/// when the dialog asks for the admin flag). One request per song; the
-/// previous song's request is cancelled when the next one starts.
+/// album, so the sheet opens complete. One request per song; the previous
+/// song's request is cancelled when the next one starts.
 final mediaInfoPrefetchProvider = Provider<void>((ref) {
   final (:isRadio, :songId) = ref.watch(
     playerStateProvider.select(
@@ -86,10 +92,20 @@ final mediaInfoPrefetchProvider = Provider<void>((ref) {
   ref.watch(songServerDetailsProvider(songId));
 });
 
-/// Opens the media info for the playing song: a dialog on desktop, a bottom
-/// sheet elsewhere (the mobile branch of `showQuickPanel`). Every entry point
-/// calls this: it asks again for details that failed or were deferred.
-Future<void> showMediaInfo(BuildContext context) {
+/// Opens the track info for the playing song as one merged sheet: a bottom
+/// sheet on phones, a popover next to [anchorContext] on a wide window (desktop
+/// or tablet), and a dialog on a desktop runtime that has no anchor (the
+/// Settings row, whose sheet closes first). Every entry point calls this: it
+/// asks again for details that failed or were deferred.
+///
+/// [onOpenQueue] is a ready closure built by the caller from its own live ref:
+/// the queue chip pops the sheet and then calls it, so it must never depend on
+/// the sheet's own (by then disposed) ref. Null leaves the queue chip inert.
+Future<void> showMediaInfo(
+  BuildContext context, {
+  BuildContext? anchorContext,
+  VoidCallback? onOpenQueue,
+}) {
   final container = ProviderScope.containerOf(context, listen: false);
   final songId = container.read(playerStateProvider).currentSongId;
   if (songId != null) {
@@ -100,10 +116,17 @@ Future<void> showMediaInfo(BuildContext context) {
       container.invalidate(details);
     }
   }
-  if (resolveAdaptiveContextFor(context).desktopRuntime) {
+  final anchor = anchorContext == null
+      ? null
+      : resolveAdaptiveContextFor(anchorContext);
+  // The same test showNavisModalSheet applies to its anchor.
+  final popover =
+      anchor != null && (anchor.desktopRuntime || !anchor.isPhoneFormFactor);
+  if (!popover && resolveAdaptiveContextFor(context).desktopRuntime) {
     return showDialog<void>(
       context: context,
-      builder: (_) => const MediaInfoView(sheet: false),
+      builder: (_) =>
+          MediaInfoView(host: MediaInfoHost.dialog, onOpenQueue: onOpenQueue),
     );
   }
   final screenHeight = MediaQuery.sizeOf(context).height;
@@ -114,34 +137,48 @@ Future<void> showMediaInfo(BuildContext context) {
     isScrollControlled: true,
     showDragHandle: true,
     constraints: BoxConstraints(maxHeight: screenHeight * 0.88),
-    builder: (_) => const MediaInfoView(sheet: true),
+    anchorContext: anchorContext,
+    popoverSemanticsLabel: AppLocalizations.of(context)!.mediaInfoTrackInfoRow,
+    builder: (_) => MediaInfoView(
+      host: popover ? MediaInfoHost.popover : MediaInfoHost.sheet,
+      onOpenQueue: onOpenQueue,
+    ),
   );
 }
 
-/// Media information for the playing song, shared by the desktop dialog and
-/// the phone sheet. Empty fields and groups are hidden.
-class MediaInfoView extends ConsumerWidget {
-  const new({required this.sheet, super.key});
+/// Where the track info is shown; only the sheet has a drag handle, so the
+/// other two carry a close button.
+enum MediaInfoHost { sheet, popover, dialog }
 
-  final bool sheet;
+/// Track info for the playing song, shared by the phone sheet, the desktop
+/// popover and the dialog. Empty fields are hidden.
+class MediaInfoView extends ConsumerWidget {
+  const new({required this.host, this.onOpenQueue, super.key});
+
+  final MediaInfoHost host;
+  final VoidCallback? onOpenQueue;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final l10n = AppLocalizations.of(context)!;
-    final songId = ref.watch(playerStateProvider).currentSongId;
+    final (:songId, :queueTotal, :queueIndex, :isRadio) = ref.watch(
+      playerStateProvider.select(
+        (s) => (
+          songId: s.currentSongId,
+          queueTotal: s.queueSongIds.length,
+          queueIndex: s.currentIndex,
+          isRadio: s.isRadioMode,
+        ),
+      ),
+    );
     final songAsync = songId == null
         ? null
         : ref.watch(songByIdProvider(songId));
     final song = songAsync?.asData?.value;
     final songMissing = song == null && !(songAsync?.isLoading ?? false);
-    final albumId = song?.albumId;
-    final album = albumId == null
-        ? null
-        : ref.watch(albumProvider(albumId)).asData?.value?.album;
     final detailsAsync = songId == null
         ? null
         : ref.watch(songServerDetailsProvider(songId));
-    final details = detailsAsync?.asData?.value;
     // Remote tracks never use the server's answer, so they never wait for it.
     final remote =
         song != null && isRemoteSong(id: song.id, isExternal: song.isExternal);
@@ -152,41 +189,187 @@ class MediaInfoView extends ConsumerWidget {
         : detailsAsync.hasError
         ? l10n.mediaInfoDetailsUnavailable
         : null;
-    final isAdmin = ref.watch(serverUserIsAdminProvider).asData?.value ?? false;
     final downloaded =
         songId != null &&
         ref.watch(songDownloadStateProvider(songId)).status ==
             SongDownloadStatus.downloaded;
+    final albumId = song?.albumId;
+    final isAdmin = ref.watch(serverUserIsAdminProvider).asData?.value ?? false;
     final info = song == null
         ? null
         : buildMediaInfo(
             l10n: l10n,
             song: song,
-            albumYear: album?.year,
-            mediaItem: ref.watch(currentMediaItemProvider).asData?.value,
-            details: details,
+            albumYear: albumId == null
+                ? null
+                : ref.watch(albumProvider(albumId)).asData?.value?.album.year,
             isAdmin: isAdmin,
+            mediaItem: ref.watch(currentMediaItemProvider).asData?.value,
+            details: detailsAsync?.asData?.value,
             downloaded: downloaded,
           );
+    final castName = ref.watch(castActiveDeviceNameProvider);
+    final castActive = ref.watch(castActiveProvider);
+    final speedHidden = ref.watch(
+      castFeatureUnavailableProvider(CastFeature.speed),
+    );
+    final adjustments = ref.watch(
+      playbackAdjustmentsProvider.select((s) => s.asData?.value.values),
+    );
+    final rating = song == null
+        ? null
+        : ref.watch(songRatingProvider(song.id)).asData?.value ??
+              song.userRating;
+    final queueCurrent = queueTotal > 0
+        ? ((queueIndex ?? 0) + 1).clamp(1, queueTotal)
+        : 0;
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+
+    final chips = <(int, Widget)>[
+      if (!isRadio && queueTotal > 0)
+        (
+          4,
+          _InfoChip(
+            label: l10n.queueTitle,
+            value: l10n.nowPlayingQueuePositionShort(queueCurrent, queueTotal),
+            icon: Icons.queue_music,
+            trailing: onOpenQueue == null ? null : Icons.chevron_right,
+            onTap: onOpenQueue == null
+                ? null
+                : () {
+                    // Pop first, then the caller's own closure: nothing here
+                    // touches this sheet's ref once it has gone.
+                    Navigator.of(context).pop();
+                    onOpenQueue!();
+                  },
+          ),
+        ),
+      if (!speedHidden && adjustments != null)
+        (
+          3,
+          _InfoChip(
+            label: l10n.playbackSpeedPitchTitle,
+            value: formatPlaybackAdjustments(
+              l10n,
+              adjustments,
+              includePitch: !castActive,
+            ),
+            text: formatPlaybackAdjustments(
+              l10n,
+              adjustments,
+              includePitch: false,
+            ),
+            icon: Icons.speed,
+          ),
+        ),
+      if (song != null)
+        (
+          3,
+          _InfoChip(
+            label: l10n.ratingTitle,
+            value: rating != null && rating > 0
+                ? l10n.ratingValueShort(rating)
+                : l10n.ratingNoValue,
+            stars: rating ?? 0,
+          ),
+        ),
+    ];
+
     final body = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _MediaInfoHeader(song: song, info: info),
+        _MediaInfoHeader(
+          song: song,
+          info: info,
+          closable: host != MediaInfoHost.sheet,
+        ),
         if (info != null)
           Flexible(
             child: SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              padding: const EdgeInsets.fromLTRB(
+                NavisSpace.md,
+                0,
+                NavisSpace.md,
+                NavisSpace.md,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  _MediaInfoGroups(info: info, sheet: sheet),
-                  if (detailsNote != null)
-                    Text(
-                      detailsNote,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  _SectionLabel(l10n.mediaInfoNowPlaying),
+                  const SizedBox(height: NavisSpace.xs),
+                  if (ref.watch(castingEnabledProvider)) ...<Widget>[
+                    _PlayingOnRow(
+                      deviceName: castName,
+                      onTap: () =>
+                          unawaited(showCastDevicePicker(context, ref)),
+                    ),
+                    const SizedBox(height: NavisSpace.xs),
+                  ],
+                  if (chips.isNotEmpty)
+                    Row(
+                      children: <Widget>[
+                        for (var i = 0; i < chips.length; i++) ...<Widget>[
+                          if (i > 0) const SizedBox(width: NavisSpace.xs),
+                          Expanded(flex: chips[i].$1, child: chips[i].$2),
+                        ],
+                      ],
+                    ),
+                  const SizedBox(height: NavisSpace.md),
+                  _SectionLabel(info.fileTitle),
+                  const SizedBox(height: NavisSpace.xs),
+                  if (info.hero.isNotEmpty)
+                    Text.rich(
+                      TextSpan(
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                        children: <InlineSpan>[
+                          for (
+                            var i = 0;
+                            i < info.hero.length;
+                            i++
+                          ) ...<InlineSpan>[
+                            if (i > 0)
+                              TextSpan(
+                                text: ' · ',
+                                style: TextStyle(
+                                  color: theme.colorScheme.primary,
+                                ),
+                              ),
+                            TextSpan(text: info.hero[i]),
+                          ],
+                        ],
                       ),
+                    ),
+                  if (info.detail.isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: NavisSpace.xxs),
+                      child: Text(
+                        info.detail.join(' · '),
+                        style: muted,
+                        // One line keeps 320x640 unscrolled; the full text
+                        // is still the semantics label.
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  if (info.hasStats) ...<Widget>[
+                    const Divider(height: NavisSpace.lg),
+                    _MediaInfoStats(info: info),
+                  ],
+                  if (info.more.isNotEmpty)
+                    _MoreDetails(
+                      fields: info.more,
+                      title: l10n.mediaInfoMoreDetails,
+                    ),
+                  if (detailsNote != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: NavisSpace.xs),
+                      child: Text(detailsNote, style: muted),
                     ),
                 ],
               ),
@@ -194,40 +377,53 @@ class MediaInfoView extends ConsumerWidget {
           )
         else if (songMissing)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+            padding: const EdgeInsets.fromLTRB(
+              NavisSpace.md,
+              0,
+              NavisSpace.md,
+              NavisSpace.xl,
+            ),
             child: Text(l10n.mediaInfoNoTrack),
           ),
       ],
     );
-    final scoped = Semantics(
-      scopesRoute: true,
-      namesRoute: true,
-      explicitChildNodes: true,
-      label: l10n.mediaInfoTrackInfoRow,
-      child: body,
-    );
-    if (sheet) {
-      return KeyedSubtree(
+    final scoped = host == MediaInfoHost.popover
+        // showNavisModalSheet names the popover route itself.
+        ? KeyedSubtree(
+            key: const ValueKey<String>('desktopMediaInfoDialog'),
+            child: body,
+          )
+        : Semantics(
+            scopesRoute: true,
+            namesRoute: true,
+            explicitChildNodes: true,
+            label: l10n.mediaInfoTrackInfoRow,
+            child: body,
+          );
+    return switch (host) {
+      MediaInfoHost.sheet => KeyedSubtree(
         key: const ValueKey<String>('mediaInfoSheet'),
         child: SafeArea(top: false, child: scoped),
-      );
-    }
-    return Dialog(
-      key: const ValueKey<String>('desktopMediaInfoDialog'),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 760),
-        child: scoped,
       ),
-    );
+      MediaInfoHost.popover => scoped,
+      MediaInfoHost.dialog => Dialog(
+        key: const ValueKey<String>('desktopMediaInfoDialog'),
+        insetPadding: const EdgeInsets.all(NavisSpace.xl),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: scoped,
+        ),
+      ),
+    };
   }
 }
 
 class _MediaInfoHeader extends StatelessWidget {
-  const new({required this.song, required this.info});
+  const new({required this.song, required this.info, required this.closable});
 
   final SongsTableData? song;
   final MediaInfo? info;
+  final bool closable;
 
   @override
   Widget build(BuildContext context) {
@@ -235,7 +431,12 @@ class _MediaInfoHeader extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+      padding: EdgeInsets.fromLTRB(
+        NavisSpace.md,
+        closable ? NavisSpace.sm : NavisSpace.xxs,
+        closable ? NavisSpace.xs : NavisSpace.md,
+        NavisSpace.sm,
+      ),
       child: Row(
         children: <Widget>[
           if (song != null) ...<Widget>[
@@ -246,7 +447,7 @@ class _MediaInfoHeader extends StatelessWidget {
               isExternalSource: info?.origin == MediaInfoOrigin.remote,
               remoteSourceIndicatorPolicy: RemoteSourceIndicatorPolicy.hidden,
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: NavisSpace.sm),
           ],
           Expanded(
             child: Column(
@@ -257,7 +458,9 @@ class _MediaInfoHeader extends StatelessWidget {
                   header: true,
                   child: Text(
                     song?.title ?? l10n.mediaInfoTrackInfoRow,
-                    style: theme.textTheme.titleMedium,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -265,7 +468,7 @@ class _MediaInfoHeader extends StatelessWidget {
                 if (info != null && info!.subtitle.isNotEmpty)
                   Text(
                     info!.subtitle,
-                    style: theme.textTheme.bodySmall?.copyWith(
+                    style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),
                     maxLines: 1,
@@ -274,168 +477,320 @@ class _MediaInfoHeader extends StatelessWidget {
               ],
             ),
           ),
-          IconButton(
-            key: const ValueKey<String>('mediaInfoClose'),
-            tooltip: l10n.mediaInfoClose,
-            icon: const Icon(Icons.close),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
+          if (closable)
+            IconButton(
+              key: const ValueKey<String>('mediaInfoClose'),
+              tooltip: l10n.mediaInfoClose,
+              icon: const Icon(Icons.close),
+              onPressed: () => Navigator.of(context).pop(),
+            ),
         ],
       ),
     );
   }
 }
 
-class _MediaInfoGroups extends StatelessWidget {
-  const new({required this.info, required this.sheet});
+class _SectionLabel extends StatelessWidget {
+  const new(this.text);
 
-  final MediaInfo info;
-  final bool sheet;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final label = text.toUpperCase();
+    return Semantics(
+      header: true,
+      child: Text(
+        label,
+        style: theme.textTheme.labelSmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          letterSpacing: 0.6,
+        ),
+      ),
+    );
+  }
+}
+
+/// A rounded, outlined tile; tappable ones are buttons.
+class _Tile extends StatelessWidget {
+  const new({
+    required this.child,
+    required this.semanticsLabel,
+    this.onTap,
+    this.minHeight = 44,
+  });
+
+  final Widget child;
+  final String semanticsLabel;
+  final VoidCallback? onTap;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Semantics(
+      container: true,
+      button: onTap != null,
+      label: semanticsLabel,
+      onTap: onTap,
+      excludeSemantics: true,
+      child: Material(
+        color: colors.surfaceContainerHighest.withValues(alpha: 0.5),
+        shape: RoundedRectangleBorder(
+          borderRadius: NavisRadius.mdAll,
+          side: BorderSide(color: colors.outlineVariant),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(minHeight: minHeight),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: NavisSpace.sm),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayingOnRow extends StatelessWidget {
+  const new({required this.deviceName, required this.onTap});
+
+  final String? deviceName;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final library = info.library.isEmpty
-        ? null
-        : _MediaInfoGroup(
-            title: l10n.mediaInfoSectionLibrary,
-            collapsible: sheet,
-            child: _MediaInfoRows(rows: info.library),
-          );
-    final track = info.track.isEmpty
-        ? null
-        : _MediaInfoGroup(
-            title: l10n.mediaInfoSectionTrack,
-            child: _MediaInfoRows(rows: info.track),
-          );
-    final now = _MediaInfoGroup(
-      title: l10n.mediaInfoNowPlaying,
-      child: _NowPlayingBody(info: info),
-    );
-    final file = _MediaInfoGroup(
-      title: info.fileTitle,
-      note: info.fileNote,
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+    final theme = Theme.of(context);
+    final casting = deviceName != null;
+    final label = casting
+        ? l10n.castPlayingOn(deviceName!)
+        : l10n.castButtonTooltip;
+    return _Tile(
+      semanticsLabel: label,
+      onTap: onTap,
+      minHeight: 52,
+      child: Row(
         children: <Widget>[
-          if (info.tiles.isNotEmpty) _MediaInfoTiles(tiles: info.tiles),
-          if (info.admin.isNotEmpty) ...<Widget>[
-            if (info.tiles.isNotEmpty) const SizedBox(height: 6),
-            _MediaInfoRows(rows: info.admin),
-          ],
-        ],
-      ),
-    );
-    if (sheet) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: <Widget>[now, file, ?track, ?library],
-      );
-    }
-    // Desktop: what plays and the file on the left, the rest on the right,
-    // so nothing scrolls at 800x600.
-    final right = <Widget>[?track, ?library];
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[now, file],
+          Icon(
+            casting ? Icons.cast_connected : Icons.cast,
+            color: casting ? theme.colorScheme.primary : null,
           ),
-        ),
-        if (right.isNotEmpty) ...<Widget>[
-          const SizedBox(width: 10),
+          const SizedBox(width: NavisSpace.sm),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: right,
+            child: Text(
+              label,
+              style: theme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w600,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
+          Icon(Icons.chevron_right, color: theme.colorScheme.onSurfaceVariant),
         ],
-      ],
+      ),
     );
   }
 }
 
-class _MediaInfoGroup extends StatelessWidget {
+/// One of the Queue, Speed and Rating tiles. [value] is the full
+/// screen-reader value, [text] what is drawn (defaults to it), [stars] draws
+/// five small stars instead.
+class _InfoChip extends StatelessWidget {
   const new({
-    required this.title,
-    required this.child,
-    this.note,
-    this.collapsible = false,
+    required this.label,
+    required this.value,
+    this.text,
+    this.icon,
+    this.trailing,
+    this.stars,
+    this.onTap,
   });
 
-  final String title;
-  final String? note;
-  final Widget child;
-  final bool collapsible;
+  final String label;
+  final String value;
+  final String? text;
+  final IconData? icon;
+  final IconData? trailing;
+  final int? stars;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final titleText = Semantics(
-      header: true,
-      child: Text(
-        title,
-        style: theme.textTheme.titleSmall?.copyWith(color: colors.primary),
-      ),
-    );
-    final noteText = note == null
-        ? null
-        : Text(
-            note!,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: colors.onSurfaceVariant,
-            ),
-          );
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: colors.surfaceContainerLow,
-          borderRadius: NavisRadius.lgAll,
+    return _Tile(
+      semanticsLabel: '$label: $value',
+      onTap: onTap,
+      child: Center(
+        // Never overflows at large text: the content scales down instead.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              if (icon != null) ...<Widget>[
+                Icon(icon, size: 18, color: colors.onSurfaceVariant),
+                const SizedBox(width: NavisSpace.xs),
+              ],
+              if (stars != null)
+                for (var i = 0; i < 5; i++)
+                  Icon(
+                    i < stars! ? Icons.star : Icons.star_border,
+                    size: 14,
+                    color: i < stars!
+                        ? colors.primary
+                        : colors.onSurfaceVariant.withValues(alpha: 0.5),
+                  )
+              else
+                Text(
+                  text ?? value,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              if (trailing != null)
+                Icon(trailing, size: 18, color: colors.onSurfaceVariant),
+            ],
+          ),
         ),
-        child: collapsible
-            ? Theme(
-                data: theme.copyWith(dividerColor: Colors.transparent),
-                child: ExpansionTile(
-                  key: ValueKey<String>('mediaInfoGroup:$title'),
-                  title: titleText,
-                  tilePadding: const EdgeInsets.symmetric(horizontal: 14),
-                  childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-                  expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: NavisRadius.lgAll,
-                  ),
-                  collapsedShape: const RoundedRectangleBorder(
-                    borderRadius: NavisRadius.lgAll,
-                  ),
-                  children: <Widget>[child],
-                ),
-              )
-            : Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: <Widget>[
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: <Widget>[titleText, ?noteText],
-                    ),
-                    const SizedBox(height: 6),
-                    child,
-                  ],
-                ),
-              ),
       ),
     );
   }
 }
 
-class _NowPlayingBody extends StatelessWidget {
+/// Size and play count side by side, ReplayGain below.
+/// One label/value cell of the sheet's grids. [selectable] values can be
+/// copied (the More Details fields).
+class _StatCell extends StatelessWidget {
+  const new(this.label, this.value, {this.selectable = false});
+
+  final String label;
+  final String value;
+  final bool selectable;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.titleSmall?.copyWith(
+      fontWeight: FontWeight.w600,
+    );
+    return Semantics(
+      container: true,
+      label: '$label: $value',
+      excludeSemantics: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            label,
+            style: theme.textTheme.labelMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (selectable)
+            SelectableText(value, style: style)
+          else
+            Text(value, style: style),
+        ],
+      ),
+    );
+  }
+}
+
+/// The collapsed "More Details" expander under the stats grid: closed every
+/// time the sheet opens. Short fields sit two to a row, long ones (genres,
+/// comment, IDs, path) take the full width and wrap.
+class _MoreDetails extends StatefulWidget {
+  const new({required this.fields, required this.title});
+
+  final List<MediaInfoField> fields;
+  final String title;
+
+  @override
+  State<_MoreDetails> createState() => _MoreDetailsState();
+}
+
+class _MoreDetailsState extends State<_MoreDetails> {
+  bool _open = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final rows = <Widget>[];
+    final pending = <MediaInfoField>[];
+    void flush() {
+      for (var i = 0; i < pending.length; i += 2) {
+        rows.add(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (final f in pending.skip(i).take(2))
+                Expanded(child: _StatCell(f.label, f.value, selectable: true)),
+              if (pending.length - i == 1) const Spacer(),
+            ],
+          ),
+        );
+      }
+      pending.clear();
+    }
+
+    for (final f in widget.fields) {
+      if (f.wide) {
+        flush();
+        rows.add(_StatCell(f.label, f.value, selectable: true));
+      } else {
+        pending.add(f);
+      }
+    }
+    flush();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Semantics(
+          button: true,
+          expanded: _open,
+          child: InkWell(
+            key: const ValueKey<String>('mediaInfoMoreDetails'),
+            borderRadius: NavisRadius.smAll,
+            onTap: () => setState(() => _open = !_open),
+            child: ConstrainedBox(
+              // 44, not 48: the closed sheet must still fit 320x640 unscrolled.
+              constraints: const BoxConstraints(minHeight: 44),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      widget.title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  Icon(_open ? Icons.expand_less : Icons.expand_more),
+                ],
+              ),
+            ),
+          ),
+        ),
+        if (_open)
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(top: NavisSpace.sm),
+              child: row,
+            ),
+      ],
+    );
+  }
+}
+
+class _MediaInfoStats extends StatelessWidget {
   const new({required this.info});
 
   final MediaInfo info;
@@ -444,43 +799,56 @@ class _NowPlayingBody extends StatelessWidget {
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
+    Widget stat(String label, String value) => _StatCell(label, value);
+    final top = <Widget>[
+      if (info.size case final size?) stat(l10n.mediaInfoSize, size),
+      if (info.playCount case final plays?)
+        stat(l10n.mediaInfoPlayCount, '$plays'),
+    ];
+    final gains = <String>[
+      if (info.trackGain case final gain?) l10n.mediaInfoReplayGainTrack(gain),
+      if (info.albumGain case final gain?) l10n.mediaInfoReplayGainAlbum(gain),
+    ];
     return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Wrap(
-          spacing: 8,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: <Widget>[
-            Text(info.sourceLabel, style: theme.textTheme.titleSmall),
-            Text(info.sourceNote, style: muted),
-          ],
-        ),
-        if (info.chips.isNotEmpty) ...<Widget>[
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+        if (top.isNotEmpty)
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              for (var i = 0; i < info.chips.length; i++)
-                _Pill(label: info.chips[i], primary: i == 0),
+              for (final cell in top) Expanded(child: cell),
+              if (top.length == 1) const Spacer(),
             ],
           ),
-        ],
-        if (info.original != null) ...<Widget>[
-          const SizedBox(height: 6),
+        if (gains.isNotEmpty) ...<Widget>[
+          if (top.isNotEmpty) const SizedBox(height: NavisSpace.sm),
           Semantics(
             container: true,
-            label: '${l10n.mediaInfoOriginal}: ${info.original}',
+            label: '${l10n.mediaInfoReplayGain}: ${gains.join(', ')}',
             excludeSemantics: true,
-            child: Wrap(
-              spacing: 8,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(l10n.mediaInfoOriginal, style: muted),
-                Text(info.original!, style: theme.textTheme.bodySmall),
+                Text(
+                  l10n.mediaInfoReplayGain,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                Row(
+                  children: <Widget>[
+                    for (final gain in gains)
+                      Expanded(
+                        child: Text(
+                          gain,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    if (gains.length == 1) const Spacer(),
+                  ],
+                ),
               ],
             ),
           ),
@@ -490,196 +858,61 @@ class _NowPlayingBody extends StatelessWidget {
   }
 }
 
-class _Pill extends StatelessWidget {
-  const new({required this.label, required this.primary});
-
-  final String label;
-  final bool primary;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: primary
-            ? colors.primaryContainer
-            : colors.surfaceContainerHighest,
-        borderRadius: NavisRadius.pillAll,
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-        child: Text(
-          label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: primary ? colors.onPrimaryContainer : colors.onSurface,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _MediaInfoTiles extends StatelessWidget {
-  const new({required this.tiles});
-
-  final List<MediaInfoRow> tiles;
-
-  static const _columns = 3;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const gap = 6.0;
-        final width = (constraints.maxWidth - gap * (_columns - 1)) / _columns;
-        return Wrap(
-          spacing: gap,
-          runSpacing: gap,
-          children: <Widget>[
-            for (final tile in tiles)
-              SizedBox(
-                width: width,
-                child: Semantics(
-                  container: true,
-                  label: '${tile.label}: ${tile.value}',
-                  excludeSemantics: true,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: colors.surfaceContainerHighest,
-                      borderRadius: NavisRadius.smAll,
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            tile.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          Text(tile.value, style: theme.textTheme.titleSmall),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _MediaInfoRows extends StatelessWidget {
-  const new({required this.rows});
-
-  final List<MediaInfoRow> rows;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-    final labelStyle = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
-    Widget valueText(MediaInfoRow row) =>
-        SelectableText(row.value, style: theme.textTheme.bodySmall);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        for (final row in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Semantics(
-              container: true,
-              label: '${row.label}: ${row.value}',
-              excludeSemantics: true,
-              child: row.stacked
-                  ? Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: <Widget>[
-                        Text(row.label, style: labelStyle),
-                        valueText(row),
-                      ],
-                    )
-                  : Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        SizedBox(
-                          width: 100,
-                          child: Text(row.label, style: labelStyle),
-                        ),
-                        Expanded(child: valueText(row)),
-                      ],
-                    ),
-            ),
-          ),
-      ],
-    );
-  }
-}
-
-class MediaInfoRow {
-  const new(this.label, this.value, {this.stacked = false});
+/// A More Details field; [wide] ones (long values) take the full width.
+class MediaInfoField {
+  const new(this.label, this.value, {this.wide = false});
   final String label;
   final String value;
-
-  /// A long value (the server path) sits on its own full-width line under
-  /// its label instead of a narrow column beside it.
-  final bool stacked;
+  final bool wide;
 }
 
 enum MediaInfoOrigin { downloaded, server, remote }
 
-/// What the media info shows, resolved from the library row, the player's
-/// stream and the server answer. Each file fact comes from one source: the
-/// library row, plus the server's getSong details when the file is the
-/// library's own (never for remote tracks, whose ids the server does not
-/// know).
+/// What the sheet shows, resolved from the library row, the player's stream
+/// and the server answer. Each file fact comes from one source: the library
+/// row, plus the server's getSong bit depth when the file is the library's own
+/// (never for remote tracks, whose ids the server does not know).
 class MediaInfo {
   const new({
     required this.origin,
     required this.subtitle,
-    required this.sourceLabel,
-    required this.sourceNote,
-    required this.chips,
-    required this.original,
     required this.fileTitle,
-    required this.fileNote,
-    required this.tiles,
-    required this.admin,
-    required this.library,
-    required this.track,
+    required this.hero,
+    required this.detail,
+    required this.size,
+    required this.playCount,
+    required this.trackGain,
+    required this.albumGain,
+    required this.more,
   });
 
   final MediaInfoOrigin origin;
 
-  /// Artist, album and year.
+  /// Artist and album.
   final String subtitle;
-  final String sourceLabel;
-  final String sourceNote;
 
-  /// The effective stream quality, format first.
-  final List<String> chips;
-
-  /// The original's quality when the stream is transcoded.
-  final String? original;
+  /// The section title naming whose file the facts describe.
   final String fileTitle;
-  final String fileNote;
-  final List<MediaInfoRow> tiles;
-  final List<MediaInfoRow> admin;
-  final List<MediaInfoRow> library;
-  final List<MediaInfoRow> track;
+
+  /// The file's format, bit depth and sample rate, each only when known.
+  final List<String> hero;
+
+  /// The bitrate and the source note; for a transcoded stream or a download
+  /// stored at another quality, the stream's quality and that note instead.
+  final List<String> detail;
+  final String? size;
+  final int? playCount;
+  final String? trackGain;
+  final String? albumGain;
+
+  /// The fields behind the More Details expander, empty ones dropped.
+  final List<MediaInfoField> more;
+
+  bool get hasStats =>
+      size != null ||
+      playCount != null ||
+      trackGain != null ||
+      albumGain != null;
 }
 
 /// Builds the media info with every empty field dropped. [details] is the raw
@@ -704,10 +937,13 @@ MediaInfo buildMediaInfo({
     return value != null && value > 0 ? value : null;
   }
 
-  String? gain(double? db) =>
-      db == null ? null : '${db > 0 ? '+' : ''}${db.toStringAsFixed(2)} dB';
-  final trackGain = gain(song.replayGainTrackGain);
-  final albumGain = gain(song.replayGainAlbumGain);
+  String? gain(double? db) {
+    if (db == null) return null;
+    final value = db.toStringAsFixed(1);
+    // A value that rounds to zero carries no sign ("-0.0" is noise).
+    final signed = double.parse(value) == 0 ? '0.0' : value;
+    return '${db > 0 && signed != '0.0' ? '+' : ''}$signed dB';
+  }
 
   final remote = isRemoteSong(id: song.id, isExternal: song.isExternal);
   final origin = remote
@@ -741,27 +977,18 @@ MediaInfo buildMediaInfo({
               storedBitRate < sourceBitRate));
   final replaced = transcoded || copyDiffers;
   final sampleRate = positive(song.sampleRate);
+  // The file's own stream rate wins when the player reported it; a replaced
+  // stream describes another file, so the library row stands.
+  final heroSampleRate = replaced
+      ? sampleRate
+      : readSampleRateFromExtras(extras) ?? sampleRate;
   // Bit depth is a lossless-file fact; lossy formats never show one.
   final bitDepth = isLosslessPlaybackFormat(sourceFormat)
       ? positive(server?['bitDepth'])
       : null;
-  final channels = positive(server?['channelCount']);
   final size = positive(song.size);
+  final channels = positive(server?['channelCount']);
   final duration = positive(song.duration);
-
-  String? bits(int? depth) =>
-      depth == null ? null : l10n.mediaInfoBitDepthValue(depth);
-  List<String> quality({
-    String? format,
-    String? depth,
-    int? rate,
-    int? bitRate,
-  }) => <String>[
-    ?format,
-    ?depth,
-    if (rate != null) formatSampleRate(rate),
-    if (bitRate != null && bitRate > 0) formatBitRate(bitRate),
-  ];
 
   final streamedFormat =
       audioFormatLabel(
@@ -772,56 +999,19 @@ MediaInfo buildMediaInfo({
       (extras?['bridgeBitRate'] as int?) ??
       (extras?['resolvedBitRate'] as int?) ??
       sourceBitRate;
-  final chips = quality(
-    format: streamedFormat,
-    // A transcode's sample rate and depth are unknown.
-    depth: replaced ? null : bits(bitDepth),
-    rate: replaced ? null : readSampleRateFromExtras(extras) ?? sampleRate,
-    bitRate: streamedBitRate,
-  );
-  final original = replaced
-      ? quality(
-          format: sourceFormat,
-          depth: bits(bitDepth),
-          rate: sampleRate,
-          bitRate: sourceBitRate,
-        ).join(' • ')
-      : null;
 
-  final (sourceLabel, sourceNote) = switch (origin) {
-    MediaInfoOrigin.remote => (
-      l10n.mediaInfoSourceRemote,
-      l10n.mediaInfoSourceRemoteNote,
-    ),
-    MediaInfoOrigin.downloaded => (
-      l10n.mediaInfoSourceDownloaded,
-      l10n.mediaInfoSourceDownloadedNote,
-    ),
-    MediaInfoOrigin.server when transcoded => (
-      l10n.mediaInfoSourceTranscoded,
+  final sourceNote = switch (origin) {
+    MediaInfoOrigin.remote => l10n.mediaInfoSourceRemoteNote,
+    MediaInfoOrigin.downloaded => l10n.mediaInfoSourceDownloadedNote,
+    MediaInfoOrigin.server when transcoded =>
       l10n.mediaInfoSourceTranscodedNote,
-    ),
-    MediaInfoOrigin.server => (
-      l10n.mediaInfoSourceServer,
-      l10n.mediaInfoSourceServerNote,
-    ),
+    MediaInfoOrigin.server => l10n.mediaInfoSourceServerNote,
   };
-  final (fileTitle, fileNote) = switch (origin) {
-    MediaInfoOrigin.remote => (
-      l10n.mediaInfoFileRemote,
-      l10n.mediaInfoFileRemoteNote,
-    ),
+  final fileTitle = switch (origin) {
+    MediaInfoOrigin.remote => l10n.mediaInfoFileRemote,
     // A transcoded copy is not the file the facts describe.
-    MediaInfoOrigin.downloaded when !replaced => (
-      l10n.mediaInfoFileDownloaded,
-      l10n.mediaInfoFileDownloadedNote,
-    ),
-    _ => (
-      l10n.mediaInfoFileServer,
-      replaced
-          ? l10n.mediaInfoFileServerOriginalNote
-          : l10n.mediaInfoFileServerNote,
-    ),
+    MediaInfoOrigin.downloaded when !replaced => l10n.mediaInfoFileDownloaded,
+    _ => l10n.mediaInfoFileServer,
   };
 
   return MediaInfo(
@@ -829,67 +1019,64 @@ MediaInfo buildMediaInfo({
     subtitle: <String>[
       ?text(song.artistName),
       ?text(song.albumName),
-      if (albumYear != null && albumYear > 0) '$albumYear',
     ].join(' · '),
-    sourceLabel: sourceLabel,
-    sourceNote: sourceNote,
-    chips: chips,
-    original: original == null || original.isEmpty ? null : original,
     fileTitle: fileTitle,
-    fileNote: fileNote,
-    tiles: <MediaInfoRow>[
-      if (sourceFormat != null)
-        MediaInfoRow(l10n.mediaInfoFormat, sourceFormat),
-      if (sourceBitRate != null)
-        MediaInfoRow(l10n.mediaInfoBitrate, formatBitRate(sourceBitRate)),
-      if (sampleRate != null)
-        MediaInfoRow(l10n.mediaInfoSampleRate, formatSampleRate(sampleRate)),
-      if (bitDepth != null)
-        MediaInfoRow(
-          l10n.mediaInfoBitDepth,
-          l10n.mediaInfoBitDepthValue(bitDepth),
-        ),
-      if (channels != null) MediaInfoRow(l10n.mediaInfoChannels, '$channels'),
-      if (size != null) MediaInfoRow(l10n.mediaInfoSize, formatBytes(size)),
+    hero: <String>[
+      ?sourceFormat,
+      if (bitDepth != null) l10n.mediaInfoBitDepthValue(bitDepth),
+      if (heroSampleRate != null) formatSampleRate(heroSampleRate),
+    ],
+    detail: replaced
+        ? <String>[
+            ?streamedFormat,
+            if (streamedBitRate != null && streamedBitRate > 0)
+              formatBitRate(streamedBitRate),
+            sourceNote,
+          ]
+        : <String>[
+            if (sourceBitRate != null) formatBitRate(sourceBitRate),
+            sourceNote,
+          ],
+    size: size == null ? null : formatBytes(size),
+    playCount: positive(song.playCount),
+    trackGain: gain(song.replayGainTrackGain),
+    albumGain: gain(song.replayGainAlbumGain),
+    more: <MediaInfoField>[
+      if (albumYear != null && albumYear > 0)
+        MediaInfoField(l10n.mediaInfoYear, '$albumYear'),
+      if (positive(song.track) case final number?)
+        MediaInfoField(l10n.mediaInfoTrackNumber, '$number'),
+      if (positive(song.discNumber) case final disc?)
+        MediaInfoField(l10n.mediaInfoDiscNumber, '$disc'),
+      if (channels != null) MediaInfoField(l10n.mediaInfoChannels, '$channels'),
       if (duration != null)
-        MediaInfoRow(l10n.mediaInfoDuration, formatSeconds(duration)),
-    ],
-    admin: <MediaInfoRow>[
-      if (isAdmin)
-        if (text(server?['path']) case final path?)
-          MediaInfoRow(l10n.mediaInfoServerPath, path, stacked: true),
-    ],
-    library: <MediaInfoRow>[
-      if (song.playCount case final plays? when plays > 0)
-        MediaInfoRow(l10n.mediaInfoPlayCount, '$plays'),
-      if (song.userRating case final rating? when rating > 0)
-        MediaInfoRow(l10n.ratingTitle, l10n.ratingValueShort(rating)),
-      if (trackGain != null || albumGain != null)
-        MediaInfoRow(
-          l10n.mediaInfoReplayGain,
+        MediaInfoField(l10n.mediaInfoDuration, formatSeconds(duration)),
+      if (positive(server?['bpm']) case final bpm?)
+        MediaInfoField(l10n.mediaInfoBpm, '$bpm'),
+      if (song.genres case final genres? when genres.isNotEmpty)
+        MediaInfoField(l10n.libraryTabGenres, genres.join(', '), wide: true),
+      if (text(server?['comment']) case final comment?)
+        MediaInfoField(l10n.mediaInfoComment, comment, wide: true),
+      if (replaced)
+        MediaInfoField(
+          l10n.mediaInfoOriginal,
           <String>[
-            if (trackGain != null) l10n.mediaInfoReplayGainTrack(trackGain),
-            if (albumGain != null) l10n.mediaInfoReplayGainAlbum(albumGain),
+            ?sourceFormat,
+            if (bitDepth != null) l10n.mediaInfoBitDepthValue(bitDepth),
+            if (sampleRate != null) formatSampleRate(sampleRate),
+            if (sourceBitRate != null) formatBitRate(sourceBitRate),
           ].join(' • '),
+          wide: true,
         ),
       if (text(song.recordingMbid) case final id?)
-        MediaInfoRow(l10n.mediaInfoRecordingId, id),
+        MediaInfoField(l10n.mediaInfoRecordingId, id, wide: true),
       if (text(song.albumMbid) case final id?)
-        MediaInfoRow(l10n.mediaInfoAlbumId, id),
+        MediaInfoField(l10n.mediaInfoAlbumId, id, wide: true),
       if (text(song.artistMbid) case final id?)
-        MediaInfoRow(l10n.mediaInfoArtistId, id),
-      if (positive(server?['bpm']) case final bpm?)
-        MediaInfoRow(l10n.mediaInfoBpm, '$bpm'),
-      if (text(server?['comment']) case final comment?)
-        MediaInfoRow(l10n.mediaInfoComment, comment),
-    ],
-    track: <MediaInfoRow>[
-      if (song.genres case final genres? when genres.isNotEmpty)
-        MediaInfoRow(l10n.libraryTabGenres, genres.join(', ')),
-      if (positive(song.track) case final number?)
-        MediaInfoRow(l10n.mediaInfoTrackNumber, '$number'),
-      if (positive(song.discNumber) case final disc?)
-        MediaInfoRow(l10n.mediaInfoDiscNumber, '$disc'),
+        MediaInfoField(l10n.mediaInfoArtistId, id, wide: true),
+      if (isAdmin)
+        if (text(server?['path']) case final path?)
+          MediaInfoField(l10n.mediaInfoServerPath, path, wide: true),
     ],
   );
 }

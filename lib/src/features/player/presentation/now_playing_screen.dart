@@ -2218,7 +2218,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           holdForInfo && !isRadio && playback.currentSongId != null
           ? () async {
               NavisHaptics.tick(HapticCategory.playbackButtons);
-              unawaited(showMediaInfo(context));
+              unawaited(
+                showMediaInfo(
+                  context,
+                  anchorContext: context,
+                  onOpenQueue: () =>
+                      (widget.onShowQueue ??
+                      () => NavService.showQueue(context, ref))(),
+                ),
+              );
             }
           : null,
     );

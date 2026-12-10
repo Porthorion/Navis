@@ -2846,7 +2846,7 @@ Like beside it) ending on the phone grid below. The sheet's Sound section is rep
 Mix, Repeat and Speed tiles. Equalizer and Speed read
 `castFeatureUnavailableProvider` and stay in place, disabled, with "Not
 available while casting"; the tiles hide on radio. Holding the title opens Track
-Info (`showMediaInfo`). The desktop Mini Player window and compact-wide strip
+Info (`showMediaInfo`, anchored to the line or body that opened it). The desktop Mini Player window and compact-wide strip
 stay Classic.
 
 ### Now Playing phone layout
@@ -4147,7 +4147,7 @@ decides whether the panel may dock; `desktopSidePanelDocks` in
   the setting, so there is no overlay, back or Esc handling and a page tap
   leaves it open. Both bar buttons and Ctrl/Cmd+J toggle it: the tab on screen
   closes, the other tab switches. The Info button opens the Info tab (the
-  Track Info dialog is one click deeper, the grid's Quality cell). Resizing
+  Track Info popover is one click deeper, the grid's Quality cell). Resizing
   across 1200 hides or restores it without a flash; a queue route open while
   the window grows past 1200 hands over to the docked panel.
 - **Desktop, window < 1200 px, or the Floating style at any width.** The queue
@@ -6309,14 +6309,29 @@ Schema 126 (`from125To126`, guarded by `_columnExists`) adds
 
 Media info is prefetched: `mediaInfoPrefetchProvider` (listened from `app.dart`)
 keeps the current song's row, getSong details (`songServerDetailsProvider`)
-and album alive (the admin flag loads when the dialog opens), one request per song, cancelled on skip, deferred
-while offline or reconciling, never auto-retried (the dialog's open asks again
-once). Open it through `showMediaInfo` only: a dialog on desktop, a root
-bottom sheet elsewhere (long-press on the Now Playing quality line, or the
-settings panel's Track Info row). Its groups never mix sources: "Now playing"
-(stream), then one file group titled Downloaded, Server or Remote file. A
-remote track ignores the server's getSong answer, and bit depth shows only
-for lossless formats.
+and album alive, one request per song, cancelled on skip, deferred
+while offline or reconciling, never auto-retried (opening asks again
+once). Open it through `showMediaInfo` only. It is one merged sheet (NP-o3):
+header (cover, title, artist · album), a "Now playing" block (a Playing on row
+that opens the cast picker, only with casting enabled; then Queue "n of m",
+Speed and Rating chips, the Queue chip being the only one that acts), then a
+file block titled Downloaded, Server or Remote file: a hero line of format ·
+bit depth · sample rate, a bitrate · source-note line, and Size, Play count
+and ReplayGain (track, album) below, then a closed-by-default More Details
+expander (year, track and disc number, channels, duration, BPM, genres, comment,
+the Original quality of a transcode, MusicBrainz IDs and, for admins, the server
+path; empty fields hidden, the whole expander hidden when none remain; long
+values span the width and are selectable). Hosts: a root bottom sheet on phones
+(`mediaInfoSheet`), an anchored popover (`showNavisModalSheet(anchorContext)`,
+body key `desktopMediaInfoDialog`) on desktop and tablets when the caller
+passes its anchor (the quality line and the title hold do), and a `Dialog`
+on a desktop runtime without an anchor (the Settings row). `onOpenQueue` is a
+closure the caller builds from its own live ref; the Queue chip pops the
+sheet, then calls it, so nothing touches the sheet's disposed ref. Each file
+fact comes from one source: a remote track ignores the server's getSong
+answer, a transcode or a download stored at another quality shows the
+streamed quality on the detail line, and bit depth shows only for lossless
+formats.
 Its ReplayGain rows are the file's tags; what ReplayGain applies to the
 playing song is the Now Playing ReplayGain page (see ReplayGain above).
 
