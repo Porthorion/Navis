@@ -9985,7 +9985,7 @@ void main() {
         .ancestor(of: list, matching: find.byType(Scrollable))
         .first;
     final position = tester.state<ScrollableState>(scrollable).position;
-    await tester.drag(scrollable, const Offset(0, -300));
+    await tester.drag(scrollable, const Offset(0, 300));
     await tester.pumpAndSettle();
     expect(position.pixels, greaterThan(0));
 

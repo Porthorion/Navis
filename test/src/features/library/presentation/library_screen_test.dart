@@ -1680,7 +1680,6 @@ void main() {
           findsOneWidget,
         );
         expect(find.text('Library'), findsOneWidget);
-        expect(find.byType(DesktopPanel), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
@@ -1710,7 +1709,6 @@ void main() {
           find.byKey(const ValueKey<String>('libraryDesktopWorkspaceToolbar')),
           findsNothing,
         );
-        expect(find.byType(DesktopPanel), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );

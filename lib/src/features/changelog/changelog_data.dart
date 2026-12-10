@@ -226,6 +226,17 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Search redesigned: on phones the field sits at the bottom within '
+        'thumb reach with your recent searches above it, and each recent search '
+        'has its own remove button. Clear now empties only the recent searches '
+        'and leaves Recently Played alone. Results stay on screen while the next '
+        'query loads, and tablets and desktop show them in three columns. On '
+        'the desktop, quick search (Ctrl/Cmd+F) previews matches from your '
+        'library as you type: press Down and Enter to open one, or Enter to '
+        'see every result in Search.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Tablets: the Up Next list in Now Playing fills the height it has '
         '(at least two rows, no longer capped at six). On the desktop, Just '
         'the Music puts Cast at the top right, before the side panel and Mini '

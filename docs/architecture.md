@@ -150,6 +150,31 @@ Located in `lib/src/providers/app_providers.dart`:
     `SearchResult3`. They appear as Playlists and Radio sections and filters
     only when the query matches them. The `playlists` and `radio` filters make
     no `search3` call.
+  - The Search screen keeps the previous query's results (and one thin
+    progress bar) on screen while the next one loads; the shimmer shows only
+    when the session has no results yet. Phones put the field and chips at the
+    bottom with recents and results above; tablets and desktop share a
+    1200 dp measure and list results in three columns (Songs, Albums +
+    Playlists, Artists + Genres + Radio) from 1000 dp of content width unless
+    a filter or Show All expands a section. Recent searches are device-only
+    rows in `recent_searches` (newest 20, case-insensitive dedupe in
+    `HistoryDao.saveSearchQuery`); Clear and the per-row remove button use
+    `clearRecentSearches` / `removeRecentSearch` and never touch play history.
+  - The desktop quick search (Ctrl/Cmd+F, `app_shell_quick_search_overlay.dart`)
+    is a 640 dp card 120 dp from the top over a scrim; it fades in and rises
+    12 px over `MotionPolicy.surface` (no rise under Reduce Motion). Typing
+    previews at most five rows from the local library only
+    (`quickSearchPreviewProvider`, 150 ms debounce), in the Search tab's order,
+    through the same `searchLocalLibrary`, `searchLocalGenres` and
+    `matchSearchCollections` functions the Search tab uses. The preview never
+    reads or writes `searchQueryProvider` or `searchFilterProvider`: only
+    Enter (no arrow pressed) submits to the Search tab, saves the query and
+    sets the filter. Down/Up move the highlight; Enter on a row reached that way,
+    or a click, does what the same row does in the Search tab and closes the
+    overlay. Esc and a click outside close it and return focus to the node
+    that had it before; Esc and the arrows are left to an IME while it
+    composes (`desktopFocusedTextInputClearsOnEscape` also covers the shell's
+    global Escape handler). Logs carry only the query length.
   - `AndroidAutoBrowseNotifier` owns non-null child-change streams for the
     root, recent, and system-recent parents. This replaces deprecated static
     `notifyChildrenChanged` calls whose null options are rejected by AndroidX.

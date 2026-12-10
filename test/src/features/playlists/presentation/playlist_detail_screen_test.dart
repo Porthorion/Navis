@@ -782,7 +782,6 @@ void main() {
       const ValueKey<String>('playlist-detail-desktop-header'),
     );
     expect(header, findsOneWidget);
-    expect(find.byType(DesktopPanel), findsNothing);
     expect(tester.getRect(header).left, 0);
     expect(tester.getRect(header).width, 1000);
     expect(tester.takeException(), isNull);

@@ -520,13 +520,17 @@ class EscapeClearsText extends InheritedWidget {
   bool updateShouldNotify(EscapeClearsText oldWidget) => false;
 }
 
-/// Whether the focused text field has text and sits under [EscapeClearsText].
+/// Whether the focused text field keeps Escape for itself: it has text and
+/// sits under [EscapeClearsText], or an IME is composing in it (Escape cancels
+/// the composition and must not also close a surface).
 bool desktopFocusedTextInputClearsOnEscape() {
   final editable = _focusedEditableText();
-  return editable != null &&
-      editable.textEditingValue.text.isNotEmpty &&
-      editable.context.getInheritedWidgetOfExactType<EscapeClearsText>() !=
-          null;
+  if (editable == null) return false;
+  final value = editable.textEditingValue;
+  return value.composing.isValid ||
+      (value.text.isNotEmpty &&
+          editable.context.getInheritedWidgetOfExactType<EscapeClearsText>() !=
+              null);
 }
 
 bool _isBindingMatchForEvent(

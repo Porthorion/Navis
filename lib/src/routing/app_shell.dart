@@ -92,6 +92,7 @@ import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwo
 import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
+import 'package:navis/src/features/search/presentation/quick_search_preview.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart'
     show downloadFolderProblemMessage;
@@ -182,6 +183,10 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _restoreQueueFocusOnDismiss = false;
   bool _desktopStageLyrics = false;
   bool _showQuickSearchOverlay = false;
+  final GlobalKey _quickSearchOpenKey = GlobalKey();
+  // What had focus when the quick search opened; Esc and click-outside
+  // return to it.
+  FocusNode? _quickSearchReturnFocus;
   Timer? _queueCoverArtPrefetchDebounce;
   int _queueCoverArtPrefetchToken = 0;
   bool _globalKeyHandlerInstalled = false;
@@ -686,6 +691,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       _quickSearchFocusNode.requestFocus();
       return;
     }
+    _quickSearchReturnFocus = FocusManager.instance.primaryFocus;
     setState(() {
       _showQuickSearchOverlay = true;
     });
@@ -703,7 +709,18 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
   }
 
-  void _closeQuickSearchOverlay() {
+  /// Opens a quick-search row from the shell's own context (the overlay's is
+  /// gone by the time a radio failure notice wants one), then closes the card.
+  void _openQuickSearchHit(Object hit) {
+    final openContext = _quickSearchOpenKey.currentContext;
+    if (openContext != null) openQuickSearchHit(openContext, ref, hit);
+    _closeQuickSearchOverlay(restoreFocus: false);
+  }
+
+  /// Closes the quick search. [restoreFocus] hands focus back to the node that
+  /// had it before opening; a submit or an opened row moves on instead, so the
+  /// shell takes focus.
+  void _closeQuickSearchOverlay({bool restoreFocus = true}) {
     if (!_showQuickSearchOverlay) {
       return;
     }
@@ -712,6 +729,16 @@ class _AppShellState extends ConsumerState<AppShell> {
       _showQuickSearchOverlay = false;
     });
     ref.read(quickSearchOverlayVisibleProvider.notifier).visible = false;
+    final returnTo = _quickSearchReturnFocus;
+    _quickSearchReturnFocus = null;
+    if (restoreFocus && returnTo != null && returnTo.context != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && returnTo.context != null && returnTo.canRequestFocus) {
+          returnTo.requestFocus();
+        }
+      });
+      return;
+    }
     _requestShellFocus();
   }
 
@@ -1685,7 +1712,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     }) {
       final query = rawQuery.trim();
       AppLogger.debug(
-        '[ACP_INPUT] quickSearch submitted query="$query" '
+        '[ACP_INPUT] quickSearch submitted length=${query.length} '
         'filter=${filter?.name} explicitFilter=$explicitFilter',
       );
       // New shortcut searches start compact unless the overlay filter was
@@ -1701,7 +1728,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           ref.read(navisDatabaseProvider).historyDao.saveSearchQuery(query),
         );
       }
-      _closeQuickSearchOverlay();
+      _closeQuickSearchOverlay(restoreFocus: false);
       onDestinationSelected(ShellBranch.search.index);
     }
 
@@ -2974,6 +3001,13 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 ),
                               ),
                             ),
+                          // Stays mounted, under the notice scope, so a chosen row's
+                          // action keeps a live context after the overlay closes.
+                          Positioned(
+                            width: 0,
+                            height: 0,
+                            child: SizedBox.shrink(key: _quickSearchOpenKey),
+                          ),
                           if (_showQuickSearchOverlay &&
                               adaptiveInputPolicy.enableDesktopCommandShortcuts)
                             Positioned.fill(
@@ -2981,6 +3015,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 controller: _quickSearchController,
                                 focusNode: _quickSearchFocusNode,
                                 onDismiss: _closeQuickSearchOverlay,
+                                onOpen: _openQuickSearchHit,
                                 onSubmitted: submitQuickSearch,
                               ),
                             ),

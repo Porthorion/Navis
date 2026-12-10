@@ -7,6 +7,9 @@ import 'package:navis/src/database/tables/songs_table.dart';
 
 part 'history_dao.g.dart';
 
+/// How many recent searches are kept.
+const int kRecentSearchLimit = 20;
+
 @DriftAccessor(
   tables: [PlayHistoryTable, RecentSearchesTable, SongsTable, AlbumsTable],
 )
@@ -138,26 +141,53 @@ class HistoryDao extends DatabaseAccessor<NavisDatabase>
     });
   }
 
-  Stream<List<RecentSearchesTableData>> watchRecentSearches({int limit = 20}) {
+  /// Newest first. Equal timestamps (second resolution) fall back to the row
+  /// id, which grows with every save because [saveSearchQuery] re-inserts.
+  Stream<List<RecentSearchesTableData>> watchRecentSearches({
+    int limit = kRecentSearchLimit,
+  }) {
     final query = select(recentSearchesTable)
-      ..orderBy([(table) => OrderingTerm.desc(table.searchedAt)])
+      ..orderBy([
+        (table) => OrderingTerm.desc(table.searchedAt),
+        (table) => OrderingTerm.desc(const CustomExpression<int>('rowid')),
+      ])
       ..limit(limit);
     return query.watch();
   }
 
+  /// Saves [queryText] as the newest recent search. A query that differs only
+  /// by case replaces the older spelling, and only the newest
+  /// [kRecentSearchLimit] rows are kept.
   Future<void> saveSearchQuery(String queryText) {
-    return into(recentSearchesTable).insertOnConflictUpdate(
-      RecentSearchesTableCompanion(
-        query: Value(queryText),
-        searchedAt: Value(DateTime.now()),
-      ),
-    );
-  }
-
-  Future<void> clearAllHistory() async {
-    await transaction(() async {
-      await delete(playHistoryTable).go();
-      await delete(recentSearchesTable).go();
+    final text = queryText.trim();
+    if (text.isEmpty) return Future<void>.value();
+    return transaction(() async {
+      await customUpdate(
+        'DELETE FROM recent_searches WHERE lower(query) = lower(?)',
+        variables: [Variable<String>(text)],
+        updates: {recentSearchesTable},
+      );
+      await into(recentSearchesTable).insert(
+        RecentSearchesTableCompanion(
+          query: Value(text),
+          searchedAt: Value(DateTime.now()),
+        ),
+      );
+      await customUpdate(
+        'DELETE FROM recent_searches WHERE rowid NOT IN ( '
+        'SELECT rowid FROM recent_searches '
+        'ORDER BY searched_at DESC, rowid DESC LIMIT $kRecentSearchLimit)',
+        updates: {recentSearchesTable},
+      );
     });
   }
+
+  Future<void> removeRecentSearch(String queryText) {
+    return (delete(
+      recentSearchesTable,
+    )..where((table) => table.query.equals(queryText))).go();
+  }
+
+  /// Empties the recent searches only; play history is untouched.
+  Future<void> clearRecentSearches() => delete(recentSearchesTable).go();
 }
