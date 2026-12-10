@@ -230,7 +230,9 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   A station judged by nothing but PLAYING is also recovered when the relay
   served it no bytes for 15 s after PLAYING (the media server counts bytes per
   entry; no forgiveness until bytes move); a Stop is followed by a 1 s settle
-  before the next SetURI/Play (gmrender fast-fails a quick re-cast).
+  before the next SetURI/Play (gmrender fast-fails a quick re-cast); a
+  hand-back records its Stop plus that settle, and a reconnect to the same
+  renderer (UPnP or Sonos) waits for it (other devices never do).
 - **GENA** (`data/upnp/gena_subscriber.dart`): SUBSCRIBE with the media
   server's callback URL, renewal at half the granted timeout, resync on a moved
   SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE

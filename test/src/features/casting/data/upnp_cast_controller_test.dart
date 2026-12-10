@@ -1138,6 +1138,42 @@ void main() {
     });
   });
 
+  test('a re-cast to the same device waits out the stop settle, another '
+      'device does not (BE-17 B)', () {
+    fakeAsync((async) {
+      final r = Rig();
+      unawaited(r.connect());
+      async.elapse(const Duration(seconds: 2));
+      expect(r.controller.session.status, CastStatus.casting);
+      unawaited(r.controller.disconnect());
+      async.elapse(const Duration(milliseconds: 100));
+      expect(r.controller.session.status, CastStatus.idle);
+      expect(r.transport.stops, 1);
+      // Another device connects at once.
+      unawaited(r.controller.addManualDevice('tv.local'));
+      async.elapse(const Duration(milliseconds: 100));
+      unawaited(r.controller.connect('uuid:named'));
+      async.elapse(const Duration(milliseconds: 100));
+      expect(r.controller.session.status, CastStatus.casting);
+      expect(r.controller.session.device?.id, 'uuid:named');
+      unawaited(r.controller.disconnect());
+      async.elapse(const Duration(seconds: 2));
+      // The same device right after its hand-back waits for the settle.
+      unawaited(r.controller.connect(_tv.udn));
+      async.elapse(const Duration(milliseconds: 100));
+      expect(r.controller.session.status, CastStatus.casting);
+      unawaited(r.controller.disconnect());
+      async.elapse(const Duration(milliseconds: 100));
+      expect(r.controller.session.status, CastStatus.idle);
+      unawaited(r.controller.connect(_tv.udn));
+      async.elapse(const Duration(milliseconds: 500));
+      expect(r.controller.session.status, CastStatus.connecting);
+      async.elapse(const Duration(milliseconds: 600));
+      expect(r.controller.session.status, CastStatus.casting);
+      r.controller.dispose();
+    });
+  });
+
   test('discovery stops when the activity detaches and restarts on resume', () {
     fakeAsync((async) {
       final r = Rig();

@@ -31,7 +31,7 @@ const _recoveryForgiven = Duration(seconds: 30);
 /// The pause after a Stop or Pause this transport sent, before the next
 /// SetURI or Play: gmrender fast-fails a re-cast sent 0.17-0.33 s after a
 /// Stop and takes one sent 0.69 s after (measured).
-const _stopSettle = Duration(seconds: 1);
+const stopSettle = Duration(seconds: 1);
 const _confirmedEarly = Duration(seconds: 10);
 const _maxRecoveries = 2;
 const _unreachableCalls = 3;
@@ -338,11 +338,11 @@ class UpnpTransport implements RemoteTransport {
     _stoppedAt = _now();
   }
 
-  /// Waits out [_stopSettle] after a Stop or Pause this transport sent.
+  /// Waits out [stopSettle] after a Stop or Pause this transport sent.
   Future<void> _settle() async {
     final at = _stoppedAt;
     if (at == null) return;
-    final wait = at + _stopSettle - _now();
+    final wait = at + stopSettle - _now();
     if (wait <= Duration.zero) return;
     final done = Completer<void>();
     timer(wait, done.complete);

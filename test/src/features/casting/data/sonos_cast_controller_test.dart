@@ -912,7 +912,7 @@ void main() {
       () async {
         final r = await make();
         await r.controller.connect(r.kitchen.id);
-        r.living.t.holds['SetGroupVolume'] = const Duration(milliseconds: 1500);
+        r.living.t.holds['SetGroupVolume'] = const Duration(milliseconds: 3500);
         var done = false;
         final write = r.controller
             .setVolume(0.9)
