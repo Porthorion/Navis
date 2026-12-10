@@ -124,7 +124,7 @@ class IosSiriBridge {
       final request = siriPlayMediaRequest(args);
       final prepared = await _prepare(budget).timeout(budget);
       if (prepared is! NavisPlaybackHandler) return prepared as String;
-      AppLogger.info('Siri playMedia query="${request.query}"');
+      AppLogger.info('Siri playMedia queryLength=${request.query.length}');
       if (await prepared.playFromVoiceSearch(request.query, request.extras)) {
         return 'playing';
       }
@@ -132,7 +132,7 @@ class IosSiriBridge {
     } on TimeoutException {
       return 'notReady';
     } on Object catch (error) {
-      AppLogger.warning('Siri playMedia failed: $error');
+      AppLogger.warning('Siri playMedia failed: ${error.runtimeType}');
       return 'notFound';
     }
   }
