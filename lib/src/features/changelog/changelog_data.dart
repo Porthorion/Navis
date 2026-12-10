@@ -218,6 +218,13 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Tablets: the Up Next list in Now Playing fills the height it has '
+        '(at least two rows, no longer capped at six). On the desktop, Just '
+        'the Music puts Cast at the top right, before the side panel and Mini '
+        'Player buttons, and the volume sits at the end of the buttons row.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'Track Info is one sheet: who is playing it (cast device), Queue '
         'position, speed and rating chips, then the format, bit depth, '
         'sample rate, bitrate, size, play count and ReplayGain. It opens as a '

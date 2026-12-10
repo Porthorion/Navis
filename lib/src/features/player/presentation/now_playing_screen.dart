@@ -708,12 +708,15 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                             widget.desktopStage)
                           _NowPlayingTopBar(
                             // Just the Music keeps cast in the bottom row,
-                            // except in lyrics mode (its strip has no cast).
-                            // Phone songs have cast in the action row.
+                            // except in lyrics mode (its strip has no cast)
+                            // and on the desktop stage, where it leads the
+                            // top-right buttons. Phone songs have cast in the
+                            // action row.
                             showCast:
                                 showCast &&
                                 (layout != _NpLayout.justTheMusic ||
-                                    _stageLyricsOn) &&
+                                    _stageLyricsOn ||
+                                    widget.desktopStage) &&
                                 !(phoneBody && !playback.isRadioMode),
                             chevronAtStart: chevronAtStart,
                             castDeviceName: castDeviceName,
@@ -3359,6 +3362,15 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             vm: vm,
             showLyrics: _showLyrics,
             castCaption: true,
+            // The stage has cast in its top bar and the volume ending the
+            // cluster (the icon-only mute button when the column is narrow).
+            includeCast: !widget.desktopStage,
+            trailing: widget.desktopStage
+                ? const _NowPlayingEmbeddedVolumeControl()
+                : null,
+            trailingCompact: widget.desktopStage
+                ? const _NowPlayingEmbeddedVolumeControl(iconOnly: true)
+                : null,
             quiet: true,
             onOpenSettingsSheet: settingsSheetAction(splitPanelOverlay: false),
             onLyricsToggle: onLyricsToggle,
@@ -3402,10 +3414,6 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         ),
                         const SizedBox(height: 24),
                         ?entrance(NowPlayingEntranceGroup.actions, quietRow),
-                        if (widget.desktopStage) ...<Widget>[
-                          const SizedBox(height: 16),
-                          const _NowPlayingEmbeddedVolumeControl(),
-                        ],
                       ],
                     ),
                   ),
@@ -3579,7 +3587,9 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           Widget wideUpNext({double topGap = 0}) => entrance(
             NowPlayingEntranceGroup.actions,
             NowPlayingUpNextFit(
-              maxRows: g.side ? 6 : 2,
+              // NP-o2: every row the height allows, never fewer than two
+              // (the controls give up the room, see `sideUpNextRoom`).
+              minRows: 2,
               topGap: topGap,
               onOpenQueue: showQueue,
               swipeOpens: !widget.wideEmbeddedMode,
@@ -3590,6 +3600,12 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           // bottom pad so its column runs to the safe edge; the cover takes
           // the pad itself, so its rect and the controls stay as they were.
           final sideUpNext = g.side && upNext;
+          // The side form's controls leave 20 + two rows for the list; the
+          // list takes every row beyond that.
+          final sideUpNextRoom =
+              constraints.maxHeight -
+              2 * pad -
+              (sideUpNext ? 20 + nowPlayingUpNextPeekHeight(context, 2) : 0);
           Widget classicLayout = Padding(
             padding: EdgeInsets.fromLTRB(
               margin,
@@ -3618,10 +3634,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                               child: Column(
                                 mainAxisAlignment: MainAxisAlignment.center,
                                 children: <Widget>[
-                                  controls(
-                                    constraints.maxHeight - 2 * pad,
-                                    width: g.column,
-                                  ),
+                                  controls(sideUpNextRoom, width: g.column),
                                   Flexible(child: wideUpNext(topGap: 20)),
                                 ],
                               ),
@@ -3638,6 +3651,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                       delegate: NowPlayingUpNextStackDelegate(
                         cover: g.cover,
                         gap: g.gap,
+                        minPeek: nowPlayingUpNextPeekHeight(context, 2),
                       ),
                       children: <Widget>[
                         LayoutId(

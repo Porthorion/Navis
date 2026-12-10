@@ -26,7 +26,8 @@ import 'package:navis/src/theme/navis_color_style_data.dart';
 /// [includeCast] false leaves the
 /// cast button to the top bar ([NowPlayingCastAction]). [quiet] (Just the
 /// Music) drops Like, centres the glyphs and, for a radio, shows only the
-/// Equalizer and cast buttons.
+/// Equalizer and cast buttons; with a [trailing] it ends the centred cluster
+/// (the desktop stage's inline volume).
 class NowPlayingActionRow extends StatelessWidget {
   const new({
     super.key,
@@ -40,6 +41,7 @@ class NowPlayingActionRow extends StatelessWidget {
     this.includeCast = true,
     this.castCaption = false,
     this.trailing,
+    this.trailingCompact,
     this.quiet = false,
     this.phoneGrid = false,
     this.phoneHalfSpan,
@@ -59,10 +61,16 @@ class NowPlayingActionRow extends StatelessWidget {
   /// content margin plus half a button.
   static const double phoneOuterInset = 48;
 
-  /// The desktop stage's volume: the actions sit at the start and this takes
-  /// the rest of the row (at least 164 wide), else its own full-width row
-  /// under them. [onSlotGrid] is ignored.
+  /// The desktop stage's volume. Not [quiet]: the actions sit at the start and
+  /// this takes the rest of the row (at least 164 wide), else its own
+  /// full-width row under them; [onSlotGrid] is ignored. [quiet]: it ends the
+  /// centred cluster, 32 after the last button, in a 156 x 44 box.
   final Widget? trailing;
+
+  /// [quiet] only: replaces [trailing] when the row has no room for it
+  /// (narrower than the buttons, a gap and the 156 px box), the icon-only
+  /// mute button. There is no volume popover to fall back to.
+  final Widget? trailingCompact;
   final bool showLyrics;
   final VoidCallback onQueue;
 
@@ -79,7 +87,7 @@ class NowPlayingActionRow extends StatelessWidget {
   final bool castCaption;
 
   /// Just the Music: no Like (it sits beside the title), glyphs centred with a
-  /// fixed gap, never on the slot grid or with a trailing widget.
+  /// fixed gap, never on the slot grid.
   final bool quiet;
 
   @override
@@ -316,22 +324,28 @@ class NowPlayingActionRow extends StatelessWidget {
       );
 
   /// The quiet row: [buttons] centred, 32 apart, the casting device name under
-  /// the cast button; nothing when there are none.
+  /// the cast button, then the [trailing] volume in its 156 x 44 box; nothing
+  /// when there are neither. Without room for the box, [trailingCompact] (or
+  /// the box scaled down) takes its place.
+  static const double _quietGap = 32;
+  static const double _quietTrailingWidth = 156;
+
   Widget _quietRow(
     BuildContext context,
     List<Widget> buttons,
     TextStyle? captionStyle,
   ) {
-    if (buttons.isEmpty) return const SizedBox.shrink();
-    // Scales down rather than overflow when a button is wider than its 48 px
-    // slot (the Equalizer button) or the width is tight.
-    return Center(
+    final trailing = this.trailing;
+    if (buttons.isEmpty && trailing == null) return const SizedBox.shrink();
+    Widget cluster(Widget? tail) => Center(
       heightFactor: 1,
+      // Scales down rather than overflow when a button is wider than its 48
+      // px slot (the Equalizer button) or the width is tight.
       child: FittedBox(
         fit: BoxFit.scaleDown,
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          spacing: 32,
+          spacing: _quietGap,
           children: <Widget>[
             for (final b in buttons)
               if (b is CastButton && castCaption && vm.castDeviceName != null)
@@ -342,9 +356,27 @@ class NowPlayingActionRow extends StatelessWidget {
                 )
               else
                 b,
+            ?tail,
           ],
         ),
       ),
+    );
+    if (trailing == null) return cluster(null);
+    final box = SizedBox(
+      width: _quietTrailingWidth,
+      height: 44,
+      child: trailing,
+    );
+    final compact = trailingCompact;
+    if (compact == null) return cluster(box);
+    // The width is read here: inside the FittedBox it is unbounded.
+    return LayoutBuilder(
+      builder: (context, c) {
+        final buttonsW = buttons.length * 48.0;
+        final needed =
+            buttonsW + buttons.length * _quietGap + _quietTrailingWidth;
+        return cluster(c.maxWidth < needed ? compact : box);
+      },
     );
   }
 }

@@ -4092,7 +4092,7 @@ void main() {
         skip: !sqliteAvailable,
       );
 
-      for (final size in const <Size>[Size(880, 800), Size(800, 1280)]) {
+      for (final size in const <Size>[Size(880, 800)]) {
         testWidgets('${size.width.toInt()}x${size.height.toInt()} stack '
             'form: 2 rows, the cover stays above the art floor', (
           tester,
@@ -4122,6 +4122,199 @@ void main() {
           expect(tester.takeException(), isNull);
         }, skip: !sqliteAvailable);
       }
+
+      // NP-o2 (Q5): the tablet peek takes every row the height allows, at
+      // least two. rowH is trackRowReservedHeight (72 at the default density).
+      double rowHeightOf(WidgetTester tester) => trackRowReservedHeight(
+        tester.element(find.byType(NowPlayingScreen)),
+        padding: NavisDensityScope.of(
+          tester.element(find.byType(NowPlayingScreen)),
+        ).trackRowPadding,
+      );
+      Rect lastRowRect(WidgetTester tester) {
+        final n = visibleRows();
+        return tester.getRect(row(1 + n));
+      }
+
+      testWidgets('1366x1024 side form: the 6 cap is gone, the list fills '
+          'the height (7 rows) and stays inside the body', (tester) async {
+        await pump(
+          tester,
+          const Size(1366, 1024),
+          wide: true,
+          playback: playbackAt(1, length: 30),
+        );
+        expect(visibleRows(), 7);
+        final rowH = rowHeightOf(tester);
+        final last = lastRowRect(tester);
+        expect(last.bottom, lessThanOrEqualTo(1024));
+        // Fills: less than one more row (and the bottom pad) is left.
+        expect(1024 - last.bottom, lessThan(rowH + 8 + 24));
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      testWidgets('2208x1768 side form: uncapped too (more than 6 rows)', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(2208, 1768),
+          wide: true,
+          playback: playbackAt(1, length: 40),
+        );
+        expect(visibleRows(), greaterThan(6));
+        expect(lastRowRect(tester).bottom, lessThanOrEqualTo(1768));
+        expect(tester.takeException(), isNull);
+      }, skip: !sqliteAvailable);
+
+      for (final (size, scale, insets)
+          in const <(Size, double, (double, double))>[
+            (Size(1280, 600), 1.0, (24.0, 48.0)),
+            (Size(1280, 800), 2.0, (0.0, 0.0)),
+            (Size(1280, 600), 2.0, (24.0, 48.0)),
+            (Size(951, 669), 2.0, (0.0, 0.0)),
+          ]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()} side form '
+            'x$scale insets ${insets.$1.toInt()}/${insets.$2.toInt()}: at '
+            'least 2 rows, no overflow', (tester) async {
+          tester.view.padding = FakeViewPadding(
+            top: insets.$1,
+            bottom: insets.$2,
+          );
+          tester.view.viewPadding = FakeViewPadding(
+            top: insets.$1,
+            bottom: insets.$2,
+          );
+          addTearDown(tester.view.resetPadding);
+          addTearDown(tester.view.resetViewPadding);
+          await pump(
+            tester,
+            size,
+            wide: true,
+            playback: playbackAt(1, length: 30),
+            textScaler: TextScaler.linear(scale),
+          );
+          expect(visibleRows(), greaterThanOrEqualTo(2));
+          expect(row(2).hitTestable(), findsOneWidget);
+          expect(row(3).hitTestable(), findsOneWidget);
+          expect(lastRowRect(tester).bottom, lessThanOrEqualTo(size.height));
+          expect(tester.takeException(), isNull);
+        }, skip: !sqliteAvailable);
+      }
+
+      testWidgets('1366x1024 side form, one song left: one row, the panel '
+          'keeps two rows of height, no hole beyond that', (tester) async {
+        await pump(
+          tester,
+          const Size(1366, 1024),
+          wide: true,
+          playback: playbackAt(3, length: 5),
+        );
+        expect(tester.takeException(), isNull);
+        expect(visibleRows(), 1);
+        expect(find.text('Nothing Up Next'), findsNothing);
+        final context = tester.element(find.byType(NowPlayingScreen));
+        expect(
+          tester.getSize(find.byType(NowPlayingUpNextPeek)).height,
+          closeTo(nowPlayingUpNextPeekHeight(context, 2), 0.5),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('1366x1024 side form, nothing left: the empty line, no '
+          'crash', (tester) async {
+        await pump(
+          tester,
+          const Size(1366, 1024),
+          wide: true,
+          playback: playbackAt(4, length: 5),
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.text('Nothing Up Next'), findsOneWidget);
+        expect(rowsAny, findsNothing);
+      }, skip: !sqliteAvailable);
+
+      // The cover keeps priority up to its cap (Classic's cover); the list
+      // takes what is left, never less than 2 rows.
+      for (final (size, roomy) in const <(Size, bool)>[
+        (Size(800, 1280), false),
+        (Size(834, 1194), false),
+        (Size(1768, 2208), true),
+      ]) {
+        testWidgets(
+          '${size.width.toInt()}x${size.height.toInt()} stack '
+          'form: ${roomy ? 'cover at its cap, the list takes the rest' : '2 rows, the cover gives up the rest'}',
+          (tester) async {
+            await pump(
+              tester,
+              size,
+              wide: true,
+              layout: 'classic',
+              playback: playbackAt(1, length: 40),
+            );
+            final classicCover = coverHeight(tester);
+            await pump(
+              tester,
+              size,
+              wide: true,
+              playback: playbackAt(1, length: 40),
+            );
+            expect(tester.takeException(), isNull);
+            expect(
+              coverHeight(tester),
+              greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+            );
+            expect(lastRowRect(tester).bottom, lessThanOrEqualTo(size.height));
+            if (roomy) {
+              expect(coverHeight(tester), closeTo(classicCover, 0.5));
+              expect(visibleRows(), greaterThan(2));
+            } else {
+              // Classic's cover plus two rows does not fit: two rows it is.
+              expect(coverHeight(tester), lessThan(classicCover));
+              expect(visibleRows(), 2);
+            }
+          },
+          skip: !sqliteAvailable,
+        );
+      }
+
+      testWidgets('1114x705 side form: at least 2 rows, the cover above '
+          'its floor', (tester) async {
+        await pump(
+          tester,
+          const Size(1114, 705),
+          wide: true,
+          playback: playbackAt(1, length: 30),
+        );
+        expect(tester.takeException(), isNull);
+        expect(visibleRows(), greaterThanOrEqualTo(2));
+        expect(
+          coverHeight(tester),
+          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
+        );
+      }, skip: !sqliteAvailable);
+
+      testWidgets('(JTM) Just the Music on a touch tablet is unchanged: cast '
+          'stays in the row, no inline volume, no top-bar cast', (
+        tester,
+      ) async {
+        await pump(
+          tester,
+          const Size(1280, 800),
+          wide: true,
+          layout: 'justTheMusic',
+          cast: true,
+        );
+        expect(tester.takeException(), isNull);
+        expect(
+          find.descendant(
+            of: find.byType(NowPlayingActionRow),
+            matching: find.byType(CastButton),
+          ),
+          findsOneWidget,
+        );
+        expect(castAction, findsNothing);
+        expect(byKey('desktopMiniPlayerVolumeSlider'), findsNothing);
+      }, skip: !sqliteAvailable);
 
       testWidgets('951x669 foldable side form: no overflow, the controls '
           'keep their Classic size', (tester) async {

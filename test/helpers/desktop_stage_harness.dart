@@ -70,6 +70,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
   PlaybackSnapshot playback = stagePlayback,
   bool cast = false,
   bool casting = false,
+  EqCapabilities eqCapabilities = EqCapabilities.available,
   String? layout,
   TextScaler? textScaler,
   TextDirection? direction,
@@ -108,7 +109,7 @@ Future<ProviderContainer> pumpDesktopStageScreen(
       playbackPositionProvider.overrideWith(
         (ref) => Stream<Duration>.value(stagePlayback.position),
       ),
-      eqCapabilitiesProvider.overrideWithValue(EqCapabilities.available),
+      eqCapabilitiesProvider.overrideWithValue(eqCapabilities),
       equalizerProvider.overrideWith(FakeEqController.new),
       castingEnabledProvider.overrideWithValue(cast || casting),
       castControllerProvider.overrideWithValue(fake),

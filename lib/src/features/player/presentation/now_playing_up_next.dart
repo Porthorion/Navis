@@ -139,9 +139,16 @@ class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
     required this.onOpenQueue,
     this.bottomBleed = 0,
     this.swipeOpens = true,
+    this.reserveRows,
   });
 
   final int rows;
+
+  /// Rows of height kept when the queue holds fewer songs than [rows]; null
+  /// keeps all [rows] (the phone, so the layout never jumps at the queue's
+  /// end). The tablet's uncapped list keeps only its minimum, so a short
+  /// queue leaves no empty panel below its last row.
+  final int? reserveRows;
   final VoidCallback onOpenQueue;
 
   /// The panel paints this far below its box (the bottom safe inset).
@@ -272,13 +279,12 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
             )
           else
             for (final i in indexes) row(i),
-          // Fewer songs than rows: keep the panel's height.
+          // Fewer songs than reserved rows: keep the panel's height.
           SizedBox(
             height:
-                (widget.rows - (indexes.isEmpty ? 1 : indexes.length)).clamp(
-                  0,
-                  widget.rows,
-                ) *
+                ((widget.reserveRows ?? widget.rows) -
+                        (indexes.isEmpty ? 1 : indexes.length))
+                    .clamp(0, widget.rows) *
                 rowHeight,
           ),
         ],
@@ -328,19 +334,23 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
   }
 }
 
-/// The tablet peek: as many rows (up to [maxRows]) as fit the height it is
-/// given after [topGap]; nothing when not even the header fits. Never scales
-/// the controls, it only takes what they leave.
+/// The tablet peek: as many rows as fit the height it is given after
+/// [topGap] (no cap when [maxRows] is null), at least [minRows] (the parent
+/// guarantees the room for them); nothing when that is 0, i.e. when not even
+/// the header fits. Without a bounded height it shows [maxRows], else
+/// [minRows]. Never scales the controls, it only takes what they leave.
 class NowPlayingUpNextFit extends StatelessWidget {
   const new({
     super.key,
-    required this.maxRows,
+    this.maxRows,
+    this.minRows = 0,
     required this.onOpenQueue,
     required this.swipeOpens,
     this.topGap = 0,
   });
 
-  final int maxRows;
+  final int? maxRows;
+  final int minRows;
   final VoidCallback onOpenQueue;
   final bool swipeOpens;
   final double topGap;
@@ -352,12 +362,13 @@ class NowPlayingUpNextFit extends StatelessWidget {
         context,
         padding: NavisDensityScope.of(context).trackRowPadding,
       );
+      final cap = maxRows;
       final fit = c.hasBoundedHeight
           ? ((c.maxHeight - topGap - nowPlayingUpNextPeekHeight(context, 0)) /
                     rowHeight)
                 .floor()
-          : maxRows;
-      final rows = math.min(maxRows, fit);
+          : cap ?? minRows;
+      final rows = math.max(minRows, cap == null ? fit : math.min(cap, fit));
       if (rows <= 0) return const SizedBox.shrink();
       return Padding(
         padding: EdgeInsets.only(top: topGap),
@@ -365,6 +376,7 @@ class NowPlayingUpNextFit extends StatelessWidget {
           rows: rows,
           onOpenQueue: onOpenQueue,
           swipeOpens: swipeOpens,
+          reserveRows: cap == null ? minRows : null,
         ),
       );
     },
@@ -372,10 +384,16 @@ class NowPlayingUpNextFit extends StatelessWidget {
 }
 
 /// Stack form of the tablet layout: cover, controls, then the peek. The
-/// controls keep their size; the peek takes what is left above the cover's
-/// [NowPlayingPhoneLayout.artFloorMin], the cover the rest (up to [cover]).
+/// controls keep their size and the cover its priority up to [cover]; the peek
+/// takes the rest, never less than [minPeek] (two rows) and never taking the
+/// cover under [NowPlayingPhoneLayout.artFloorMin] unless [minPeek] itself
+/// needs that room (then the cover gets what remains, at least 0).
 class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
-  NowPlayingUpNextStackDelegate({required this.cover, required this.gap});
+  NowPlayingUpNextStackDelegate({
+    required this.cover,
+    required this.gap,
+    this.minPeek = 0,
+  });
 
   static const coverId = #cover;
   static const controlsId = #controls;
@@ -383,6 +401,7 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
 
   final double cover;
   final double gap;
+  final double minPeek;
 
   @override
   void performLayout(Size size) {
@@ -395,25 +414,20 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
         ),
       ),
     );
+    final left = size.height - gap - controls.height;
     final peek = layoutChild(
       peekId,
       BoxConstraints.loose(
         Size(
           size.width,
           math.max(
-            0,
-            size.height -
-                gap -
-                controls.height -
-                NowPlayingPhoneLayout.artFloorMin,
+            minPeek,
+            math.min(left - cover, left - NowPlayingPhoneLayout.artFloorMin),
           ),
         ),
       ),
     );
-    final art = math.max(
-      0.0,
-      math.min(cover, size.height - gap - controls.height - peek.height),
-    );
+    final art = math.max(0.0, math.min(cover, left - peek.height));
     layoutChild(coverId, BoxConstraints.tight(Size.square(art)));
     var y = (size.height - (art + gap + controls.height + peek.height)) / 2;
     positionChild(coverId, Offset((size.width - art) / 2, y));
@@ -425,5 +439,5 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(NowPlayingUpNextStackDelegate old) =>
-      old.cover != cover || old.gap != gap;
+      old.cover != cover || old.gap != gap || old.minPeek != minPeek;
 }
