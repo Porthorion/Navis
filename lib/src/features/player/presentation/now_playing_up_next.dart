@@ -39,16 +39,24 @@ List<int> nowPlayingUpNextIndexes({
   return out;
 }
 
-/// Height of the phone peek for [rows] rows: top pad, header, rows, bottom pad.
-double nowPlayingUpNextPeekHeight(BuildContext context, int rows) =>
-    12 +
-    48 +
-    rows *
-        trackRowReservedHeight(
-          context,
-          padding: NavisDensityScope.of(context).trackRowPadding,
-        ) +
-    8;
+/// Height of one peek row: a song row, or with [compact] (the phone peek) a
+/// 56 dp row of one title line, so two rows fit under the cover with insets.
+double nowPlayingUpNextRowHeight(
+  BuildContext context, {
+  bool compact = false,
+}) => trackRowReservedHeight(
+  context,
+  padding: NavisDensityScope.of(context).trackRowPadding,
+  titleLines: compact ? 1 : 2,
+  minHeight: compact ? 56 : null,
+);
+
+/// Height of the peek for [rows] rows: top pad, header, rows, bottom pad.
+double nowPlayingUpNextPeekHeight(
+  BuildContext context,
+  int rows, {
+  bool compact = false,
+}) => 12 + 48 + rows * nowPlayingUpNextRowHeight(context, compact: compact) + 8;
 
 /// The gap between the action row and the phone peek's top.
 const double nowPlayingUpNextRowGap = 14;
@@ -70,7 +78,7 @@ const double nowPlayingUpNextRowGap = 14;
     for (final n in const <int>[2, 1]) {
       final cover =
           layout.artSize -
-          nowPlayingUpNextPeekHeight(context, n) -
+          nowPlayingUpNextPeekHeight(context, n, compact: true) -
           nowPlayingUpNextRowGap;
       if (cover >= NowPlayingPhoneLayout.artFloorMin) {
         return (rows: n, layout: _withArt(layout, cover));
@@ -82,7 +90,7 @@ const double nowPlayingUpNextRowGap = 14;
     layout: _withArt(
       layout,
       layout.artSize -
-          nowPlayingUpNextPeekHeight(context, 0) -
+          nowPlayingUpNextPeekHeight(context, 0, compact: true) -
           nowPlayingUpNextRowGap +
           layout.infoBlock +
           layout.afterInfo,
@@ -140,9 +148,13 @@ class NowPlayingUpNextPeek extends ConsumerStatefulWidget {
     this.bottomBleed = 0,
     this.swipeOpens = true,
     this.reserveRows,
+    this.compactRows = false,
   });
 
   final int rows;
+
+  /// The phone's compact rows (see [nowPlayingUpNextRowHeight]).
+  final bool compactRows;
 
   /// Rows of height kept when the queue holds fewer songs than [rows]; null
   /// keeps all [rows] (the phone, so the layout never jumps at the queue's
@@ -187,9 +199,9 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
           playback.repeatMode == AudioServiceRepeatMode.group,
       count: widget.rows,
     );
-    final rowHeight = trackRowReservedHeight(
+    final rowHeight = nowPlayingUpNextRowHeight(
       context,
-      padding: NavisDensityScope.of(context).trackRowPadding,
+      compact: widget.compactRows,
     );
 
     Widget row(int i) => SizedBox(
@@ -210,6 +222,7 @@ class _NowPlayingUpNextPeekState extends ConsumerState<NowPlayingUpNextPeek> {
                   playingIndex,
                 ),
                 actionsDisabled: actionsDisabled,
+                fixedHeight: widget.compactRows ? rowHeight : null,
                 onTap: () => ref.read(queueProvider.notifier).playFromIndex(i),
                 trailing: duration == null
                     ? null
@@ -358,10 +371,7 @@ class NowPlayingUpNextFit extends StatelessWidget {
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, c) {
-      final rowHeight = trackRowReservedHeight(
-        context,
-        padding: NavisDensityScope.of(context).trackRowPadding,
-      );
+      final rowHeight = nowPlayingUpNextRowHeight(context);
       final cap = maxRows;
       final fit = c.hasBoundedHeight
           ? ((c.maxHeight - topGap - nowPlayingUpNextPeekHeight(context, 0)) /
@@ -388,11 +398,15 @@ class NowPlayingUpNextFit extends StatelessWidget {
 /// takes the rest, never less than [minPeek] (two rows) and never taking the
 /// cover under [NowPlayingPhoneLayout.artFloorMin] unless [minPeek] itself
 /// needs that room (then the cover gets what remains, at least 0).
+///
+/// [coverWidth] widens the cover's slot (not its height) while lyrics replace
+/// the cover, so they get the column; nothing below it moves.
 class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
   NowPlayingUpNextStackDelegate({
     required this.cover,
     required this.gap,
     this.minPeek = 0,
+    this.coverWidth,
   });
 
   static const coverId = #cover;
@@ -402,6 +416,7 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
   final double cover;
   final double gap;
   final double minPeek;
+  final double? coverWidth;
 
   @override
   void performLayout(Size size) {
@@ -427,9 +442,10 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
       BoxConstraints(maxWidth: size.width, minHeight: slot, maxHeight: slot),
     );
     final art = math.max(0.0, math.min(cover, left - peek.height));
-    layoutChild(coverId, BoxConstraints.tight(Size.square(art)));
+    final coverW = math.min(coverWidth ?? art, size.width);
+    layoutChild(coverId, BoxConstraints.tight(Size(coverW, art)));
     var y = (size.height - (art + gap + controls.height + peek.height)) / 2;
-    positionChild(coverId, Offset((size.width - art) / 2, y));
+    positionChild(coverId, Offset((size.width - coverW) / 2, y));
     y += art + gap;
     positionChild(controlsId, Offset((size.width - controls.width) / 2, y));
     y += controls.height;
@@ -438,5 +454,8 @@ class NowPlayingUpNextStackDelegate extends MultiChildLayoutDelegate {
 
   @override
   bool shouldRelayout(NowPlayingUpNextStackDelegate old) =>
-      old.cover != cover || old.gap != gap || old.minPeek != minPeek;
+      old.cover != cover ||
+      old.gap != gap ||
+      old.minPeek != minPeek ||
+      old.coverWidth != coverWidth;
 }

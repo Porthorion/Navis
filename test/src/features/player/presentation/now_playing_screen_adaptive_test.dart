@@ -3846,10 +3846,7 @@ void main() {
         return 0;
       }
       final context = tester.element(find.byType(NowPlayingScreen));
-      final rowHeight = trackRowReservedHeight(
-        context,
-        padding: NavisDensityScope.of(context).trackRowPadding,
-      );
+      final rowHeight = nowPlayingUpNextRowHeight(context, compact: true);
       for (final n in <int>[2, 1]) {
         final peek = 12 + 48 + n * rowHeight + 8 + 14;
         if (classicCoverHeight - peek >= NowPlayingPhoneLayout.artFloorMin) {
@@ -3866,17 +3863,38 @@ void main() {
       }
     }
 
-    for (final (size, scale) in <(Size, double)>[
-      (const Size(390, 844), 1.0),
-      (const Size(430, 932), 1.0),
-      (const Size(360, 700), 1.0),
-      (const Size(360, 640), 1.0),
-      (const Size(320, 568), 1.0),
-      (const Size(320, 568), 2.0),
+    // NP-fix2: real devices have status/nav bar insets, which cost the cover
+    // the room for the second row; the common phones keep two at all of them.
+    for (final (size, scale, inset) in <(Size, double, (double, double))>[
+      for (final size in const <Size>[
+        Size(390, 844),
+        Size(393, 852),
+        Size(412, 915),
+        Size(430, 932),
+      ])
+        for (final inset in const <(double, double)>[
+          (0, 0),
+          (0, 34),
+          (24, 48),
+          (52, 32),
+        ])
+          (size, 1.0, inset),
+      (const Size(360, 700), 1.0, (0.0, 0.0)),
+      (const Size(360, 640), 1.0, (0.0, 0.0)),
+      (const Size(320, 568), 1.0, (0.0, 0.0)),
+      (const Size(320, 568), 2.0, (0.0, 0.0)),
     ]) {
       testWidgets('(a) phone ${size.width.toInt()}x${size.height.toInt()} '
-          'x$scale: Classic plus the rows the cover can spare', (tester) async {
+          'x$scale insets ${inset.$1.toInt()}/${inset.$2.toInt()}: Classic '
+          'plus the rows the cover can spare', (tester) async {
         final textScaler = TextScaler.linear(scale);
+        tester.view.padding = FakeViewPadding(top: inset.$1, bottom: inset.$2);
+        tester.view.viewPadding = FakeViewPadding(
+          top: inset.$1,
+          bottom: inset.$2,
+        );
+        addTearDown(tester.view.resetPadding);
+        addTearDown(tester.view.resetViewPadding);
         // Baseline: the same screen as Classic, no peek anywhere.
         await pump(tester, size, layout: 'classic', textScaler: textScaler);
         expect(header, findsNothing);
@@ -3885,7 +3903,7 @@ void main() {
         expectChromeHittable();
         final classicCover = coverHeight(tester);
         final expected = expectedPhoneRows(tester, classicCover);
-        if (size.width == 390 || size.width == 430) {
+        if (size.width >= 390) {
           expect(expected, 2, reason: 'a normal phone has room for two rows');
         }
         if (scale == 2.0) {
@@ -3894,6 +3912,7 @@ void main() {
 
         await pump(tester, size, textScaler: textScaler);
         expect(visibleRows(), expected);
+        if (size.width >= 390) expect(visibleRows(), 2);
         for (var i = 2; i < 2 + expected; i++) {
           expect(row(i).hitTestable(), findsOneWidget, reason: 'row $i');
         }
@@ -3917,7 +3936,7 @@ void main() {
         expect(cover.ignoreArtShape, isFalse);
         expect(
           coverHeight(tester),
-          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin - 0.5),
+          greaterThanOrEqualTo(NowPlayingPhoneLayout.artFloorMin),
         );
         expect(find.textContaining('City Lights'), findsWidgets);
         expectChromeHittable();
@@ -3938,6 +3957,7 @@ void main() {
           nowPlayingUpNextPeekHeight(
             tester.element(find.byType(NowPlayingScreen)),
             2,
+            compact: true,
           ) +
           nowPlayingUpNextRowGap;
       expect(
@@ -6611,6 +6631,57 @@ void _n4TouchLyricsGroup() {
           find.byType(NowPlayingScreen),
           matchesGoldenFile('goldens/$name.png'),
         );
+      }, skip: !sqliteAvailable);
+    }
+
+    // NP-fix2 (#1155): Cover with What's Next puts the lyrics in the full
+    // content column by the cover's height, with every control where it was.
+    final lyricsContent = find.byType(PlaybackLyricsContent);
+    final peekPanel = find.byType(NowPlayingUpNextPeek);
+    final playButton = find.descendant(
+      of: find.byTooltip('Pause'),
+      matching: find.byType(FilledButton),
+    );
+    for (final (name, size, wide, coverSide, coverX, minLyricsWidth)
+        in <(String, Size, bool, double, double, double)>[
+          ('852x883 stack form', const Size(852, 883), true, 119, 366.5, 300),
+          ('390x844 phone', const Size(390, 844), false, 148, 121, 342),
+        ]) {
+      testWidgets("Cover with What's Next $name: lyrics take the column "
+          'width and nothing else moves', (tester) async {
+        await pump(tester, size, layout: 'upNext', wide: wide);
+        final coverBefore = tester.getRect(cover);
+        expect(coverBefore.width, closeTo(coverSide, 0.5));
+        expect(coverBefore.height, closeTo(coverSide, 0.5));
+        expect(coverBefore.left, closeTo(coverX, 0.5));
+        final before = <Rect>[
+          for (final f in <Finder>[
+            playButton,
+            k('nowPlayingLyricsAction'),
+            peekPanel,
+          ])
+            tester.getRect(f),
+        ];
+        await toggle(tester);
+        expect(lyricsContent, findsOneWidget);
+        final lyricsRect = tester.getRect(lyricsContent);
+        expect(lyricsRect.width, greaterThanOrEqualTo(minLyricsWidth));
+        expect(lyricsRect.height, closeTo(coverBefore.height, 0.5));
+        expect(lyricsRect.center.dx, closeTo(size.width / 2, 0.5));
+        expect(lyricsRect.center.dy, closeTo(coverBefore.center.dy, 0.5));
+        expect(<Rect>[
+          for (final f in <Finder>[
+            playButton,
+            k('nowPlayingLyricsAction'),
+            peekPanel,
+          ])
+            tester.getRect(f),
+        ], before);
+        // Back to the cover: the same rect as before.
+        await toggle(tester);
+        expect(lyricsContent, findsNothing);
+        expect(tester.getRect(cover), coverBefore);
+        expect(tester.takeException(), isNull);
       }, skip: !sqliteAvailable);
     }
   });

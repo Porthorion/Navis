@@ -412,6 +412,7 @@ class QueueTrackTile extends StatelessWidget {
     required this.actionsDisabled,
     required this.onTap,
     this.trailing,
+    this.fixedHeight,
   });
 
   final SongsTableData song;
@@ -421,6 +422,10 @@ class QueueTrackTile extends StatelessWidget {
   /// Ignored while [actionsDisabled].
   final VoidCallback? onTap;
   final Widget? trailing;
+
+  /// A compact row of this height: one title line instead of two. Null keeps
+  /// the song-row sizing.
+  final double? fixedHeight;
 
   @override
   Widget build(BuildContext context) {
@@ -475,7 +480,7 @@ class QueueTrackTile extends StatelessWidget {
                 children: <Widget>[
                   MarqueeText(
                     song.title,
-                    maxLines: 2,
+                    maxLines: fixedHeight == null ? 2 : 1,
                     active: false,
                     style: titleStyle.copyWith(
                       color: isSelected
@@ -512,9 +517,11 @@ class QueueTrackTile extends StatelessWidget {
             : null,
         horizontalTitleGap: touch ? 12 : null,
         minVerticalPadding: touch ? rowPadding.vertical / 2 : null,
-        minTileHeight: touch
-            ? trackRowReservedHeight(context, padding: rowPadding)
-            : null,
+        minTileHeight:
+            fixedHeight ??
+            (touch
+                ? trackRowReservedHeight(context, padding: rowPadding)
+                : null),
         enabled: !actionsDisabled,
         onTap: actionsDisabled ? null : onTap,
       ),
