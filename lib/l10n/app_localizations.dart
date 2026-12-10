@@ -7200,8 +7200,32 @@ abstract class AppLocalizations {
   /// No description provided for @appearancePresetNameReserved.
   ///
   /// In en, this message translates to:
-  /// **'Default is reserved. Choose another name.'**
+  /// **'That name is reserved. Choose another name.'**
   String get appearancePresetNameReserved;
+
+  /// No description provided for @appearanceStarterLookNavis.
+  ///
+  /// In en, this message translates to:
+  /// **'Navis'**
+  String get appearanceStarterLookNavis;
+
+  /// No description provided for @appearanceStarterLookPaper.
+  ///
+  /// In en, this message translates to:
+  /// **'Paper'**
+  String get appearanceStarterLookPaper;
+
+  /// No description provided for @appearanceStarterLookCinema.
+  ///
+  /// In en, this message translates to:
+  /// **'Cinema'**
+  String get appearanceStarterLookCinema;
+
+  /// No description provided for @appearanceStarterLookEvening.
+  ///
+  /// In en, this message translates to:
+  /// **'Evening'**
+  String get appearanceStarterLookEvening;
 
   /// No description provided for @appearancePresetMissing.
   ///

@@ -75,9 +75,15 @@ final colorTuningControllerProvider =
 class AppearanceLooksState {
   new(AppSettingsModel settings)
     : looks = List.unmodifiable(settings.appearanceLooks),
+      starters = starterAppearanceLooks,
       selectedLookId = matchingAppearanceLookId(settings),
       originLookId = storedAppearanceLookId(settings);
+
+  /// The user's saved Looks.
   final List<AppearanceLook> looks;
+
+  /// The built-in Looks, listed ahead of [looks].
+  final List<AppearanceLook> starters;
   final String? selectedLookId;
 
   /// The Look the appearance is on, else (Custom) the one it was last on.
@@ -114,9 +120,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   }) => _writes.run(() async {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
-      final look = settings.appearanceLooks
-          .where((p) => p.id == id)
-          .firstOrNull;
+      final look = findAppearanceLook(settings, id);
       if (look == null) return null;
       if (only == null)
         _selectionBeforeApply = storedAppearanceLookId(settings);
@@ -183,6 +187,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
     try {
       final settings = await ref.read(settingsRepositoryProvider).getSettings();
       final old = settings.appearanceLooks.where((p) => p.id == id).firstOrNull;
+      // Starters are not stored, so they are never an update or rename target.
       if (id != null && old == null) {
         return const PresetResult.failure(PresetFailure.notFound);
       }
@@ -191,7 +196,11 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
         label,
         presets: settings.appearanceLooks.map((p) => (id: p.id, name: p.name)),
         excludingId: id,
-        reservedNames: const {'default'},
+        // Update keeps the stored name, so a legacy Look named like a starter
+        // can still be updated; only a new or changed name is reserved.
+        reservedNames: name == null
+            ? const {'default'}
+            : reservedAppearanceLookNames,
       );
       if (failure != null) {
         return PresetResult.failure(failure);

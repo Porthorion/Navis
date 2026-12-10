@@ -306,14 +306,14 @@ void main() {
       await pump(tester);
       await menu(tester, 'SaveNew');
       expect(find.text('Look Name'), findsOneWidget);
-      expect(await submitName(tester, '  Evening  '), isNull);
+      expect(await submitName(tester, '  Night Out  '), isNull);
 
       final saved = looks();
-      expect(saved.looks.single.name, 'Evening');
+      expect(saved.looks.single.name, 'Night Out');
       expect(saved.selectedLookId, saved.looks.single.id);
       final settings = container.read(appSettingsProvider).requireValue;
       expect(saved.looks.single.snapshot, AppearanceSnapshot.capture(settings));
-      expect(pickerText(tester), 'Evening');
+      expect(pickerText(tester), 'Night Out');
       expect(
         find.text('Save and switch your whole appearance.'),
         findsOneWidget,
@@ -322,16 +322,20 @@ void main() {
 
     testWidgets('names are validated inline', (tester) async {
       await pump(tester);
-      await saveLook(tester, 'Evening');
+      await saveLook(tester, 'Night Out');
       await menu(tester, 'SaveNew');
       expect(await submitName(tester, ' '), 'Enter a name.');
       expect(
-        await submitName(tester, 'evening'),
+        await submitName(tester, 'night out'),
         'That name is already in use.',
       );
       expect(
         await submitName(tester, 'Default'),
-        'Default is reserved. Choose another name.',
+        'That name is reserved. Choose another name.',
+      );
+      expect(
+        await submitName(tester, 'Paper'),
+        'That name is reserved. Choose another name.',
       );
       expect(looks().looks, hasLength(1));
     });
@@ -340,7 +344,7 @@ void main() {
   group('with Looks', () {
     testWidgets('golden: a Look selected', (tester) async {
       await pump(tester);
-      await saveLook(tester, 'Evening');
+      await saveLook(tester, 'Night Out');
       await shrinkToOption(tester);
       await expectLater(
         find.byKey(const ValueKey<String>('looksShot')),
@@ -476,12 +480,12 @@ void main() {
 
     testWidgets('changing anything afterwards reads Custom', (tester) async {
       await pump(tester);
-      await saveLook(tester, 'Evening');
-      expect(pickerText(tester), 'Evening');
+      await saveLook(tester, 'Night Out');
+      expect(pickerText(tester), 'Night Out');
       await change(tester, [
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
-      expect(pickerText(tester), edited('Evening'));
+      expect(pickerText(tester), edited('Night Out'));
     });
 
     testWidgets('Discard re-applies the Look it came from after confirming', (
@@ -491,14 +495,14 @@ void main() {
         const ValueKey<String>('appearanceLookDiscard'),
       );
       await pump(tester);
-      await saveLook(tester, 'Evening');
+      await saveLook(tester, 'Night Out');
       final saved = container.read(appSettingsProvider).requireValue;
       // Not edited: nothing to discard.
       expect(discard, findsNothing);
       await change(tester, [
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
-      expect(pickerText(tester), edited('Evening'));
+      expect(pickerText(tester), edited('Night Out'));
       expect(discard, findsOneWidget);
 
       // Cancelling keeps the edits.
@@ -506,7 +510,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(pickerText(tester), edited('Evening'));
+      expect(pickerText(tester), edited('Night Out'));
 
       await tester.tap(discard);
       await tester.pumpAndSettle();
@@ -515,14 +519,14 @@ void main() {
       );
       await settleWrites(tester);
       await tester.pumpAndSettle();
-      expect(pickerText(tester), 'Evening');
+      expect(pickerText(tester), 'Night Out');
       expect(discard, findsNothing);
       final after = container.read(appSettingsProvider).requireValue;
       expect(after.cornerStyle, saved.cornerStyle);
       // Stored, not just shown: the selection survives a restart.
       expect(after.selectedAppearanceLookId, looks().looks.single.id);
       await restart(tester);
-      expect(pickerText(tester), 'Evening');
+      expect(pickerText(tester), 'Night Out');
     });
 
     testWidgets('a long Look name is shown in full', (tester) async {
@@ -547,28 +551,28 @@ void main() {
     testWidgets('Update saves the current appearance over the Look it came '
         'from', (tester) async {
       await pump(tester);
-      await saveLook(tester, 'Evening');
+      await saveLook(tester, 'Night Out');
       await change(tester, [
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
-      expect(pickerText(tester), edited('Evening'));
+      expect(pickerText(tester), edited('Night Out'));
 
       await menu(tester, 'Update');
       await settleWrites(tester);
       await tester.pumpAndSettle();
-      expect(pickerText(tester), 'Evening');
+      expect(pickerText(tester), 'Night Out');
       expect(looks().looks.single.snapshot.cornerStyle, 'square');
     });
 
     group('Custom keeps the Look it came from', () {
-      /// Evening saved, then the corners changed: Evening*.
-      Future<void> editedFromEvening(WidgetTester tester) async {
+      /// Night Out saved, then the corners changed: Night Out*.
+      Future<void> editedFromNightOut(WidgetTester tester) async {
         await pump(tester);
-        await saveLook(tester, 'Evening');
+        await saveLook(tester, 'Night Out');
         await change(tester, [
           () => database.appSettingsDao.updateCornerStyle('square'),
         ]);
-        expect(pickerText(tester), edited('Evening'));
+        expect(pickerText(tester), edited('Night Out'));
       }
 
       Future<void> expectUpdateOffered(WidgetTester tester, String name) async {
@@ -584,30 +588,30 @@ void main() {
       testWidgets('Update is still offered after leaving and re-entering', (
         tester,
       ) async {
-        await editedFromEvening(tester);
+        await editedFromNightOut(tester);
         await reenter(tester);
-        expect(pickerText(tester), edited('Evening'));
-        await expectUpdateOffered(tester, 'Evening');
+        expect(pickerText(tester), edited('Night Out'));
+        await expectUpdateOffered(tester, 'Night Out');
 
         await menu(tester, 'Update');
         await settleWrites(tester);
         await tester.pumpAndSettle();
-        expect(pickerText(tester), 'Evening');
+        expect(pickerText(tester), 'Night Out');
         expect(looks().looks.single.snapshot.cornerStyle, 'square');
       });
 
       testWidgets('Update is still offered after a restart', (tester) async {
-        await editedFromEvening(tester);
+        await editedFromNightOut(tester);
         await restart(tester);
-        expect(pickerText(tester), edited('Evening'));
+        expect(pickerText(tester), edited('Night Out'));
         await menu(tester, 'Update');
         await settleWrites(tester);
         await tester.pumpAndSettle();
-        expect(pickerText(tester), 'Evening');
+        expect(pickerText(tester), 'Night Out');
       });
 
       testWidgets('Rename and Delete act on that Look', (tester) async {
-        await editedFromEvening(tester);
+        await editedFromNightOut(tester);
         await menu(tester, 'Rename');
         expect(await submitName(tester, 'Night Drive'), isNull);
         expect(looks().looks.single.name, 'Night Drive');
@@ -628,7 +632,7 @@ void main() {
       testWidgets('saving as a new Look makes that Look the origin', (
         tester,
       ) async {
-        await editedFromEvening(tester);
+        await editedFromNightOut(tester);
         await saveLook(tester, 'Crisp');
         expect(pickerText(tester), 'Crisp');
         await change(tester, [
@@ -639,10 +643,10 @@ void main() {
       });
 
       testWidgets('Undo back to Custom keeps the origin', (tester) async {
-        await editedFromEvening(tester);
+        await editedFromNightOut(tester);
         await saveLook(tester, 'Crisp');
-        await chooseLook(tester, 'Evening', keepNotice: true);
-        expect(pickerText(tester), 'Evening');
+        await chooseLook(tester, 'Night Out', keepNotice: true);
+        expect(pickerText(tester), 'Night Out');
         await change(tester, [
           () => database.appSettingsDao.updateDensity(NavisDensity.compact),
         ]);
@@ -651,14 +655,14 @@ void main() {
         await tester.pump();
         await settleWrites(tester);
         await tester.pumpAndSettle();
-        expect(pickerText(tester), edited('Evening'));
-        await expectUpdateOffered(tester, 'Evening');
+        expect(pickerText(tester), edited('Night Out'));
+        await expectUpdateOffered(tester, 'Night Out');
       });
 
       testWidgets('a Look that no longer exists is not an origin', (
         tester,
       ) async {
-        await editedFromEvening(tester);
+        await editedFromNightOut(tester);
         await tester.runAsync(
           () => database.appSettingsDao.updateAppearanceLooks(
             selectedLookId: 'gone',
@@ -675,12 +679,12 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await saveLook(tester, 'Evening');
+      await saveLook(tester, 'Night Out');
       await change(tester, [
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
       await saveLook(tester, 'Crisp');
-      await chooseLook(tester, 'Evening');
+      await chooseLook(tester, 'Night Out');
       final before = looks().looks.first.snapshot;
 
       await menu(tester, 'Rename');
@@ -695,9 +699,9 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await saveLook(tester, 'Evening');
+      await saveLook(tester, 'Night Out');
       await menu(tester, 'Delete');
-      expect(find.text('Delete “Evening”?'), findsOneWidget);
+      expect(find.text('Delete “Night Out”?'), findsOneWidget);
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(looks().looks, hasLength(1));

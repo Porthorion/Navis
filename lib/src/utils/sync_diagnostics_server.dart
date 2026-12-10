@@ -811,7 +811,7 @@ class SyncDiagnosticsServer {
           final settings = await _container
               .read(settingsRepositoryProvider)
               .getSettings();
-          if (!settings.appearanceLooks.any((look) => look.id == id)) {
+          if (findAppearanceLook(settings, id) == null) {
             await _respond(request, HttpStatus.notFound, <String, Object?>{
               'error': 'unknown_look',
             });

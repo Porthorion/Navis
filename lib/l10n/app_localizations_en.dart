@@ -4588,7 +4588,19 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearancePresetNameReserved =>
-      'Default is reserved. Choose another name.';
+      'That name is reserved. Choose another name.';
+
+  @override
+  String get appearanceStarterLookNavis => 'Navis';
+
+  @override
+  String get appearanceStarterLookPaper => 'Paper';
+
+  @override
+  String get appearanceStarterLookCinema => 'Cinema';
+
+  @override
+  String get appearanceStarterLookEvening => 'Evening';
 
   @override
   String get appearancePresetMissing => 'That preset no longer exists.';
