@@ -2137,7 +2137,7 @@
   "appearanceColorTuningControls": "Controls",
   "appearanceColorTuningControlsAccent": "Accent",
   "appearanceColorTuningControlsWhite": "White",
-  "appearanceColorTuningControlsHint": "White fills Play, sliders and selected controls instead of the accent color.",
+  "appearanceColorTuningControlsHint": "White fills Play and sliders instead of the accent color. In Light, selected controls use the page ink.",
   "appearanceColorTuningSummaryTint": "Tint {value}",
   "@appearanceColorTuningSummaryTint": {
     "placeholders": {

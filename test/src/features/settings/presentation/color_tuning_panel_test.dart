@@ -648,8 +648,8 @@ void main() {
       await open(tester);
       expect(
         tester.widget<Text>(_key('controlsHint')).data,
-        'White fills Play, sliders and selected controls instead of the '
-        'accent color.',
+        'White fills Play and sliders instead of the accent color. In Light, '
+        'selected controls use the page ink.',
       );
     });
   });
