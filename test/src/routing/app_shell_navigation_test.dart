@@ -50,7 +50,6 @@ import 'package:navis/src/common_widgets/expandable_player_sheet.dart';
 import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/navis_tooltip.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
-import 'package:navis/src/common_widgets/notice_icon_disc.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/casting/presentation/cast_button.dart';
@@ -12148,10 +12147,7 @@ void main() {
       return (container, fake);
     }
 
-    Finder noticePills() => find.descendant(
-      of: find.byType(AppNoticeHost),
-      matching: find.byType(NoticeIconDisc),
-    );
+    Finder noticePills() => find.byKey(const ValueKey<String>('appNoticePill'));
 
     String? openedDevice(WidgetTester tester) => tester
         .widgetList<CastDeviceSettingsScreen>(

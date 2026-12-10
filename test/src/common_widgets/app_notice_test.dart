@@ -4,8 +4,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/common_widgets/notice_icon_disc.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
-import 'package:navis/src/theme/navis_tokens.dart';
 
 void main() {
   testWidgets('notice action invokes its callback and dismisses the notice', (
@@ -258,7 +256,12 @@ void main() {
     await tester.pump();
     expect(find.text('Dismiss me'), findsOneWidget);
 
-    final dismissible = tester.widget<Dismissible>(find.byType(Dismissible));
+    // The outer Dismissible takes the sideways swipe, the inner the vertical.
+    final dismissible = tester.widget<Dismissible>(
+      find.byWidgetPredicate(
+        (w) => w is Dismissible && w.key == const ValueKey<int>(1),
+      ),
+    );
     expect(dismissible.direction, DismissDirection.up);
     controller.dismiss();
     await tester.pumpAndSettle();
@@ -379,10 +382,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    Future<(Material, NoticeIconDisc, Color)> pumpKind(
-      WidgetTester tester,
-      AppNoticeLevel level,
-    ) async {
+    Future<Material> pumpKind(WidgetTester tester, AppNoticeLevel level) async {
       final controller = AppNoticeController();
       addTearDown(controller.dispose);
       controllers.add(controller);
@@ -397,7 +397,7 @@ void main() {
         duration: const Duration(seconds: 30),
       );
       await tester.pumpAndSettle();
-      final material = tester.widget<Material>(
+      return tester.widget<Material>(
         find
             .descendant(
               of: find.byType(AppNoticeHost),
@@ -405,72 +405,216 @@ void main() {
             )
             .first,
       );
-      final disc = tester.widget<NoticeIconDisc>(find.byType(NoticeIconDisc));
-      final fill =
-          (tester
-                      .widget<DecoratedBox>(
-                        find.descendant(
-                          of: find.byType(NoticeIconDisc),
-                          matching: find.byType(DecoratedBox),
-                        ),
-                      )
-                      .decoration
-                  as BoxDecoration)
-              .color!;
-      return (material, disc, fill);
     }
 
     ColorScheme schemeOf(WidgetTester tester) =>
         Theme.of(tester.element(find.byType(AppNoticeHost))).colorScheme;
 
-    testWidgets('every kind is a neutral, softly raised pill with a disc', (
-      tester,
-    ) async {
+    final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+    final iconInPill = find.descendant(of: pill, matching: find.byType(Icon));
+
+    testWidgets('every kind rests on the mini player surface', (tester) async {
       for (final level in AppNoticeLevel.values) {
-        final (material, disc, _) = await pumpKind(tester, level);
+        final material = await pumpKind(tester, level);
         final scheme = schemeOf(tester);
         expect(material.color, scheme.surfaceContainerHigh, reason: '$level');
         expect(material.elevation, 3);
-        expect(
-          (material.shape! as RoundedRectangleBorder).side,
-          BorderSide.none,
-        );
-        expect(disc.size, 30);
         final text = tester.widget<Text>(find.text('Message'));
         expect(text.style?.color, scheme.onSurface);
+        expect(find.byType(NoticeIconDisc), findsNothing);
         await finish(tester);
       }
     });
 
-    testWidgets('the disc carries the kind', (tester) async {
-      var (_, disc, fill) = await pumpKind(tester, AppNoticeLevel.info);
-      var scheme = schemeOf(tester);
-      final style = NavisColorStyleData.of(
-        tester.element(find.byType(AppNoticeHost)),
-      );
-      expect(fill, style.tonalControlFill(scheme));
-      expect(disc.ink, style.onTonalControlFill(scheme));
+    testWidgets('info has no icon', (tester) async {
+      await pumpKind(tester, AppNoticeLevel.info);
+      expect(pill, findsOneWidget);
+      expect(iconInPill, findsNothing);
+      expect(find.byType(NoticeIconDisc), findsNothing);
+      await finish(tester);
+    });
+
+    testWidgets('success carries a check in the accent, error a red icon', (
+      tester,
+    ) async {
+      await pumpKind(tester, AppNoticeLevel.success);
+      var icon = tester.widget<Icon>(iconInPill);
+      expect(icon.icon, Icons.check_rounded);
+      expect(icon.color, schemeOf(tester).primary);
       await finish(tester);
 
-      (_, disc, fill) = await pumpKind(tester, AppNoticeLevel.success);
-      scheme = schemeOf(tester);
-      final success = NavisTokens.of(tester.element(find.byType(AppNoticeHost)))
-          .success;
-      expect(disc.ink, success);
-      expect(
-        fill,
-        Color.alphaBlend(
-          success.withValues(alpha: .2),
-          scheme.surfaceContainerHigh,
+      await pumpKind(tester, AppNoticeLevel.error);
+      icon = tester.widget<Icon>(
+        find.descendant(of: pill, matching: find.byIcon(Icons.error_outline)),
+      );
+      expect(icon.color, schemeOf(tester).error);
+      await finish(tester);
+    });
+  });
+
+  group('toast layout and gestures', () {
+    final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+    const closeKey = ValueKey<String>('appNoticeDismissAction');
+
+    Future<AppNoticeController> pumpHost(
+      WidgetTester tester, {
+      Size size = const Size(390, 844),
+      double? bottomOffset,
+      EdgeInsets padding = EdgeInsets.zero,
+      double keyboard = 0,
+      double textScale = 1,
+      TextDirection direction = TextDirection.ltr,
+    }) async {
+      final controller = AppNoticeController();
+      addTearDown(controller.dispose);
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = size;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: padding,
+              viewInsets: EdgeInsets.only(bottom: keyboard),
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: Directionality(textDirection: direction, child: child!),
+          ),
+          home: AppNoticeScope(
+            notifier: controller,
+            child: Stack(
+              children: <Widget>[
+                const SizedBox.expand(),
+                AppNoticeHost(
+                  controller: controller,
+                  bottomOffset: bottomOffset,
+                ),
+              ],
+            ),
+          ),
         ),
       );
-      await finish(tester);
+      return controller;
+    }
 
-      (_, disc, fill) = await pumpKind(tester, AppNoticeLevel.error);
-      scheme = schemeOf(tester);
-      expect(fill, scheme.errorContainer);
-      expect(disc.ink, scheme.onErrorContainer);
-      await finish(tester);
+    testWidgets('the close button is a 48 dp icon button that dismisses', (
+      tester,
+    ) async {
+      final controller = await pumpHost(tester);
+      controller.show(message: 'Failed', level: AppNoticeLevel.error);
+      await tester.pumpAndSettle();
+      final close = find.byKey(closeKey);
+      expect(tester.widget(close), isA<IconButton>());
+      expect(tester.getSize(close).width, greaterThanOrEqualTo(48));
+      expect(tester.getSize(close).height, greaterThanOrEqualTo(48));
+      expect(find.byTooltip('Dismiss'), findsOneWidget);
+      expect(find.text('Dismiss'), findsNothing);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(controller.notice, isNull);
+    });
+
+    testWidgets('a toast is at least 48 dp tall', (tester) async {
+      final controller = await pumpHost(tester);
+      controller.show(message: 'Saved');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).height, greaterThanOrEqualTo(48));
+      controller.dismiss();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('it stretches on a phone and hugs, centred, when wide', (
+      tester,
+    ) async {
+      var controller = await pumpHost(tester);
+      controller.show(message: 'Saved');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).width, 366);
+      controller.dismiss();
+      await tester.pumpAndSettle();
+
+      controller = await pumpHost(tester, size: const Size(1000, 700));
+      controller.show(message: 'Saved');
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).width, lessThan(480));
+      expect(tester.getCenter(pill).dx, 500);
+      controller.dismiss();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a bottom toast moves to the top while the keyboard is up', (
+      tester,
+    ) async {
+      final controller = await pumpHost(
+        tester,
+        bottomOffset: 12,
+        padding: const EdgeInsets.only(top: 24),
+        keyboard: 300,
+      );
+      controller.show(message: 'Wrong password');
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pill).top, 24 + 12);
+      controller.dismiss();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a bottom toast clears the home indicator', (tester) async {
+      final controller = await pumpHost(
+        tester,
+        bottomOffset: 12,
+        padding: const EdgeInsets.only(bottom: 34),
+      );
+      controller.show(message: 'Saved');
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pill).bottom, 844 - 46);
+      controller.dismiss();
+      await tester.pumpAndSettle();
+    });
+
+    for (final (label, bottom, offset) in <(String, double?, Offset)>[
+      ('bottom, down', 12, const Offset(0, 300)),
+      ('bottom, left', 12, const Offset(-300, 0)),
+      ('bottom, right', 12, const Offset(300, 0)),
+      ('top, up', null, const Offset(0, -300)),
+    ]) {
+      testWidgets('a swipe dismisses ($label)', (tester) async {
+        final controller = await pumpHost(tester, bottomOffset: bottom);
+        controller.show(message: 'Swipe me');
+        await tester.pumpAndSettle();
+        await tester.fling(pill, offset, 1500);
+        await tester.pumpAndSettle();
+        expect(controller.notice, isNull);
+      });
+    }
+
+    testWidgets('in RTL the close button sits left of the text', (
+      tester,
+    ) async {
+      final controller = await pumpHost(tester, direction: TextDirection.rtl);
+      controller.show(message: 'Failed', level: AppNoticeLevel.error);
+      await tester.pumpAndSettle();
+      expect(
+        tester.getCenter(find.byKey(closeKey)).dx,
+        lessThan(tester.getCenter(find.text('Failed')).dx),
+      );
+    });
+
+    testWidgets('a long error with an action fits at text scale 2', (
+      tester,
+    ) async {
+      final controller = await pumpHost(tester, textScale: 2);
+      controller.show(
+        message:
+            'Could not reach the server. Check your connection and try again '
+            'in a moment, or open the settings to review the address.',
+        level: AppNoticeLevel.error,
+        actionLabel: 'Retry',
+        onAction: () {},
+      );
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(tester.widget<Text>(find.textContaining('Could not')).maxLines, 2);
+      expect(find.text('Retry'), findsOneWidget);
     });
   });
 }

@@ -427,7 +427,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 ),
               ),
             ),
-            AppNoticeHost(controller: _noticeController),
+            AppNoticeHost(controller: _noticeController, bottomOffset: 12),
           ],
         ),
       ),

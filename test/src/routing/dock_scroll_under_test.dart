@@ -9,6 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/api/models/models.dart';
+import 'package:navis/src/common_widgets/app_notice.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
@@ -831,5 +832,52 @@ void main() {
         expect(container.read(playerOverlayStackProvider), isNotEmpty);
       },
     );
+  });
+
+  group('toasts rest 8 dp above the dock (NT1)', () {
+    final pill = find.byKey(const ValueKey<String>('appNoticePill'));
+
+    Future<void> notice(WidgetTester tester) async {
+      AppNoticeScope.maybeOf(_page(tester))!
+          .show(message: 'Saved', duration: const Duration(seconds: 30));
+      await _settle(tester, 6);
+    }
+
+    for (final style in <String>['floating', 'compact', 'docked']) {
+      _testApp('$style: 8 above the dock', (tester) async {
+        await _pump(tester, phone, padding: homeBar, style: style);
+        await notice(tester);
+        expect(tester.getRect(pill).bottom, tester.getRect(_card()).top - 8);
+      });
+    }
+
+    _testApp('no song: 8 above the navigation bar', (tester) async {
+      await _pump(tester, phone, padding: homeBar, playback: null);
+      await notice(tester);
+      expect(
+        tester.getRect(pill).bottom,
+        tester.getRect(find.byType(NavigationBar)).top - 8,
+      );
+    });
+
+    _testApp('keyboard open: still 8 above the card, above the keyboard', (
+      tester,
+    ) async {
+      await _pump(tester, phone, keyboard: 300);
+      await notice(tester);
+      final card = tester.getRect(_card());
+      expect(tester.getRect(pill).bottom, card.top - 8);
+      expect(tester.getRect(pill).bottom, lessThan(844 - 300));
+    });
+
+    _testApp('expanded player: the toast is anchored at the top', (
+      tester,
+    ) async {
+      final container = await _pump(tester, phone, padding: homeBar);
+      container.read(playerOverlayStackProvider.notifier).expand();
+      await _settle(tester, 8);
+      await notice(tester);
+      expect(tester.getRect(pill).top, lessThan(100));
+    });
   });
 }

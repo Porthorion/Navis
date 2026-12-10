@@ -3031,21 +3031,46 @@ class _AppShellState extends ConsumerState<AppShell> {
                           // Notices follow the offline banner's animation, so
                           // they never sit over it while it opens or collapses.
                           ShellOfflineBannerExtentBuilder(
-                            builder: (context, bannerExtent) => AppNoticeHost(
-                              controller: _appNoticeController,
-                              topOffset: 12 + bannerExtent,
-                              // Desktop pages put their titles and actions at the
-                              // top; rest notices above the player bar instead.
-                              bottomOffset: useDesktopShell && !isMiniPlayerMode
-                                  // The bar slides away under the stage, so
-                                  // notices rest at the window bottom then.
-                                  ? (desktopStage != null
-                                            ? 0
-                                            : DesktopPlaybackProgress.playerHeight(
-                                                context,
-                                              )) +
-                                        12
-                                  : null,
+                            builder: (context, bannerExtent) => Padding(
+                              // ponytail: ignores the docked side panel.
+                              padding: EdgeInsetsDirectional.only(
+                                start:
+                                    useDesktopShell &&
+                                        !isMiniPlayerMode &&
+                                        desktopStage == null &&
+                                        !navbarAutohide
+                                    ? desktopSidebarWidth
+                                    : 0,
+                              ),
+                              child: AppNoticeHost(
+                                controller: _appNoticeController,
+                                topOffset: 12 + bannerExtent,
+                                // Desktop pages put their titles and actions at
+                                // the top; rest notices above the player bar.
+                                // A phone rests them 8 above the dock (or the
+                                // navigation bar when nothing plays); the
+                                // expanded player covers both, so top.
+                                bottomOffset: useDesktopShell
+                                    ? (!isMiniPlayerMode
+                                          // The bar slides away under the stage,
+                                          // so notices rest at the window bottom.
+                                          ? (desktopStage != null
+                                                    ? 0
+                                                    : DesktopPlaybackProgress.playerHeight(
+                                                        context,
+                                                      )) +
+                                                12
+                                          : null)
+                                    : hasBottomNav &&
+                                          !(showPlayer && isExpanded)
+                                    ? _BottomNavInset.of(context) +
+                                          (showPlayer && touchDock
+                                              ? dockGeometry.slotHeight -
+                                                    dockGeometry.top
+                                              : 0) +
+                                          8
+                                    : null,
+                              ),
                             ),
                           ),
                         ],

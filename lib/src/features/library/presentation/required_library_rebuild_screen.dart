@@ -240,7 +240,7 @@ class _RequiredLibraryRebuildScreenState
                   ),
                 ),
               ),
-              AppNoticeHost(controller: _noticeController),
+              AppNoticeHost(controller: _noticeController, bottomOffset: 12),
             ],
           ),
         ),

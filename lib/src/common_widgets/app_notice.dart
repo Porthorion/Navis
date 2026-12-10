@@ -3,8 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:navis/l10n/app_localizations.dart';
-import 'package:navis/src/common_widgets/notice_icon_disc.dart';
-import 'package:navis/src/theme/navis_color_style_data.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/motion_policy.dart';
@@ -181,14 +180,18 @@ class AppNoticeHost extends StatelessWidget {
   final double topOffset;
 
   /// When set, notices sit this far above the bottom edge instead of at the
-  /// top. The desktop shell uses it so a notice rests above the player bar
-  /// rather than over page titles and toolbars.
+  /// top: above the player bar on desktop, above the dock on a phone. They
+  /// move back to the top while the keyboard covers the bottom (the login
+  /// screens do not resize for it).
   final double? bottomOffset;
 
   @override
   Widget build(BuildContext context) {
     final mediaPadding = MediaQuery.paddingOf(context);
-    final bottom = bottomOffset;
+    final bottom = MediaQuery.viewInsetsOf(context).bottom > 0
+        ? null
+        : bottomOffset;
+    final wide = MediaQuery.sizeOf(context).width >= 600;
     return Align(
       alignment: bottom == null ? Alignment.topCenter : Alignment.bottomCenter,
       child: Padding(
@@ -211,21 +214,27 @@ class AppNoticeHost extends StatelessWidget {
               duration: motion.surface,
               switchInCurve: Curves.easeOutCubic,
               switchOutCurve: Curves.easeInCubic,
-              transitionBuilder: (child, animation) {
-                final slide = Tween<Offset>(
-                  begin: Offset(0, bottom == null ? -0.18 : 0.18),
-                  end: Offset.zero,
-                ).animate(animation);
-                return FadeTransition(
-                  opacity: animation,
-                  child: SlideTransition(position: slide, child: child),
-                );
-              },
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: AnimatedBuilder(
+                  animation: animation,
+                  builder: (context, child) => Transform.translate(
+                    offset: Offset(
+                      0,
+                      (1 - animation.value) * (bottom == null ? -12 : 12),
+                    ),
+                    child: child,
+                  ),
+                  child: child,
+                ),
+              ),
               child: controller.notice == null
                   ? const SizedBox.shrink()
                   : _NoticePill(
                       key: ValueKey<int>(controller.notice!.id),
                       notice: controller.notice!,
+                      fromBottom: bottom != null,
+                      wide: wide,
                       onDismissed: controller.dismiss,
                     ),
             );
@@ -237,9 +246,21 @@ class AppNoticeHost extends StatelessWidget {
 }
 
 class _NoticePill extends StatelessWidget {
-  const new({required this.notice, required this.onDismissed, super.key});
+  const new({
+    required this.notice,
+    required this.fromBottom,
+    required this.wide,
+    required this.onDismissed,
+    super.key,
+  });
 
   final AppNoticeData notice;
+
+  /// Whether the toast rests at the bottom, so a swipe down dismisses it.
+  final bool fromBottom;
+
+  /// A wide window hugs the content (at most 480); a phone stretches.
+  final bool wide;
   final VoidCallback onDismissed;
 
   @override
@@ -247,31 +268,22 @@ class _NoticePill extends StatelessWidget {
     final theme = Theme.of(context);
     final colorScheme = theme.colorScheme;
     final isError = notice.level == AppNoticeLevel.error;
-    final shapes = NavisShapeData.of(context);
-    final style = NavisColorStyleData.of(context);
-    final success = NavisTokens.of(context).success;
-    final surface = theme.brightness == Brightness.dark
-        ? colorScheme.surfaceContainerHighest
-        : colorScheme.surfaceContainerHigh;
-    // A neutral pill for every kind; only the leading disc carries the kind.
-    final (icon, discFill, discInk) = switch (notice.level) {
-      AppNoticeLevel.success => (
-        Icons.check_rounded,
-        Color.alphaBlend(success.withValues(alpha: .2), surface),
-        success,
-      ),
-      AppNoticeLevel.error => (
-        Icons.error_outline,
-        colorScheme.errorContainer,
-        colorScheme.onErrorContainer,
-      ),
-      AppNoticeLevel.info => (
-        Icons.info_outline,
-        style.tonalControlFill(colorScheme),
-        style.onTonalControlFill(colorScheme),
-      ),
+    // Info carries no icon; the accent check and the red icon mark the rest.
+    final (icon, iconColor) = switch (notice.level) {
+      AppNoticeLevel.success => (Icons.check_rounded, colorScheme.primary),
+      AppNoticeLevel.error => (Icons.error_outline, colorScheme.error),
+      AppNoticeLevel.info => (null, null),
     };
-    final shape = RoundedRectangleBorder(borderRadius: shapes.controlAll);
+    final text = ExcludeSemantics(
+      child: Text(
+        notice.message,
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: colorScheme.onSurface,
+        ),
+      ),
+    );
 
     return Semantics(
       container: true,
@@ -280,76 +292,66 @@ class _NoticePill extends StatelessWidget {
       label: notice.message,
       onTap: isError ? null : onDismissed,
       child: Dismissible(
-        key: ValueKey<int>(notice.id),
-        direction: DismissDirection.up,
+        key: ValueKey<(String, int)>(('h', notice.id)),
+        direction: DismissDirection.horizontal,
         onDismissed: (_) => onDismissed(),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520),
-          child: Material(
-            elevation: 3,
-            shape: shape,
-            color: surface,
-            child: InkWell(
-              customBorder: shape,
-              onTap: isError ? null : onDismissed,
-              child: Padding(
-                padding: const EdgeInsetsDirectional.fromSTEB(
-                  NavisSpace.xs,
-                  NavisSpace.xs,
-                  NavisSpace.md,
-                  NavisSpace.xs,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    NoticeIconDisc(
-                      icon: icon,
-                      size: 30,
-                      iconSize: 18,
-                      fill: discFill,
-                      ink: discInk,
-                    ),
-                    const SizedBox(width: NavisSpace.sm),
-                    Flexible(
-                      child: ExcludeSemantics(
-                        child: Text(
-                          notice.message,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: colorScheme.onSurface,
+        child: Dismissible(
+          key: ValueKey<int>(notice.id),
+          direction: fromBottom ? DismissDirection.down : DismissDirection.up,
+          onDismissed: (_) => onDismissed(),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              minHeight: 48,
+              maxWidth: wide ? 480 : double.infinity,
+            ),
+            child: MiniDockCard(
+              key: const ValueKey<String>('appNoticePill'),
+              radius: NavisShapeData.of(context).control,
+              child: InkWell(
+                onTap: isError ? null : onDismissed,
+                child: Padding(
+                  padding: const EdgeInsetsDirectional.fromSTEB(
+                    NavisSpace.md,
+                    NavisSpace.xs,
+                    NavisSpace.xs,
+                    NavisSpace.xs,
+                  ),
+                  child: Row(
+                    mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
+                    children: <Widget>[
+                      if (icon != null) ...<Widget>[
+                        Icon(icon, size: 20, color: iconColor),
+                        const SizedBox(width: NavisSpace.sm),
+                      ],
+                      if (wide)
+                        Flexible(child: text)
+                      else
+                        Expanded(child: text),
+                      if (notice.actionLabel != null && notice.onAction != null)
+                        TextButton(
+                          style: TextButton.styleFrom(
+                            foregroundColor: colorScheme.primary,
+                            textStyle: theme.textTheme.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
+                          onPressed: () {
+                            onDismissed();
+                            notice.onAction!();
+                          },
+                          child: Text(notice.actionLabel!),
                         ),
-                      ),
-                    ),
-                    if (notice.actionLabel != null && notice.onAction != null)
-                      TextButton(
-                        onPressed: () {
-                          onDismissed();
-                          notice.onAction!();
-                        },
-                        child: Text(notice.actionLabel!),
-                      ),
-                    if (isError) ...<Widget>[
-                      const SizedBox(width: NavisSpace.xxs),
-                      TextButton(
-                        key: const ValueKey<String>('appNoticeDismissAction'),
-                        onPressed: onDismissed,
-                        style: TextButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: NavisSpace.sm,
-                          ),
-                          minimumSize: const Size(0, 36),
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.compact,
-                        ),
-                        child: Text(
-                          AppLocalizations.of(context)?.updateDismiss ??
+                      if (isError)
+                        IconButton(
+                          key: const ValueKey<String>('appNoticeDismissAction'),
+                          onPressed: onDismissed,
+                          icon: const Icon(Icons.close),
+                          tooltip:
+                              AppLocalizations.of(context)?.updateDismiss ??
                               'Dismiss',
                         ),
-                      ),
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
