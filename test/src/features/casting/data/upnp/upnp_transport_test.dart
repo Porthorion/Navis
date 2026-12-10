@@ -2179,6 +2179,33 @@ void main() {
       expect(rig.r.callTimes['setUri']!.last - stop, greaterThanOrEqualTo(_s));
     });
 
+    rigTest('track: dispose while play() waits out the settle sends no Play', (
+      rig,
+    ) {
+      rig.load(1);
+      rig.seconds(2);
+      unawaited(rig.t.pause());
+      rig.pump();
+      unawaited(rig.t.play());
+      rig.pump(const Duration(milliseconds: 100));
+      final plays = rig.count('play');
+      unawaited(rig.t.dispose());
+      rig.seconds(3);
+      expect(rig.count('play'), plays);
+    });
+
+    rigTest('live: slow recoveries (30 s apart) never forgive while 0 bytes '
+        'are served', (rig) {
+      rig.servedDefault = 0;
+      // Each recovery's Stop takes 20 s, so a PLAYING poll lands 30 s+ after
+      // the previous recovery began while the byte rule is still armed.
+      rig.r.delays['stop'] = const Duration(seconds: 20);
+      rig.loadLive(1);
+      rig.seconds(200);
+      expect(rig.t.watchdogRecoveries, 2);
+      expect(rig.ev<RemoteFailed>(), hasLength(1));
+    });
+
     rigTest('plain load sends SetURI with no settle delay', (rig) {
       rig.load(1);
       rig.load(2);

@@ -156,6 +156,8 @@ class UpnpTransport implements RemoteTransport {
   Uri? _pushedUri;
   var _active = false;
   var _disposed = false;
+  Timer? _settleTimer;
+  Completer<void>? _settling;
   var _failed = false;
   var _genaStarted = false;
   var _setNextOk = true;
@@ -344,9 +346,10 @@ class UpnpTransport implements RemoteTransport {
     if (at == null) return;
     final wait = at + stopSettle - _now();
     if (wait <= Duration.zero) return;
-    final done = Completer<void>();
-    timer(wait, done.complete);
+    final done = _settling = Completer<void>();
+    final t = _settleTimer = timer(wait, done.complete);
     await done.future;
+    if (identical(_settleTimer, t)) _settleTimer = null;
   }
 
   void _fail() {
@@ -470,6 +473,9 @@ class UpnpTransport implements RemoteTransport {
           if (_disposed) return;
         }
         if (_disposed) return;
+        // Deliberately not _sendPause(): this Pause is unstamped, so nothing
+        // waits a settle after it (plan BE-17 item 3 stamps only pause(),
+        // stop(), _attempt and stop_before_load).
         if (!play) await _quiet(_client.pause());
       } else if (play) {
         await _c(_client.play());
@@ -541,6 +547,7 @@ class UpnpTransport implements RemoteTransport {
       return;
     }
     await _settle();
+    if (_disposed) return;
     await _quiet(_client.play());
   });
 
@@ -600,6 +607,9 @@ class UpnpTransport implements RemoteTransport {
     if (_disposed) return;
     _disposed = true;
     _stopActivity();
+    // A pending settle wait ends now; its caller sees _disposed and returns.
+    _settleTimer?.cancel();
+    if (_settling case final w? when !w.isCompleted) w.complete();
     unawaited(_genaSub?.cancel());
     await _gena?.stop();
     for (final h in _held) {

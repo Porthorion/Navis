@@ -2039,7 +2039,7 @@ class UpnpCastController implements CastController {
         final stop = _stopRenderer(transport);
         // A re-cast to this renderer waits for the Stop and its settle
         // (gmrender fast-fails a SetURI sent right after one).
-        if (device != null) {
+        if (device != null && castSession == null) {
           _recordStopping(
             device.id,
             stop.then((_) => Future<void>.delayed(stopSettle)),
