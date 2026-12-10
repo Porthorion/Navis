@@ -1067,6 +1067,38 @@ class NavisAudioHandler extends BaseAudioHandler
       _artCache?.getOrFetch(coverArtId, _onActiveAddress(artUri)) ??
       Future<String?>.value();
 
+  RemoteVolume? _remoteVolume;
+
+  @override
+  void setRemoteVolume(RemoteVolume? remote) {
+    _remoteVolume = remote;
+    final current = androidPlaybackInfo.valueOrNull;
+    if (remote == null) {
+      // Local again, but only if the session was ever remote.
+      if (current is RemoteAndroidPlaybackInfo) {
+        androidPlaybackInfo.add(LocalAndroidPlaybackInfo());
+      }
+      return;
+    }
+    final info = RemoteAndroidPlaybackInfo(
+      volumeControlType: AndroidVolumeControlType.absolute,
+      maxVolume: 100,
+      volume: remote.volume,
+    );
+    if (current != info) androidPlaybackInfo.add(info);
+  }
+
+  @override
+  Future<void> androidSetRemoteVolume(int volumeIndex) async =>
+      _remoteVolume?.onSet(volumeIndex);
+
+  @override
+  Future<void> androidAdjustRemoteVolume(
+    AndroidVolumeDirection direction,
+  ) async {
+    if (direction.index != 0) _remoteVolume?.onAdjust(direction.index);
+  }
+
   @override
   Future<File?> castArt(MediaItem item) async {
     final artUri = item.artUri;

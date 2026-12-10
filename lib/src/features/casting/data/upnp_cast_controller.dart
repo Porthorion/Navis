@@ -2338,27 +2338,60 @@ class UpnpCastController implements CastController {
 
   // ---- volume -------------------------------------------------------------
 
+  // The newest volume asked for while a write is in flight: a burst of key
+  // presses writes the first level, then only the last, and `stepVolume`
+  // counts from it. `_volumeFlightGen` ties both to the session they belong to.
+  double? _volumeTarget;
+  Future<void>? _volumeFlight;
+  var _volumeFlightGen = -1;
+
+  double? get _pendingVolume => _volumeFlightGen == _gen ? _volumeTarget : null;
+
   @override
-  Future<void> setVolume(double volume) async {
-    final transport = _transport;
-    if (_session.status != CastStatus.casting || transport == null) return;
-    final v = volume.clamp(0.0, 1.0);
-    final gen = _gen;
-    _volumeWrites++;
+  Future<void> setVolume(double volume) {
+    if (_session.status != CastStatus.casting || _transport == null) {
+      return Future<void>.value();
+    }
+    _volumeTarget = volume.clamp(0.0, 1.0);
+    final flight = _volumeFlight;
+    if (flight != null && _volumeFlightGen == _gen) return flight;
+    _volumeFlightGen = _gen;
+    return _volumeFlight = _pumpVolume(_gen);
+  }
+
+  /// One write at a time, always the latest target, until it is written.
+  Future<void> _pumpVolume(int gen) async {
+    double? written;
     try {
-      await transport.setVolume(v);
-    } on Object catch (e) {
-      AppLogger.debug('Cast set volume failed: $e');
-      return;
+      while (gen == _gen &&
+          !_disposed &&
+          _session.status == CastStatus.casting) {
+        final v = _volumeTarget;
+        final transport = _transport;
+        if (v == null || v == written || transport == null) return;
+        _volumeWrites++;
+        try {
+          await transport.setVolume(v);
+        } on Object catch (e) {
+          AppLogger.debug('Cast set volume failed: $e');
+          return;
+        } finally {
+          _volumeWrites++;
+        }
+        if (gen != _gen || _disposed || _session.status != CastStatus.casting) {
+          return;
+        }
+        written = v;
+        _emit(_copy(_session, volume: v));
+        // A group set moved the members: read them back.
+        _pollAfterWrite();
+      }
     } finally {
-      _volumeWrites++;
+      if (gen == _gen) {
+        _volumeFlight = null;
+        _volumeTarget = null;
+      }
     }
-    if (gen != _gen || _disposed || _session.status != CastStatus.casting) {
-      return;
-    }
-    _emit(_copy(_session, volume: v));
-    // A group set moved the members: read them back.
-    _pollAfterWrite();
   }
 
   @override
@@ -2581,8 +2614,10 @@ class UpnpCastController implements CastController {
   }
 
   @override
-  Future<void> stepVolume(int direction) =>
-      setVolume(_session.volume + direction.sign * _session.volumeStep / 100);
+  Future<void> stepVolume(int direction) => setVolume(
+    (_pendingVolume ?? _session.volume) +
+        direction.sign * _session.volumeStep / 100,
+  );
 
   @override
   Future<void> applyProcessingNow() async {

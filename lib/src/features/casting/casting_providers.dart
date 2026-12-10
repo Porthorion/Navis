@@ -52,6 +52,45 @@ final _fakeCastProvider = Provider<FakeCastController>((ref) {
   return fake;
 });
 
+/// Android: while [controller] casts to a renderer with volume control, the
+/// player's media session reports remote playback, so the hardware volume
+/// keys drive the renderer; otherwise (or off Android) the phone keeps them.
+/// A fixed-volume renderer stays local on purpose: dead keys would be worse.
+/// Call `apply` again when the handler changes.
+({void Function() apply, void Function() dispose}) bindRemoteVolumeKeys(
+  CastController controller,
+  Object? Function() handler, {
+  required bool isAndroid,
+}) {
+  void apply() {
+    final h = handler();
+    if (!isAndroid || h is! OutputSwitchingHandler) return;
+    final s = controller.session;
+    final remote = s.status == CastStatus.casting && s.capabilities.volume;
+    h.setRemoteVolume(
+      remote
+          ? (
+              volume: (s.volume * 100).round(),
+              onSet: (v) => unawaited(controller.setVolume(v / 100)),
+              onAdjust: (d) => unawaited(controller.stepVolume(d)),
+            )
+          : null,
+    );
+  }
+
+  final sub = controller.sessionChanges.listen((_) => apply());
+  return (
+    apply: apply,
+    dispose: () {
+      unawaited(sub.cancel());
+      final h = handler();
+      if (isAndroid && h is OutputSwitchingHandler) {
+        h.setRemoteVolume(null);
+      }
+    },
+  );
+}
+
 /// The real UPnP controller when casting is enabled, else the fake (no
 /// sockets with the feature off). Building it does no I/O: discovery and the
 /// renderer are first touched by `startDiscovery`/`connect`.
@@ -190,7 +229,14 @@ final castControllerProvider = Provider<CastController>((ref) {
           .distinct();
     },
   );
+  final volumeKeys = bindRemoteVolumeKeys(
+    controller,
+    () => currentHandler,
+    isAndroid: Platform.isAndroid,
+  );
+  ref.listen(audioHandlerProvider, (_, _) => volumeKeys.apply());
   ref.onDispose(() {
+    volumeKeys.dispose();
     lifecycle?.dispose();
     controller.dispose();
   });

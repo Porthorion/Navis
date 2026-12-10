@@ -961,6 +961,22 @@ void main() {
       expect(r.io.zgsCalls.length, reads + 1, reason: 'one read, at the end');
     });
 
+    test(
+      'h: a key burst writes the group volume only, to the last target',
+      () async {
+        final r = await make();
+        await r.controller.connect(r.kitchen.id);
+        final writes = [for (var i = 0; i < 4; i++) r.controller.stepVolume(1)];
+        await Future.wait(writes);
+        final sets = r.living.t.calls('SetGroupVolume');
+        expect(sets.length, lessThan(4));
+        expect(sets.last, 'SetGroupVolume:50');
+        for (final s in r.speakers) {
+          expect(s.t.calls('SetVolume'), isEmpty);
+        }
+      },
+    );
+
     test('h: a member write is read back too', () async {
       final r = await make();
       await r.controller.connect(r.kitchen.id);

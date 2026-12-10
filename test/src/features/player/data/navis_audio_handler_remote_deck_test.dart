@@ -9,7 +9,14 @@ import 'package:drift/drift.dart' show Value;
 import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart' show TargetPlatform;
-import 'package:audio_service/audio_service.dart' show MediaItem;
+import 'package:audio_service/audio_service.dart'
+    show
+        AndroidPlaybackInfo,
+        AndroidVolumeControlType,
+        AndroidVolumeDirection,
+        LocalAndroidPlaybackInfo,
+        MediaItem,
+        RemoteAndroidPlaybackInfo;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:navis/src/database/navis_database.dart';
@@ -1196,6 +1203,83 @@ void main() {
       expect(handler.debugActivePlayer, same(before));
       expect(localDecks, hasLength(locals));
       expect(before.disposed, isFalse);
+    });
+  });
+
+  group('remote volume keys', () {
+    final seen = <AndroidPlaybackInfo>[];
+    StreamSubscription<AndroidPlaybackInfo>? sub;
+    final sets = <int>[];
+    final adjusts = <int>[];
+
+    RemoteVolume remote(int volume) =>
+        (volume: volume, onSet: sets.add, onAdjust: adjusts.add);
+
+    RemoteAndroidPlaybackInfo info(int volume) => RemoteAndroidPlaybackInfo(
+      volumeControlType: AndroidVolumeControlType.absolute,
+      maxVolume: 100,
+      volume: volume,
+    );
+
+    setUp(() async {
+      seen.clear();
+      sets.clear();
+      adjusts.clear();
+      await make();
+      sub = handler.androidPlaybackInfo.listen(seen.add);
+    });
+    tearDown(() => sub?.cancel());
+
+    test('a remote volume reports absolute, 0 to 100', () async {
+      handler.setRemoteVolume(remote(40));
+      await pumpEventQueue();
+      expect(seen, [info(40)]);
+    });
+
+    test('the same volume twice emits once, a new one emits again', () async {
+      handler.setRemoteVolume(remote(40));
+      handler.setRemoteVolume(remote(40));
+      handler.setRemoteVolume(remote(55));
+      await pumpEventQueue();
+      expect(seen, [info(40), info(55)]);
+    });
+
+    test(
+      'null after a remote reports local; null alone emits nothing',
+      () async {
+        handler.setRemoteVolume(null);
+        await pumpEventQueue();
+        expect(seen, isEmpty);
+        handler.setRemoteVolume(remote(40));
+        handler.setRemoteVolume(null);
+        handler.setRemoteVolume(null);
+        await pumpEventQueue();
+        expect(seen, [info(40), isA<LocalAndroidPlaybackInfo>()]);
+      },
+    );
+
+    test(
+      'keys reach the callbacks: set, raise and lower; same is ignored',
+      () async {
+        handler.setRemoteVolume(remote(40));
+        await handler.androidSetRemoteVolume(70);
+        await handler.androidAdjustRemoteVolume(AndroidVolumeDirection.raise);
+        await handler.androidAdjustRemoteVolume(AndroidVolumeDirection.lower);
+        await handler.androidAdjustRemoteVolume(AndroidVolumeDirection.same);
+        expect(sets, [70]);
+        expect(adjusts, [1, -1]);
+      },
+    );
+
+    test('keys after a hand-back or without a remote do nothing', () async {
+      await handler.androidSetRemoteVolume(70);
+      await handler.androidAdjustRemoteVolume(AndroidVolumeDirection.raise);
+      handler.setRemoteVolume(remote(40));
+      handler.setRemoteVolume(null);
+      await handler.androidSetRemoteVolume(70);
+      await handler.androidAdjustRemoteVolume(AndroidVolumeDirection.raise);
+      expect(sets, isEmpty);
+      expect(adjusts, isEmpty);
     });
   });
 }

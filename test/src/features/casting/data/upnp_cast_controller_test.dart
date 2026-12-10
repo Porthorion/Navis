@@ -208,6 +208,10 @@ class FakeTransport implements RemoteTransport {
   @override
   Future<void> resume() async => resumes++;
   final volumes = <double>[];
+  // Set to hold every volume write until it completes.
+  Future<void>? volumeHold;
+  // The next volume write throws it.
+  Object? volumeError;
   @override
   Stream<RemoteTransportEvent> get events => eventsC.stream;
   @override
@@ -215,7 +219,16 @@ class FakeTransport implements RemoteTransport {
   @override
   Future<void> dispose() async => disposed = true;
   @override
-  Future<void> setVolume(double volume) async => volumes.add(volume);
+  Future<void> setVolume(double volume) async {
+    volumes.add(volume);
+    await volumeHold;
+    final e = volumeError;
+    if (e != null) {
+      volumeError = null;
+      throw e;
+    }
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
@@ -758,6 +771,64 @@ void main() {
     await r.controller.stepVolume(-1);
     expect(r.transport.volumes, [0.8, closeTo(0.75, 1e-9)]);
     expect(r.controller.session.volume, closeTo(0.75, 1e-9));
+  });
+
+  test(
+    'a burst of volume steps coalesces into one write of the target',
+    () async {
+      final r = await make();
+      await r.connect();
+      final gate = Completer<void>();
+      r.transport.volumeHold = gate.future;
+      // 0.4 at connect, 5% a step.
+      final steps = [for (var i = 0; i < 3; i++) r.controller.stepVolume(1)];
+      await r.settle();
+      gate.complete();
+      await Future.wait(steps);
+      expect(r.transport.volumes.length, lessThanOrEqualTo(2));
+      expect(r.transport.volumes.last, closeTo(0.55, 1e-9));
+      expect(r.controller.session.volume, closeTo(0.55, 1e-9));
+    },
+  );
+
+  test('setVolume in flight keeps only the latest target', () async {
+    final r = await make();
+    await r.connect();
+    final gate = Completer<void>();
+    r.transport.volumeHold = gate.future;
+    final writes = [
+      for (final v in [0.2, 0.5, 0.9]) r.controller.setVolume(v),
+    ];
+    await r.settle();
+    gate.complete();
+    await Future.wait(writes);
+    expect(r.transport.volumes, [0.2, 0.9]);
+    expect(r.controller.session.volume, 0.9);
+  });
+
+  test('a disconnect mid-flight drops the pending target', () async {
+    final r = await make();
+    await r.connect();
+    final gate = Completer<void>();
+    r.transport.volumeHold = gate.future;
+    final first = r.controller.setVolume(0.2);
+    final second = r.controller.setVolume(0.9);
+    await r.settle();
+    await r.controller.disconnect();
+    gate.complete();
+    await Future.wait([first, second]);
+    expect(r.transport.volumes, [0.2]);
+    expect(r.controller.session.status, CastStatus.idle);
+  });
+
+  test('a failed volume write drops the target for the next step', () async {
+    final r = await make();
+    await r.connect();
+    r.transport.volumeError = StateError('boom');
+    await r.controller.setVolume(0.9);
+    expect(r.controller.session.volume, 0.4);
+    await r.controller.stepVolume(1);
+    expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
   });
 
   test('two failures give two distinct notice instances', () async {

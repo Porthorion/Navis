@@ -678,6 +678,18 @@ void main() {
       expect(seen, [0.3], reason: 'the echo during the write is ignored');
       unawaited(sub.cancel());
     });
+
+    _t('a burst of setVolume coalesces to the latest level', (h) {
+      h.discover();
+      unawaited(h.connect());
+      for (final v in [0.3, 0.5, 0.9]) {
+        unawaited(h.r.controller.setVolume(v));
+      }
+      h.pump(_s);
+      expect(h.volumeFrames.length, lessThanOrEqualTo(2));
+      expect(h.volumeFrames.last, 0.9);
+      expect(h.s.volume, 0.9);
+    });
   });
 
   group('D2 group peers', () {

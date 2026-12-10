@@ -114,6 +114,17 @@ no receiver volume control the slider and mute button are disabled with
 "Volume is set on {device}". `castRestoreVolumeProvider` keeps the pre-mute
 level for all of them and resets when casting ends or the device changes.
 
+On Android the hardware volume keys drive the renderer while casting
+(`bindRemoteVolumeKeys` in `casting_providers.dart`): with a volume-capable
+renderer the media session reports remote playback (absolute, 0..100) through
+`OutputSwitchingHandler.setRemoteVolume`, and a key press becomes
+`setVolume` / `stepVolume` (the device's volume step). A fixed-volume renderer
+leaves the keys on the phone. `UpnpCastController.setVolume` is single-flight:
+a burst of presses writes the first level, then only the latest target, and
+`stepVolume` counts from that target. The system output chip does not show the
+renderer's name (that needs a MediaRouter2 provider; not built). iOS has no
+equivalent API; the keys stay on the phone.
+
 On the phone info chip, tapping cycles pages and holding "Playing on {device}"
 opens the picker; when casting starts the chip jumps to that page. In the wide
 grid a click or hold on the cell opens the picker.

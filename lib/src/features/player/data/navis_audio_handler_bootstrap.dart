@@ -320,6 +320,10 @@ abstract class _DelegatingNavisPlaybackHandler
   Future<File?> castArt(MediaItem item) => _delegate.castArt(item);
 
   @override
+  void setRemoteVolume(RemoteVolume? remote) =>
+      _delegate.setRemoteVolume(remote);
+
+  @override
   int beginPlaybackSelection(
     String songId, {
     required bool isExternal,
