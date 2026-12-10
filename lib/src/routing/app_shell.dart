@@ -709,9 +709,6 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
   }
 
-  /// Closes the quick search. [restoreFocus] hands focus back to the node that
-  /// had it before opening; a submit or an opened row moves on instead, so the
-  /// shell takes focus.
   /// Opens a quick-search row from the shell's own context (the overlay's is
   /// gone by the time a radio failure notice wants one), then closes the card.
   void _openQuickSearchHit(Object hit) {
@@ -720,6 +717,9 @@ class _AppShellState extends ConsumerState<AppShell> {
     _closeQuickSearchOverlay(restoreFocus: false);
   }
 
+  /// Closes the quick search. [restoreFocus] hands focus back to the node that
+  /// had it before opening; a submit or an opened row moves on instead, so the
+  /// shell takes focus.
   void _closeQuickSearchOverlay({bool restoreFocus = true}) {
     if (!_showQuickSearchOverlay) {
       return;

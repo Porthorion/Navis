@@ -444,7 +444,7 @@ void main() {
         tester.getSemantics(find.byKey(const ValueKey('quickSearchRow-0'))),
         isNot(isSemantics(isSelected: true)),
       );
-      // Up past the first row wraps to the last, Down back to the top.
+      // Down from the last row wraps back to the top.
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       expect(
