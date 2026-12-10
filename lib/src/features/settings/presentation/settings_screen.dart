@@ -658,6 +658,16 @@ class _SettingsPaneShellState extends State<SettingsPaneShell> {
                 appBarTheme: theme.appBarTheme.copyWith(
                   titleSpacing: kSettingsPaneInset,
                   centerTitle: false,
+                  // The bar spans only the inset navigator, so Material's
+                  // scrolled-under tint would leave 24 px strips beside it.
+                  // Keep one colour and mark scrolled content with a hairline:
+                  // AppBar resolves no shape per state, so it is the shadow of
+                  // a 0.5 elevation in outlineVariant.
+                  backgroundColor:
+                      theme.appBarTheme.backgroundColor ?? colors.surface,
+                  surfaceTintColor: Colors.transparent,
+                  scrolledUnderElevation: 0.5,
+                  shadowColor: colors.outlineVariant,
                 ),
               ),
               child: navigator,

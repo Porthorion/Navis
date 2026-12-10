@@ -13017,40 +13017,161 @@ void main() {
     Finder playbacks() =>
         find.byType(PlaybackSettingsScreen, skipOffstage: false);
 
+    // The desktop "Lyrics Style" row also matches "lyrics": skip it.
+    Future<void> openResult(
+      WidgetTester tester,
+      String query,
+      String title,
+    ) async {
+      await tester.enterText(indexField(), query);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find
+            .descendant(
+              of: indexList(),
+              matching: find.byWidgetPredicate((w) {
+                if (w is! Text) return false;
+                final text = w.data ?? w.textSpan?.toPlainText() ?? '';
+                return text.contains(title) && !text.contains('Style');
+              }),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+    }
+
     testWidgets('two results in a row on the open page both reveal', (
       tester,
     ) async {
       await pumpSettings(tester, const Size(1280, 800));
-      // The desktop "Lyrics Style" row also matches "lyrics": skip it.
-      Future<void> openResult(String query, String title) async {
-        await tester.enterText(indexField(), query);
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find
-              .descendant(
-                of: indexList(),
-                matching: find.byWidgetPredicate((w) {
-                  if (w is! Text) return false;
-                  final text = w.data ?? w.textSpan?.toPlainText() ?? '';
-                  return text.contains(title) && !text.contains('Style');
-                }),
-              )
-              .first,
-        );
-        await tester.pumpAndSettle();
-      }
-
-      await openResult('replay', 'ReplayGain');
+      await openResult(tester, 'replay', 'ReplayGain');
       expect(playbacks(), findsOneWidget);
       expectRevealedInPane(tester, SettingsSearchItem.replayGain);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
       // The same page is open: the second result still scrolls and tints.
-      await openResult('lyrics', 'Lyrics');
+      await openResult(tester, 'lyrics', 'Lyrics');
       expect(playbacks(), findsOneWidget);
       expectRevealedInPane(tester, SettingsSearchItem.lyrics);
       await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
+    });
+
+    testWidgets("a new result clears the previous row's tint at once", (
+      tester,
+    ) async {
+      await pumpSettings(tester, const Size(1280, 800));
+      await openResult(tester, 'replay', 'ReplayGain');
+      expect(isTinted(tester, SettingsSearchItem.replayGain), isTrue);
+      // Well inside the 2.5 s tint of the first row.
+      await openResult(tester, 'lyrics', 'Lyrics');
+      expect(isTinted(tester, SettingsSearchItem.replayGain), isFalse);
+      expect(isTinted(tester, SettingsSearchItem.lyrics), isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('a text scale change keeps a lit row lit', (tester) async {
+      await pumpSettings(tester, const Size(1280, 800));
+      await openResult(tester, 'replay', 'ReplayGain');
+      expect(isTinted(tester, SettingsSearchItem.replayGain), isTrue);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pump();
+      expect(isTinted(tester, SettingsSearchItem.replayGain), isTrue);
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+    });
+
+    group('pane title bar when content scrolls under it', () {
+      // The Playback page's own AppBar, and its page scrolled by [dy].
+      Material bar(WidgetTester tester) => tester.widget<Material>(
+        find
+            .descendant(
+              of: find.byType(AppBar),
+              matching: find.byType(Material),
+            )
+            .first,
+      );
+      Future<void> scrollPlayback(WidgetTester tester) async {
+        await tester.drag(
+          find
+              .descendant(
+                of: find.byType(PlaybackSettingsScreen),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+          const Offset(0, -400),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('desktop pane: one colour, a hairline only when scrolled', (
+        tester,
+      ) async {
+        await pumpSettings(
+          tester,
+          const Size(1280, 800),
+          location: SettingsPage.playback.location,
+        );
+        final outline = Theme.of(tester.element(find.byType(AppBar).first))
+            .colorScheme
+            .outlineVariant;
+        final titleX = tester
+            .getTopLeft(
+              find
+                  .descendant(
+                    of: find.byType(AppBar),
+                    matching: find.byType(Text),
+                  )
+                  .first,
+            )
+            .dx;
+        final optionX = tester
+            .getTopLeft(target(SettingsSearchItem.replayGain))
+            .dx;
+        final rest = bar(tester);
+        expect(rest.elevation, 0, reason: 'no hairline at rest');
+        await scrollPlayback(tester);
+        final scrolled = bar(tester);
+        expect(scrolled.color, rest.color, reason: 'no scrolled-under tint');
+        expect(scrolled.elevation, greaterThan(0), reason: 'hairline');
+        expect(scrolled.shadowColor, outline);
+        expect(scrolled.surfaceTintColor, Colors.transparent);
+        // Geometry is untouched: the title starts where the options do.
+        final titleAfter = tester
+            .getTopLeft(
+              find
+                  .descendant(
+                    of: find.byType(AppBar),
+                    matching: find.byType(Text),
+                  )
+                  .first,
+            )
+            .dx;
+        expect(titleAfter, titleX);
+        expect(titleX, optionX, reason: 'panel + 48');
+        await tester.pump(const Duration(seconds: 10));
+      });
+
+      for (final (name, size, desktop) in <(String, Size, bool)>[
+        ('phone 390', const Size(390, 844), false),
+        ('tablet touch pane 1194', const Size(1194, 834), false),
+        ('desktop single pane 900', const Size(900, 800), true),
+      ]) {
+        testWidgets('$name keeps the scrolled-under tint', (tester) async {
+          await pumpSettings(
+            tester,
+            size,
+            desktop: desktop,
+            location: SettingsPage.playback.location,
+          );
+          final rest = bar(tester).color;
+          await scrollPlayback(tester);
+          expect(bar(tester).color, isNot(rest));
+          await tester.pump(const Duration(seconds: 10));
+        });
+      }
     });
 
     group('two-column long pages (G3c)', () {
