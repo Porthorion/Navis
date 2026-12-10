@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
+import 'package:navis/src/features/casting/data/android_cast_route.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
 import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
@@ -14,20 +15,63 @@ import '../../../helpers/test_database.dart';
 
 /// Records every setRemoteVolume call (null = local).
 class _Handler implements OutputSwitchingHandler, NavisPlaybackHandler {
+  _Handler([this.log]);
+  final List<String>? log;
   final calls = <RemoteVolume?>[];
   @override
-  void setRemoteVolume(RemoteVolume? remote) => calls.add(remote);
+  void setRemoteVolume(RemoteVolume? remote) {
+    log?.add('volume');
+    calls.add(remote);
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
+
+/// Records every route update (null = cleared) and the shared call order.
+class _Route implements AndroidCastRoute {
+  _Route(this.log);
+  final List<String> log;
+  final updates = <CastRouteState?>[];
+  @override
+  void Function(int volume)? onSet;
+  @override
+  void Function()? onReleased;
+  @override
+  void update(CastRouteState? state) {
+    log.add('route');
+    updates.add(state);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// Counts disconnects.
+class _Cast extends FakeCastController {
+  int disconnects = 0;
+  @override
+  Future<void> disconnect({bool signOut = false}) {
+    disconnects++;
+    return super.disconnect(signOut: signOut);
+  }
+}
+
+CastDevice _device(String name) => CastDevice(
+  id: name,
+  name: name,
+  kind: CastDeviceKind.upnp,
+  lastSeen: DateTime(2026),
+);
 
 CastSessionState _state(
   CastStatus status, {
   double volume = 0.4,
   bool volumeCapable = true,
+  String? device,
 }) => CastSessionState(
   status: status,
-  device: null,
+  device: device == null ? null : _device(device),
   capabilities: CastCapabilities(volume: volumeCapable),
   volume: volume,
   volumeStep: 5,
@@ -36,8 +80,10 @@ CastSessionState _state(
 );
 
 void main() {
-  late FakeCastController cast;
+  late _Cast cast;
   late _Handler handler;
+  late _Route route;
+  late List<String> log;
   late ({void Function([Object? previous]) apply, void Function() dispose})
   keys;
 
@@ -49,10 +95,114 @@ void main() {
   }
 
   setUp(() {
-    cast = FakeCastController();
-    handler = _Handler();
-    keys = bindRemoteVolumeKeys(cast, () => handler, isAndroid: true);
+    cast = _Cast();
+    log = [];
+    handler = _Handler(log);
+    route = _Route(log);
+    keys = bindRemoteVolumeKeys(
+      cast,
+      () => handler,
+      isAndroid: true,
+      route: route,
+    );
     addTearDown(cast.dispose);
+  });
+
+  group('cast route (system output chip)', () {
+    List<String?> names() => [for (final u in route.updates) u?.name];
+
+    test(
+      'idle, connecting, casting: null, null, then the name and volume',
+      () async {
+        await push(const CastSessionState.idle());
+        await push(_state(CastStatus.connecting, device: 'Kitchen'));
+        await push(_state(CastStatus.casting, device: 'Kitchen', volume: 0.4));
+        expect(route.updates, [null, null, (name: 'Kitchen', volume: 40)]);
+      },
+    );
+
+    test('the route is updated before setRemoteVolume', () async {
+      await push(_state(CastStatus.casting, device: 'Kitchen'));
+      expect(log, ['route', 'volume']);
+    });
+
+    test('a volume change and a rename update the route', () async {
+      await push(_state(CastStatus.casting, device: 'Kitchen', volume: 0.4));
+      await push(_state(CastStatus.casting, device: 'Kitchen', volume: 0.7));
+      await push(_state(CastStatus.casting, device: 'Den', volume: 0.7));
+      expect(route.updates, [
+        (name: 'Kitchen', volume: 40),
+        (name: 'Kitchen', volume: 70),
+        (name: 'Den', volume: 70),
+      ]);
+    });
+
+    test('a fixed-volume renderer gets no route', () async {
+      await push(
+        _state(CastStatus.casting, device: 'Kitchen', volumeCapable: false),
+      );
+      expect(route.updates, [null]);
+    });
+
+    test('a disconnect and a dispose clear the route', () async {
+      await push(_state(CastStatus.casting, device: 'Kitchen'));
+      await push(const CastSessionState.idle());
+      expect(names(), ['Kitchen', null]);
+      keys.dispose();
+      expect(names(), ['Kitchen', null, null]);
+    });
+
+    test('switching renderer: A, cleared, B', () async {
+      await push(_state(CastStatus.casting, device: 'A'));
+      await push(_state(CastStatus.connecting, device: 'B'));
+      await push(_state(CastStatus.casting, device: 'B'));
+      expect(names(), ['A', null, 'B']);
+    });
+
+    test('off Android the route is never touched', () async {
+      keys.dispose();
+      route.updates.clear();
+      final off = bindRemoteVolumeKeys(
+        cast,
+        () => handler,
+        isAndroid: false,
+        route: route,
+      );
+      await push(_state(CastStatus.casting, device: 'Kitchen'));
+      off.dispose();
+      expect(route.updates, isEmpty);
+    });
+
+    test('without a handler there is no route', () async {
+      keys.dispose();
+      route.updates.clear();
+      final none = bindRemoteVolumeKeys(
+        cast,
+        () => null,
+        isAndroid: true,
+        route: route,
+      );
+      await push(_state(CastStatus.casting, device: 'Kitchen'));
+      none.dispose();
+      expect(route.updates, [null, null]);
+    });
+
+    test('the system volume goes to the controller', () async {
+      await push(_state(CastStatus.casting, device: 'Kitchen', volume: 0.4));
+      route.onSet!(80);
+      await pumpEventQueue();
+      expect(cast.session.volume, closeTo(0.8, 1e-9));
+    });
+
+    test('released disconnects once', () async {
+      await push(_state(CastStatus.casting, device: 'Kitchen'));
+      route.onReleased!();
+      await pumpEventQueue();
+      expect(cast.disconnects, 1);
+      expect(cast.session.status, CastStatus.idle);
+      expect(names().first, 'Kitchen');
+      expect(names().last, isNull);
+    });
   });
 
   test(
@@ -159,6 +309,48 @@ void main() {
       expect(volumesOf(b), [40, null]);
       expect(volumesOf(a), [40, null]);
     });
+
+    test(
+      'on Android the cast route channel gets the name, off it nothing',
+      () async {
+        final messenger =
+            TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+        final sent = <String>[];
+        messenger.setMockMethodCallHandler(AndroidCastRoute.channel, (
+          call,
+        ) async {
+          sent.add('${call.method}:${call.arguments}');
+          return null;
+        });
+        addTearDown(
+          () => messenger.setMockMethodCallHandler(
+            AndroidCastRoute.channel,
+            null,
+          ),
+        );
+        final container = ProviderContainer(overrides: overrides(a));
+        addTearDown(container.dispose);
+        final real =
+            container.read(castControllerProvider) as UpnpCastController;
+        real.debugEmit(_state(CastStatus.casting, device: 'Kitchen'));
+        await pumpEventQueue();
+        container.dispose();
+        await pumpEventQueue();
+        expect(sent, ['update:{name: Kitchen, volume: 40}', 'clear:null']);
+
+        sent.clear();
+        final off = ProviderContainer(
+          overrides: overrides(b, isAndroid: false),
+        );
+        addTearDown(off.dispose);
+        (off.read(castControllerProvider) as UpnpCastController).debugEmit(
+          _state(CastStatus.casting, device: 'Kitchen'),
+        );
+        await pumpEventQueue();
+        off.dispose();
+        expect(sent, isEmpty);
+      },
+    );
 
     test('off Android the handler is never touched', () async {
       final container = ProviderContainer(

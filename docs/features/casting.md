@@ -121,9 +121,14 @@ renderer the media session reports remote playback (absolute, 0..100) through
 `setVolume` / `stepVolume` (the device's volume step). A fixed-volume renderer
 leaves the keys on the phone. `UpnpCastController.setVolume` is single-flight:
 a burst of presses writes the first level, then only the latest target, and
-`stepVolume` counts from that target. The system output chip does not show the
-renderer's name (that needs a MediaRouter2 provider; not built). iOS has no
-equivalent API; the keys stay on the phone.
+`stepVolume` counts from that target. On Android 11+ the same state is
+also published as a system media route (`AndroidCastRoute`, channel
+`com.navis.app/cast_route`; updated before the session reports remote), so the
+system output chip shows the renderer's name; the system volume slider drives
+the renderer, and picking "This phone" there hands the cast back, paused
+(`disconnect`). A fixed-volume renderer publishes no route, and Android 10 and
+older keep the generic label. iOS hardware volume keys do not drive a cast
+renderer (no public API; not planned).
 
 On the phone info chip, tapping cycles pages and holding "Playing on {device}"
 opens the picker; when casting starts the chip jumps to that page. In the wide
