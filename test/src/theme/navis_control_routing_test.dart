@@ -296,7 +296,7 @@ void main() {
         SwitchTheme.of(inner).trackColor!.resolve({WidgetState.selected}),
         scheme.primary,
       );
-      expect(ChipTheme.of(inner).selectedColor, data.playButtonFill(scheme));
+      expect(ChipTheme.of(inner).selectedColor, data.selectionFill(scheme));
       expect(NavigationBarTheme.of(inner).indicatorColor, Colors.transparent);
     }
   });

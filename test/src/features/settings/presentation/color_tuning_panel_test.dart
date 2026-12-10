@@ -760,13 +760,13 @@ void main() {
       expect(hint(tester), maxed);
     });
 
-    testWidgets('also covers Neutral OLED with a dark yellow primary', (
+    testWidgets('also covers Neutral OLED with a faint taupe accent', (
       tester,
     ) async {
       await open(
         tester,
         from: _basis(
-          seed: const Color(0xFFFFD600),
+          seed: const Color(0xFFB0A090),
           style: NavisColorStyle.neutral,
           oled: true,
         ),

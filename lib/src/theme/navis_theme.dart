@@ -384,6 +384,8 @@ ThemeData _buildNavisTheme(
   final whiteControls = adjustment.controls == NavisControlColor.white;
   final controlFill = styleData.playButtonFill(colorScheme);
   final controlInk = styleData.onPlayButtonFill(colorScheme);
+  final selectionFill = styleData.selectionFill(colorScheme);
+  final selectionInk = styleData.onSelectionFill(colorScheme);
   // Outlines on secondary controls use the softer variant role so they
   // separate controls without competing with filled primary actions.
   final softOutline = BorderSide(color: colorScheme.outlineVariant);
@@ -431,10 +433,10 @@ ThemeData _buildNavisTheme(
     chipTheme: ChipThemeData(
       shape: shape.controlShape,
       backgroundColor: colorScheme.surfaceContainerHighest,
-      selectedColor: controlFill,
-      secondarySelectedColor: controlFill,
+      selectedColor: selectionFill,
+      secondarySelectedColor: selectionFill,
       disabledColor: colorScheme.onSurface.withValues(alpha: 0.12),
-      checkmarkColor: controlInk,
+      checkmarkColor: selectionInk,
       // The chip resolves only the colour of a plain style: a
       // WidgetStateTextStyle leaves the colour null (painted white) and drops
       // the size and weight.
@@ -447,7 +449,7 @@ ThemeData _buildNavisTheme(
                 return colorScheme.onSurface.withValues(alpha: 0.38);
               }
               return states.contains(WidgetState.selected)
-                  ? controlInk
+                  ? selectionInk
                   : colorScheme.onSurface;
             }),
           ),
@@ -545,7 +547,7 @@ ThemeData _buildNavisTheme(
             return colorScheme.onSurface.withValues(alpha: 0.12);
           }
           return states.contains(WidgetState.selected)
-              ? controlFill
+              ? selectionFill
               : colorScheme.surfaceContainerHighest;
         }),
         foregroundColor: WidgetStateProperty.resolveWith((states) {
@@ -553,7 +555,7 @@ ThemeData _buildNavisTheme(
             return colorScheme.onSurface.withValues(alpha: 0.38);
           }
           return states.contains(WidgetState.selected)
-              ? controlInk
+              ? selectionInk
               : colorScheme.onSurface;
         }),
       ),

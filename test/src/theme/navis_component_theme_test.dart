@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/theme/color_adjustment.dart';
@@ -52,11 +54,11 @@ void main() {
         );
         expect(
           style.backgroundColor!.resolve({WidgetState.selected}),
-          data.playButtonFill(scheme),
+          data.selectionFill(scheme),
         );
         expect(
           style.foregroundColor!.resolve({WidgetState.selected}),
-          data.onPlayButtonFill(scheme),
+          data.onSelectionFill(scheme),
         );
         expect(style.foregroundColor!.resolve({}), scheme.onSurface);
         final disabled = {WidgetState.disabled};
@@ -76,9 +78,9 @@ void main() {
           final chip = theme.chipTheme;
           final side = chip.side! as WidgetStateProperty<BorderSide?>;
           expect(chip.backgroundColor, scheme.surfaceContainerHighest);
-          expect(chip.selectedColor, data.playButtonFill(scheme));
-          expect(chip.secondarySelectedColor, data.playButtonFill(scheme));
-          expect(chip.checkmarkColor, data.onPlayButtonFill(scheme));
+          expect(chip.selectedColor, data.selectionFill(scheme));
+          expect(chip.secondarySelectedColor, data.selectionFill(scheme));
+          expect(chip.checkmarkColor, data.onSelectionFill(scheme));
           expect(chip.disabledColor, scheme.onSurface.withValues(alpha: 0.12));
           expect(side.resolve({}), BorderSide.none);
           expect(side.resolve({WidgetState.selected}), BorderSide.none);
@@ -88,6 +90,34 @@ void main() {
           );
         },
       );
+
+      test('a selection reads as a fill and its ink is legible, $name', () {
+        double c(Color a, Color b) {
+          final la = a.computeLuminance(), lb = b.computeLuminance();
+          return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+        }
+
+        final seg = theme.segmentedButtonTheme.style!;
+        final selected = {WidgetState.selected};
+        final segFill = seg.backgroundColor!.resolve(selected)!;
+        final unselected = seg.backgroundColor!.resolve({})!;
+        expect(c(segFill, unselected), greaterThanOrEqualTo(3));
+        expect(c(segFill, scheme.surface), greaterThanOrEqualTo(3));
+        expect(
+          c(seg.foregroundColor!.resolve(selected)!, segFill),
+          greaterThanOrEqualTo(4.5),
+        );
+        final chip = theme.chipTheme;
+        expect(
+          c(chip.selectedColor!, chip.backgroundColor!),
+          greaterThanOrEqualTo(3),
+        );
+        expect(c(chip.selectedColor!, scheme.surface), greaterThanOrEqualTo(3));
+        expect(
+          c(chip.checkmarkColor!, chip.selectedColor!),
+          greaterThanOrEqualTo(4.5),
+        );
+      });
 
       test('nav bar has no pill and a primary selection, $name', () {
         final nav = theme.navigationBarTheme;

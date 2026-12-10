@@ -304,7 +304,7 @@ const List<ChangelogVersion> changelogs = [
       ChangelogEntry(
         'Fields, chips, segmented buttons and the phone navigation bar are '
         'restyled: filled with no outline (focused fields keep one), the '
-        'selected chip or segment in your accent colour, and the selected '
+        'selected chip or segment in your control colour, and the selected '
         'tab shown by its coloured icon instead of a pill.',
         type: ChangelogEntryType.improvement,
       ),

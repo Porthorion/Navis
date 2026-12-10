@@ -329,6 +329,7 @@ class _DesktopQuickSearchOverlayState
                                     decoration: InputDecoration(
                                       hintText: l10n.quickSearchHint,
                                       border: InputBorder.none,
+                                      filled: false,
                                       isDense: true,
                                     ),
                                     onSubmitted: (_) => _onFieldSubmitted(hits),

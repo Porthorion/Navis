@@ -118,21 +118,24 @@ void main() {
                   theme.segmentedButtonTheme.style!.backgroundColor!.resolve({
                     WidgetState.selected,
                   }),
-                  Colors.white,
+                  data.selectionFill(scheme),
                 );
                 expect(
                   theme.segmentedButtonTheme.style!.foregroundColor!.resolve({
                     WidgetState.selected,
                   }),
-                  data.onPlayButtonFill(scheme),
+                  data.onSelectionFill(scheme),
                 );
-                expect(theme.chipTheme.selectedColor, Colors.white);
+                expect(
+                  theme.chipTheme.selectedColor,
+                  data.selectionFill(scheme),
+                );
                 expect(
                   WidgetStateProperty.resolveAs<Color?>(
                     theme.chipTheme.labelStyle!.color,
                     {WidgetState.selected},
                   ),
-                  data.onTonalControlFill(scheme),
+                  data.onSelectionFill(scheme),
                 );
                 expect(
                   theme.floatingActionButtonTheme.backgroundColor,

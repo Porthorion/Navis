@@ -31,7 +31,7 @@ void main() {
           );
           final scheme = theme.colorScheme;
           final expected = selected
-              ? theme.extension<NavisColorStyleData>()!.onPlayButtonFill(scheme)
+              ? theme.extension<NavisColorStyleData>()!.onSelectionFill(scheme)
               : scheme.onSurface;
           final text = tester.widget<RichText>(
             find.descendant(
