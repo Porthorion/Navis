@@ -1268,7 +1268,10 @@ class CastMediaSession {
         if (r.rangeRequestsSupported) 'accept-ranges': 'bytes',
         if (entry.dlnaFeatures case final features?) ...{
           'transferMode.dlna.org': 'Streaming',
-          'contentFeatures.dlna.org': features,
+          // OP=01 only when this response really honours ranges.
+          'contentFeatures.dlna.org': r.rangeRequestsSupported
+              ? features
+              : features.replaceFirst('DLNA.ORG_OP=01', 'DLNA.ORG_OP=00'),
         },
         if (ranged)
           'content-range':

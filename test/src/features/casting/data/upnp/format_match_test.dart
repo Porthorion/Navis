@@ -92,6 +92,18 @@ void main() {
       expect(match.dlnaProfile, 'MP3');
     });
 
+    test('a profile with a CR/LF or non-Latin-1 character is dropped', () {
+      for (final pn in ['FLAC\r\n\r\nINJECTED', 'FL\u20acAC', 'A B']) {
+        final match = matchFormat(
+          sink(['http-get:*:audio/flac:DLNA.ORG_PN=$pn;DLNA.ORG_OP=01']),
+          'flac',
+        );
+
+        expect(match.transcode, isFalse, reason: pn);
+        expect(match.dlnaProfile, isNull, reason: pn);
+      }
+    });
+
     test('non-http-get and non-audio entries do not count', () {
       final match = matchFormat(
         sink([

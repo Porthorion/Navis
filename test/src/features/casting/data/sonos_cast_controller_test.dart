@@ -1915,6 +1915,21 @@ void main() {
       ], reason: 'the refused FLAC station leaves no relay behind');
     });
 
+    test('g: a station relay gets no DLNA HTTP headers (its broadcast DIDL '
+        'has no protocolInfo)', () async {
+      final session = _Session();
+      final b = UpnpSourceBridge(
+        session: session,
+        sink: sink,
+        alwaysTranscodeMp3: false,
+        plainProtocolInfo: false,
+        mp3Url: (_) => null,
+        sonos: (s1: false),
+      );
+      final p = await b.present(station('audio/mpeg'));
+      expect(session.dlnaFeatures[p.url], isNull);
+    });
+
     test('g: a Sonos room plays a station as mp3radio, no takeover', () async {
       final r = await make();
       await r.controller.connect(r.kitchen.id);

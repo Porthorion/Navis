@@ -398,6 +398,8 @@ extension on UpnpSourceBridge {
     final tag = source is IndexedAudioSource ? source.tag : null;
     _latestLive = entry.token;
     final presented = await _present!(entry);
+    // The broadcast DIDL has no protocolInfo, so no DLNA headers either.
+    _lan?.setDlnaFeatures(presented.url, null);
     try {
       return (
         url: presented.url,
