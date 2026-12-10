@@ -514,11 +514,16 @@ void main() {
       expect(controller.notice, isNull);
     });
 
-    testWidgets('a toast is at least 48 dp tall', (tester) async {
+    testWidgets('one-line toasts are 48 dp tall, with or without close', (
+      tester,
+    ) async {
       final controller = await pumpHost(tester);
       controller.show(message: 'Saved');
       await tester.pumpAndSettle();
-      expect(tester.getSize(pill).height, greaterThanOrEqualTo(48));
+      expect(tester.getSize(pill).height, 48);
+      controller.show(message: 'Failed', level: AppNoticeLevel.error);
+      await tester.pumpAndSettle();
+      expect(tester.getSize(pill).height, 48);
       controller.dismiss();
       await tester.pumpAndSettle();
     });
@@ -608,13 +613,13 @@ void main() {
             'Could not reach the server. Check your connection and try again '
             'in a moment, or open the settings to review the address.',
         level: AppNoticeLevel.error,
-        actionLabel: 'Retry',
+        actionLabel: 'Try again later',
         onAction: () {},
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(tester.widget<Text>(find.textContaining('Could not')).maxLines, 2);
-      expect(find.text('Retry'), findsOneWidget);
+      expect(find.text('Try again later'), findsOneWidget);
     });
   });
 }

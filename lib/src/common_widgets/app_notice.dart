@@ -275,12 +275,15 @@ class _NoticePill extends StatelessWidget {
       AppNoticeLevel.info => (null, null),
     };
     final text = ExcludeSemantics(
-      child: Text(
-        notice.message,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: colorScheme.onSurface,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: NavisSpace.xs),
+        child: Text(
+          notice.message,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colorScheme.onSurface,
+          ),
         ),
       ),
     );
@@ -310,11 +313,11 @@ class _NoticePill extends StatelessWidget {
               child: InkWell(
                 onTap: isError ? null : onDismissed,
                 child: Padding(
-                  padding: const EdgeInsetsDirectional.fromSTEB(
-                    NavisSpace.md,
-                    NavisSpace.xs,
-                    NavisSpace.xs,
-                    NavisSpace.xs,
+                  // No vertical padding: the 48 minimum height and the
+                  // 48 close button set one height for every kind.
+                  padding: const EdgeInsetsDirectional.only(
+                    start: NavisSpace.md,
+                    end: NavisSpace.xs,
                   ),
                   child: Row(
                     mainAxisSize: wide ? MainAxisSize.min : MainAxisSize.max,
@@ -339,7 +342,16 @@ class _NoticePill extends StatelessWidget {
                             onDismissed();
                             notice.onAction!();
                           },
-                          child: Text(notice.actionLabel!),
+                          // Capped so a long label at large text scale
+                          // shortens instead of overflowing the row.
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 160),
+                            child: Text(
+                              notice.actionLabel!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
                         ),
                       if (isError)
                         IconButton(
