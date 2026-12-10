@@ -685,7 +685,7 @@ void main() {
     });
 
     // Legibility numbers: the title's drawn height after the FittedBox scale.
-    for (final (width, minHeight) in <(double, double)>[(358, 10), (288, 9)]) {
+    for (final (width, minHeight) in <(double, double)>[(358, 13), (288, 13)]) {
       testWidgets('Mini screen title stays legible in a $width dp band', (
         tester,
       ) async {

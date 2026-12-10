@@ -3398,7 +3398,8 @@ void main() {
           setAdaptiveTestViewport(tester, size);
           await pumpAppearance(tester);
           final rect = tester.getRect(title);
-          expect(rect.height, greaterThanOrEqualTo(size.width >= 390 ? 10 : 9));
+          // The line box is ~15.3 at the stage's ~0.95 scale; 13 fails below ~0.8.
+          expect(rect.height, greaterThanOrEqualTo(13));
           expect(tester.takeException(), isNull);
         },
       );
