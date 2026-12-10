@@ -193,6 +193,30 @@ void main() {
       expect(tabs(tester).index, 3);
     });
 
+    testWidgets(
+      'a phone band shows dashes up to kMaxSectionDashes, tabs above',
+      (tester) async {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        Finder dash(int i) =>
+            find.byKey(ValueKey<String>('sectionIndicator$i'));
+        await tester.pumpWidget(app(count: kMaxSectionDashes));
+        await tester.pump();
+        expect(find.byType(TabBar), findsNothing);
+        expect(dash(kMaxSectionDashes - 1), findsOneWidget);
+        // Growing past the cap re-evaluates the band: tabs, no dashes.
+        await tester.pumpWidget(app(count: kMaxSectionDashes + 1));
+        await tester.pumpAndSettle();
+        expect(find.byType(TabBar), findsOneWidget);
+        expect(find.text('1 / ${kMaxSectionDashes + 1}'), findsNothing);
+        await tester.pumpWidget(app(count: kMaxSectionDashes));
+        await tester.pumpAndSettle();
+        expect(find.byType(TabBar), findsNothing);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
     testWidgets('fewer sections re-pump without an exception', (tester) async {
       wide(tester);
       await tester.pumpWidget(app());

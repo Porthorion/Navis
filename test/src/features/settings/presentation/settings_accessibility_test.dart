@@ -83,11 +83,7 @@ void main() {
         }
         expect(tester.takeException(), isNull);
         await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-        // The Colors band has eight dashes, which cannot all be 44 dp wide in
-        // a phone's width (G1b open item: engine dash widths); 44 tall holds.
-        if (entry.key != 'Colors') {
-          await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
-        }
+        await expectLater(tester, meetsGuideline(iOSTapTargetGuideline));
         // Unmount so the screen's database-backed providers can flush timers.
         await tester.pumpWidget(const SizedBox());
         await tester.pump(const Duration(seconds: 1));

@@ -1099,24 +1099,17 @@ class CornerStyleOption extends StatelessWidget {
             NavisCornerStyle.soft => l10n.appearanceCornerStyleSoftSub,
             NavisCornerStyle.square => l10n.appearanceCornerStyleSquareSub,
           }}\n${l10n.appearanceCornerStyleArtworkNote}',
-      selector: SegmentedButton<NavisCornerStyle>(
-        key: const ValueKey<String>('cornerStyleSelector'),
-        showSelectedIcon: false,
-        expandedInsets: EdgeInsets.zero,
-        segments: <ButtonSegment<NavisCornerStyle>>[
+      insetSelector: false,
+      // One line: the glyphs drop when the three labels are tight (360 dp).
+      selector: FullWidthSegments<NavisCornerStyle>(
+        selectorKey: const ValueKey<String>('cornerStyleSelector'),
+        value: value,
+        iconWidth: 30,
+        segments: <(NavisCornerStyle, String, Widget)>[
           for (final style in NavisCornerStyle.values)
-            ButtonSegment<NavisCornerStyle>(
-              value: style,
-              icon: glyph(style),
-              label: Text(
-                name(style),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
+            (style, name(style), glyph(style)),
         ],
-        selected: <NavisCornerStyle>{value},
-        onSelectionChanged: (selection) => onChanged(selection.first),
+        onChanged: onChanged,
       ),
     );
   }
@@ -1359,6 +1352,85 @@ class ColorStyleOption extends StatelessWidget {
             onChanged: onChanged,
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// A full-width segmented selector with an icon and a one-line label per
+/// segment, like Corner Style's. A segment too narrow for icon and label
+/// together (360 dp phones) drops its icon rather than wrap or cut the label,
+/// the same rule `ThemeModeSelector` applies to its compact layout; at large
+/// text scales the label still ellipsizes.
+class FullWidthSegments<T> extends StatelessWidget {
+  const new({
+    required this.segments,
+    required this.value,
+    required this.onChanged,
+    this.selectorKey,
+    this.iconWidth = 18,
+    super.key,
+  });
+
+  final List<(T value, String label, Widget icon)> segments;
+
+  /// Key of the [SegmentedButton], for tests and search targets.
+  final Key? selectorKey;
+  final T value;
+  final ValueChanged<T> onChanged;
+
+  /// Width of the segment icons (Material icons are 18 dp, Corner Style's
+  /// glyph 30), which the room check counts.
+  final double iconWidth;
+
+  /// What a segment spends besides its label and icon: padding (12 dp each
+  /// side), the icon's gap (8 dp) and the dividers (measured ~4 dp).
+  static const double _segmentChrome = 36;
+
+  @override
+  Widget build(BuildContext context) {
+    final style = DefaultTextStyle.of(context).style
+        .merge(Theme.of(context).textTheme.labelLarge);
+    final scaler = MediaQuery.textScalerOf(context);
+    final direction = Directionality.of(context);
+    return Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppearanceLayout.gutterOf(context),
+        vertical: 8,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final room = constraints.maxWidth / segments.length;
+          final withIcons = segments.every((e) {
+            final painter = TextPainter(
+              text: TextSpan(text: e.$2, style: style),
+              textDirection: direction,
+              textScaler: scaler,
+            )..layout();
+            return painter.width + _segmentChrome + iconWidth <= room;
+          });
+          return SegmentedButton<T>(
+            key: selectorKey,
+            expandedInsets: EdgeInsets.zero,
+            showSelectedIcon: false,
+            segments: <ButtonSegment<T>>[
+              for (final e in segments)
+                ButtonSegment<T>(
+                  value: e.$1,
+                  label: Text(
+                    e.$2,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  icon: withIcons ? e.$3 : null,
+                ),
+            ],
+            selected: {value},
+            onSelectionChanged: (selection) {
+              if (selection.isNotEmpty) onChanged(selection.first);
+            },
+          );
+        },
       ),
     );
   }

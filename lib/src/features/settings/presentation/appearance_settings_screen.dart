@@ -168,24 +168,24 @@ class _MiniPlayerStyleOption extends StatelessWidget {
       title: l10n.appearanceMiniPlayerStyleLabel,
       description: '${l10n.appearanceMiniPlayerStyleSub} $sub',
       insetSelector: false,
-      selector: _FullWidthSegments(
+      selector: FullWidthSegments(
         selectorKey: const ValueKey<String>('miniPlayerStyleSelector'),
         value: value,
-        segments: <(String, String, IconData)>[
+        segments: <(String, String, Widget)>[
           (
             'floating',
             l10n.appearanceMiniPlayerStyleFloating,
-            Icons.web_asset_outlined,
+            Icon(Icons.web_asset_outlined),
           ),
           (
             'docked',
             l10n.appearanceMiniPlayerStyleDocked,
-            Icons.call_to_action_outlined,
+            Icon(Icons.call_to_action_outlined),
           ),
           (
             'compact',
             l10n.appearanceMiniPlayerStyleCompact,
-            Icons.horizontal_rule,
+            Icon(Icons.horizontal_rule),
           ),
         ],
         onChanged: onChanged,
@@ -816,11 +816,19 @@ class _AppearancePageBody extends ConsumerWidget {
               topPadding: NavisSpace.md,
             ),
           ),
-          _FullWidthSegments(
+          FullWidthSegments(
             value: ref.watch(artistViewModeProvider),
-            segments: <(String, String, IconData)>[
-              ('list', l10n.appearanceArtistViewModeList, Icons.view_list),
-              ('grid', l10n.appearanceArtistViewModeGrid, Icons.grid_view),
+            segments: <(String, String, Widget)>[
+              (
+                'list',
+                l10n.appearanceArtistViewModeList,
+                Icon(Icons.view_list),
+              ),
+              (
+                'grid',
+                l10n.appearanceArtistViewModeGrid,
+                Icon(Icons.grid_view),
+              ),
             ],
             onChanged: dao.updateArtistViewMode,
           ),
@@ -1949,87 +1957,15 @@ class _ShapeSelector extends ConsumerWidget {
     final selectedValue = includeCircle
         ? value
         : (value == 'square' ? 'square' : 'rounded');
-    return _FullWidthSegments(
+    return FullWidthSegments(
       value: selectedValue,
       onChanged: onChanged,
-      segments: <(String, String, IconData)>[
-        ('square', l10n.shapeSquare, Icons.crop_square),
-        ('rounded', l10n.shapeRounded, Icons.rounded_corner),
-        if (includeCircle) ('circle', l10n.shapeCircle, Icons.circle_outlined),
+      segments: <(String, String, Widget)>[
+        ('square', l10n.shapeSquare, Icon(Icons.crop_square)),
+        ('rounded', l10n.shapeRounded, Icon(Icons.rounded_corner)),
+        if (includeCircle)
+          ('circle', l10n.shapeCircle, Icon(Icons.circle_outlined)),
       ],
-    );
-  }
-}
-
-/// A full-width segmented selector with an icon and a one-line label per
-/// segment, like Corner Style's. A segment too narrow for icon and label
-/// together (360 dp phones) drops its icon rather than wrap or cut the label,
-/// the same rule [ThemeModeSelector] applies to its compact layout; at large
-/// text scales the label still ellipsizes.
-class _FullWidthSegments extends StatelessWidget {
-  const new({
-    required this.segments,
-    required this.value,
-    required this.onChanged,
-    this.selectorKey,
-  });
-
-  final List<(String value, String label, IconData icon)> segments;
-
-  /// Key of the [SegmentedButton], for tests and search targets.
-  final Key? selectorKey;
-  final String value;
-  final ValueChanged<String> onChanged;
-
-  /// What a segment spends besides its label: padding (12 dp each side), the
-  /// icon (18 dp), its gap (8 dp) and the dividers (measured ~4 dp).
-  static const double _iconSegmentChrome = 54;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style
-        .merge(Theme.of(context).textTheme.labelLarge);
-    final scaler = MediaQuery.textScalerOf(context);
-    final direction = Directionality.of(context);
-    return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: AppearanceLayout.gutterOf(context),
-        vertical: 8,
-      ),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final room = constraints.maxWidth / segments.length;
-          final withIcons = segments.every((e) {
-            final painter = TextPainter(
-              text: TextSpan(text: e.$2, style: style),
-              textDirection: direction,
-              textScaler: scaler,
-            )..layout();
-            return painter.width + _iconSegmentChrome <= room;
-          });
-          return SegmentedButton<String>(
-            key: selectorKey,
-            expandedInsets: EdgeInsets.zero,
-            showSelectedIcon: false,
-            segments: <ButtonSegment<String>>[
-              for (final e in segments)
-                ButtonSegment<String>(
-                  value: e.$1,
-                  label: Text(
-                    e.$2,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  icon: withIcons ? Icon(e.$3) : null,
-                ),
-            ],
-            selected: {value},
-            onSelectionChanged: (selection) {
-              if (selection.isNotEmpty) onChanged(selection.first);
-            },
-          );
-        },
-      ),
     );
   }
 }

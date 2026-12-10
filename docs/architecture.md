@@ -1866,11 +1866,15 @@ target-selection rules.
     Shape, each a real route (`/settings/appearance/{colors,layout,shape}`, `AppearancePage`,
     opened by `NavService.openAppearancePage`); the page comes from the
     constructor, never `GoRouterState`. Controls sit under `AppearanceHeading`s
-    (`appearance_layout.dart`). **Colors**: the Looks picker, Mode (Theme Mode, the
-    Auto source and Use Different Presets for Auto, Use OLED When Dark in Auto
-    only), Color (Color Style, Accent Color, Dynamic Album Color directly under
-    the accent grid, whose note names the switch, Fine-Tune Colors, Night
-    Schedule, then Album Art Shade with its Use Cover Color sub-switch).
+    (`appearance_layout.dart`). **Colors**: eight sections on the section-preview frame: Looks, Theme Mode
+    (Mode: Theme Mode, the Auto source and Use Different Presets for Auto, Use
+    OLED When Dark in Auto only), Color Style, Accent Color, Dynamic Album Color,
+    Fine-Tune Colors, Night Schedule (all drawn by `MiniScreenPreviewStage`: a
+    Now Playing card beside a Home strip with album tiles, the user's mini
+    player and a nav row, all from the live theme, so every control shows
+    through) and Album Art Shade (`AlbumArtShadePreviewStage`: three tiles
+    with the real `AlbumCardLabel` captions, crossfading on a toggle). The
+    seven Mini screen sections share one surface, so only the label changes.
     **Layout**: four sections on the same preview frame (three on desktop,
     which has no mini player rows): Now Playing (Now Playing Layout, Lyrics
     Style on desktop, Now Playing Background; `NowPlayingLayoutPreviewStage`
@@ -1881,7 +1885,9 @@ target-selection rules.
     Artwork (Artwork Size and Artist View Mode; `GridPreviewStage`). A search
     result into the page scrolls its row below the pinned band
     (`SectionPreviewBand`) and builds every section (`scrollCacheExtent`).
-    **Shape**: five sections, each with a preview stage: Corner Style, Now
+    **Shape**: five sections, each with a preview stage: Corner Style (the
+    shared `FullWidthSegments`, which drops the glyphs when three labels and
+    glyphs do not fit one line, as at 360 dp), Now
     Playing Art, Library & Carousel Art, Artist Card Art and Flat Surfaces with
     its three area switches revealed while Flat is on. The page is a
     `SectionPreviewScrollView` (`section_preview.dart`): one frame pinned
@@ -1896,8 +1902,10 @@ target-selection rules.
     is set by an indicator tap or Enter, by a pointer-down or focus in a
     section only on a non-scrolling page or in the active section, and cleared
     by any scroll that is not its own jump. The indicator is one dash per section
-    plus an "n / count" counter on phones (`isPhoneFormFactor && !useDesktopShell`),
-    `TabBar` tabs in every other band and a list under the column; tapping
+    plus an "n / count" counter on phones (`isPhoneFormFactor && !useDesktopShell`)
+    with at most `kMaxSectionDashes` (5) sections, so each dash keeps 44 dp at
+    320 dp; `TabBar` tabs in every other band (Colors' eight on phones) and a
+    list under the column; tapping
     animates the heading to the edge (`MotionPolicy.navigationForward`, a jump
     under Reduce Motion), clamped at the end. Headings are read from layout, so text
     scale and the Flat reveal are covered. Below a 564 px body the same slivers

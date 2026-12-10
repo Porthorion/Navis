@@ -570,7 +570,14 @@ void main() {
       writers: {'updateNightSchedule'},
       columns: {'nightScheduleEnabled'},
       fields: {'nightScheduleEnabled'},
-      act: (t) => tap(t, find.text(l10n.appearanceNightScheduleLabel)),
+      // The band's tab strip repeats the label: take the row's.
+      act: (t) => tap(
+        t,
+        find.descendant(
+          of: find.byType(SwitchListTile),
+          matching: find.text(l10n.appearanceNightScheduleLabel),
+        ),
+      ),
       effect: (c) => expect(c.read(nightScheduleProvider).enabled, isTrue),
     ),
     _Control(
@@ -684,7 +691,13 @@ void main() {
       writers: {'updateDynamicAlbumColorEnabled'},
       columns: {'dynamicAlbumColorEnabled'},
       fields: {'dynamicAlbumColorEnabled'},
-      act: (t) => tap(t, find.text(l10n.appearanceDynamicAlbumColorLabel)),
+      act: (t) => tap(
+        t,
+        find.descendant(
+          of: find.byType(SwitchListTile),
+          matching: find.text(l10n.appearanceDynamicAlbumColorLabel),
+        ),
+      ),
       effect: (c) => expect(c.read(dynamicAlbumColorEnabledProvider), isTrue),
     ),
     _Control(

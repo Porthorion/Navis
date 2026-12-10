@@ -724,6 +724,67 @@ void main() {
       });
     }
 
+    // Corner Style's glyphs go when three labels and glyphs cannot fit.
+    for (final (width, glyphs) in <(double, bool)>[
+      (360, false),
+      (412, true),
+      (800, true),
+    ]) {
+      testWidgets('Corner Style shows its glyphs only when they fit: '
+          '$width dp', (tester) async {
+        tallView(tester, width: width);
+        await tester.runAsync(
+          (FontLoader(
+            'TestInter',
+          )..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'))).load,
+        );
+        await pumpAppearance(
+          tester,
+          page: AppearancePage.shape,
+          themeMode: 'system',
+          settle: false,
+          theme: ThemeData(fontFamily: 'TestInter'),
+        );
+        final selector = find.byKey(
+          const ValueKey<String>('cornerStyleSelector'),
+        );
+        final button = tester.widget<SegmentedButton<NavisCornerStyle>>(
+          selector,
+        );
+        expect(
+          button.segments.every((s) => (s.icon != null) == glyphs),
+          isTrue,
+        );
+        for (final text
+            in find
+                .descendant(of: selector, matching: find.byType(Text))
+                .evaluate()) {
+          final paragraph = tester.renderObject<RenderParagraph>(
+            find.byWidget(text.widget),
+          );
+          expect(paragraph.didExceedMaxLines, isFalse);
+        }
+      });
+    }
+
+    testWidgets('Corner Style and Cover Shape selectors share their edges', (
+      tester,
+    ) async {
+      tallView(tester, width: 390);
+      await pumpAppearance(
+        tester,
+        page: AppearancePage.shape,
+        themeMode: 'system',
+        settle: false,
+      );
+      final corner = tester.getRect(
+        find.byKey(const ValueKey<String>('cornerStyleSelector')),
+      );
+      final cover = tester.getRect(find.byType(SegmentedButton<String>).first);
+      expect(corner.left, cover.left);
+      expect(corner.right, cover.right);
+    });
+
     // Selectors are full width at every size, one line tall and one height:
     // a label never wraps ("Rounde / d") and 360 dp never cuts one at 1.0x.
     for (final page in <AppearancePage>[
@@ -767,14 +828,14 @@ void main() {
                   find.byWidget(text.widget),
                 );
                 final label = paragraph.text.toPlainText();
-                // The unkeyed selectors are the ones G3-fix2 owns; Corner Style
-                // keeps its older ellipsis at 360 dp (Mini Player Style joined them).
+                // The unkeyed selectors are the ones G3-fix2 owns; Mini Player
+                // Style and Corner Style (G1b) share their full-width rule.
                 if (scale == 1 &&
                     (selector.widget.key == null ||
                         selector.widget.key ==
-                            const ValueKey<String>(
-                              'miniPlayerStyleSelector',
-                            ))) {
+                            const ValueKey<String>('miniPlayerStyleSelector') ||
+                        selector.widget.key ==
+                            const ValueKey<String>('cornerStyleSelector'))) {
                   expect(paragraph.didExceedMaxLines, isFalse, reason: label);
                 }
                 final oneLine = TextPainter(
@@ -1043,6 +1104,22 @@ void main() {
         }
       });
     }
+
+    testWidgets('Layout (four) and Shape (five) keep dashes at 320 dp', (
+      tester,
+    ) async {
+      for (final (page, count) in <(AppearancePage, int)>[
+        (AppearancePage.layout, 4),
+        (AppearancePage.shape, 5),
+      ]) {
+        setAdaptiveTestViewport(tester, const Size(320, 640));
+        await pumpAppearance(tester, page: page);
+        expect(find.byType(TabBar), findsNothing, reason: page.name);
+        expect(dash(count - 1), findsOneWidget, reason: page.name);
+        expect(find.text('1 / $count'), findsOneWidget, reason: page.name);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
 
     testWidgets('Tab reaches the five dashes and never the stage', (
       tester,
@@ -3252,7 +3329,13 @@ void main() {
 
     Finder dash(int i) => find.byKey(ValueKey<String>('sectionIndicator$i'));
 
+    // Eight sections use the scrollable tab strip: slide it until the tab shows.
     Future<void> tapDash(WidgetTester tester, int i) async {
+      final view = tester.view.physicalSize / tester.view.devicePixelRatio;
+      while (tester.getRect(dash(i)).right > view.width) {
+        await tester.drag(find.byType(TabBar), const Offset(-120, 0));
+        await tester.pump();
+      }
       await tester.tap(dash(i));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
@@ -3268,7 +3351,9 @@ void main() {
         for (var i = 0; i < 7; i++) MiniScreenPreviewStage,
         AlbumArtShadePreviewStage,
       ]);
-      expect(find.text('1 / 8'), findsOneWidget);
+      // Eight sections are more than dashes can hold: the tab strip shows.
+      expect(find.byType(TabBar), findsOneWidget);
+      expect(find.text('1 / 8'), findsNothing);
       expect(find.byType(MiniScreenPreviewStage), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
@@ -3292,7 +3377,8 @@ void main() {
           reason: 'same surface, no push',
         );
         expect(find.byType(AlbumArtShadePreviewStage), findsNothing);
-        await tapDash(tester, 7);
+        position(tester).jumpTo(position(tester).maxScrollExtent);
+        await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
         expect(find.byType(MiniScreenPreviewStage), findsNothing);
         expect(find.byType(AlbumArtShadePreviewStage), findsOneWidget);
