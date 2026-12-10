@@ -91,6 +91,15 @@ double miniDockCardRadius(String coverShape, double coverExtent) =>
 double miniCoverRingRadius(String coverShape, double art) =>
     _coverRadius(coverShape, art) + 2.5 + kMiniRingStroke / 2;
 
+/// The mini player card's fill: raised on the page colour, the page colour
+/// itself on OLED. Popovers and cards that sit beside the dock reuse it.
+Color miniDockFill(BuildContext context) {
+  final cs = Theme.of(context).colorScheme;
+  return NavisColorStyleData.of(context).oled
+      ? cs.surface
+      : cs.surfaceContainerHigh;
+}
+
 /// The surface of the floating and compact mini player: raised on the page
 /// colour, a hairline ring on OLED, no shadow on OLED or Flat Surfaces. It
 /// clips its child so ripples and the progress bar follow the corners.
@@ -106,7 +115,7 @@ class MiniDockCard extends StatelessWidget {
     final style = NavisColorStyleData.of(context);
     final oled = style.oled;
     return Material(
-      color: oled ? cs.surface : cs.surfaceContainerHigh,
+      color: miniDockFill(context),
       elevation: oled || style.flatSurfaces ? 0 : 3,
       shadowColor: cs.shadow,
       shape: RoundedRectangleBorder(

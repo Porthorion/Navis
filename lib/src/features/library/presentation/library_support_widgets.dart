@@ -119,23 +119,12 @@ class _LibrarySyncStatusBannerState extends State<LibrarySyncStatusBanner> {
     if (syncState.isRunning) {
       final theme = Theme.of(context);
       final colors = theme.colorScheme;
-      final total = syncState.total;
-      final processed = syncState.processed ?? 0;
-      // Metadata stages use different units (artists, catalog pages, and
-      // candidate validation), so their percentages cannot form one stable
-      // overall value. Reserve the determinate bar for durable song hydration.
-      final durableHydration =
-          syncState.metadataReady &&
-          syncState.stage == LibrarySyncStage.fetchingSongs &&
-          !syncState.fastPathActive;
+      final progress = librarySyncProgress(syncState);
       final scanningSongIndex =
           syncState.metadataReady &&
           syncState.stage == LibrarySyncStage.fetchingSongs &&
           syncState.fastPathActive;
-      final progress = !durableHydration || total == null || total == 0
-          ? null
-          : (processed / total).clamp(0.0, 1.0);
-      final label = _runningLabel(l10n, total, processed);
+      final label = librarySyncLabel(l10n, syncState);
       return Semantics(
         container: true,
         liveRegion: true,
@@ -202,51 +191,6 @@ class _LibrarySyncStatusBannerState extends State<LibrarySyncStatusBanner> {
     // here: it drains slowly and can include albums the server cannot serve,
     // so a Library notice would never go away.
     return const SizedBox.shrink();
-  }
-
-  String _runningLabel(AppLocalizations l10n, int? total, int processed) {
-    final syncState = widget.syncState;
-    final pending = syncState.pendingHydrationCount ?? 0;
-    if (syncState.metadataReady &&
-        syncState.stage == LibrarySyncStage.fetchingSongs) {
-      if (syncState.fastPathActive) {
-        return l10n.librarySyncScanningSongIndex(
-          syncState.songIndexEntriesScanned,
-        );
-      }
-      if (total == null || total == 0) {
-        return l10n.librarySyncHydratingUnknown;
-      }
-      final throughput = syncState.hydrationThroughputAlbumsPerSecond;
-      if (throughput != null && throughput > 0) {
-        return l10n.librarySyncHydratingProgressWithRate(
-          processed,
-          total,
-          pending,
-          throughput.toStringAsFixed(1),
-        );
-      }
-      return l10n.librarySyncHydratingProgress(processed, total, pending);
-    }
-
-    if (total == null) {
-      return l10n.librarySyncRunningStage(_stageLabel(syncState.stage, l10n));
-    }
-    return l10n.librarySyncRunningWithProgress(processed, total);
-  }
-
-  String _stageLabel(LibrarySyncStage stage, AppLocalizations l10n) {
-    return switch (stage) {
-      LibrarySyncStage.preparing => l10n.librarySyncStagePreparing,
-      LibrarySyncStage.fetchingArtists => l10n.librarySyncStageArtists,
-      LibrarySyncStage.fetchingAlbums => l10n.librarySyncStageAlbums,
-      LibrarySyncStage.persistingMetadata => l10n.librarySyncStagePersisting,
-      LibrarySyncStage.fetchingSongs => l10n.librarySyncStageSongs,
-      LibrarySyncStage.fetchingStarred => l10n.librarySyncStageStarred,
-      LibrarySyncStage.fetchingPlaylists => l10n.librarySyncStagePlaylists,
-      LibrarySyncStage.finalizing => l10n.librarySyncStageFinalizing,
-      _ => l10n.librarySyncRunning,
-    };
   }
 }
 
