@@ -1995,7 +1995,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: false,
-    defaultValue: const Constant('square'),
+    defaultValue: const Constant('rounded'),
   );
   static const VerificationMeta _nowPlayingArtShapeMeta =
       const VerificationMeta('nowPlayingArtShape');

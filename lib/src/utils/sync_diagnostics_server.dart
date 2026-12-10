@@ -1243,7 +1243,7 @@ class SyncDiagnosticsServer {
           'homeRecommendationsIntervalSeconds':
               settings?.homeRecommendationsIntervalSeconds ??
               defaultRecommendationIntervalSeconds,
-          'coverArtShape': settings?.coverArtShape ?? 'square',
+          'coverArtShape': settings?.coverArtShape ?? 'rounded',
           'nowPlayingArtShape': settings?.nowPlayingArtShape ?? 'rounded',
           'miniPlayerArtShape': settings?.miniPlayerArtShape ?? 'rounded',
           'nowPlayingBackground': NowPlayingBackground.parse(

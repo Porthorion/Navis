@@ -12,6 +12,10 @@ import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/theme/navis_corner_style.dart';
 
 void main() {
+  test('cover art is rounded by default', () {
+    expect(const AppSettingsModel.defaults().coverArtShape, 'rounded');
+  });
+
   test('tuning clamps and resolves Light independently from Dark and OLED', () {
     const tuning = ColorTuning(vividness: 20, lightDepth: -20, darkDepth: 3);
     expect(

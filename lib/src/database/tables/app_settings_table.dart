@@ -335,9 +335,10 @@ class AppSettingsTable extends Table {
   RealColumn get nowPlayingArtBorderRadius =>
       real().withDefault(const Constant(16))();
 
-  /// Cover art shape preset: 'square' or 'rounded'. Default 'square'.
+  /// Cover art shape preset: 'square' or 'rounded'. Default 'rounded' for new
+  /// installs; existing installs keep their stored value (no migration).
   TextColumn get coverArtShape =>
-      text().withDefault(const Constant('square'))();
+      text().withDefault(const Constant('rounded'))();
 
   /// Now Playing art shape preset: 'square', 'rounded', or 'circle'. Default 'rounded'.
   TextColumn get nowPlayingArtShape =>

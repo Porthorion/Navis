@@ -232,6 +232,10 @@ const List<ChangelogVersion> changelogs = [
         'row of cards with titles below on phones.',
       ),
       ChangelogEntry(
+        'Cover art is rounded by default on new installs; existing installs '
+        'keep their setting.',
+      ),
+      ChangelogEntry(
         'Starter Looks: four ready-made Looks (Navis, Paper, Cinema, Evening) '
         'in Appearance › Colors.',
       ),

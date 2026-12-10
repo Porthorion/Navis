@@ -809,6 +809,7 @@ void main() {
       writers: {'updateCoverArtShape'},
       columns: {'coverArtShape'},
       fields: {'coverArtShape'},
+      seed: (db) => db.appSettingsDao.updateCoverArtShape('square'),
       act: (t) => tap(
         t,
         shape(l10n.appearanceCoverArtShapeSubLabel, l10n.shapeRounded),
