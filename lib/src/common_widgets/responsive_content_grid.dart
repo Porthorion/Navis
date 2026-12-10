@@ -65,7 +65,6 @@ class GridScrollAnchor {
     required int columns,
     required double stride,
     required double gap,
-    required double bottomPadding,
   }) {
     if (paused) {
       return;
@@ -119,8 +118,9 @@ class GridScrollAnchor {
     }
     _stride = stride;
     final rows = (itemCount + columns - 1) ~/ columns;
-    final scrolledPast =
-        constraints.scrollOffset >= rows * stride - gap + bottomPadding - 0.5;
+    // Past the last row: the bottom padding is not content, so the section
+    // after this one (whose header may lead the view) takes the anchor.
+    final scrolledPast = constraints.scrollOffset >= rows * stride - gap - 0.5;
     if (scrolledPast) {
       if (mine) {
         _owner = null;
@@ -224,7 +224,6 @@ class _ResponsiveContentSliverGridState
           columns: grid.columns,
           stride: mainAxisExtent + grid.gap,
           gap: grid.gap,
-          bottomPadding: padding,
         );
         final key = (
           padding,

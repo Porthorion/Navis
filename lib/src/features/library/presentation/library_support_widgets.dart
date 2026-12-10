@@ -387,15 +387,21 @@ class _RailOverlay extends StatelessWidget {
 
 @immutable
 class _ArtistListItem {
-  const new _({required this.letter, this.artist});
+  const new _({required this.letter, this.artist, this.second});
 
   const new header(String letter) : this._(letter: letter);
 
-  const new artist(String letter, ArtistsTableData artist)
-    : this._(letter: letter, artist: artist);
+  const new artist(
+    String letter,
+    ArtistsTableData artist, [
+    ArtistsTableData? second,
+  ]) : this._(letter: letter, artist: artist, second: second);
 
   final String letter;
   final ArtistsTableData? artist;
+
+  /// The right-hand artist of a two-column list row.
+  final ArtistsTableData? second;
 }
 
 class _YearListItem {
@@ -480,15 +486,6 @@ class LibrarySortFilterRow<T> extends StatelessWidget {
           size: 18,
         ),
       ),
-  ];
-
-  /// The chips and sort as the scrolling strip of a short window's one
-  /// control row ([LibraryFilterField.shortControls]); show this row only
-  /// outside that mode. The sort gets a fixed width because a strip that
-  /// scrolls has none to share.
-  List<Widget> shortControls(AppLocalizations l10n) => <Widget>[
-    ..._chips(l10n),
-    SizedBox(width: 180, child: _sortDropdown()),
   ];
 
   @override

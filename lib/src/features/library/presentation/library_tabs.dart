@@ -179,7 +179,7 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
 
     final showFilterField = !desktopMode && effectiveItems.isNotEmpty;
     // A hidden field must not keep filtering rows that appear later.
-    if (!showFilterField && _filterController.text.isNotEmpty) {
+    if (!desktopMode && !showFilterField && _filterController.text.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
         _filterController.clear();
@@ -187,90 +187,123 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       });
     }
 
-    return Stack(
-      children: [
-        Column(
-          children: <Widget>[
-            if (showFilterField)
-              LibraryFilterField(
-                controller: _filterController,
-                hint: l10n.playlistsFilterHint,
-                onChanged: (_) => setState(() {}),
-                onClear: _clearFilter,
-              ),
-            Expanded(
-              child: NavisRefreshIndicator(
-                onRefresh: () async {
-                  ref.invalidate(playlistSyncProvider);
-                  await ref.read(playlistSyncProvider.future);
-                },
-                child: playlistsAsync.when(
-                  data: (_) {
-                    if (effectiveItems.isEmpty) {
-                      return ListView(
-                        children: [
-                          SizedBox(
-                            height: MediaQuery.of(context).size.height * 0.6,
-                            child: EmptyState(
-                              title: l10n.playlistsEmpty,
-                              subtitle: l10n.playlistsEmptySubtitle,
-                              icon: Icons.queue_music_outlined,
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-                    if (visibleItems.isEmpty) {
-                      return ListView(
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        children: [
-                          EmptyState(
-                            title: l10n.libraryFilterNoResults(query),
-                            subtitle: l10n.libraryFilterNoResultsSubtitle,
-                            icon: Icons.search_off,
-                            action: FilledButton.tonalIcon(
-                              style: NavisColorStyleData.tonalStyleOf(context),
-                              key: const ValueKey<String>(
-                                'playlistsClearFilterAction',
-                              ),
-                              onPressed: _clearFilter,
-                              icon: const Icon(Icons.filter_alt_off_outlined),
-                              label: Text(l10n.libraryClearFiltersAction),
-                            ),
-                          ),
-                        ],
-                      );
-                    }
-
-                    return _buildPlaylistList(
-                      visibleItems,
-                      desktopMode: desktopMode,
-                      serverPlaylistsFailed: serverPlaylistsFailed,
-                    );
-                  },
-                  loading: () {
-                    if (visibleItems.isNotEmpty) {
-                      return _buildPlaylistList(
-                        visibleItems,
-                        desktopMode: desktopMode,
-                      );
-                    }
-                    return const ShimmerListPage(count: 8);
-                  },
-                  error: (error, _) => ListView(
-                    physics: const AlwaysScrollableScrollPhysics(),
-                    children: [
-                      ErrorState(
-                        title: l10n.playlistsLoadError,
-                        onRetry: () => ref.invalidate(playlistSyncProvider),
-                      ),
-                    ],
+    final list = NavisRefreshIndicator(
+      onRefresh: () async {
+        ref.invalidate(playlistSyncProvider);
+        await ref.read(playlistSyncProvider.future);
+      },
+      child: playlistsAsync.when(
+        data: (_) {
+          if (effectiveItems.isEmpty) {
+            return ListView(
+              children: [
+                SizedBox(
+                  height: MediaQuery.of(context).size.height * 0.6,
+                  child: EmptyState(
+                    title: l10n.playlistsEmpty,
+                    subtitle: l10n.playlistsEmptySubtitle,
+                    icon: Icons.queue_music_outlined,
                   ),
                 ),
-              ),
+              ],
+            );
+          }
+          if (visibleItems.isEmpty) {
+            return ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                EmptyState(
+                  title: l10n.libraryFilterNoResults(query),
+                  subtitle: l10n.libraryFilterNoResultsSubtitle,
+                  icon: Icons.search_off,
+                  action: FilledButton.tonalIcon(
+                    style: NavisColorStyleData.tonalStyleOf(context),
+                    key: const ValueKey<String>('playlistsClearFilterAction'),
+                    onPressed: _clearFilter,
+                    icon: const Icon(Icons.filter_alt_off_outlined),
+                    label: Text(l10n.libraryClearFiltersAction),
+                  ),
+                ),
+              ],
+            );
+          }
+
+          return _buildPlaylistList(
+            visibleItems,
+            desktopMode: desktopMode,
+            serverPlaylistsFailed: serverPlaylistsFailed,
+          );
+        },
+        loading: () {
+          if (visibleItems.isNotEmpty) {
+            return _buildPlaylistList(visibleItems, desktopMode: desktopMode);
+          }
+          return const ShimmerListPage(count: 8);
+        },
+        error: (error, _) => ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          children: [
+            ErrorState(
+              title: l10n.playlistsLoadError,
+              onRetry: () => ref.invalidate(playlistSyncProvider),
             ),
           ],
         ),
+      ),
+    );
+    final createButton = FilledButton.icon(
+      key: const ValueKey<String>('libraryPlaylistsAddButton'),
+      onPressed: () => showCreatePlaylistDialog(context, ref),
+      icon: const Icon(Icons.add),
+      label: Text(l10n.playlistsCreateAction),
+    );
+    final playlistCount = libraryCountLabel(
+      l10n.libraryCountPlaylists,
+      ref.watch(librarySectionCountProvider(LibrarySection.playlists)),
+    );
+    return Stack(
+      children: [
+        if (desktopMode)
+          LibraryDesktopPage(
+            title: librarySectionLabel(l10n, LibrarySection.playlists),
+            count: playlistCount,
+            controller: _filterController,
+            hint: l10n.playlistsFilterHint,
+            typedQuery: widget.typeFilterQuery,
+            onChanged: (_) => setState(() {}),
+            onClear: _clearFilter,
+            onClearTyped: () => widget.onClearTypeFilter?.call(),
+            actions: <Widget>[createButton],
+            capWidth: true,
+            child: list,
+          )
+        else
+          Column(
+            children: <Widget>[
+              LibraryToolbar(
+                count: libraryCountLabel(
+                  l10n.libraryCountPlaylists,
+                  ref.watch(
+                    librarySectionCountProvider(LibrarySection.playlists),
+                  ),
+                ),
+                controller: showFilterField ? _filterController : null,
+                hint: l10n.playlistsFilterHint,
+                onChanged: (_) => setState(() {}),
+                onClear: _clearFilter,
+                actions: <Widget>[
+                  IconButton(
+                    key: const ValueKey<String>('libraryPlaylistsAdd'),
+                    tooltip: l10n.playlistsCreateAction,
+                    color: Theme.of(context).colorScheme.primary,
+                    icon: const Icon(Icons.add),
+                    onPressed: () => showCreatePlaylistDialog(context, ref),
+                  ),
+                ],
+              ),
+              Expanded(child: list),
+            ],
+          ),
         if (playlistSyncAsync.isLoading)
           const Positioned(
             top: 0,
@@ -278,17 +311,6 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
             right: 0,
             child: LinearProgressIndicator(),
           ),
-        Positioned(
-          bottom: 16,
-          // Clear of a right system strip (iPhone Duo cover screen).
-          right: 16 + rightSystemInsetFor(context),
-          child: FloatingActionButton(
-            heroTag: 'library_playlists_fab',
-            onPressed: () => showCreatePlaylistDialog(context, ref),
-            tooltip: l10n.playlistsCreateAction,
-            child: const Icon(Icons.add),
-          ),
-        ),
       ],
     );
   }

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/features/player/domain/playback_snapshot.dart';
 
 import 'package:material_ui/material_ui.dart';
@@ -97,6 +98,15 @@ Future<void> _pumpRadio(
       ),
     ),
   );
+}
+
+/// Types into the toolbar's search field, opening it from the icon first.
+Future<void> _enterSearch(WidgetTester tester, String text) async {
+  if (find.byType(TextField).evaluate().isEmpty) {
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+  }
+  await tester.enterText(find.byType(TextField), text);
 }
 
 Widget _tall(Size size, Widget child) => size != Size.zero
@@ -514,7 +524,35 @@ void main() {
       tester,
     ) async {
       await pump(tester);
+      expect(find.byTooltip('Search'), findsOneWidget);
+    });
+
+    testWidgets('touch toolbar: count, search and a bare plus, no FAB', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.textContaining(RegExp(r'^\d+ stations?$')), findsOneWidget);
+      expect(find.byTooltip('Search'), findsOneWidget);
+      final plus = find.byKey(const ValueKey('radioAddFab'));
+      expect(plus, findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byTooltip('Add Station'), findsOneWidget);
+      expect(
+        tester.getRect(find.byTooltip('Search')).right,
+        lessThanOrEqualTo(tester.getRect(plus).left),
+      );
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
       expect(find.text('Search stations...'), findsOneWidget);
+    });
+
+    testWidgets('empty radio: no toolbar plus, the empty state adds', (
+      tester,
+    ) async {
+      await pump(tester, server: const [], local: const []);
+      expect(find.byKey(const ValueKey('radioAddFab')), findsNothing);
+      expect(find.byTooltip('Search'), findsNothing);
+      expect(find.byKey(const ValueKey('radioEmptyAddAction')), findsOneWidget);
     });
 
     testWidgets('touch layouts hide the field when there are no stations', (
@@ -527,7 +565,7 @@ void main() {
 
     testWidgets('typing filters device and server sections', (tester) async {
       await pump(tester);
-      await tester.enterText(find.byType(TextField), 'BASE');
+      await _enterSearch(tester, 'BASE');
       await tester.pumpAndSettle();
       expect(find.text('Basement FM'), findsOneWidget);
       expect(find.text('Basement Jazz'), findsOneWidget);
@@ -535,7 +573,7 @@ void main() {
       expect(find.text('On This Device'), findsOneWidget);
       expect(find.text('On Your Server'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField), 'jazz');
+      await _enterSearch(tester, 'jazz');
       await tester.pumpAndSettle();
       expect(find.text('Basement Jazz'), findsOneWidget);
       expect(find.text('Basement FM'), findsNothing);
@@ -546,7 +584,7 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.enterText(find.byType(TextField), 'zzz');
+      await _enterSearch(tester, 'zzz');
       await tester.pumpAndSettle();
       expect(find.text('No Stations Match \u201czzz\u201d'), findsOneWidget);
 
@@ -570,7 +608,7 @@ void main() {
       await pump(tester, server: const [], localStream: stations.stream);
       stations.add(const [device]);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'zzz');
+      await _enterSearch(tester, 'zzz');
       await tester.pumpAndSettle();
 
       stations.add(const []);
@@ -580,15 +618,14 @@ void main() {
       stations.add(const [device]);
       await tester.pumpAndSettle();
       expect(find.text('Basement FM'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        isEmpty,
-      );
+      // Returning stations do not reopen the emptied field.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byTooltip('Search'), findsOneWidget);
     });
 
     testWidgets('a whitespace-only query shows every station', (tester) async {
       await pump(tester);
-      await tester.enterText(find.byType(TextField), '   ');
+      await _enterSearch(tester, '   ');
       await tester.pumpAndSettle();
       expect(find.text('Ambient Radio'), findsOneWidget);
       expect(find.text('Basement FM'), findsOneWidget);
@@ -620,7 +657,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'amb');
+      await _enterSearch(tester, 'amb');
       await tester.pumpAndSettle();
 
       ProviderScope.containerOf(tester.element(find.byType(RadioTabContent)))
@@ -724,15 +761,66 @@ void main() {
       expect(find.text('Ambient Radio'), findsOneWidget);
     });
 
-    testWidgets('desktop keeps type-to-filter and has no field', (
+    testWidgets('desktop: type-to-filter still filters; the field is there', (
       tester,
     ) async {
       await pump(tester, size: const Size(1366, 900), query: 'jazz');
-      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(TextField), findsOneWidget);
       expect(find.text('Basement Jazz'), findsOneWidget);
       expect(find.text('Basement FM'), findsNothing);
       expect(find.text('Ambient Radio'), findsNothing);
     });
+
+    for (final size in const [Size(1280, 800), Size(1920, 1080)]) {
+      testWidgets('desktop ${size.width.toInt()}: count, field, labelled Add '
+          'Station; the field filters', (tester) async {
+        await pump(tester, size: size);
+        expect(find.textContaining(RegExp(r'^\d+ stations?$')), findsOneWidget);
+        expect(find.widgetWithText(TextField, 'Search stations...'), findsOne);
+        expect(find.byType(FloatingActionButton), findsNothing);
+        final add = find.widgetWithText(FilledButton, 'Add Station');
+        expect(add, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('radioAddFab')),
+          findsOneWidget,
+          reason: 'keeps the old key',
+        );
+        final bar = tester.getRect(
+          find.byKey(const ValueKey('libraryDesktopToolbar')),
+        );
+        // The station grid adds columns: the page spans the window.
+        final page = tester.getRect(
+          find.byKey(const ValueKey('libraryDesktopPage')),
+        );
+        expect(
+          page.width,
+          tester.view.physicalSize.width / tester.view.devicePixelRatio,
+        );
+        expect(page.left, 0);
+        expect(bar.left, ContentLayout.padding(page.width));
+        await tester.enterText(find.byType(TextField), 'jazz');
+        await tester.pumpAndSettle();
+        expect(find.text('Basement Jazz'), findsOneWidget);
+        expect(find.text('Ambient Radio'), findsNothing);
+      });
+    }
+
+    testWidgets(
+      'desktop empty radio: the empty state adds, no toolbar button',
+      (tester) async {
+        await pump(
+          tester,
+          size: const Size(1280, 800),
+          server: const [],
+          local: const [],
+        );
+        expect(find.byKey(const ValueKey('radioAddFab')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('radioEmptyAddAction')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 
   group('device stations and admin editing', () {

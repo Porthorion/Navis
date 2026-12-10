@@ -56,9 +56,11 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
   String? _activeLetter;
   bool _scrubbing = false;
 
-  /// The active filter: the typed field, else the Library's type-to-filter.
+  /// The active filter: the Library's type-to-filter (the desktop field shows
+  /// it), else the typed field.
   String get _query =>
-      (query.isNotEmpty ? query : widget.typeFilterQuery).trim();
+      (widget.typeFilterQuery.isNotEmpty ? widget.typeFilterQuery : query)
+          .trim();
 
   @override
   bool get wantKeepAlive => true;
@@ -73,6 +75,14 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
   void dispose() {
     _positionsListener.itemPositions.removeListener(_onViewportChanged);
     super.dispose();
+  }
+
+  /// Editing the field drops the typed filter at once, so the field's own
+  /// query must apply at once too: waiting out the debounce would show the
+  /// unfiltered list for a moment.
+  void _onDesktopFieldChanged(String text) {
+    if (widget.typeFilterQuery.isNotEmpty) query = text.trim();
+    onSearchChanged(text);
   }
 
   void _clearQuery() {
@@ -173,66 +183,126 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
     final genres = async.asData?.value ?? _lastGenres;
     _lastGenres = genres;
 
-    final sortRow = LibrarySortFilterRow<GenreSortOrder>(
-      sortKey: const ValueKey<String>('genresSortControl'),
-      sortLabel: l10n.genresSortLabel,
-      sortValue: _sort,
-      sortItems: <DropdownMenuItem<GenreSortOrder>>[
-        DropdownMenuItem(
-          value: GenreSortOrder.songs,
-          child: Text(l10n.genresSortSongs),
-        ),
-        DropdownMenuItem(
-          value: GenreSortOrder.albums,
-          child: Text(l10n.genresSortAlbums),
-        ),
-        DropdownMenuItem(
-          value: GenreSortOrder.name,
-          child: Text(l10n.genresSortName),
-        ),
-      ],
-      onSortChanged: _setSort,
-      downloadedOnly: downloadedOnly,
-      onDownloadedOnlyChanged: _setDownloadedOnly,
+    final adaptive = resolveAdaptiveContextFor(context);
+    final genreCount = ref.watch(
+      librarySectionCountProvider(LibrarySection.genres),
     );
-    final shortChrome = resolveAdaptiveContextFor(context).useShortHeightChrome;
 
+    final list = NavisRefreshIndicator(
+      onRefresh: () => triggerLibrarySyncFromPull(ref),
+      child: genres == null
+          ? (async.hasError
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    children: <Widget>[
+                      ErrorState(
+                        title: l10n.genresLoadError,
+                        onRetry: () => ref.invalidate(genreListProvider),
+                        retryLabel: l10n.commonRetry,
+                      ),
+                    ],
+                  )
+                : const ShimmerListPage(count: 8))
+          : genres.isEmpty
+          ? _buildEmpty(l10n, query: query, downloadedOnly: downloadedOnly)
+          : _buildList(l10n, genres),
+    );
+    if (adaptive.useDesktopShell) {
+      return LibraryDesktopPage(
+        title: librarySectionLabel(l10n, LibrarySection.genres),
+        count: libraryCountLabel(l10n.libraryCountGenres, genreCount),
+        controller: search,
+        hint: l10n.genresSearchHint,
+        typedQuery: widget.typeFilterQuery,
+        onChanged: _onDesktopFieldChanged,
+        onClear: _clearQuery,
+        onClearTyped: () => widget.onClearTypeFilter?.call(),
+        actions: <Widget>[
+          SizedBox(
+            width: 160,
+            child: Tooltip(
+              message: l10n.genresSortLabel,
+              child: DropdownButton<GenreSortOrder>(
+                key: const ValueKey<String>('genresSortControl'),
+                value: _sort,
+                isExpanded: true,
+                isDense: true,
+                items: <DropdownMenuItem<GenreSortOrder>>[
+                  DropdownMenuItem(
+                    value: GenreSortOrder.songs,
+                    child: Text(l10n.genresSortSongs),
+                  ),
+                  DropdownMenuItem(
+                    value: GenreSortOrder.albums,
+                    child: Text(l10n.genresSortAlbums),
+                  ),
+                  DropdownMenuItem(
+                    value: GenreSortOrder.name,
+                    child: Text(l10n.genresSortName),
+                  ),
+                ],
+                onChanged: _setSort,
+              ),
+            ),
+          ),
+          LibraryFilterPill(
+            key: const ValueKey<String>('libraryPillDownloaded'),
+            label: l10n.libraryDownloadedOnlyFilter,
+            icon: Icons.download_outlined,
+            selectedIcon: Icons.download_done,
+            selected: downloadedOnly,
+            onChanged: _setDownloadedOnly,
+          ),
+        ],
+        child: list,
+      );
+    }
+    // A hidden search must not keep filtering genres that appear later.
+    if (genreCount == 0 && (search.text.isNotEmpty || this.query.isNotEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) clearSearch();
+      });
+    }
     return Column(
       children: <Widget>[
-        LibraryFilterField(
-          controller: search,
-          alignWithContent: true,
+        LibraryToolbar(
+          count: libraryCountLabel(l10n.libraryCountGenres, genreCount),
+          controller: genreCount == 0 ? null : search,
           hint: l10n.genresSearchHint,
           onChanged: onSearchChanged,
           onClear: _clearQuery,
-          shortControls: sortRow.shortControls(l10n),
+          actions: <Widget>[
+            LikedDownloadedFilterButton(
+              toolbar: true,
+              buttonKey: const ValueKey<String>('libraryFilterButton'),
+              sortOptions: <FilterSortOption>[
+                for (final (order, label) in <(GenreSortOrder, String)>[
+                  (GenreSortOrder.songs, l10n.genresSortSongs),
+                  (GenreSortOrder.albums, l10n.genresSortAlbums),
+                  (GenreSortOrder.name, l10n.genresSortName),
+                ])
+                  FilterSortOption(
+                    key: ValueKey<String>('genresSort-${order.name}'),
+                    label: label,
+                    selected: _sort == order,
+                    onSelected: () => _setSort(order),
+                  ),
+              ],
+              likedOnly: false,
+              downloadedOnly: downloadedOnly,
+              onDownloadedOnlyChanged: _setDownloadedOnly,
+            ),
+          ],
+          filters: <LibraryActiveFilter>[
+            if (downloadedOnly)
+              LibraryActiveFilter(
+                key: const ValueKey<String>('libraryActiveFilterDownloaded'),
+                label: l10n.libraryDownloadedOnlyFilter,
+                onRemove: () => _setDownloadedOnly(false),
+              ),
+          ],
         ),
-        if (!shortChrome) sortRow,
-        Expanded(
-          child: NavisRefreshIndicator(
-            onRefresh: () => triggerLibrarySyncFromPull(ref),
-            child: genres == null
-                ? (async.hasError
-                      ? ListView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          children: <Widget>[
-                            ErrorState(
-                              title: l10n.genresLoadError,
-                              onRetry: () => ref.invalidate(genreListProvider),
-                              retryLabel: l10n.commonRetry,
-                            ),
-                          ],
-                        )
-                      : const ShimmerListPage(count: 8))
-                : genres.isEmpty
-                ? _buildEmpty(
-                    l10n,
-                    query: query,
-                    downloadedOnly: downloadedOnly,
-                  )
-                : _buildList(l10n, genres),
-          ),
-        ),
+        Expanded(child: list),
       ],
     );
   }

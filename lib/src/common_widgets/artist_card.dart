@@ -59,6 +59,10 @@ class ArtistCard extends StatelessWidget {
     final density = NavisDensityScope.of(context);
     final tile = ListTile(
       dense: density.compact,
+      // The Library list's 64 high rows; the tile grows with its text.
+      minTileHeight: density.compact ? null : 64,
+      // Two text lines plus this padding fill the 64 row.
+      minVerticalPadding: density.compact ? null : 10,
       visualDensity: density.compact ? VisualDensity.compact : null,
       leading: CoverArtImage(
         coverArtId: artist.coverArt,
@@ -70,8 +74,12 @@ class ArtistCard extends StatelessWidget {
         placeholderIcon: Icons.person_outline,
         isExternalSource: artist.isExternal,
       ),
-      title: Text(artist.name),
-      subtitle: Text(l10n.artistCardAlbumCount(albumCount)),
+      title: Text(artist.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+      subtitle: Text(
+        l10n.artistCardAlbumCount(albumCount),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[

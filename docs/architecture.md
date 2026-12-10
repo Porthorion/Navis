@@ -716,8 +716,9 @@ predates it, and visibility is `app_settings.show_genres_page` (default on,
 added to the schema 108 step) like the other pages. The list
 (`library_genres_tab.dart`, a part of `library_screen.dart`) has a search field
 (the merge key, so "hip hop" finds "Hip-Hop"), a sort (most songs, most albums,
-name with the A-Z rail and non-Latin names under "#") and the shared
-downloaded-only chip. Its empty state says "Reading Genres" until the library
+name with the A-Z rail and non-Latin names under "#") and a Downloaded
+filter, all from the page toolbar (funnel on touch, field, sort and pill on
+desktop). Its empty state says "Reading Genres" until the library
 has finished the sync that reads genre tags (`getLastFullSyncAppBuild()` is not
 `currentLibrarySyncModelVersion`), and otherwise explains that genres come from
 the server's tags. The genre page (`GenreDetailScreen`, route
@@ -3788,11 +3789,22 @@ tabs, and short windows keep the tab bar. On a short window
 (`AdaptiveContext.useShortHeightChrome`: height under 600 dp on a phone
 or tablet runtime, taken from the window so the mini player and keyboard do not
 flip it) the Library page drops its title (toolbar height 0, in the phone and
-tablet branches) and each tab pins one 52 dp control row,
-`LibraryFilterField`: a 40 dp search field, then that tab's chips and sort
-(`LibrarySortFilterRow.shortControls`, Artists' chips and view toggle) in a strip
-that scrolls sideways and never stacks. Liked, Playlists and Radio show the field
-alone. Outside short mode the layout is unchanged. Search Top Results
+tablet branches). Every Library page has one toolbar row (`library_toolbar.dart`):
+on touch `LibraryToolbar` shows the page's unfiltered count
+(`librarySectionCountProvider`), a search icon that turns the row into the
+page's own filter field, and the page's controls: a Filters funnel
+(`LikedDownloadedFilterButton`, with sort options on Albums and Genres; active
+filters fill it and show as removable chips under the row), the Albums and
+Artists List/Grid switch, and a bare plus for New Playlist and Add Station
+(hidden while Radio's empty state offers Add Station). The row stays one row on
+short windows. On desktop `LibraryDesktopPage` puts the title, count, a search
+field that shares the type-to-filter query, Liked and Downloaded pills, sort and
+the List/Grid pair (labelled New Playlist / Add Station buttons) above the page;
+list content and its toolbar stop at 1200 and centre, grids use the full width.
+List mode (`library_list_rows.dart`) is 64 dp two-line rows on touch, two
+columns from 900 dp, and a table on desktop whose Title, Artist and Year headers
+map to the existing album sort orders. The Artists mode persists in
+`artistViewMode`; the Albums mode is session-only. Search Top Results
 use the three-across row only in a section at least 560 dp wide, and the album
 hero takes its width from the page, not the screen. `ExpandablePlayerSheet`
 sets an expanded start value before it listens, so mounting expanded reports
@@ -10319,7 +10331,7 @@ stations under "On your server"; the headers appear only when device stations
 exist, so a server-only library looks as before, and the type filter covers both
 sections. While server stations load, device stations hidden by the filter
 show the filtered-empty state with its clear-filter action. A server load failure
-keeps the device section and adds an inline retry row. A floating button and the empty state open the editor
+keeps the device section and adds an inline retry row. The toolbar's Add Station plus (a labelled button on desktop) and the empty state open the editor
 (`radio_station_dialogs.dart`). Long-press or secondary-click on a card offers
 Edit and Delete only for device stations or when `serverUserIsAdminProvider`
 is true; otherwise it does nothing. The editor shows inline errors from the
