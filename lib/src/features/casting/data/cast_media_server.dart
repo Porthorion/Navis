@@ -143,6 +143,11 @@ class _Entry {
   /// Body bytes written to renderers for this entry (a fresh registration
   /// starts at 0).
   int served = 0;
+
+  /// The DIDL's 4th `protocolInfo` field, echoed as `contentFeatures.dlna.org`
+  /// (with `transferMode.dlna.org: Streaming`) on every 200/206; null sends
+  /// neither. See `CastMediaSession.setDlnaFeatures`.
+  String? dlnaFeatures;
 }
 
 /// One raw GENA `NOTIFY`: the `SID` and `SEQ` headers (`''` and `-1` when
@@ -801,6 +806,18 @@ class CastMediaSession {
         : null;
   }
 
+  /// Makes every GET/HEAD answer for the entry at [url] carry
+  /// `transferMode.dlna.org: Streaming` and `contentFeatures.dlna.org:
+  /// [features]`, the DIDL's 4th `protocolInfo` field of that same entry
+  /// (build both from `dlnaFeatures` in didl.dart). Samsung DLNA renderers
+  /// ignore AVTransport Seek on a stream without them. Null (the default, and
+  /// for a plain `*` protocolInfo) sends neither. An unknown url is ignored.
+  void setDlnaFeatures(Uri url, String? features) {
+    if (_entryKeyOf(url) case final key?) {
+      _entries[key]?.dlnaFeatures = features;
+    }
+  }
+
   /// Body bytes served so far for the media entry at [url]; null for an
   /// unknown or unregistered entry, a foreign token, a GENA path or a closed
   /// session.
@@ -1249,6 +1266,10 @@ class CastMediaSession {
             ? r.contentType
             : entry.mime,
         if (r.rangeRequestsSupported) 'accept-ranges': 'bytes',
+        if (entry.dlnaFeatures case final features?) ...{
+          'transferMode.dlna.org': 'Streaming',
+          'contentFeatures.dlna.org': features,
+        },
         if (ranged)
           'content-range':
               'bytes ${r.offset}-${r.offset! + length! - 1}/${r.sourceLength ?? '*'}',

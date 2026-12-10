@@ -233,6 +233,13 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   before the next SetURI/Play (gmrender fast-fails a quick re-cast); a
   hand-back records its Stop plus that settle, and a reconnect to the same
   renderer (UPnP or Sonos) waits for it (other devices never do).
+- **DLNA response headers**: the proxy presenter gives every UPnP-served entry
+  (file, rendered, live) `transferMode.dlna.org: Streaming` and a
+  `contentFeatures.dlna.org` equal to the 4th `protocolInfo` field of that
+  entry's DIDL (`dlnaFeatures` in `upnp/didl.dart`, set with
+  `CastMediaSession.setDlnaFeatures`), on every 200 and 206, GET and HEAD. A
+  Samsung renderer (G9, BE-21) ignores AVTransport Seek on a stream without
+  them. Live carries `OP=00`; `plain_protocol_info` and art send neither.
 - **GENA** (`data/upnp/gena_subscriber.dart`): SUBSCRIBE with the media
   server's callback URL, renewal at half the granted timeout, resync on a moved
   SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE

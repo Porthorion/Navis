@@ -14,6 +14,7 @@ import 'package:navis/src/features/casting/data/upnp/upnp_transport.dart';
 import 'package:navis/src/features/player/data/remote_transport.dart';
 import 'package:upnp_client/upnp_client.dart'
     show ProtocolInfo, TransportInfo, TransportState;
+import 'package:xml/xml.dart';
 
 const _s = Duration(seconds: 1);
 const _polls = {'positionInfo', 'transportInfo', 'mediaInfo'};
@@ -1846,6 +1847,107 @@ void main() {
       expect(got.didl, contains('audio/x-flac'));
       expect(got.didl, contains('Title &amp; Co'));
       expect(got.didl, contains(got.url.toString()));
+    });
+
+    /// The 4th protocolInfo field of the first `res` in [didl].
+    String protocolField4(String didl) =>
+        XmlDocument.parse(didl)
+            .findAllElements('res')
+            .single
+            .getAttribute('protocolInfo')!
+            .split(':')
+            .skip(3)
+            .join(':');
+
+    Future<Map<String, String>> headersOf(Uri url, String method) async {
+      final client = HttpClient();
+      try {
+        final request = await client.openUrl(method, url);
+        final response = await request.close();
+        await response.drain<void>();
+        return {
+          for (final h in ['transfermode.dlna.org', 'contentfeatures.dlna.org'])
+            h: ?response.headers.value(h),
+        };
+      } finally {
+        client.close(force: true);
+      }
+    }
+
+    test('DLNA response headers equal the DIDL protocolInfo field 4: file, '
+        'rendered and live entries', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
+      final wav = File('${tmp.path}/r.wav')..writeAsBytesSync([1, 2, 3]);
+      final sink = [
+        ProtocolInfo.fromString('http-get:*:audio/x-flac:DLNA.ORG_PN=FLAC'),
+        ProtocolInfo.fromString('http-get:*:audio/wav:DLNA.ORG_PN=WAV'),
+        ProtocolInfo.fromString('http-get:*:audio/mpeg:*'),
+      ];
+      final present = proxyPresenter(session, sink: sink);
+      const tag = MediaItem(
+        id: 's1',
+        title: 'T',
+        duration: Duration(minutes: 1),
+      );
+      final plain = await present(fileEntry(file, tag: tag));
+      final rendered = await present(
+        RemoteEntry(
+          token: 2,
+          source: AudioSource.uri(Uri.file(file.path), tag: tag),
+          media: RemoteMedia(
+            url: Uri.file(file.path),
+            mime: 'audio/flac',
+            duration: const Duration(minutes: 1),
+            renderedFile: wav,
+          ),
+        ),
+      );
+      final origin = await HttpServer.bind('127.0.0.1', 0);
+      addTearDown(() => origin.close(force: true));
+      origin.listen((r) async {
+        r.response.headers.contentType = ContentType('audio', 'mpeg');
+        r.response.add([1, 2, 3]);
+        await r.response.close();
+      });
+      final stationSource = AudioSource.uri(
+        Uri.parse('http://127.0.0.1:${origin.port}/live'),
+        tag: const MediaItem(id: 'radio:7', title: 'r'),
+      );
+      final live = await present(
+        RemoteEntry(
+          token: 3,
+          source: stationSource,
+          media: proxyRemoteSourceMapper(stationSource),
+        ),
+      );
+
+      for (final (name, got, op) in [
+        ('file', plain, '01'),
+        ('rendered', rendered, '01'),
+        ('live', live, '00'),
+      ]) {
+        final field = protocolField4(got.didl);
+        expect(field, contains('DLNA.ORG_OP=$op'), reason: name);
+        for (final method in ['GET', 'HEAD']) {
+          expect(await headersOf(got.url, method), {
+            'transfermode.dlna.org': 'Streaming',
+            'contentfeatures.dlna.org': field,
+          }, reason: '$name $method');
+        }
+      }
+      expect(protocolField4(plain.didl), contains('DLNA.ORG_PN=FLAC'));
+      expect(protocolField4(rendered.didl), contains('DLNA.ORG_PN=WAV'));
+    });
+
+    test('plain protocolInfo sends no DLNA headers', () async {
+      final file = File('${tmp.path}/a.flac')..writeAsBytesSync([1, 2, 3]);
+      final present = proxyPresenter(
+        session,
+        sink: [ProtocolInfo.fromString('http-get:*:audio/x-flac:*')],
+        plainProtocolInfo: true,
+      );
+      final got = await present(fileEntry(file));
+      expect(await headersOf(got.url, 'GET'), isEmpty);
     });
 
     test('the art resolver supplies albumArtURI for a tag without '
