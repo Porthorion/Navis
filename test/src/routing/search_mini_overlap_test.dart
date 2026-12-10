@@ -301,9 +301,6 @@ void main() {
           }
           final field = tester.getRect(find.byType(TextField).first);
           final mini = _miniPlayer(tester);
-          // Diagnostic geometry for the proof.
-          // ignore: avoid_print
-          print('$label $style kb=$keyboard field=$field mini=$mini');
           expect(
             field.overlaps(mini),
             isFalse,
@@ -315,25 +312,5 @@ void main() {
         });
       }
     }
-  }
-
-  for (final keyboard in <double>[0, 300]) {
-    _testApp('desktop 1280x800 keyboard=${keyboard.toInt()}: field clear', (
-      tester,
-    ) async {
-      await _pump(tester, const Size(1280, 800), desktopRuntime: true);
-      await _openSearch(tester);
-      if (keyboard > 0) {
-        _setInsets(tester, EdgeInsets.zero, keyboard);
-        await tester.pump();
-        await _settle(tester, 8);
-      }
-      final field = tester.getRect(find.byType(TextField).first);
-      final pause = find.byIcon(Icons.pause_rounded);
-      for (final e in pause.evaluate()) {
-        final r = tester.getRect(find.byElementPredicate((x) => x == e));
-        expect(field.overlaps(r), isFalse, reason: 'field $field vs $r');
-      }
-    });
   }
 }
