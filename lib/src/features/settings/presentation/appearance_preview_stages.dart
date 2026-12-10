@@ -7,8 +7,12 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/album_card.dart';
 import 'package:navis/src/common_widgets/artist_card.dart';
 import 'package:navis/src/common_widgets/cover_art_image.dart';
+import 'package:navis/src/common_widgets/marquee_text.dart';
 import 'package:navis/src/common_widgets/mini_dock_card.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/home/presentation/home_section_label.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/player/presentation/now_playing_backdrop.dart';
 import 'package:navis/src/features/settings/domain/now_playing_background.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -286,6 +290,28 @@ Widget _bar(ColorScheme scheme, double width) => Container(
     borderRadius: NavisRadius.xsAll,
   ),
 );
+
+/// The sample screens' bottom navigation: Home, Library, Search, Settings,
+/// with [active] in the accent.
+Widget _navRow(ColorScheme scheme, {required int active}) {
+  const icons = <IconData>[
+    Icons.home_outlined,
+    Icons.library_music_outlined,
+    Icons.search,
+    Icons.settings_outlined,
+  ];
+  return Row(
+    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    children: <Widget>[
+      for (var i = 0; i < icons.length; i++)
+        Icon(
+          icons[i],
+          size: 16,
+          color: i == active ? scheme.primary : scheme.onSurfaceVariant,
+        ),
+    ],
+  );
+}
 
 /// How far the sample song has played, for the progress variants.
 const double _sampleProgress = 0.4;
@@ -896,12 +922,6 @@ class MiniScreenPreviewStage extends ConsumerWidget {
     );
     final plain =
         ref.watch(nowPlayingBackgroundProvider) == NowPlayingBackground.plain;
-    final nav = <IconData>[
-      Icons.home_outlined,
-      Icons.library_music_outlined,
-      Icons.search,
-      Icons.settings_outlined,
-    ];
     return _Stage(
       children: <Widget>[
         DecoratedBox(
@@ -1020,19 +1040,7 @@ class MiniScreenPreviewStage extends ConsumerWidget {
                             ),
                           ),
                         ),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: <Widget>[
-                            for (var i = 0; i < nav.length; i++)
-                              Icon(
-                                nav[i],
-                                size: 16,
-                                color: i == 0
-                                    ? scheme.primary
-                                    : scheme.onSurfaceVariant,
-                              ),
-                          ],
-                        ),
+                        _navRow(scheme, active: 0),
                       ],
                     ),
                   ),
@@ -1078,6 +1086,320 @@ class AlbumArtShadePreviewStage extends ConsumerWidget {
                   ),
               ],
             ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// Interface pages (Home & Library) ------------------------------------------
+
+/// Sample song for the Song Titles stage: a long base and a version, so the
+/// row truncates in both modes.
+const String _sampleSongBase = 'Low Tide Over the Harbour Signals';
+const String _sampleSongVersion = '(Remastered 2011)';
+
+/// Keep Song Versions Visible: one song row whose title is the real
+/// [MarqueeText], so the version is kept whole at the end (on) or the title
+/// ends in a plain ellipsis (off), with no plumbing of its own: the setting
+/// reaches it through the app-wide density scope.
+class SongTitlesPreviewStage extends StatelessWidget {
+  const new({super.key});
+
+  /// Narrow enough that the title truncates, wide enough that the version
+  /// stays under the 55% share [MarqueeText] allows it.
+  static const double _titleWidth = 260;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return _Stage(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        _cover(48, ArtworkShapeRole.cover),
+        Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: NavisSpace.xxs,
+          children: <Widget>[
+            SizedBox(
+              width: _titleWidth,
+              // Never scrolls: the stage is decorative, and the text change
+              // is the preview.
+              child: MarqueeText(
+                '$_sampleSongBase $_sampleSongVersion',
+                key: const ValueKey<String>('songTitlesSample'),
+                active: false,
+                style: theme.textTheme.bodyMedium!.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              _sampleAlbumArtist,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        Text(
+          '3:42',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Home Sections: the first sections Home shows, as a heading over a row of
+/// tiles, in Home's own order and visibility. Follows a drop, not a drag.
+// ponytail: ReorderableListView exposes no order mid-drag; the stage changes
+// on drop. Per-section shapes (the board draws one each) are generic tiles.
+class HomeSectionsPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  static const int _rows = 2;
+  static const double _tile = 40;
+  static const int _tiles = 4;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final ids = ref.watch(visibleHomeSectionIdsProvider);
+    final shown = ids.take(_rows).toList(growable: false);
+    // The footer ends Home: only when the list ends within the stage.
+    final footer = ids.length <= _rows;
+    final shape = ref.watch(coverArtShapeProvider);
+    return _Stage(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        _ShapeSwitcher(
+          shape: '${shown.join(',')}-$footer-$shape',
+          child: _stillCaptions(
+            SizedBox(
+              width: _tiles * _tile + (_tiles - 1) * NavisSpace.sm,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: NavisSpace.sm,
+                children: <Widget>[
+                  for (final id in shown)
+                    Column(
+                      key: ValueKey<String>('homeStageSection-$id'),
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      spacing: NavisSpace.xs,
+                      children: <Widget>[
+                        Text(
+                          homeSectionLabel(l10n, id),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        Row(
+                          spacing: NavisSpace.sm,
+                          children: <Widget>[
+                            for (var i = 0; i < _tiles; i++)
+                              _cover(_tile, ArtworkShapeRole.cover),
+                          ],
+                        ),
+                        _bar(scheme, _tile),
+                      ],
+                    ),
+                  if (footer)
+                    Text(
+                      l10n.homeMoreShelvesFooter,
+                      key: const ValueKey<String>('homeStageFooter'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Page Visibility: a mini Library (title, one dash per page, two tiles, the
+/// nav row) beside the page picker, both from the pages that are on, in their
+/// order. A page that is off drops out of both.
+class LibraryPagesPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  static const double _phoneWidth = 104;
+  static const double _pickerWidth = 150;
+  static const double _height = 148;
+  static const double _row = 20;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final sections = ref.watch(visibleLibrarySectionsProvider);
+    final counts = <LibrarySection, int?>{
+      for (final section in sections)
+        section: ref.watch(librarySectionCountProvider(section)),
+    };
+    return _Stage(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: <Widget>[
+        _ShapeSwitcher(
+          shape: sections.map((s) => s.name).join(','),
+          child: Row(
+            spacing: NavisSpace.md,
+            children: <Widget>[
+              DecoratedBox(
+                key: const ValueKey<String>('libraryStagePhone'),
+                decoration: BoxDecoration(
+                  color: theme.scaffoldBackgroundColor,
+                  borderRadius: NavisRadius.mdAll,
+                  border: Border.all(color: scheme.outlineVariant),
+                ),
+                child: SizedBox(
+                  width: _phoneWidth,
+                  height: _height,
+                  child: Padding(
+                    padding: const EdgeInsets.all(NavisSpace.sm),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                sections.isEmpty
+                                    ? ''
+                                    : librarySectionLabel(l10n, sections.first),
+                                key: const ValueKey<String>(
+                                  'libraryStageTitle',
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.labelLarge?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            Icon(
+                              Icons.expand_more,
+                              size: 14,
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: NavisSpace.xs),
+                        Row(
+                          key: const ValueKey<String>('libraryStageDashes'),
+                          spacing: 3,
+                          children: <Widget>[
+                            for (var i = 0; i < sections.length; i++)
+                              Container(
+                                width: i == 0 ? 16 : 8,
+                                height: 3,
+                                decoration: BoxDecoration(
+                                  color: i == 0
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant.withValues(
+                                          alpha: 0.5,
+                                        ),
+                                  borderRadius: NavisRadius.xsAll,
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: NavisSpace.sm),
+                        Row(
+                          spacing: NavisSpace.xs,
+                          children: <Widget>[
+                            for (var i = 0; i < 2; i++)
+                              _cover(32, ArtworkShapeRole.cover),
+                          ],
+                        ),
+                        const Spacer(),
+                        _navRow(scheme, active: 1),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              DecoratedBox(
+                key: const ValueKey<String>('libraryStagePicker'),
+                decoration: BoxDecoration(
+                  color: scheme.surfaceContainerHigh,
+                  borderRadius: NavisRadius.mdAll,
+                ),
+                child: SizedBox(
+                  width: _pickerWidth,
+                  height: _height,
+                  child: Padding(
+                    padding: const EdgeInsets.all(NavisSpace.sm),
+                    child: Column(
+                      children: <Widget>[
+                        for (var i = 0; i < sections.length; i++)
+                          SizedBox(
+                            key: ValueKey<String>(
+                              'libraryStageRow-${sections[i].name}',
+                            ),
+                            height: _row,
+                            child: Row(
+                              spacing: NavisSpace.xs,
+                              children: <Widget>[
+                                Icon(
+                                  librarySectionIcon(sections[i]),
+                                  size: 14,
+                                  color: i == 0
+                                      ? scheme.primary
+                                      : scheme.onSurfaceVariant,
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    librarySectionLabel(l10n, sections[i]),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          color: i == 0 ? scheme.primary : null,
+                                          fontWeight: i == 0
+                                              ? FontWeight.w600
+                                              : null,
+                                        ),
+                                  ),
+                                ),
+                                if (counts[sections[i]] case final count?)
+                                  Text(
+                                    '$count',
+                                    style: theme.textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                if (i == 0)
+                                  Icon(
+                                    Icons.check,
+                                    size: 14,
+                                    color: scheme.primary,
+                                  ),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ],

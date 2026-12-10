@@ -162,7 +162,7 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
         final width = constraints.maxWidth;
         Widget title(int index, {double opacity = 1, double dx = 0}) {
           Widget text = Text(
-            _sectionLabel(l10n, widget.sections[index]),
+            librarySectionLabel(l10n, widget.sections[index]),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: theme.textTheme.headlineMedium,
@@ -227,7 +227,7 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
                                       ),
                                     ],
                                   ),
-                            _sectionLabel(l10n, page),
+                            librarySectionLabel(l10n, page),
                           ),
                         ),
                       ),
@@ -249,16 +249,6 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
     );
   }
 }
-
-String _sectionLabel(AppLocalizations l10n, LibrarySection section) =>
-    switch (section) {
-      LibrarySection.albums => l10n.libraryTabAlbums,
-      LibrarySection.liked => l10n.libraryTabLiked,
-      LibrarySection.artists => l10n.libraryTabArtists,
-      LibrarySection.genres => l10n.libraryTabGenres,
-      LibrarySection.playlists => l10n.navPlaylists,
-      LibrarySection.radio => l10n.navRadio,
-    };
 
 /// One dash per page and an accent pill that slides, and stretches, between
 /// them as the pager moves. Decoration: not announced, not tappable.
@@ -345,47 +335,6 @@ class _LibraryPagePickerList extends ConsumerWidget {
   final bool popover;
   final ValueChanged<LibrarySection> onSelect;
   final VoidCallback onEditPages;
-
-  /// The page's total, unfiltered (no downloaded, liked or type filter). Null
-  /// while loading or failed.
-  static int? _count(
-    WidgetRef ref,
-    LibrarySection section,
-  ) => switch (section) {
-    LibrarySection.albums => ref.watch(albumCountProvider).asData?.value,
-    LibrarySection.liked => ref.watch(likedSongsProvider).asData?.value.length,
-    LibrarySection.artists => ref.watch(artistsProvider).asData?.value.length,
-    LibrarySection.genres =>
-      ref
-          .watch(
-            genreListProvider((
-              query: '',
-              sort: GenreSortOrder.songs,
-              downloadedOnly: false,
-            )),
-          )
-          .asData
-          ?.value
-          .length,
-    LibrarySection.playlists =>
-      ref.watch(playlistLibraryItemsProvider).asData?.value.length,
-    LibrarySection.radio => _radioCount(ref),
-  };
-
-  static int? _radioCount(WidgetRef ref) {
-    final local = ref.watch(localRadioStationsProvider).asData?.value;
-    final server = ref.watch(radioStationsProvider).asData?.value;
-    return local == null ? null : local.length + (server?.length ?? 0);
-  }
-
-  static IconData _icon(LibrarySection section) => switch (section) {
-    LibrarySection.albums => Icons.album_rounded,
-    LibrarySection.liked => Icons.favorite_rounded,
-    LibrarySection.artists => Icons.person_rounded,
-    LibrarySection.genres => Icons.sell_rounded,
-    LibrarySection.playlists => Icons.queue_music_rounded,
-    LibrarySection.radio => Icons.radio_rounded,
-  };
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -488,9 +437,9 @@ class _LibraryPagePickerList extends ConsumerWidget {
       for (final section in sections)
         row(
           key: ValueKey<String>('libraryPagePickerRow-${section.name}'),
-          label: _sectionLabel(l10n, section),
-          icon: _icon(section),
-          count: _count(ref, section),
+          label: librarySectionLabel(l10n, section),
+          icon: librarySectionIcon(section),
+          count: ref.watch(librarySectionCountProvider(section)),
           selected: section == current,
           onTap: () => onSelect(section),
         ),

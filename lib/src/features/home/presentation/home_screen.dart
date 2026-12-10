@@ -1227,17 +1227,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     final wideHeader = compactWideLandscapeMode || wideHome;
     final useCustomHomePullRefresh = !desktopMode;
     final homeDensity = ref.watch(densityProvider).storageKey;
-    final persistedOrder = ref.watch(homeSectionOrderProvider);
-    final order = HomeSectionIds.resolveOrder(persistedOrder);
-    final hidden = HomeSectionIds.resolveHidden(
-      ref.watch(homeSectionsHiddenProvider),
-      persistedOrder: persistedOrder,
-    );
-    final hiddenPages = <LibrarySection>{
-      if (!ref.watch(showArtistsPageProvider)) LibrarySection.artists,
-      if (!ref.watch(showGenresPageProvider)) LibrarySection.genres,
-      if (!ref.watch(showRadioPageProvider)) LibrarySection.radio,
-    };
+    // Hidden sections and those whose Library page is off are already out.
+    final visibleSections = ref.watch(visibleHomeSectionIdsProvider);
 
     // 32 between sections of a group, 48 where the group changes, none extra
     // before the first one shown.
@@ -1253,8 +1244,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
     // takes Jump Back In's slot; Recently Played's own slot is skipped.
     final pairAlbums =
         (wideHome || desktopMode) &&
-            !hidden.contains(HomeSectionIds.jumpBackIn) &&
-            !hidden.contains(HomeSectionIds.recentlyPlayed)
+            visibleSections.contains(HomeSectionIds.jumpBackIn) &&
+            visibleSections.contains(HomeSectionIds.recentlyPlayed)
         ? _homePlayedAlbums(
             ref,
             downloadedOnly: downloadedOnly,
@@ -1262,12 +1253,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
           ).value
         : null;
     final pairApplies = pairAlbums != null && pairAlbums.length >= 2;
-    for (final sectionId in order) {
-      if (hidden.contains(sectionId)) continue;
-      // A section whose Library page is off waits for it; nothing is saved.
-      if (hiddenPages.contains(HomeSectionIds.requiredPage(sectionId))) {
-        continue;
-      }
+    for (final sectionId in visibleSections) {
       if (pairApplies && sectionId == HomeSectionIds.recentlyPlayed) continue;
       final group = HomeSectionIds.groupOf(sectionId);
       final built = pairApplies && sectionId == HomeSectionIds.jumpBackIn
@@ -1296,7 +1282,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen>
               adaptiveLayoutClass,
               compactWideLandscapeMode,
               wideHome,
-              jumpBackInShown: !hidden.contains(HomeSectionIds.jumpBackIn),
+              jumpBackInShown: visibleSections.contains(
+                HomeSectionIds.jumpBackIn,
+              ),
             );
       // A section that hides itself, here or as empty data, leaves no gap.
       if (built.isEmpty) continue;

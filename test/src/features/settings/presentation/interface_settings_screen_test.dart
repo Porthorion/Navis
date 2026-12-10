@@ -1,4 +1,8 @@
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
+
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -10,7 +14,11 @@ import 'package:navis/src/common_widgets/new_feature_tag.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/app_settings.dart';
+import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
+import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/section_preview.dart';
 import 'package:navis/src/features/settings/presentation/settings_collapsible_group.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
@@ -20,7 +28,22 @@ import '../../../../helpers/adaptive_test_harness.dart';
 import '../../../../helpers/test_database.dart';
 import '../../../../helpers/test_theme.dart';
 
+import 'package:navis/src/theme/navis_density_scope.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:navis/src/theme/navis_theme.dart';
+
+/// A [Text] with [data] that is not part of the section strip (which repeats
+/// the section headings in the wider bands) or of the preview stage.
+Finder pageText(String data) => find.byElementPredicate((element) {
+  final widget = element.widget;
+  if (widget is! Text || widget.data != data) return false;
+  var inBand = false;
+  element.visitAncestorElements((ancestor) {
+    inBand = ancestor.widget is TabBar || ancestor.widget is ExcludeFocus;
+    return !inBand;
+  });
+  return !inBand;
+});
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -46,6 +69,9 @@ void main() {
     List<String>? homeSectionOrder,
     Set<SetupHighlight> highlights = const <SetupHighlight>{},
     bool focusLibraryPages = false,
+    SettingsSearchItem? focus,
+    // The real settings stream, so a write reaches the page and its stage.
+    bool live = false,
     bool showGenresPage = true,
     bool showArtistsPage = true,
     bool showRadioPage = true,
@@ -62,7 +88,9 @@ void main() {
       overrides: withTestDatabase(
         database,
         overrides: <Override>[
-          appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          if (!live) appSettingsProvider.overrideWithValue(AsyncData(settings)),
+          // No counts: the real ones read playlists, and a ListenBrainz token.
+          librarySectionCountProvider.overrideWith((ref, section) => null),
           pendingSetupHighlightsProvider.overrideWithValue(highlights),
           setupHighlightsServiceProvider.overrideWith(
             (ref) => SetupHighlightsService(() async {}, () async {}, (
@@ -80,7 +108,8 @@ void main() {
     });
 
     final screen = InterfaceSettingsScreen(
-      focus: focusLibraryPages ? SettingsSearchItem.libraryPages : null,
+      focus:
+          focus ?? (focusLibraryPages ? SettingsSearchItem.libraryPages : null),
     );
     await tester.pumpWidget(
       UncontrolledProviderScope(
@@ -89,9 +118,16 @@ void main() {
           localizationsDelegates: navisLocalizationsDelegates,
           supportedLocales: AppLocalizations.supportedLocales,
           theme: testTheme(buildLightTheme(defaultColorSchemeSeedColor)),
-          builder: (context, child) => MediaQuery(
-            data: MediaQuery.of(context).copyWith(textScaler: textScaler),
-            child: child!,
+          // Wired like app.dart: the stages read the setting from the scope.
+          builder: (context, child) => Consumer(
+            builder: (context, ref, _) => NavisDensityScope(
+              density: ref.watch(densityProvider),
+              keepTitleVersion: ref.watch(keepTitleVersionVisibleProvider),
+              child: MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: textScaler),
+                child: child!,
+              ),
+            ),
           ),
           home: adaptiveContext == null
               ? screen
@@ -117,9 +153,9 @@ void main() {
       l10n.appearancePagesSectionLabel,
       l10n.interfaceSongTitlesHeading,
     ]) {
-      expect(find.text(heading), findsOneWidget);
+      expect(pageText(heading), findsOneWidget);
     }
-    expect(find.text(l10n.homeSectionRecentlyAdded), findsOneWidget);
+    expect(pageText(l10n.homeSectionRecentlyAdded), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('library-page-albums')),
       findsOneWidget,
@@ -132,13 +168,13 @@ void main() {
     (tester) async {
       tallView(tester);
       final container = await pumpInterface(tester);
-      final label = find.text(l10n.appearanceKeepTitleVersionLabel);
+      final label = pageText(l10n.appearanceKeepTitleVersionLabel);
       expect(label, findsOneWidget);
       expect(find.text(l10n.appearanceKeepTitleVersionSub), findsOneWidget);
       expect(
         tester.getTopLeft(label).dy,
         greaterThan(
-          tester.getTopLeft(find.text(l10n.interfaceSongTitlesHeading)).dy,
+          tester.getTopLeft(pageText(l10n.interfaceSongTitlesHeading)).dy,
         ),
       );
       final tile = find.ancestor(
@@ -186,7 +222,7 @@ void main() {
     );
 
     expect(find.byTooltip('Back'), findsOneWidget);
-    expect(tester.getSize(find.byType(ListView)).width, 1040);
+    expect(tester.getSize(find.byType(SectionPreviewScrollView)).width, 1040);
     expect(find.text(l10n.desktopNavbarSectionLabel), findsNothing);
     await expectLater(
       find.byType(InterfaceSettingsScreen),
@@ -252,7 +288,7 @@ void main() {
         safePadding: EdgeInsets.zero,
       ),
     );
-    double top(String text) => tester.getTopLeft(find.text(text).first).dy;
+    double top(String text) => tester.getTopLeft(pageText(text)).dy;
     expect(
       top(l10n.appearancePagesSectionLabel),
       greaterThan(top(l10n.appearanceHomeSectionsLabel)),
@@ -534,6 +570,241 @@ void main() {
       await tester.pump(const Duration(milliseconds: 500));
       await tester.pump(const Duration(milliseconds: 500));
       expect(seenOptions, <SetupHighlight>[SetupHighlight.genresPage]);
+    });
+  });
+  group('previews (G4)', () {
+    const phone = Size(390, 844);
+    // The status bar is 0 in tests: top bar, then the band and its dashes.
+    const bandBottom =
+        kToolbarHeight + kSectionPreviewBandHeight + kSectionDashZone;
+
+    ScrollPosition position(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+    Future<void> write(
+      WidgetTester tester,
+      ProviderContainer container,
+      Future<void> Function(dynamic dao) change,
+    ) async {
+      await tester.runAsync(() async {
+        await change(container.read(navisDatabaseProvider).appSettingsDao);
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    // Puts the heading's top on the band's bottom edge.
+    Future<void> scrollToHeading(WidgetTester tester, String text) async {
+      if (pageText(text).evaluate().isEmpty) {
+        // Sections far below are built lazily: go near them first.
+        position(tester).jumpTo(position(tester).maxScrollExtent);
+        await tester.pump();
+      }
+      final top = tester.getTopLeft(pageText(text)).dy;
+      position(tester).jumpTo(position(tester).pixels + top - bandBottom);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('three sections, their stages in order, Song Titles at rest', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, phone);
+      await pumpInterface(tester);
+      expect(find.byType(SectionPreviewScrollView), findsOneWidget);
+      final sections = tester
+          .widget<SectionPreviewScrollView>(
+            find.byType(SectionPreviewScrollView),
+          )
+          .sections;
+      expect(sections.map((s) => s.label), <String>[
+        l10n.interfaceSongTitlesHeading,
+        l10n.appearanceHomeSectionsLabel,
+        l10n.appearancePagesSectionLabel,
+      ]);
+      expect(sections.map((s) => s.stage.runtimeType), <Type>[
+        SongTitlesPreviewStage,
+        HomeSectionsPreviewStage,
+        LibraryPagesPreviewStage,
+      ]);
+      // At scroll 0 the band shows Song Titles; the row and the next heading
+      // are on screen under it.
+      expect(find.byType(SongTitlesPreviewStage), findsOneWidget);
+      expect(
+        find.text(l10n.appearancePreviewLabel(l10n.interfaceSongTitlesHeading)),
+        findsOneWidget,
+      );
+      final keep = tester.getRect(
+        find.text(l10n.appearanceKeepTitleVersionLabel),
+      );
+      expect(keep.top, greaterThanOrEqualTo(bandBottom));
+      expect(keep.bottom, lessThan(844));
+      final home = tester.getTopLeft(
+        find.text(l10n.appearanceHomeSectionsLabel),
+      );
+      expect(home.dy, greaterThan(keep.bottom));
+      expect(home.dy, lessThan(844));
+    });
+
+    group('Song Titles stage', () {
+      const suffix = '(Remastered 2011)';
+      Finder sample() => find.byKey(const ValueKey<String>('songTitlesSample'));
+
+      testWidgets('keeps the version on, plain ellipsis off, follows the '
+          'real switch', (tester) async {
+        final inter = FontLoader(navisFontFamily)
+          ..addFont(rootBundle.load('assets/fonts/InterVariable.ttf'));
+        await inter.load();
+        setAdaptiveTestViewport(tester, phone);
+        final container = await pumpInterface(tester, live: true);
+        await tester.pump(const Duration(milliseconds: 300));
+
+        Finder suffixText() =>
+            find.descendant(of: sample(), matching: find.text(' $suffix'));
+        // On: the base is shortened and the version stays whole.
+        expect(suffixText(), findsOneWidget);
+        final base = find.descendant(
+          of: sample(),
+          matching: find.text('Low Tide Over the Harbour Signals'),
+        );
+        expect(
+          tester.renderObject<RenderParagraph>(base).didExceedMaxLines,
+          isTrue,
+        );
+        expect(
+          tester.renderObject<RenderParagraph>(suffixText()).didExceedMaxLines,
+          isFalse,
+        );
+
+        await tester.tap(find.text(l10n.appearanceKeepTitleVersionLabel));
+        await tester.pump();
+        await write(tester, container, (_) async {});
+        expect(
+          container.read(keepTitleVersionVisibleProvider),
+          isFalse,
+          reason: 'the switch wrote the setting',
+        );
+        // Off: one plain Text for the whole title, ending in an ellipsis.
+        expect(suffixText(), findsNothing);
+        final plain = find.descendant(
+          of: sample(),
+          matching: find.byType(Text),
+        );
+        expect(plain, findsOneWidget);
+        expect(
+          tester.widget<Text>(plain).data,
+          'Low Tide Over the Harbour Signals $suffix',
+        );
+        expect(
+          tester.renderObject<RenderParagraph>(plain).didExceedMaxLines,
+          isTrue,
+        );
+        expect(tester.takeException(), isNull);
+      });
+    });
+
+    testWidgets('scrolling to a heading swaps the stage and the label', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, phone);
+      await pumpInterface(tester);
+      await scrollToHeading(tester, l10n.appearanceHomeSectionsLabel);
+      expect(find.byType(HomeSectionsPreviewStage), findsOneWidget);
+      expect(find.byType(SongTitlesPreviewStage), findsNothing);
+      expect(
+        find.text(
+          l10n.appearancePreviewLabel(l10n.appearanceHomeSectionsLabel),
+        ),
+        findsOneWidget,
+      );
+      await scrollToHeading(tester, l10n.appearancePagesSectionLabel);
+      expect(find.byType(LibraryPagesPreviewStage), findsOneWidget);
+      expect(find.byType(HomeSectionsPreviewStage), findsNothing);
+      expect(
+        find.text(
+          l10n.appearancePreviewLabel(l10n.appearancePagesSectionLabel),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    group('search deep links', () {
+      testWidgets('keepVersions lands on its row, clear of the band', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, phone);
+        await pumpInterface(tester, focus: SettingsSearchItem.keepVersions);
+        await tester.pump(const Duration(milliseconds: 500));
+        final row = find.text(l10n.appearanceKeepTitleVersionLabel);
+        expect(row, findsOneWidget);
+        final rect = tester.getRect(row);
+        expect(rect.top, greaterThanOrEqualTo(bandBottom));
+        expect(rect.bottom, lessThanOrEqualTo(844));
+        expect(row.hitTestable(), findsOneWidget);
+      });
+
+      testWidgets('libraryPages lands clear of the band and tints Genres', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, phone);
+        await pumpInterface(tester, focusLibraryPages: true);
+        await tester.pump(const Duration(milliseconds: 500));
+        final genres = find.byKey(
+          const ValueKey<String>('library-page-genres'),
+        );
+        expect(genres, findsOneWidget);
+        expect(
+          tester.getRect(genres).top,
+          greaterThanOrEqualTo(bandBottom - 1),
+          reason: 'not under the pinned band',
+        );
+        expect(genres.hitTestable(), findsOneWidget);
+        final colors = Theme.of(tester.element(genres)).colorScheme;
+        expect(
+          tester.widget<Material>(genres).color,
+          colors.primary.withValues(alpha: 0.22),
+        );
+        await tester.pump(const Duration(seconds: 3));
+      });
+    });
+
+    testWidgets('a Home row dragged near the pinned band edge still drops '
+        'where it is let go', (tester) async {
+      setAdaptiveTestViewport(tester, phone);
+      final container = await pumpInterface(tester, live: true);
+      await scrollToHeading(tester, l10n.appearanceHomeSectionsLabel);
+      // Bring the third row (You Might Like) just under the band edge.
+      final row = find.byKey(
+        const ValueKey<String>(HomeSectionIds.randomAlbums),
+      );
+      final rowTop = tester.getTopLeft(row).dy;
+      position(tester)
+          .jumpTo(position(tester).pixels + rowTop - bandBottom - 8);
+      await tester.pump(const Duration(milliseconds: 100));
+      final handle = find.descendant(
+        of: row,
+        matching: find.byIcon(Icons.drag_handle),
+      );
+      final gesture = await tester.startGesture(tester.getCenter(handle));
+      await tester.pump(const Duration(milliseconds: 100));
+      // Up one row: the title the gesture lands on is Quick Picks.
+      for (var i = 1; i <= 8; i++) {
+        await gesture.moveBy(const Offset(0, -8));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      await write(tester, container, (_) async {});
+      final saved = await tester.runAsync(
+        container.read(navisDatabaseProvider).appSettingsDao.getSettings,
+      );
+      final order = (jsonDecode(saved!.homeSectionOrder!) as List)
+          .cast<String>();
+      expect(order.take(3), <String>[
+        HomeSectionIds.jumpBackIn,
+        HomeSectionIds.randomAlbums,
+        HomeSectionIds.quickPicks,
+      ]);
     });
   });
 }
