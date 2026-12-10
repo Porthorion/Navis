@@ -618,10 +618,9 @@ void main() {
       stations.add(const [device]);
       await tester.pumpAndSettle();
       expect(find.text('Basement FM'), findsOneWidget);
-      expect(
-        tester.widget<TextField>(find.byType(TextField)).controller?.text,
-        isEmpty,
-      );
+      // Returning stations do not reopen the emptied field.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byTooltip('Search'), findsOneWidget);
     });
 
     testWidgets('a whitespace-only query shows every station', (tester) async {

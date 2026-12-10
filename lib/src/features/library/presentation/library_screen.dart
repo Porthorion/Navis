@@ -462,7 +462,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           setState(() => _artistsLikedOnly = false);
         }
         if (includesAlbumsLiked) {
-          setState(() => _albumsLikedOnly = false);
+          _setAlbumsLikedOnly(false);
         }
         _updateDownloadedOnly(false);
       },
@@ -1125,12 +1125,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     bool isGridMode, {
     required String listTooltip,
     required String gridTooltip,
+    required String listLabel,
+    required String gridLabel,
     required ValueChanged<String> onMode,
   }) {
     Widget button({required bool grid}) {
       final selected = grid == isGridMode;
       final icon = Icon(grid ? Icons.grid_view : Icons.view_list);
-      final tooltip = grid ? gridTooltip : listTooltip;
+      // The active mode names itself; the other one says what a press does.
+      final tooltip = selected
+          ? (grid ? gridLabel : listLabel)
+          : (grid ? gridTooltip : listTooltip);
       void onPressed() => onMode(grid ? 'grid' : 'list');
       return selected
           ? IconButton.filledTonal(
@@ -1160,6 +1165,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     isGridMode,
     listTooltip: l10n.librarySwitchToArtistList,
     gridTooltip: l10n.librarySwitchToArtistGrid,
+    listLabel: l10n.appearanceArtistViewModeList,
+    gridLabel: l10n.appearanceArtistViewModeGrid,
     onMode: _setArtistViewMode,
   );
 
@@ -1175,6 +1182,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     isGridMode,
     listTooltip: l10n.librarySwitchToAlbumList,
     gridTooltip: l10n.librarySwitchToAlbumGrid,
+    listLabel: l10n.appearanceArtistViewModeList,
+    gridLabel: l10n.appearanceArtistViewModeGrid,
     onMode: (mode) => ref.read(albumViewModeProvider.notifier).mode = mode,
   );
 
@@ -1471,7 +1480,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         ..._desktopPills(
           l10n,
           liked: _albumsLikedOnly,
-          onLiked: (value) => setState(() => _albumsLikedOnly = value),
+          onLiked: _setAlbumsLikedOnly,
         ),
         _albumSortMenu(l10n),
         _albumViewPair(l10n, isGridMode),
@@ -1506,24 +1515,33 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
           ],
           likedOnly: _albumsLikedOnly,
           downloadedOnly: _downloadedOnly,
-          onLikedOnlyChanged: (value) =>
-              setState(() => _albumsLikedOnly = value),
+          onLikedOnlyChanged: _setAlbumsLikedOnly,
           onDownloadedOnlyChanged: _updateDownloadedOnly,
         ),
       ],
       filters: _activeFilters(
         l10n,
         liked: _albumsLikedOnly,
-        onRemoveLiked: () => setState(() => _albumsLikedOnly = false),
+        onRemoveLiked: () => _setAlbumsLikedOnly(false),
         downloaded: _downloadedOnly,
       ),
       child: _buildAlbumsContent(context, desktopMode: desktopMode),
     );
   }
 
-  void _setAlbumSort(_AlbumSort value) {
+  void _setAlbumSort(_AlbumSort value) =>
+      _resetAlbums(() => _albumSort = value);
+
+  /// The Albums Liked filter swaps the list's source: like a sort change it
+  /// drops the cached list and paging, so the old rows never flash.
+  void _setAlbumsLikedOnly(bool value) {
+    if (value == _albumsLikedOnly) return;
+    _resetAlbums(() => _albumsLikedOnly = value);
+  }
+
+  void _resetAlbums(VoidCallback change) {
     setState(() {
-      _albumSort = value;
+      change();
       _loadedAlbumPages = 1;
       _cachedAlbums = null;
       _yearListItems = const <_YearListItem>[];

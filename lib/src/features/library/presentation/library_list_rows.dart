@@ -252,13 +252,22 @@ class LibraryTableHeader extends StatelessWidget {
         ],
       );
       if (column.onSort == null) return content;
-      return InkWell(
-        key: ValueKey<String>('libraryTableHeader-${column.id}'),
-        borderRadius: BorderRadius.circular(NavisRadius.sm),
-        onTap: column.onSort,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
-          child: content,
+      final l10n = AppLocalizations.of(context)!;
+      return Semantics(
+        button: true,
+        selected: column.sorted,
+        label: column.sorted
+            ? '${column.label}, ${column.sortDescending ? l10n.libraryTableSortedDescending : l10n.libraryTableSortedAscending}'
+            : column.label,
+        excludeSemantics: true,
+        child: InkWell(
+          key: ValueKey<String>('libraryTableHeader-${column.id}'),
+          borderRadius: BorderRadius.circular(NavisRadius.sm),
+          onTap: column.onSort,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 4),
+            child: content,
+          ),
         ),
       );
     }

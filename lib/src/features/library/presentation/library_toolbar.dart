@@ -62,9 +62,24 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
   final _fieldKey = GlobalKey();
   late bool _open = widget.controller?.text.isNotEmpty ?? false;
 
+  // Only the search icon pulls focus (and the keyboard): a field restored
+  // from a held query stays unfocused.
+  bool _focusOnOpen = false;
+
+  @override
+  void didUpdateWidget(LibraryToolbar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // A page with nothing to search closes the field; content that returns
+    // must not reopen an empty one.
+    if (widget.controller == null) _open = false;
+  }
+
   void _close() {
     widget.onClear?.call();
-    setState(() => _open = false);
+    setState(() {
+      _open = false;
+      _focusOnOpen = false;
+    });
   }
 
   @override
@@ -86,8 +101,10 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
                 start: inset,
                 end: math.max(0, inset - 12),
               ),
-              child: SizedBox(
-                height: 48,
+              // At least 48, growing with the text scale so a large field is
+              // never clipped.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 48),
                 child: open
                     ? Padding(
                         padding: const EdgeInsetsDirectional.only(end: 12),
@@ -95,7 +112,7 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
                           controller: controller,
                           hint: widget.hint,
                           dense: true,
-                          autofocus: true,
+                          autofocus: _focusOnOpen,
                           closeAlways: true,
                           fieldKey: _fieldKey,
                           onChanged: widget.onChanged ?? (_) {},
@@ -118,7 +135,10 @@ class _LibraryToolbarState extends State<LibraryToolbar> {
                             IconButton(
                               tooltip: l10n.librarySearchPageAction,
                               icon: const Icon(Icons.search),
-                              onPressed: () => setState(() => _open = true),
+                              onPressed: () => setState(() {
+                                _open = true;
+                                _focusOnOpen = true;
+                              }),
                             ),
                           ...widget.actions,
                         ],
@@ -215,6 +235,19 @@ class LibraryDesktopPage extends StatefulWidget {
 }
 
 class _LibraryDesktopPageState extends State<LibraryDesktopPage> {
+  @override
+  void initState() {
+    super.initState();
+    // A page mounted by a page switch shows the query already filtering it.
+    final typed = widget.typedQuery;
+    if (typed.isNotEmpty && widget.controller.text != typed) {
+      widget.controller.value = TextEditingValue(
+        text: typed,
+        selection: TextSelection.collapsed(offset: typed.length),
+      );
+    }
+  }
+
   @override
   void didUpdateWidget(LibraryDesktopPage oldWidget) {
     super.didUpdateWidget(oldWidget);

@@ -3958,6 +3958,18 @@ abstract class AppLocalizations {
   /// **'Switch to Album List View'**
   String get librarySwitchToAlbumList;
 
+  /// No description provided for @libraryTableSortedAscending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sorted ascending'**
+  String get libraryTableSortedAscending;
+
+  /// No description provided for @libraryTableSortedDescending.
+  ///
+  /// In en, this message translates to:
+  /// **'Sorted descending'**
+  String get libraryTableSortedDescending;
+
   /// No description provided for @libraryTabAlbums.
   ///
   /// In en, this message translates to:

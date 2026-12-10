@@ -833,7 +833,7 @@ void main() {
         tester.getSemantics(
           find.bySemanticsLabel('Choose a page, current page Albums'),
         ),
-        containsSemantics(isButton: true, hasTapAction: true),
+        isSemantics(isButton: true, hasTapAction: true),
       );
       expect(_dashCount(), 6);
       expect(_activePill, findsOneWidget);
@@ -851,13 +851,13 @@ void main() {
           tester.getSemantics(
             find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
           ),
-          containsSemantics(isSelected: true),
+          isSemantics(isSelected: true),
         );
         expect(
           tester.getSemantics(
             find.byKey(const ValueKey<String>('libraryPagePickerRow-liked')),
           ),
-          containsSemantics(isSelected: false),
+          isSemantics(isSelected: false),
         );
         semantics.dispose();
 
@@ -1104,7 +1104,7 @@ void main() {
         tester.getSemantics(
           find.byKey(const ValueKey<String>('libraryPagePickerRow-albums')),
         ),
-        containsSemantics(isSelected: true, hasTapAction: true),
+        isSemantics(isSelected: true, hasTapAction: true),
       );
       semantics.dispose();
       expect(
@@ -3318,10 +3318,9 @@ void main() {
         ]);
         await tester.pumpAndSettle();
         expect(find.text('Road Trip'), findsOneWidget);
-        expect(
-          tester.widget<TextField>(find.byType(TextField)).controller?.text,
-          isEmpty,
-        );
+        // Returning content does not reopen the emptied field.
+        expect(find.byType(TextField), findsNothing);
+        expect(find.byTooltip('Search'), findsOneWidget);
       },
     );
 
@@ -4122,6 +4121,7 @@ void main() {
       List<AlbumsTableData>? withAlbums,
       TextDirection? direction,
       List<ArtistsTableData>? withArtists,
+      bool likedNeverLoads = false,
     }) async {
       setAdaptiveTestViewport(tester, size);
       final pageLimits = <int>[];
@@ -4185,6 +4185,9 @@ void main() {
           }),
           sortedAlbumsProvider.overrideWith((ref, request) {
             seen?.add(request);
+            if (likedNeverLoads && request.likedOnly) {
+              return Completer<List<AlbumsTableData>>().future.asStream();
+            }
             return Stream.value(albums);
           }),
           albumYearSectionsProvider.overrideWith(
@@ -4244,6 +4247,69 @@ void main() {
           expect(search.center.dy, closeTo(count.center.dy, 2));
           expect(filter.center.dy, closeTo(count.center.dy, 2));
           expect(tester.getSize(searchIcon).height, greaterThanOrEqualTo(40));
+        },
+      );
+
+      _testWidgetsWithCleanup(
+        'returning to a page with a query shows the text without focus',
+        (tester) async {
+          await pumpAlbumsArtists(tester, const Size(390, 844));
+          await tester.tap(searchIcon);
+          await tester.pumpAndSettle();
+          await tester.enterText(searchAlbums, 'abbey');
+          await tester.pumpAndSettle();
+          FocusManager.instance.primaryFocus?.unfocus();
+          await tester.pumpAndSettle();
+
+          await _goToPage(tester, 'Artists');
+          await _goToPage(tester, 'Albums');
+          expect(
+            tester.widget<TextField>(searchAlbums).controller?.text,
+            'abbey',
+          );
+          expect(searchHasFocus(tester), isFalse);
+        },
+      );
+
+      _testWidgetsWithCleanup(
+        'text scale 2.0 at 320x640: the open field grows and is not clipped',
+        (tester) async {
+          await pumpAlbumsArtists(
+            tester,
+            const Size(320, 640),
+            textScaler: const TextScaler.linear(2),
+          );
+          await tester.tap(searchIcon);
+          await tester.pumpAndSettle();
+          final field = tester.getRect(searchAlbums);
+          final editable = tester.getRect(
+            find.descendant(
+              of: searchAlbums,
+              matching: find.byType(EditableText),
+            ),
+          );
+          expect(field.height, greaterThan(48));
+          expect(editable.top, greaterThanOrEqualTo(field.top));
+          expect(editable.bottom, lessThanOrEqualTo(field.bottom));
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      _testWidgetsWithCleanup(
+        'Albums Liked filter drops the cached list at once',
+        (tester) async {
+          await pumpAlbumsArtists(
+            tester,
+            const Size(390, 844),
+            likedNeverLoads: true,
+          );
+          expect(find.text('Abbey Road'), findsOneWidget);
+          await tester.tap(funnel);
+          await tester.pumpAndSettle();
+          await tester.tap(find.text('Liked'));
+          await tester.pump();
+          await tester.pump(const Duration(milliseconds: 50));
+          expect(find.text('Abbey Road'), findsNothing);
         },
       );
 
@@ -5026,9 +5092,14 @@ void main() {
       ) async {
         await pumpAlbumsArtists(tester, const Size(1280, 800));
         expect(find.byType(LibraryTableHeader), findsNothing);
-        expect(switchToGrid, findsOneWidget, reason: 'the pair shows both');
+        // The pair shows both; the active button is named, not a switch.
+        expect(find.byTooltip('Grid'), findsOneWidget);
+        expect(switchToGrid, findsNothing);
+        expect(switchToList, findsOneWidget);
         await tester.tap(switchToList);
         await tester.pumpAndSettle();
+        expect(find.byTooltip('List'), findsOneWidget);
+        expect(switchToGrid, findsOneWidget);
         expect(find.byType(LibraryTableHeader), findsOneWidget);
         expect(find.byType(AlbumTableRow), findsNWidgets(3));
         await tester.tap(switchToGrid);
@@ -5268,6 +5339,41 @@ void main() {
         expect(action('Play', 'a2'), findsOneWidget);
         expect(tester.getRect(find.text('Café Sessions')), before);
         expect(tester.takeException(), isNull);
+      });
+
+      _testWidgetsWithCleanup('desktop table: sorted header is announced, and '
+          'tabbing to a row reveals its actions', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await pumpList(tester, const Size(1280, 800));
+        await tester.tap(header('title'));
+        await tester.pumpAndSettle();
+        final sorted = tester
+            .widget<LibraryTableHeader>(find.byType(LibraryTableHeader))
+            .columns
+            .firstWhere((c) => c.sorted);
+        // Any row's More button: the focused row's action slot is open.
+        final more = find.byWidgetPredicate(
+          (w) =>
+              w.key is ValueKey<String> &&
+              (w.key! as ValueKey<String>).value.startsWith(
+                'libraryTableMore-',
+              ),
+        );
+        final node = tester.getSemantics(header(sorted.id));
+        expect(node.label, contains(sorted.label));
+        expect(node.label, matches(RegExp('Sorted (ascending|descending)')));
+        expect(
+          node,
+          isSemantics(isButton: true, hasSelectedState: true, isSelected: true),
+        );
+
+        expect(more, findsNothing);
+        for (var i = 0; i < 40 && more.evaluate().isEmpty; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+          await tester.pump();
+        }
+        expect(more, findsOneWidget);
+        semantics.dispose();
       });
 
       _testWidgetsWithCleanup('artists table: columns, More on hover only', (
@@ -5620,7 +5726,8 @@ void main() {
             final row = await _testDatabase.appSettingsDao.getSettings();
             expect(row!.artistViewMode, 'grid');
           });
-          await tester.tap(find.byTooltip('Switch to Artist List View'));
+          // The provider is pinned to list: its button is the named one.
+          await tester.tap(find.byTooltip('List'));
           await tester.runAsync(() async {
             final row = await _testDatabase.appSettingsDao.getSettings();
             expect(row!.artistViewMode, 'list');
@@ -5661,6 +5768,23 @@ void main() {
           },
         );
       }
+
+      _testWidgetsWithCleanup(
+        'a type-to-filter query is seeded into the field of the next page',
+        (tester) async {
+          await pumpAlbumsArtists(tester, const Size(1280, 900));
+          for (final char in 'ab'.split('')) {
+            await tester.sendKeyEvent(
+              LogicalKeyboardKey.findKeyByKeyId(char.codeUnitAt(0))!,
+              character: char,
+            );
+          }
+          await tester.pumpAndSettle();
+          await _goToPage(tester, 'Artists');
+          await tester.pumpAndSettle();
+          expect(find.widgetWithText(TextField, 'ab'), findsOneWidget);
+        },
+      );
 
       _testWidgetsWithCleanup(
         'text scale 2.0 at 1100 wide: Albums and Artists toolbars do not overflow',

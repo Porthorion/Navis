@@ -2519,6 +2519,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get librarySwitchToAlbumList => 'Switch to Album List View';
 
   @override
+  String get libraryTableSortedAscending => 'Sorted ascending';
+
+  @override
+  String get libraryTableSortedDescending => 'Sorted descending';
+
+  @override
   String get libraryTabAlbums => 'Albums';
 
   @override

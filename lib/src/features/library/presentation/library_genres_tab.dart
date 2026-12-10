@@ -257,6 +257,12 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
         child: list,
       );
     }
+    // A hidden search must not keep filtering genres that appear later.
+    if (genreCount == 0 && (search.text.isNotEmpty || this.query.isNotEmpty)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) clearSearch();
+      });
+    }
     return Column(
       children: <Widget>[
         LibraryToolbar(
