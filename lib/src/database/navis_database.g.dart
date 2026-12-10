@@ -2009,6 +2009,18 @@ class $AppSettingsTableTable extends AppSettingsTable
         requiredDuringInsert: false,
         defaultValue: const Constant('rounded'),
       );
+  static const VerificationMeta _miniPlayerArtShapeMeta =
+      const VerificationMeta('miniPlayerArtShape');
+  @override
+  late final GeneratedColumn<String> miniPlayerArtShape =
+      GeneratedColumn<String>(
+        'mini_player_art_shape',
+        aliasedName,
+        false,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+        defaultValue: const Constant('rounded'),
+      );
   static const VerificationMeta _artistCardShapeMeta = const VerificationMeta(
     'artistCardShape',
   );
@@ -2662,6 +2674,7 @@ class $AppSettingsTableTable extends AppSettingsTable
     nowPlayingArtBorderRadius,
     coverArtShape,
     nowPlayingArtShape,
+    miniPlayerArtShape,
     artistCardShape,
     artistViewMode,
     desktopFocusPlayerModeEnabled,
@@ -3573,6 +3586,15 @@ class $AppSettingsTableTable extends AppSettingsTable
         ),
       );
     }
+    if (data.containsKey('mini_player_art_shape')) {
+      context.handle(
+        _miniPlayerArtShapeMeta,
+        miniPlayerArtShape.isAcceptableOrUnknown(
+          data['mini_player_art_shape']!,
+          _miniPlayerArtShapeMeta,
+        ),
+      );
+    }
     if (data.containsKey('artist_card_shape')) {
       context.handle(
         _artistCardShapeMeta,
@@ -4360,6 +4382,10 @@ class $AppSettingsTableTable extends AppSettingsTable
         DriftSqlType.string,
         data['${effectivePrefix}now_playing_art_shape'],
       )!,
+      miniPlayerArtShape: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}mini_player_art_shape'],
+      )!,
       artistCardShape: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}artist_card_shape'],
@@ -4798,6 +4824,10 @@ class AppSettingsTableData extends DataClass
   /// Now Playing art shape preset: 'square', 'rounded', or 'circle'. Default 'rounded'.
   final String nowPlayingArtShape;
 
+  /// Mini player art shape preset: 'square', 'rounded', or 'circle'. Default
+  /// 'rounded'. Upgraders start on their Now Playing shape (schema 129).
+  final String miniPlayerArtShape;
+
   /// Artist card shape preset: 'square', 'rounded', or 'circle'. Default 'circle'.
   final String artistCardShape;
 
@@ -5055,6 +5085,7 @@ class AppSettingsTableData extends DataClass
     required this.nowPlayingArtBorderRadius,
     required this.coverArtShape,
     required this.nowPlayingArtShape,
+    required this.miniPlayerArtShape,
     required this.artistCardShape,
     required this.artistViewMode,
     required this.desktopFocusPlayerModeEnabled,
@@ -5260,6 +5291,7 @@ class AppSettingsTableData extends DataClass
     );
     map['cover_art_shape'] = Variable<String>(coverArtShape);
     map['now_playing_art_shape'] = Variable<String>(nowPlayingArtShape);
+    map['mini_player_art_shape'] = Variable<String>(miniPlayerArtShape);
     map['artist_card_shape'] = Variable<String>(artistCardShape);
     map['artist_view_mode'] = Variable<String>(artistViewMode);
     map['desktop_focus_player_mode_enabled'] = Variable<bool>(
@@ -5478,6 +5510,7 @@ class AppSettingsTableData extends DataClass
       nowPlayingArtBorderRadius: Value(nowPlayingArtBorderRadius),
       coverArtShape: Value(coverArtShape),
       nowPlayingArtShape: Value(nowPlayingArtShape),
+      miniPlayerArtShape: Value(miniPlayerArtShape),
       artistCardShape: Value(artistCardShape),
       artistViewMode: Value(artistViewMode),
       desktopFocusPlayerModeEnabled: Value(desktopFocusPlayerModeEnabled),
@@ -5728,6 +5761,9 @@ class AppSettingsTableData extends DataClass
       nowPlayingArtShape: serializer.fromJson<String>(
         json['nowPlayingArtShape'],
       ),
+      miniPlayerArtShape: serializer.fromJson<String>(
+        json['miniPlayerArtShape'],
+      ),
       artistCardShape: serializer.fromJson<String>(json['artistCardShape']),
       artistViewMode: serializer.fromJson<String>(json['artistViewMode']),
       desktopFocusPlayerModeEnabled: serializer.fromJson<bool>(
@@ -5967,6 +6003,7 @@ class AppSettingsTableData extends DataClass
       ),
       'coverArtShape': serializer.toJson<String>(coverArtShape),
       'nowPlayingArtShape': serializer.toJson<String>(nowPlayingArtShape),
+      'miniPlayerArtShape': serializer.toJson<String>(miniPlayerArtShape),
       'artistCardShape': serializer.toJson<String>(artistCardShape),
       'artistViewMode': serializer.toJson<String>(artistViewMode),
       'desktopFocusPlayerModeEnabled': serializer.toJson<bool>(
@@ -6130,6 +6167,7 @@ class AppSettingsTableData extends DataClass
     double? nowPlayingArtBorderRadius,
     String? coverArtShape,
     String? nowPlayingArtShape,
+    String? miniPlayerArtShape,
     String? artistCardShape,
     String? artistViewMode,
     bool? desktopFocusPlayerModeEnabled,
@@ -6322,6 +6360,7 @@ class AppSettingsTableData extends DataClass
         nowPlayingArtBorderRadius ?? this.nowPlayingArtBorderRadius,
     coverArtShape: coverArtShape ?? this.coverArtShape,
     nowPlayingArtShape: nowPlayingArtShape ?? this.nowPlayingArtShape,
+    miniPlayerArtShape: miniPlayerArtShape ?? this.miniPlayerArtShape,
     artistCardShape: artistCardShape ?? this.artistCardShape,
     artistViewMode: artistViewMode ?? this.artistViewMode,
     desktopFocusPlayerModeEnabled:
@@ -6682,6 +6721,9 @@ class AppSettingsTableData extends DataClass
       nowPlayingArtShape: data.nowPlayingArtShape.present
           ? data.nowPlayingArtShape.value
           : this.nowPlayingArtShape,
+      miniPlayerArtShape: data.miniPlayerArtShape.present
+          ? data.miniPlayerArtShape.value
+          : this.miniPlayerArtShape,
       artistCardShape: data.artistCardShape.present
           ? data.artistCardShape.value
           : this.artistCardShape,
@@ -6919,6 +6961,7 @@ class AppSettingsTableData extends DataClass
           ..write('nowPlayingArtBorderRadius: $nowPlayingArtBorderRadius, ')
           ..write('coverArtShape: $coverArtShape, ')
           ..write('nowPlayingArtShape: $nowPlayingArtShape, ')
+          ..write('miniPlayerArtShape: $miniPlayerArtShape, ')
           ..write('artistCardShape: $artistCardShape, ')
           ..write('artistViewMode: $artistViewMode, ')
           ..write(
@@ -7070,6 +7113,7 @@ class AppSettingsTableData extends DataClass
     nowPlayingArtBorderRadius,
     coverArtShape,
     nowPlayingArtShape,
+    miniPlayerArtShape,
     artistCardShape,
     artistViewMode,
     desktopFocusPlayerModeEnabled,
@@ -7221,6 +7265,7 @@ class AppSettingsTableData extends DataClass
           other.nowPlayingArtBorderRadius == this.nowPlayingArtBorderRadius &&
           other.coverArtShape == this.coverArtShape &&
           other.nowPlayingArtShape == this.nowPlayingArtShape &&
+          other.miniPlayerArtShape == this.miniPlayerArtShape &&
           other.artistCardShape == this.artistCardShape &&
           other.artistViewMode == this.artistViewMode &&
           other.desktopFocusPlayerModeEnabled ==
@@ -7369,6 +7414,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
   final Value<double> nowPlayingArtBorderRadius;
   final Value<String> coverArtShape;
   final Value<String> nowPlayingArtShape;
+  final Value<String> miniPlayerArtShape;
   final Value<String> artistCardShape;
   final Value<String> artistViewMode;
   final Value<bool> desktopFocusPlayerModeEnabled;
@@ -7511,6 +7557,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.nowPlayingArtBorderRadius = const Value.absent(),
     this.coverArtShape = const Value.absent(),
     this.nowPlayingArtShape = const Value.absent(),
+    this.miniPlayerArtShape = const Value.absent(),
     this.artistCardShape = const Value.absent(),
     this.artistViewMode = const Value.absent(),
     this.desktopFocusPlayerModeEnabled = const Value.absent(),
@@ -7654,6 +7701,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     this.nowPlayingArtBorderRadius = const Value.absent(),
     this.coverArtShape = const Value.absent(),
     this.nowPlayingArtShape = const Value.absent(),
+    this.miniPlayerArtShape = const Value.absent(),
     this.artistCardShape = const Value.absent(),
     this.artistViewMode = const Value.absent(),
     this.desktopFocusPlayerModeEnabled = const Value.absent(),
@@ -7797,6 +7845,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Expression<double>? nowPlayingArtBorderRadius,
     Expression<String>? coverArtShape,
     Expression<String>? nowPlayingArtShape,
+    Expression<String>? miniPlayerArtShape,
     Expression<String>? artistCardShape,
     Expression<String>? artistViewMode,
     Expression<bool>? desktopFocusPlayerModeEnabled,
@@ -7986,6 +8035,8 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
       if (coverArtShape != null) 'cover_art_shape': coverArtShape,
       if (nowPlayingArtShape != null)
         'now_playing_art_shape': nowPlayingArtShape,
+      if (miniPlayerArtShape != null)
+        'mini_player_art_shape': miniPlayerArtShape,
       if (artistCardShape != null) 'artist_card_shape': artistCardShape,
       if (artistViewMode != null) 'artist_view_mode': artistViewMode,
       if (desktopFocusPlayerModeEnabled != null)
@@ -8158,6 +8209,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     Value<double>? nowPlayingArtBorderRadius,
     Value<String>? coverArtShape,
     Value<String>? nowPlayingArtShape,
+    Value<String>? miniPlayerArtShape,
     Value<String>? artistCardShape,
     Value<String>? artistViewMode,
     Value<bool>? desktopFocusPlayerModeEnabled,
@@ -8325,6 +8377,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           nowPlayingArtBorderRadius ?? this.nowPlayingArtBorderRadius,
       coverArtShape: coverArtShape ?? this.coverArtShape,
       nowPlayingArtShape: nowPlayingArtShape ?? this.nowPlayingArtShape,
+      miniPlayerArtShape: miniPlayerArtShape ?? this.miniPlayerArtShape,
       artistCardShape: artistCardShape ?? this.artistCardShape,
       artistViewMode: artistViewMode ?? this.artistViewMode,
       desktopFocusPlayerModeEnabled:
@@ -8744,6 +8797,9 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
     if (nowPlayingArtShape.present) {
       map['now_playing_art_shape'] = Variable<String>(nowPlayingArtShape.value);
     }
+    if (miniPlayerArtShape.present) {
+      map['mini_player_art_shape'] = Variable<String>(miniPlayerArtShape.value);
+    }
     if (artistCardShape.present) {
       map['artist_card_shape'] = Variable<String>(artistCardShape.value);
     }
@@ -9027,6 +9083,7 @@ class AppSettingsTableCompanion extends UpdateCompanion<AppSettingsTableData> {
           ..write('nowPlayingArtBorderRadius: $nowPlayingArtBorderRadius, ')
           ..write('coverArtShape: $coverArtShape, ')
           ..write('nowPlayingArtShape: $nowPlayingArtShape, ')
+          ..write('miniPlayerArtShape: $miniPlayerArtShape, ')
           ..write('artistCardShape: $artistCardShape, ')
           ..write('artistViewMode: $artistViewMode, ')
           ..write(
@@ -38991,6 +39048,7 @@ typedef $$AppSettingsTableTableCreateCompanionBuilder =
       Value<double> nowPlayingArtBorderRadius,
       Value<String> coverArtShape,
       Value<String> nowPlayingArtShape,
+      Value<String> miniPlayerArtShape,
       Value<String> artistCardShape,
       Value<String> artistViewMode,
       Value<bool> desktopFocusPlayerModeEnabled,
@@ -39135,6 +39193,7 @@ typedef $$AppSettingsTableTableUpdateCompanionBuilder =
       Value<double> nowPlayingArtBorderRadius,
       Value<String> coverArtShape,
       Value<String> nowPlayingArtShape,
+      Value<String> miniPlayerArtShape,
       Value<String> artistCardShape,
       Value<String> artistViewMode,
       Value<bool> desktopFocusPlayerModeEnabled,
@@ -39678,6 +39737,11 @@ class $$AppSettingsTableTableFilterComposer
 
   ColumnFilters<String> get nowPlayingArtShape => $composableBuilder(
     column: $table.nowPlayingArtShape,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get miniPlayerArtShape => $composableBuilder(
+    column: $table.miniPlayerArtShape,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -40399,6 +40463,11 @@ class $$AppSettingsTableTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get miniPlayerArtShape => $composableBuilder(
+    column: $table.miniPlayerArtShape,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get artistCardShape => $composableBuilder(
     column: $table.artistCardShape,
     builder: (column) => ColumnOrderings(column),
@@ -41107,6 +41176,11 @@ class $$AppSettingsTableTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get miniPlayerArtShape => $composableBuilder(
+    column: $table.miniPlayerArtShape,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get artistCardShape => $composableBuilder(
     column: $table.artistCardShape,
     builder: (column) => column,
@@ -41459,6 +41533,7 @@ class $$AppSettingsTableTableTableManager
                 Value<double> nowPlayingArtBorderRadius = const Value.absent(),
                 Value<String> coverArtShape = const Value.absent(),
                 Value<String> nowPlayingArtShape = const Value.absent(),
+                Value<String> miniPlayerArtShape = const Value.absent(),
                 Value<String> artistCardShape = const Value.absent(),
                 Value<String> artistViewMode = const Value.absent(),
                 Value<bool> desktopFocusPlayerModeEnabled =
@@ -41606,6 +41681,7 @@ class $$AppSettingsTableTableTableManager
                 nowPlayingArtBorderRadius: nowPlayingArtBorderRadius,
                 coverArtShape: coverArtShape,
                 nowPlayingArtShape: nowPlayingArtShape,
+                miniPlayerArtShape: miniPlayerArtShape,
                 artistCardShape: artistCardShape,
                 artistViewMode: artistViewMode,
                 desktopFocusPlayerModeEnabled: desktopFocusPlayerModeEnabled,
@@ -41753,6 +41829,7 @@ class $$AppSettingsTableTableTableManager
                 Value<double> nowPlayingArtBorderRadius = const Value.absent(),
                 Value<String> coverArtShape = const Value.absent(),
                 Value<String> nowPlayingArtShape = const Value.absent(),
+                Value<String> miniPlayerArtShape = const Value.absent(),
                 Value<String> artistCardShape = const Value.absent(),
                 Value<String> artistViewMode = const Value.absent(),
                 Value<bool> desktopFocusPlayerModeEnabled =
@@ -41900,6 +41977,7 @@ class $$AppSettingsTableTableTableManager
                 nowPlayingArtBorderRadius: nowPlayingArtBorderRadius,
                 coverArtShape: coverArtShape,
                 nowPlayingArtShape: nowPlayingArtShape,
+                miniPlayerArtShape: miniPlayerArtShape,
                 artistCardShape: artistCardShape,
                 artistViewMode: artistViewMode,
                 desktopFocusPlayerModeEnabled: desktopFocusPlayerModeEnabled,

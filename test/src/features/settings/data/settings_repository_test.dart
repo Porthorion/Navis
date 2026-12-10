@@ -61,6 +61,7 @@ void main() {
         expect(initial.miniPlayerProgress, 'ring');
         expect(initial.desktopSidePanelOpen, isFalse);
         expect(initial.desktopSidePanelTab, 'queue');
+        expect(initial.miniPlayerArtShape, 'rounded');
         // The first declared choice is the default.
         expect(AppSettingsModel.nowPlayingLayouts.first, 'classic');
         expect(AppSettingsModel.miniPlayerStyles.first, 'floating');
@@ -70,11 +71,13 @@ void main() {
         await dao.updateNowPlayingLayout('justTheMusic');
         await dao.updateMiniPlayerStyle('docked');
         await dao.updateMiniPlayerProgress('coverRing');
+        await dao.updateMiniPlayerArtShape('circle');
         await dao.updateDesktopSidePanel(open: true, tab: 'info');
         final stored = await repository.getSettings();
         expect(stored.nowPlayingLayout, 'justTheMusic');
         expect(stored.miniPlayerStyle, 'docked');
         expect(stored.miniPlayerProgress, 'coverRing');
+        expect(stored.miniPlayerArtShape, 'circle');
         expect(stored.desktopSidePanelOpen, isTrue);
         expect(stored.desktopSidePanelTab, 'info');
         // Values only a newer build writes read as the defaults.
@@ -307,6 +310,7 @@ void main() {
         await dao.updateGridArtworkSize('large');
         await dao.updateCoverArtShape('rounded');
         await dao.updateNowPlayingArtShape('circle');
+        await dao.updateMiniPlayerArtShape('square');
         await dao.updateArtistCardShape('square');
         await database.customStatement(
           'UPDATE app_settings SET album_grid_density = 6',

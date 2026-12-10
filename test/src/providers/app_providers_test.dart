@@ -1460,6 +1460,7 @@ void main() {
                   albumGridDensity: null,
                   coverArtShape: 'rounded',
                   nowPlayingArtShape: 'rounded',
+                  miniPlayerArtShape: 'rounded',
                   artistCardShape: 'circle',
                   artistViewMode: 'grid',
                   homeSectionOrder: null,

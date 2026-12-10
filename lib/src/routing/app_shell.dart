@@ -2713,7 +2713,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                                             ? 0
                                             : miniDockCardRadius(
                                                 ref.watch(
-                                                  nowPlayingArtShapeProvider,
+                                                  miniPlayerArtShapeProvider,
                                                 ),
                                                 dockGeometry.coverExtent,
                                               ),

@@ -4535,6 +4535,81 @@ CREATE TABLE scrobble_queue (
       );
     });
   }, skip: !sqliteAvailable);
+  group('128 to 129 mini player art shape', () {
+    Future<File> fixture128({bool dropColumn = true, String? miniShape}) async {
+      final directory = await Directory.systemTemp.createTemp('navis_v129_');
+      addTearDown(() => directory.delete(recursive: true));
+      final file = File(p.join(directory.path, 'fixture.sqlite'));
+      final seed = createTestDatabase(file: file);
+      await seed.customStatement(
+        "UPDATE app_settings SET haptics_enabled = 0, "
+        "now_playing_art_shape = 'circle'",
+      );
+      await seed.close();
+      final raw = sqlite3.open(file.path);
+      try {
+        if (dropColumn) {
+          raw.execute(
+            'ALTER TABLE app_settings DROP COLUMN mini_player_art_shape',
+          );
+        } else if (miniShape != null) {
+          raw.execute(
+            "UPDATE app_settings SET mini_player_art_shape = '$miniShape'",
+          );
+        }
+        raw.execute('PRAGMA user_version = 128');
+      } finally {
+        raw.close();
+      }
+      return file;
+    }
+
+    test('the schema version is at least 129', () {
+      expect(NavisDatabase.currentSchemaVersion, greaterThanOrEqualTo(129));
+    });
+
+    test('fresh profiles get rounded', () async {
+      final db = createTestDatabase();
+      addTearDown(db.close);
+      expect(
+        (await db.appSettingsDao.getSettings())!.miniPlayerArtShape,
+        'rounded',
+      );
+    });
+
+    test('upgraders inherit the Now Playing shape, keep values', () async {
+      final db = createTestDatabase(file: await fixture128());
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.miniPlayerArtShape, 'circle');
+      expect(settings.nowPlayingArtShape, 'circle');
+      expect(settings.hapticsEnabled, isFalse);
+      expect(
+        (await db.customSelect('PRAGMA user_version').getSingle()).read<int>(
+          'user_version',
+        ),
+        NavisDatabase.currentSchemaVersion,
+      );
+      // Idempotent: running the step again keeps a later choice.
+      await db.appSettingsDao.updateMiniPlayerArtShape('square');
+      await db.from128To129(Migrator(db));
+      expect(
+        (await db.appSettingsDao.getSettings())!.miniPlayerArtShape,
+        'square',
+      );
+    });
+
+    test('a column that already exists is left alone', () async {
+      final db = createTestDatabase(
+        file: await fixture128(dropColumn: false, miniShape: 'square'),
+      );
+      addTearDown(db.close);
+      final settings = (await db.appSettingsDao.getSettings())!;
+      expect(settings.miniPlayerArtShape, 'square');
+      expect(settings.nowPlayingArtShape, 'circle');
+    });
+  }, skip: !sqliteAvailable);
+
   group('127 to 128 now playing title alignment', () {
     Future<File> fixture127({bool dropColumn = true}) async {
       final directory = await Directory.systemTemp.createTemp('navis_v128_');

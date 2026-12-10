@@ -89,6 +89,16 @@ void main() {
     );
   });
 
+  test('mini player shape finds Mini Player Art Shape on every shell', () {
+    for (final pages in <Set<SettingsPage>>[_phone, _desktop]) {
+      for (final query in ['mini player circle', 'mini player art shape']) {
+        final hit = searchSettings(query, _entries(pages)).first;
+        expect(hit.entry.item, SettingsSearchItem.miniPlayerArtShape);
+        expect(hit.entry.title, 'Mini Player Art Shape');
+      }
+    }
+  });
+
   test('edge line finds Mini Player Progress on phones only', () {
     final hit = searchSettings('edge line', _entries(_phone)).first;
     expect(hit.entry.item, SettingsSearchItem.miniPlayerProgress);

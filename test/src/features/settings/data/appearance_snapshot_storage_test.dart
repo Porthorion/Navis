@@ -45,6 +45,7 @@ void main() {
       cornerStyle: NavisCornerStyle.square,
       coverArtShape: 'circle',
       nowPlayingArtShape: 'square',
+      miniPlayerArtShape: 'circle',
       artistCardShape: 'rounded',
       gridArtworkSize: GridArtworkSize.large,
       albumGridDensity: 6,
@@ -65,7 +66,7 @@ void main() {
     final original = AppearanceSnapshot.capture(await repository.getSettings());
     expect(
       original.toJson().length,
-      29,
+      30,
     ); // Every Look setting; tuning is Custom.
     await dao.applyAppearanceSnapshot(
       AppearanceSnapshot.capture(const AppSettingsModel.defaults()),
@@ -254,6 +255,7 @@ void main() {
           'gridArtworkSize': 'large',
           'coverArtShape': 'circle',
           'nowPlayingArtShape': 'square',
+          'miniPlayerArtShape': 'circle',
           'artistCardShape': 'rounded',
           'albumGridDensity': legacyDensity,
         },
@@ -271,6 +273,7 @@ void main() {
       expect(after.gridArtworkSize, GridArtworkSize.large);
       expect(after.coverArtShape, 'circle');
       expect(after.nowPlayingArtShape, 'square');
+      expect(after.miniPlayerArtShape, 'circle');
       expect(after.artistCardShape, 'rounded');
       expect(after.albumGridDensity, legacyDensity);
       expect(matchingAppearanceLookId(after), 'old');
@@ -289,6 +292,7 @@ void main() {
       await dao.updateGridArtworkSize('large');
       await dao.updateCoverArtShape('circle');
       await dao.updateNowPlayingArtShape('square');
+      await dao.updateMiniPlayerArtShape('circle');
       await dao.updateArtistCardShape('rounded');
       await database
           .update(database.appSettingsTable)
@@ -298,6 +302,7 @@ void main() {
       <String>[
         'coverArtShape',
         'nowPlayingArtShape',
+        'miniPlayerArtShape',
         'artistCardShape',
         'gridArtworkSize',
         'albumGridDensity',
@@ -370,6 +375,7 @@ void main() {
           'nightScheduleStartMinutes': 1440,
           'coverArtShape': 'bad',
           'nowPlayingArtShape': false,
+          'miniPlayerArtShape': 7,
           'artistCardShape': 2,
           'gridArtworkSize': 'huge',
           'albumGridDensity': 0,

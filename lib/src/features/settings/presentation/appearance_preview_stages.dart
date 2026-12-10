@@ -240,9 +240,9 @@ class ArtGridPreviewStage extends ConsumerWidget {
   }
 }
 
-/// The Cover Shape stage: the Now Playing cover and the mini player card
-/// that follows it (a square strip with a top hairline when the style is
-/// Docked, which has no card).
+/// The Cover Shape stage: the Now Playing cover beside the mini player card,
+/// which follows Mini Player Art Shape, not this setting (a square strip with
+/// a top hairline when the style is Docked, which has no card).
 class NowPlayingArtPreviewStage extends ConsumerWidget {
   const new({super.key});
 
@@ -261,9 +261,9 @@ class NowPlayingArtPreviewStage extends ConsumerWidget {
         _Captioned(
           caption: l10n.appearanceMiniPlayerCaption,
           child: _ShapeSwitcher(
-            shape: ref.watch(nowPlayingArtShapeProvider),
+            shape: ref.watch(miniPlayerArtShapeProvider),
             child: _MiniPlayerSample(
-              shape: ref.watch(nowPlayingArtShapeProvider),
+              shape: ref.watch(miniPlayerArtShapeProvider),
               style:
                   ref.watch(
                         appSettingsProvider.select(
@@ -358,7 +358,7 @@ class _MiniPlayerSample extends StatelessWidget {
     );
     final art = _cover(
       coverRing ? slot - 4 : slot,
-      ArtworkShapeRole.nowPlaying,
+      ArtworkShapeRole.miniPlayer,
     );
     final play = Container(
       width: 32,
@@ -475,7 +475,7 @@ class MiniPlayerPreviewStage extends ConsumerWidget {
         ),
       ),
     );
-    final shape = ref.watch(nowPlayingArtShapeProvider);
+    final shape = ref.watch(miniPlayerArtShapeProvider);
     return _Stage(
       children: <Widget>[
         _Captioned(
@@ -905,7 +905,7 @@ class MiniScreenPreviewStage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final shape = ref.watch(nowPlayingArtShapeProvider);
+    final shape = ref.watch(miniPlayerArtShapeProvider);
     final style = MiniDockStyle.fromKey(
       ref.watch(
         appSettingsProvider.select(

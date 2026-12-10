@@ -427,7 +427,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                                   size: widget.shortHeight ? 48 : 64,
                                   placeholderSize: widget.shortHeight ? 36 : 48,
                                   colorScheme: cs,
-                                  shape: ArtworkShapeRole.nowPlaying,
+                                  shape: ArtworkShapeRole.miniPlayer,
                                 ),
                                 const SizedBox(width: 14),
                                 Expanded(
@@ -691,7 +691,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
       height: g.cardHeight,
       child: MiniDockCard(
         radius: miniDockCardRadius(
-          ref.watch(nowPlayingArtShapeProvider),
+          ref.watch(miniPlayerArtShapeProvider),
           g.coverExtent,
         ),
         child: InkWell(
@@ -767,7 +767,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
       isExternalSource: widget.isExternalSource,
       size: coverRing ? slot - 4 : slot,
       colorScheme: cs,
-      shape: ArtworkShapeRole.nowPlaying,
+      shape: ArtworkShapeRole.miniPlayer,
     );
     // The play button's visual size (its IconButton lays out at a padded
     // 48 px hit box); the ring sits 2.5 px outside it.
@@ -807,7 +807,7 @@ class _MiniPlayerStripState extends ConsumerState<_MiniPlayerStrip> {
                   context,
                   box: slot + 2 * _kCoverRingOvershoot,
                   cornerRadius: miniCoverRingRadius(
-                    ref.watch(nowPlayingArtShapeProvider),
+                    ref.watch(miniPlayerArtShapeProvider),
                     slot - 4,
                   ),
                   color: cs.primary,

@@ -1001,6 +1001,22 @@ void main() {
       ),
     ),
 
+    for (final (name, label) in <(String, String)>[
+      ('square', l10n.shapeSquare),
+      ('circle', l10n.shapeCircle),
+    ])
+      _Control(
+        search: SettingsSearchItem.miniPlayerArtShape,
+        'Mini Player art shape: $name',
+        page: _Page.layout,
+        writers: {'updateMiniPlayerArtShape'},
+        columns: {'miniPlayerArtShape'},
+        fields: {'miniPlayerArtShape'},
+        act: (t) =>
+            tap(t, shape(l10n.appearanceMiniPlayerArtShapeLabel, label)),
+        effect: (c) => expect(c.read(miniPlayerArtShapeProvider), name),
+      ),
+
     _Control(
       search: SettingsSearchItem.lyricsModeStyle,
       'Lyrics Style: Immersive',

@@ -127,6 +127,7 @@ class AppSettingsModel {
         defaultRecommendationIntervalSeconds,
     required this.coverArtShape,
     required this.nowPlayingArtShape,
+    required this.miniPlayerArtShape,
     required this.artistCardShape,
     required this.artistViewMode,
     this.desktopFocusPlayerModeEnabled = false,
@@ -244,6 +245,7 @@ class AppSettingsModel {
       homeRecommendationsIntervalSeconds = defaultRecommendationIntervalSeconds,
       coverArtShape = 'square',
       nowPlayingArtShape = 'rounded',
+      miniPlayerArtShape = 'rounded',
       artistCardShape = 'circle',
       artistViewMode = 'grid',
       desktopFocusPlayerModeEnabled = false,
@@ -396,6 +398,9 @@ class AppSettingsModel {
 
   /// Shape preset for the Now Playing album art: 'square', 'rounded', or 'circle'.
   final String nowPlayingArtShape;
+
+  /// Shape preset for the mini player's cover and card: 'square', 'rounded', or 'circle'.
+  final String miniPlayerArtShape;
 
   /// Shape preset for artist cards: 'square', 'rounded', or 'circle'.
   final String artistCardShape;
@@ -639,6 +644,7 @@ class AppSettingsModel {
     int? homeRecommendationsIntervalSeconds,
     String? coverArtShape,
     String? nowPlayingArtShape,
+    String? miniPlayerArtShape,
     String? artistCardShape,
     String? artistViewMode,
     bool? desktopFocusPlayerModeEnabled,
@@ -804,6 +810,7 @@ class AppSettingsModel {
           this.homeRecommendationsIntervalSeconds,
       coverArtShape: coverArtShape ?? this.coverArtShape,
       nowPlayingArtShape: nowPlayingArtShape ?? this.nowPlayingArtShape,
+      miniPlayerArtShape: miniPlayerArtShape ?? this.miniPlayerArtShape,
       artistCardShape: artistCardShape ?? this.artistCardShape,
       artistViewMode: artistViewMode ?? this.artistViewMode,
       desktopFocusPlayerModeEnabled:

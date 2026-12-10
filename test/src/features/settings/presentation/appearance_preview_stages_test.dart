@@ -39,6 +39,7 @@ class _Shape extends Notifier<String> {
 }
 
 final _shape = NotifierProvider<_Shape, String>(_Shape.new);
+final _miniShape = NotifierProvider<_Shape, String>(_Shape.new);
 
 void main() {
   late NavisDatabase database;
@@ -60,6 +61,9 @@ void main() {
           coverArtShapeProvider.overrideWith((ref) => ref.watch(_shape)),
           artistCardShapeProvider.overrideWith((ref) => ref.watch(_shape)),
           nowPlayingArtShapeProvider.overrideWith((ref) => ref.watch(_shape)),
+          miniPlayerArtShapeProvider.overrideWith(
+            (ref) => ref.watch(_miniShape),
+          ),
           ...overrides,
         ],
         child: MaterialApp(
@@ -176,19 +180,17 @@ void main() {
         final shapes = find.byWidgetPredicate(
           (w) => w is KeyedSubtree && w.key is ValueKey<String>,
         );
-        // Two switchers: the Now Playing cover and the mini player card.
-        expect(shapes, reduced ? findsNWidgets(2) : findsNWidgets(4));
+        // Only the Now Playing cover switches: the mini player card in the
+        // stage follows Mini Player Art Shape.
+        expect(shapes, reduced ? findsNWidgets(2) : findsNWidgets(3));
         await tester.pump(const Duration(milliseconds: 150));
         expect(shapes, findsNWidgets(2));
       });
     }
   });
 
-  testWidgets('the mini player card radius follows the cover shape', (
-    tester,
-  ) async {
-    await pumpStage(tester, const NowPlayingArtPreviewStage(), reduced: true);
-    double radius() {
+  group('mini player art shape (OW1b)', () {
+    double radius(WidgetTester tester) {
       final material = tester.widget<Material>(
         find
             .descendant(
@@ -201,14 +203,53 @@ void main() {
       return (shape.borderRadius as BorderRadius).topLeft.x;
     }
 
-    expect(radius(), 16);
-    ProviderScope.containerOf(
-      tester.element(find.byType(NowPlayingArtPreviewStage)),
-    ).read(_shape.notifier).set('circle');
-    await tester.pump();
-    await tester.pump();
-    expect(radius(), 32);
-    expect(find.text('Mini Player'), findsOneWidget);
+    ProviderContainer containerOf(WidgetTester tester, Type stage) =>
+        ProviderScope.containerOf(tester.element(find.byType(stage)));
+
+    testWidgets('the card in the Cover Shape stage follows Mini Player Art '
+        'Shape, not Now Playing', (tester) async {
+      await pumpStage(tester, const NowPlayingArtPreviewStage(), reduced: true);
+      expect(radius(tester), 16);
+      final container = containerOf(tester, NowPlayingArtPreviewStage);
+      container.read(_shape.notifier).set('circle');
+      await tester.pump();
+      await tester.pump();
+      expect(radius(tester), 16);
+      container.read(_miniShape.notifier).set('circle');
+      await tester.pump();
+      await tester.pump();
+      expect(radius(tester), 32);
+      expect(find.text('Mini Player'), findsOneWidget);
+    });
+
+    testWidgets('the Mini Player stage follows Mini Player Art Shape', (
+      tester,
+    ) async {
+      await pumpStage(tester, const MiniPlayerPreviewStage(), reduced: true);
+      final container = containerOf(tester, MiniPlayerPreviewStage);
+      container.read(_shape.notifier).set('circle');
+      await tester.pump();
+      await tester.pump();
+      expect(radius(tester), 16);
+      container.read(_miniShape.notifier).set('circle');
+      await tester.pump();
+      await tester.pump();
+      expect(radius(tester), 32);
+    });
+
+    testWidgets('the Mini screen stage card follows Mini Player Art Shape, '
+        'its Now Playing cover follows Now Playing', (tester) async {
+      await pumpStage(tester, const MiniScreenPreviewStage(), reduced: true);
+      final container = containerOf(tester, MiniScreenPreviewStage);
+      container.read(_shape.notifier).set('circle');
+      await tester.pump();
+      await tester.pump();
+      expect(radius(tester), 16);
+      container.read(_miniShape.notifier).set('square');
+      await tester.pump();
+      await tester.pump();
+      expect(radius(tester), 8);
+    });
   });
 
   group('Flat areas change their own tile', () {

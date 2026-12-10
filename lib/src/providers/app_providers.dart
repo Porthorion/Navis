@@ -3498,6 +3498,14 @@ final nowPlayingArtShapeProvider = Provider<String>((ref) {
   return settings.nowPlayingArtShape;
 });
 
+/// Shape preset for the mini player's cover and card.
+final miniPlayerArtShapeProvider = Provider<String>((ref) {
+  final settings =
+      ref.watch(appSettingsProvider).asData?.value ??
+      const AppSettingsModel.defaults();
+  return settings.miniPlayerArtShape;
+});
+
 /// Shape preset for artist cards.
 final artistCardShapeProvider = Provider<String>((ref) {
   final settings =
@@ -3512,6 +3520,7 @@ final artworkShapeProvider = Provider.family<String, ArtworkShapeRole>(
   (ref, role) => switch (role) {
     ArtworkShapeRole.cover => ref.watch(coverArtShapeProvider),
     ArtworkShapeRole.nowPlaying => ref.watch(nowPlayingArtShapeProvider),
+    ArtworkShapeRole.miniPlayer => ref.watch(miniPlayerArtShapeProvider),
     ArtworkShapeRole.artist => ref.watch(artistCardShapeProvider),
   },
 );

@@ -748,11 +748,13 @@ class _AppearancePageBody extends ConsumerWidget {
           ]),
         ],
       ),
-      if (miniPlayer)
-        PreviewSection(
-          label: l10n.appearanceMiniPlayerCaption,
-          stage: const MiniPlayerPreviewStage(),
-          children: <Widget>[
+      // Style and Progress belong to the touch dock; the art shape is also
+      // read by the desktop Mini Player window.
+      PreviewSection(
+        label: l10n.appearanceMiniPlayerCaption,
+        stage: const MiniPlayerPreviewStage(),
+        children: <Widget>[
+          if (miniPlayer) ...<Widget>[
             SettingsSearchTarget(
               item: SettingsSearchItem.miniPlayerStyle,
               child: _MiniPlayerStyleOption(
@@ -776,7 +778,21 @@ class _AppearancePageBody extends ConsumerWidget {
               ),
             ),
           ],
-        ),
+          SettingsSearchTarget(
+            item: SettingsSearchItem.miniPlayerArtShape,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: _artShapeRows(
+                context,
+                label: l10n.appearanceMiniPlayerArtShapeLabel,
+                sub: l10n.appearanceMiniPlayerArtShapeSub,
+                value: ref.watch(miniPlayerArtShapeProvider),
+                onChanged: dao.updateMiniPlayerArtShape,
+              ),
+            ),
+          ),
+        ],
+      ),
       PreviewSection(
         label: l10n.appearanceDensityLabel,
         stage: const DensityRowsPreviewStage(),
@@ -838,6 +854,30 @@ class _AppearancePageBody extends ConsumerWidget {
     ];
   }
 
+  /// A shape row: heading, one-line description and the Square, Rounded and
+  /// Circle selector.
+  List<Widget> _artShapeRows(
+    BuildContext context, {
+    required String label,
+    required String sub,
+    required String value,
+    required Future<void> Function(String) onChanged,
+    bool includeCircle = true,
+  }) => <Widget>[
+    AppearanceHeading(title: label, topPadding: NavisSpace.md),
+    Padding(
+      padding: EdgeInsets.symmetric(
+        horizontal: AppearanceLayout.gutterOf(context),
+      ),
+      child: Text(sub, style: Theme.of(context).textTheme.bodySmall),
+    ),
+    _ShapeSelector(
+      value: value,
+      includeCircle: includeCircle,
+      onChanged: onChanged,
+    ),
+  ];
+
   List<PreviewSection> _shape(
     BuildContext context,
     WidgetRef ref,
@@ -856,20 +896,14 @@ class _AppearancePageBody extends ConsumerWidget {
     }) => PreviewSection(
       label: label,
       stage: stage,
-      children: <Widget>[
-        AppearanceHeading(title: label, topPadding: NavisSpace.md),
-        Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: AppearanceLayout.gutterOf(context),
-          ),
-          child: Text(sub, style: theme.textTheme.bodySmall),
-        ),
-        _ShapeSelector(
-          value: value,
-          includeCircle: includeCircle,
-          onChanged: onChanged,
-        ),
-      ],
+      children: _artShapeRows(
+        context,
+        label: label,
+        sub: sub,
+        value: value,
+        includeCircle: includeCircle,
+        onChanged: onChanged,
+      ),
     );
 
     return <PreviewSection>[

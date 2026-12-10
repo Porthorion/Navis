@@ -423,6 +423,7 @@ void main() {
       <String>[
         'coverArtShape',
         'nowPlayingArtShape',
+        'miniPlayerArtShape',
         'artistCardShape',
         'gridArtworkSize',
         'albumGridDensity',
@@ -453,7 +454,7 @@ void main() {
       expect(await controller.update('partial'), isNull);
       final saved =
           (await repository.getSettings()).appearanceLooks.single.snapshot;
-      expect(saved.toJson(), hasLength(29));
+      expect(saved.toJson(), hasLength(30));
       await dao.updateDensity(NavisDensity.comfortable);
       final restarted = ProviderContainer(
         overrides: withTestDatabase(database),
@@ -522,6 +523,7 @@ void main() {
           'cornerStyle': 'square',
           'coverArtShape': 'rounded',
           'nowPlayingArtShape': 'circle',
+          'miniPlayerArtShape': 'square',
           'artistCardShape': 'square',
           'gridArtworkSize': 'large',
           'albumGridDensity': null,
@@ -535,7 +537,7 @@ void main() {
           'queueBackground': 'plain',
           'menuBackground': 'artwork',
         });
-        expect(before.toJson(), hasLength(29));
+        expect(before.toJson(), hasLength(30));
         expect(before.toJson(), isNot(contains('queueBackground')));
         await database.appSettingsDao.applyAppearanceSnapshot(before);
         String? previousLookId;

@@ -343,6 +343,11 @@ class AppSettingsTable extends Table {
   TextColumn get nowPlayingArtShape =>
       text().withDefault(const Constant('rounded'))();
 
+  /// Mini player art shape preset: 'square', 'rounded', or 'circle'. Default
+  /// 'rounded'. Upgraders start on their Now Playing shape (schema 129).
+  TextColumn get miniPlayerArtShape =>
+      text().withDefault(const Constant('rounded'))();
+
   /// Artist card shape preset: 'square', 'rounded', or 'circle'. Default 'circle'.
   TextColumn get artistCardShape =>
       text().withDefault(const Constant('circle'))();

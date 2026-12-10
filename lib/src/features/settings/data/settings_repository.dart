@@ -469,6 +469,7 @@ class SettingsRepository {
           row.homeRecommendationsIntervalSeconds,
       coverArtShape: row.coverArtShape,
       nowPlayingArtShape: row.nowPlayingArtShape,
+      miniPlayerArtShape: row.miniPlayerArtShape,
       artistCardShape: row.artistCardShape,
       artistViewMode: row.artistViewMode,
       desktopFocusPlayerModeEnabled: row.desktopFocusPlayerModeEnabled,

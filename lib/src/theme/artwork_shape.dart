@@ -9,6 +9,9 @@ enum ArtworkShapeRole {
   /// The Now Playing cover (Now Playing Art Shape).
   nowPlaying,
 
+  /// The mini player's cover (Mini Player Art Shape).
+  miniPlayer,
+
   /// Artist images (Artist Card Shape).
   artist,
 }

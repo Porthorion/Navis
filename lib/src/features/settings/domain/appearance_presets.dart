@@ -31,6 +31,7 @@ class AppearanceSnapshot {
     this.cornerStyle,
     this.coverArtShape,
     this.nowPlayingArtShape,
+    this.miniPlayerArtShape,
     this.artistCardShape,
     this.gridArtworkSize,
     this.albumGridDensity,
@@ -65,6 +66,7 @@ class AppearanceSnapshot {
     cornerStyle: s.cornerStyle.name,
     coverArtShape: s.coverArtShape,
     nowPlayingArtShape: s.nowPlayingArtShape,
+    miniPlayerArtShape: s.miniPlayerArtShape,
     artistCardShape: s.artistCardShape,
     gridArtworkSize: s.gridArtworkSize.name,
     albumGridDensity: s.albumGridDensity,
@@ -130,6 +132,11 @@ class AppearanceSnapshot {
         'rounded',
         'circle',
       ]),
+      miniPlayerArtShape: _choice(raw['miniPlayerArtShape'], const [
+        'square',
+        'rounded',
+        'circle',
+      ]),
       artistCardShape: _choice(raw['artistCardShape'], const [
         'square',
         'rounded',
@@ -188,6 +195,7 @@ class AppearanceSnapshot {
   final String? cornerStyle;
   final String? coverArtShape;
   final String? nowPlayingArtShape;
+  final String? miniPlayerArtShape;
   final String? artistCardShape;
   final String? gridArtworkSize;
   final int? albumGridDensity;
@@ -227,6 +235,7 @@ class AppearanceSnapshot {
     if (cornerStyle != null) 'cornerStyle': cornerStyle,
     if (coverArtShape != null) 'coverArtShape': coverArtShape,
     if (nowPlayingArtShape != null) 'nowPlayingArtShape': nowPlayingArtShape,
+    if (miniPlayerArtShape != null) 'miniPlayerArtShape': miniPlayerArtShape,
     if (artistCardShape != null) 'artistCardShape': artistCardShape,
     if (gridArtworkSize != null) 'gridArtworkSize': gridArtworkSize,
     if (albumGridDensity != null || clearAlbumGridDensity)

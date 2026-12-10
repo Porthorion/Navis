@@ -1462,7 +1462,7 @@ target-selection rules.
     `keepTitleVersionVisible` as booleans; POST validates their types and mask bounds before any targeted
     writes. Either shade flag can be set independently. The same endpoint reads
     and writes the redesign layout settings `nowPlayingLayout`,
-    `miniPlayerStyle`, `miniPlayerProgress`, `desktopSidePanelOpen`,
+    `miniPlayerStyle`, `miniPlayerProgress`, `miniPlayerArtShape` (square/rounded/circle), `desktopSidePanelOpen`,
     `desktopSidePanelTab`, `desktopSidePanelStyle` (docked/floating) and
     `lyricsModeStyle` (`coverStays`/`immersive`) and `nowPlayingTitleAlign` (`center`/`start`; targeted DAO writes; GET returns the model's normalised values).
   - Colour and Brightness tuning (`ColorAdjustment`) layer on every style,
@@ -2082,7 +2082,9 @@ target-selection rules.
     `artworkBorderRadius`: rounded is 4 below 40 px, 8 below 96 px and 12
     otherwise, so row thumbnails and cards share one look. `ArtworkShapeRole`
     names the setting a surface follows (Artwork Shape for album, song and
-    playlist art, Cover Shape (`nowPlayingArtShape`, also the mini player's cover), Artist Card Shape), and
+    playlist art, Cover Shape (`nowPlayingArtShape`, Now Playing only), Mini Player Art Shape
+    (`miniPlayerArtShape`, the mini player's cover and card in every style and
+    the desktop Mini Player window), Artist Card Shape), and
     `artworkShapeProvider(role)` reads it. `CoverArtImage(shape: role)`
     shapes itself from its width and height; surfaces that clip or decorate
     the artwork themselves (cards, Hero covers, playlist mosaics, the mini
@@ -2686,8 +2688,8 @@ radio on any strip) a 12 dp gap keeps the title and artist clear of the button.
   geometry: Floating is a 64 px card (48 px cover) 12 px from the sides and 8
   px above the navigation bar, Compact a 56 px card (40 px cover, title line,
   no heart, 48 px hit targets), Docked today's full-width strip. The card
-  radius is the cover's own radius plus the 8 px inset, so it follows Cover
-  Shape and stays concentric. Floating and Compact have a slot (76 / 68 px)
+  radius is the cover's own radius plus the 8 px inset, so it follows Mini
+  Player Art Shape and stays concentric. Floating and Compact have a slot (76 / 68 px)
   instead of Docked's 64 px reserve; with no navigation bar below (Android
   side-strip layouts) the card also clears the system gesture area
   (`gestureFloor`, at least 24 px, less the view padding so the keyboard never
@@ -4139,7 +4141,7 @@ under them, and a radio, with no action row, keeps the volume on its own row.
 The tight window (`_DesktopMiniPlayerTightPlayback`) puts
 Play on the controls column axis with Previous (an empty slot for a radio),
 Next or Stop and More in equal slots, start-aligned metadata and 24 px gutters;
-its volume slider ends on the seek track's end. Both draw the cover in Cover Shape (`ArtworkShapeRole.nowPlaying`). Pin and
+its volume slider ends on the seek track's end. Both draw the cover in Mini Player Art Shape (`ArtworkShapeRole.miniPlayer`). Pin and
 Return are 32 px translucent discs in 40 px hit targets. A window-manager
 size below 560×360 is blocked and automatically restored to 720×405. A 400 ms
 settled resize across the Desktop boundary blocks the invalid surface and
@@ -6398,6 +6400,15 @@ unknown values read as `coverStays`). No backfill; not part of a Look. Written
 by `updateLyricsModeStyle`; the desktop-only Appearance row (Lyrics Style, under
 Now Playing Layout) and the diagnostics `lyricsModeStyle` key are its only
 writers.
+
+Schema 129 (`from128To129`, guarded by `_columnExists`) adds
+`app_settings.mini_player_art_shape` (`rounded` for new profiles) and, only in
+the run that adds the column, copies `now_playing_art_shape` into it, so the
+mini player keeps the look it had. A re-run never overwrites a later choice.
+It is a Look field (`miniPlayerArtShape`, optional: an older Look without it
+leaves the current value alone), written by `updateMiniPlayerArtShape`; the
+Appearance › Layout Mini Player Art Shape row and the diagnostics
+`miniPlayerArtShape` key are its writers.
 
 Schema 128 (`from127To128`, guarded by `_columnExists`) adds
 `app_settings.now_playing_title_align` (`center`; `start` is the other value,
