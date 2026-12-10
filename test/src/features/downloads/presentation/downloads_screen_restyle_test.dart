@@ -1,4 +1,4 @@
-import 'package:flutter/semantics.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -451,6 +451,34 @@ void main() {
       top(find.byKey(_bottomBar)),
     ];
     expect(order, orderedEquals([...order]..sort()));
+  });
+
+  testWidgets('phone, large text on 320: tabs scroll and no label is clipped', (
+    tester,
+  ) async {
+    await pump(tester, size: const Size(320, 640), textScale: 2);
+    expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isTrue);
+    for (final label in ['Queue', 'Downloaded', 'Settings']) {
+      final paragraph = tester.renderObject<RenderParagraph>(
+        find.descendant(of: find.byType(TabBar), matching: find.text(label)),
+      );
+      expect(paragraph.didExceedMaxLines, isFalse, reason: label);
+    }
+  });
+
+  testWidgets('phone, normal text on 390: tabs keep equal shares', (
+    tester,
+  ) async {
+    // The test font is square, so shrink the labels to what a real phone font
+    // measures: "Downloaded" then fits a third of 390 with room to spare.
+    await pump(
+      tester,
+      size: const Size(390, 844),
+      theme: testTheme().copyWith(
+        tabBarTheme: const TabBarThemeData(labelStyle: TextStyle(fontSize: 6)),
+      ),
+    );
+    expect(tester.widget<TabBar>(find.byType(TabBar)).isScrollable, isFalse);
   });
 
   for (final size in const [Size(320, 640), Size(390, 844)]) {
