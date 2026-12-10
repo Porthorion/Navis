@@ -113,6 +113,10 @@ class _ShapeSwitcher extends StatelessWidget {
 Widget _cover(double side, ArtworkShapeRole shape) =>
     CoverArtImage(coverArtId: null, width: side, height: side, shape: shape);
 
+/// Captions that never scroll: the stage is decorative, and a title that
+/// scrolls would keep animating in the pinned frame.
+Widget _stillCaptions(Widget child) => TickerMode(enabled: false, child: child);
+
 /// Corner Style: a button, a sheet's top corners and a card.
 class ShapesPreviewStage extends StatelessWidget {
   const new({super.key});
@@ -851,6 +855,232 @@ class NowPlayingLayoutPreviewStage extends ConsumerWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Every Colors section but Album Art Shade: a phone-portrait Now Playing
+/// card beside a Home strip (two album tiles, the mini player in the chosen
+/// style, a nav row), all drawn from the live theme, so Theme Mode, Color
+/// Style, Accent, Dynamic Album Color, Fine-Tune and Night Schedule show
+/// through with no plumbing of their own.
+class MiniScreenPreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  static const double _card = 104;
+  static const double _strip = 168;
+  static const double _inset = 6;
+  static const double _height = 134;
+
+  /// The tiles' height: their bottom part, where the caption sits.
+  static const double _tileHeight = 56;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final shape = ref.watch(nowPlayingArtShapeProvider);
+    final style = MiniDockStyle.fromKey(
+      ref.watch(
+        appSettingsProvider.select(
+          (s) => s.asData?.value.miniPlayerStyle ?? 'floating',
+        ),
+      ),
+    );
+    final progress = MiniProgressStyle.fromKey(
+      ref.watch(
+        appSettingsProvider.select(
+          (s) => s.asData?.value.miniPlayerProgress ?? 'ring',
+        ),
+      ),
+    );
+    final plain =
+        ref.watch(nowPlayingBackgroundProvider) == NowPlayingBackground.plain;
+    final nav = <IconData>[
+      Icons.home_outlined,
+      Icons.library_music_outlined,
+      Icons.search,
+      Icons.settings_outlined,
+    ];
+    return _Stage(
+      children: <Widget>[
+        DecoratedBox(
+          key: const ValueKey<String>('miniScreenSurface'),
+          decoration: BoxDecoration(
+            color: theme.scaffoldBackgroundColor,
+            borderRadius: NavisRadius.mdAll,
+            border: Border.all(color: scheme.outlineVariant),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(_inset),
+            child: SizedBox(
+              width: _card + _inset + _strip,
+              height: _height,
+              child: Row(
+                spacing: _inset,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  SizedBox(
+                    width: _card,
+                    child: ClipRRect(
+                      borderRadius: NavisRadius.smAll,
+                      child: NowPlayingBackdrop(
+                        hasActivePlayback: false,
+                        previewTint: plain ? null : _sampleTint,
+                        coverArtId: null,
+                        coverArtRevision: 0,
+                        artUrl: null,
+                        child: Center(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            spacing: 3,
+                            children: <Widget>[
+                              _cover(56, ArtworkShapeRole.nowPlaying),
+                              Text(
+                                _sampleAlbum,
+                                key: const ValueKey<String>('miniScreenTitle'),
+                                maxLines: 1,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              Text(
+                                _sampleAlbumArtist,
+                                maxLines: 1,
+                                style: theme.textTheme.labelSmall?.copyWith(
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ),
+                              DecoratedBox(
+                                key: const ValueKey<String>('miniScreenPlay'),
+                                decoration: BoxDecoration(
+                                  color: scheme.primary,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: SizedBox.square(
+                                  dimension: 24,
+                                  child: Icon(
+                                    Icons.play_arrow,
+                                    size: 16,
+                                    color: scheme.onPrimary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: _strip,
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: <Widget>[
+                        _ShapeSwitcher(
+                          shape: ref.watch(coverArtShapeProvider),
+                          child: _stillCaptions(
+                            Row(
+                              spacing: NavisSpace.xs,
+                              children: <Widget>[
+                                for (final name in const <String>[
+                                  'Orchard',
+                                  'Sundial',
+                                ])
+                                  // The caption sits at the bottom, so the top
+                                  // of the square tile is what gets cropped.
+                                  SizedBox(
+                                    width: _gridTile,
+                                    height: _tileHeight,
+                                    child: ClipRect(
+                                      child: OverflowBox(
+                                        alignment: Alignment.bottomCenter,
+                                        minHeight: 0,
+                                        maxHeight: double.infinity,
+                                        child: AlbumCardContent(
+                                          name: name,
+                                          artist: _sampleAlbumArtist,
+                                          extent: _gridTile,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        // The sample is drawn at 200 px; scaled to the strip.
+                        FittedBox(
+                          child: _ShapeSwitcher(
+                            shape: '${style.name}-${progress.name}-$shape',
+                            child: _MiniPlayerSample(
+                              shape: shape,
+                              style: style,
+                              progress: progress,
+                            ),
+                          ),
+                        ),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                          children: <Widget>[
+                            for (var i = 0; i < nav.length; i++)
+                              Icon(
+                                nav[i],
+                                size: 16,
+                                color: i == 0
+                                    ? scheme.primary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Album Art Shade: three placeholder album tiles with the real caption, so
+/// the shade a toggle picks shows on the titles.
+// ponytail: placeholder covers carry no id, so Use Cover Color shows the
+// page-colour fade a real card shows before its cover loads; give the tiles
+// a sample cover colour if that ever reads as wrong.
+class AlbumArtShadePreviewStage extends ConsumerWidget {
+  const new({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return _Stage(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: NavisSpace.sm,
+      children: <Widget>[
+        _ShapeSwitcher(
+          shape: ref.watch(albumTitleShadeModeProvider).name,
+          child: _stillCaptions(
+            Row(
+              spacing: NavisSpace.sm,
+              children: <Widget>[
+                for (final name in const <String>[
+                  _sampleAlbum,
+                  'Orchard',
+                  'Sundial',
+                ])
+                  AlbumCardContent(
+                    name: name,
+                    artist: _sampleAlbumArtist,
+                    extent: 96,
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

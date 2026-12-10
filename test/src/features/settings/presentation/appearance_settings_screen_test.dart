@@ -533,7 +533,7 @@ void main() {
     await pumpAppearance(tester, dynamicAlbumColorEnabled: true);
 
     final l10n = lookupAppLocalizations(const Locale('en'));
-    final dynamicRow = find.text(l10n.appearanceDynamicAlbumColorLabel);
+    final dynamicRow = pageText(l10n.appearanceDynamicAlbumColorLabel);
     await tester.scrollUntilVisible(
       dynamicRow,
       200,
@@ -606,7 +606,7 @@ void main() {
     );
 
     expect(find.byTooltip('Back'), findsOneWidget);
-    expect(tester.getSize(find.byType(ListView)).width, 1040);
+    expect(tester.getSize(find.byType(SectionPreviewScrollView)).width, 1040);
     await expectLater(
       find.byType(AppearanceSettingsScreen),
       matchesGoldenFile('goldens/themes_settings_desktop_workspace.png'),
@@ -1706,7 +1706,7 @@ void main() {
 
     testWidgets('Night schedule switch saves', (tester) async {
       final container = await pumpAppearance(tester);
-      final finder = find.text(l10n.appearanceNightScheduleLabel);
+      final finder = pageText(l10n.appearanceNightScheduleLabel);
       await reveal(tester, finder);
       expect(find.byIcon(Icons.bedtime_outlined), findsNothing);
       await tester.tap(finder);
@@ -1747,17 +1747,16 @@ void main() {
         themeMode: 'system',
         nightScheduleEnabled: true,
       );
-      final parent = tester.getTopLeft(
-        find.text(l10n.appearanceNightScheduleLabel),
-      );
-      final oled = tester.getTopLeft(
-        find.text(l10n.appearanceOledForAutoLabel),
-      );
+      final oled = tester.getTopLeft(pageText(l10n.appearanceOledForAutoLabel));
       final modeSwitch = tester.getTopLeft(
-        find.text(l10n.appearanceColorStyleLabel),
+        pageText(l10n.appearanceColorStyleLabel),
       );
       expect(oled.dx, greaterThan(modeSwitch.dx + 8));
-      await reveal(tester, find.byType(ActionChip).first);
+      // Sections build as they scroll near, so the schedule is read last.
+      await reveal(tester, find.byIcon(Icons.bedtime_outlined));
+      final parent = tester.getTopLeft(
+        pageText(l10n.appearanceNightScheduleLabel),
+      );
       final pill = tester.getTopLeft(find.byType(ActionChip).first);
       final icon = tester.getTopLeft(find.byIcon(Icons.bedtime_outlined));
       expect(icon.dx, greaterThanOrEqualTo(32));
@@ -1768,8 +1767,8 @@ void main() {
     testWidgets('accent section uses the Accent Color header', (tester) async {
       await pumpAppearance(tester);
       expect(l10n.appearanceColorSchemeLabel, 'Accent Color');
-      await reveal(tester, find.text('Accent Color'));
-      expect(find.text('Accent Color'), findsOneWidget);
+      await reveal(tester, pageText('Accent Color'));
+      expect(pageText('Accent Color'), findsOneWidget);
       expect(find.text('Color Scheme'), findsNothing);
     });
 
@@ -3227,6 +3226,196 @@ void main() {
         find.byType(AppearanceSettingsScreen),
         matchesGoldenFile('goldens/appearance_layout_desktop_column.png'),
       );
+    });
+  });
+
+  group('Colors page bands', () {
+    final l10n = lookupAppLocalizations(const Locale('en'));
+    final title = find.byKey(const ValueKey<String>('miniScreenTitle'));
+    final sectionLabels = <String>[
+      l10n.appearanceLooksLabel,
+      l10n.appearanceThemeModeLabel,
+      l10n.appearanceColorStyleLabel,
+      l10n.appearanceColorSchemeLabel,
+      l10n.appearanceDynamicAlbumColorLabel,
+      l10n.appearanceColorTuningLabel,
+      l10n.appearanceNightScheduleLabel,
+      l10n.appearanceAlbumArtShadeLabel,
+    ];
+
+    List<PreviewSection> sections(WidgetTester tester) => tester
+        .widget<SectionPreviewScrollView>(find.byType(SectionPreviewScrollView))
+        .sections;
+
+    ScrollPosition position(WidgetTester tester) =>
+        tester.state<ScrollableState>(find.byType(Scrollable).first).position;
+
+    Finder dash(int i) => find.byKey(ValueKey<String>('sectionIndicator$i'));
+
+    Future<void> tapDash(WidgetTester tester, int i) async {
+      await tester.tap(dash(i));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+    }
+
+    testWidgets('eight sections: seven Mini screens, then Album Art Shade', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await pumpAppearance(tester);
+      expect(sections(tester).map((s) => s.label), sectionLabels);
+      expect(sections(tester).map((s) => s.stage.runtimeType), <Type>[
+        for (var i = 0; i < 7; i++) MiniScreenPreviewStage,
+        AlbumArtShadePreviewStage,
+      ]);
+      expect(find.text('1 / 8'), findsOneWidget);
+      expect(find.byType(MiniScreenPreviewStage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets(
+      'Accent only changes the label; Album Art Shade swaps the stage',
+      (tester) async {
+        setAdaptiveTestViewport(tester, const Size(390, 844));
+        await pumpAppearance(tester);
+        final stage = tester.element(find.byType(MiniScreenPreviewStage));
+        await tapDash(tester, 3);
+        expect(
+          find.text(
+            l10n.appearancePreviewLabel(l10n.appearanceColorSchemeLabel),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          tester.element(find.byType(MiniScreenPreviewStage)),
+          same(stage),
+          reason: 'same surface, no push',
+        );
+        expect(find.byType(AlbumArtShadePreviewStage), findsNothing);
+        await tapDash(tester, 7);
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byType(MiniScreenPreviewStage), findsNothing);
+        expect(find.byType(AlbumArtShadePreviewStage), findsOneWidget);
+        expect(
+          find.text(
+            l10n.appearancePreviewLabel(l10n.appearanceAlbumArtShadeLabel),
+          ),
+          findsOneWidget,
+        );
+      },
+    );
+
+    for (final size in <Size>[const Size(390, 844), const Size(320, 640)]) {
+      testWidgets(
+        'the Mini screen title is legible at ${size.width.toInt()} dp',
+        (tester) async {
+          setAdaptiveTestViewport(tester, size);
+          await pumpAppearance(tester);
+          final rect = tester.getRect(title);
+          expect(rect.height, greaterThanOrEqualTo(size.width >= 390 ? 10 : 9));
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+
+    testWidgets('text scale 2: no overflow and the stage text stays put', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      await pumpAppearance(tester);
+      final base = tester.getRect(title);
+      await pumpAppearance(tester, textScaler: const TextScaler.linear(2));
+      expect(tester.takeException(), isNull);
+      // Clamped to 1: the text only shrinks with the stage (the band's label
+      // takes more room at 2x), it never grows.
+      final big = tester.getRect(title).height;
+      expect(big, lessThanOrEqualTo(base.height));
+      expect(big, greaterThan(base.height * 0.8));
+      position(tester).jumpTo(position(tester).maxScrollExtent);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byType(AlbumArtShadePreviewStage), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a wide window shows the stage in the column, no band', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(1280, 800));
+      await pumpAppearance(
+        tester,
+        previewColumn: 300,
+        adaptiveContext: resolveAdaptiveContext(
+          desktopRuntime: true,
+          viewportSize: const Size(1280, 800),
+          safePadding: EdgeInsets.zero,
+        ),
+      );
+      expect(find.byType(SliverPersistentHeader), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('sectionPreviewFrame')),
+          matching: find.byType(MiniScreenPreviewStage),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('semantics: the label, never the decorative stage', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 844));
+      final handle = tester.ensureSemantics();
+      await pumpAppearance(tester);
+      expect(
+        find.bySemanticsLabel('Preview · ${l10n.appearanceLooksLabel}'),
+        findsOneWidget,
+      );
+      expect(find.bySemanticsLabel('Low Tide'), findsNothing);
+      expect(find.bySemanticsLabel('M. Vey'), findsNothing);
+      handle.dispose();
+    });
+
+    for (final item in <SettingsSearchItem>[
+      SettingsSearchItem.themeMode,
+      SettingsSearchItem.colorScheme,
+    ]) {
+      testWidgets('search focus on ${item.name} lands below the band, lit', (
+        tester,
+      ) async {
+        setAdaptiveTestViewport(tester, const Size(390, 844));
+        await pumpAppearance(tester, focus: item);
+        await tester.pump(const Duration(milliseconds: 600));
+        final target = find.byWidgetPredicate(
+          (w) => w is SettingsSearchTarget && w.item == item,
+        );
+        expect(target, findsOneWidget);
+        final rect = tester.getRect(target);
+        // The page bar (56) and the band (188) sit above the list.
+        expect(rect.top, greaterThanOrEqualTo(56 + 188));
+        expect(rect.top, lessThan(844));
+        final lit = tester.widget<AnimatedContainer>(
+          find
+              .descendant(of: target, matching: find.byType(AnimatedContainer))
+              .first,
+        );
+        final border =
+            (lit.foregroundDecoration! as BoxDecoration).border!
+                as BorderDirectional;
+        expect(border.start.color, isNot(Colors.transparent));
+        await tester.pump(const Duration(seconds: 3));
+      });
+    }
+
+    testWidgets('a short window is a plain list with every control', (
+      tester,
+    ) async {
+      setAdaptiveTestViewport(tester, const Size(390, 520));
+      await pumpAppearance(tester);
+      expect(find.byType(SliverPersistentHeader), findsNothing);
+      expect(find.text('1 / 8'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }
