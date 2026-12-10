@@ -2811,10 +2811,19 @@ play order, wrapping on repeat all or group, and the panel keeps its height
 with "Nothing Up Next" at the end of the queue. Phone: the layout is computed
 at the full body height and the row count drops 2, 1, 0 only while
 `artSize - peek(n) >= artFloorMin`, the cover absorbing exactly the peek (so
-the album line is never folded). Touch tablet side form: `n = min(6, floor((room
-- controls - 20 - header) / rowH))` in the controls column (3 rows at 1280x800,
-2 at the Duo's 951x669, controls never scaled); stack form: at most 2 rows, the
-cover keeping `artFloorMin`. Radio, desktop runtime, compact-wide and compact
+the album line is never folded). Touch tablet: as many rows as the height allows, never fewer than 2, with
+no cap (`NowPlayingUpNextFit` with `minRows: 2`, no `maxRows`; the desktop stage's
+lists keep their 6 and 10). Side form: `n = max(2, floor((room - controls - 20 -
+header) / rowH))` in the controls column, which leaves 20 + two rows for the list
+and scales down only when it must (4 rows at 1280x800, 3 with 24/48 system bar
+insets, 7 at 1366x1024; rows are 72 dp at the default density, so 2 at the Duo's
+951x669 and 2 at text scale 2.0). Stack form
+(`NowPlayingUpNextStackDelegate`): the cover keeps priority up to its cap, the
+list takes the rest, at least `minPeek` (two rows); when the cover plus two rows
+does not fit (800x1280, 834x1194) the cover gives up the difference down to
+`artFloorMin`, and a body too short even for `minPeek` lets it win. The tablet
+list keeps only two rows of height when the queue is shorter than its rows (no
+empty panel below the last song). Radio, desktop runtime, compact-wide and compact
 embedded stay Classic with no peek, and inline lyrics keep it. The peek is
 wrapped in a `Listener` (no gesture arena, so swipe-down collapse is
 untouched) that calls `onOpenQueue` on an upward fling over 300 px/s: on the
@@ -2836,9 +2845,12 @@ column capped at 440. The branch builds its own `_TransportControls(quiet:
 true)` and `_ActionRow(quiet: true)`; the shared transport and row used by
 the other layouts are unchanged. The quiet transport is Previous, a large Play
 (88/96) and Next; radio is Play and a Stop button. The quiet row is Queue,
-Lyrics, Cast and Settings on tablets and the stage, laid out centred (radio:
-Equalizer, only when supported and not cast-blocked, then Cast), and Cast,
-hidden from the top bar in this layout, shows the device name under its glyph.
+Lyrics, Cast and Settings on tablets, laid out centred (radio: Equalizer, only when supported and
+not cast-blocked, then Cast), and Cast, hidden from the top bar in this layout
+on touch, shows the device name under its glyph. On the desktop stage the row
+holds no Cast (the top bar's pill shows the device) and `NowPlayingActionRow`'s
+`trailing` volume ends the cluster (radio: Equalizer if supported, then the
+volume).
 The phone's Just the Music body is its own column (cover centred in the room
 above the pinned controls, hidden under 80 dp; the title alone and centred, no
 Like beside it) ending on the phone grid below. The sheet's Sound section is replaced by
@@ -3757,8 +3769,10 @@ three columns (cover, controls, Up Next list of up to 10 rows) from 1400 px,
 Side by side with the list folded under the controls from 860 to 1399, and
 hidden for radio and while the Queue panel is shown
 (`NowPlayingScreen.upNextHidden`, set by `AppShell` for the docked or floating
-Queue tab); Just the Music is minimal (its own quiet branch, volume on its own
-row, cast in the row). Any stage under 860 px wide stacks like Backdrop. The
+Queue tab); Just the Music is minimal (its own quiet branch; cast leads the
+top-right buttons, Cast then the panel and Mini Player buttons, and the volume
+ends the centred quiet row, a 156 x 44 box 32 dp after the last action, or the
+icon-only mute button when the column is narrower than the whole cluster). Any stage under 860 px wide stacks like Backdrop. The
 Mini Player window and legacy desktop paths stay Classic.
 
 Lyrics mode (N5c) is a mode of the stage, not an inline swap: the bar's Lyrics
