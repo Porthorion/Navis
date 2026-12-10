@@ -14,6 +14,7 @@ import 'package:audio_service/audio_service.dart'
         AndroidPlaybackInfo,
         AndroidVolumeControlType,
         AndroidVolumeDirection,
+        AudioProcessingState,
         LocalAndroidPlaybackInfo,
         MediaItem,
         RemoteAndroidPlaybackInfo;
@@ -1255,6 +1256,32 @@ void main() {
         handler.setRemoteVolume(null);
         await pumpEventQueue();
         expect(seen, [info(40), isA<LocalAndroidPlaybackInfo>()]);
+      },
+    );
+
+    test(
+      'a session coming back from idle gets the remote info again',
+      () async {
+        void state(AudioProcessingState p) => handler.playbackState.add(
+          handler.playbackState.value.copyWith(processingState: p),
+        );
+        handler.setRemoteVolume(remote(40));
+        state(AudioProcessingState.ready);
+        state(AudioProcessingState.buffering);
+        await pumpEventQueue();
+        // Idle to active re-sends (the service may have been down); the
+        // active changes in between do not.
+        expect(seen, [info(40), info(40)]);
+        state(AudioProcessingState.idle);
+        state(AudioProcessingState.ready);
+        await pumpEventQueue();
+        expect(seen, [info(40), info(40), info(40)]);
+        handler.setRemoteVolume(null);
+        state(AudioProcessingState.idle);
+        state(AudioProcessingState.ready);
+        await pumpEventQueue();
+        expect(seen.last, isA<LocalAndroidPlaybackInfo>());
+        expect(seen.length, 4);
       },
     );
 

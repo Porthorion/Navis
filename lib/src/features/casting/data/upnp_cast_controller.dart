@@ -708,6 +708,10 @@ class UpnpCastController implements CastController {
   /// controller and settings DAO behind them.
   @visibleForTesting
   CastDirectAccess? get debugDirect => _direct;
+
+  /// Test seam: publishes [state] as the session without a renderer.
+  @visibleForTesting
+  void debugEmit(CastSessionState state) => _emit(state);
   @override
   Stream<CastDiscoveryState> get discoveryChanges {
     final cast = _castDiscovery;
@@ -2352,11 +2356,18 @@ class UpnpCastController implements CastController {
     if (_session.status != CastStatus.casting || _transport == null) {
       return Future<void>.value();
     }
-    _volumeTarget = volume.clamp(0.0, 1.0);
+    final target = volume.clamp(0.0, 1.0);
     final flight = _volumeFlight;
-    if (flight != null && _volumeFlightGen == _gen) return flight;
+    final flying = flight != null && _volumeFlightGen == _gen;
+    // Already there (a key pressed at 0 or 1): nothing to write.
+    if (!flying && target == _session.volume) return Future<void>.value();
+    _volumeTarget = target;
+    if (flying) return flight;
     _volumeFlightGen = _gen;
-    return _volumeFlight = _pumpVolume(_gen);
+    final pump = _volumeFlight = _pumpVolume(_gen);
+    // A write that threw synchronously ended the pump before this assignment.
+    if (_volumeTarget == null) _volumeFlight = null;
+    return pump;
   }
 
   /// One write at a time, always the latest target, until it is written.
@@ -2374,7 +2385,9 @@ class UpnpCastController implements CastController {
           await transport.setVolume(v);
         } on Object catch (e) {
           AppLogger.debug('Cast set volume failed: $e');
-          return;
+          // Newer presses landed meanwhile: keep going toward them.
+          if (_volumeTarget == v) return;
+          continue;
         } finally {
           _volumeWrites++;
         }

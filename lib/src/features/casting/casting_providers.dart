@@ -52,17 +52,25 @@ final _fakeCastProvider = Provider<FakeCastController>((ref) {
   return fake;
 });
 
+/// Whether the build runs on Android; a test seam for the volume keys.
+final castIsAndroidProvider = Provider<bool>((ref) => Platform.isAndroid);
+
 /// Android: while [controller] casts to a renderer with volume control, the
 /// player's media session reports remote playback, so the hardware volume
 /// keys drive the renderer; otherwise (or off Android) the phone keeps them.
 /// A fixed-volume renderer stays local on purpose: dead keys would be worse.
-/// Call `apply` again when the handler changes.
-({void Function() apply, void Function() dispose}) bindRemoteVolumeKeys(
+/// Call `apply` again when the handler changes, passing the old one so it
+/// stops reporting remote.
+({void Function([Object? previous]) apply, void Function() dispose})
+bindRemoteVolumeKeys(
   CastController controller,
   Object? Function() handler, {
   required bool isAndroid,
 }) {
-  void apply() {
+  void apply([Object? previous]) {
+    if (isAndroid && previous is OutputSwitchingHandler) {
+      previous.setRemoteVolume(null);
+    }
     final h = handler();
     if (!isAndroid || h is! OutputSwitchingHandler) return;
     final s = controller.session;
@@ -232,9 +240,9 @@ final castControllerProvider = Provider<CastController>((ref) {
   final volumeKeys = bindRemoteVolumeKeys(
     controller,
     () => currentHandler,
-    isAndroid: Platform.isAndroid,
+    isAndroid: ref.read(castIsAndroidProvider),
   );
-  ref.listen(audioHandlerProvider, (_, _) => volumeKeys.apply());
+  ref.listen(audioHandlerProvider, (prev, _) => volumeKeys.apply(prev));
   ref.onDispose(() {
     volumeKeys.dispose();
     lifecycle?.dispose();

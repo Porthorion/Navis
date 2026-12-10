@@ -212,6 +212,8 @@ class FakeTransport implements RemoteTransport {
   Future<void>? volumeHold;
   // The next volume write throws it.
   Object? volumeError;
+  // The next volume write throws it before returning a future.
+  Object? volumeSyncError;
   @override
   Stream<RemoteTransportEvent> get events => eventsC.stream;
   @override
@@ -219,8 +221,17 @@ class FakeTransport implements RemoteTransport {
   @override
   Future<void> dispose() async => disposed = true;
   @override
-  Future<void> setVolume(double volume) async {
+  Future<void> setVolume(double volume) {
     volumes.add(volume);
+    final sync = volumeSyncError;
+    if (sync != null) {
+      volumeSyncError = null;
+      throw sync;
+    }
+    return _write();
+  }
+
+  Future<void> _write() async {
     await volumeHold;
     final e = volumeError;
     if (e != null) {
@@ -829,6 +840,42 @@ void main() {
     expect(r.controller.session.volume, 0.4);
     await r.controller.stepVolume(1);
     expect(r.transport.volumes.last, closeTo(0.45, 1e-9));
+  });
+
+  test('a failed first write keeps pumping toward the newest target', () async {
+    final r = await make();
+    await r.connect();
+    final gate = Completer<void>();
+    r.transport.volumeHold = gate.future;
+    r.transport.volumeError = StateError('boom');
+    final steps = [for (var i = 0; i < 3; i++) r.controller.stepVolume(1)];
+    await r.settle();
+    gate.complete();
+    await Future.wait(steps);
+    expect(r.transport.volumes, hasLength(2));
+    expect(r.transport.volumes.first, closeTo(0.45, 1e-9));
+    expect(r.transport.volumes.last, closeTo(0.55, 1e-9));
+    expect(r.controller.session.volume, closeTo(0.55, 1e-9));
+  });
+
+  test('a write that throws synchronously leaves the pump usable', () async {
+    final r = await make();
+    await r.connect();
+    r.transport.volumeSyncError = StateError('boom');
+    await r.controller.setVolume(0.9);
+    await r.controller.setVolume(0.7);
+    expect(r.transport.volumes, [0.9, 0.7]);
+    expect(r.controller.session.volume, 0.7);
+  });
+
+  test('a press at the end of the range writes nothing', () async {
+    final r = await make();
+    await r.connect();
+    await r.controller.setVolume(1);
+    await r.controller.stepVolume(1);
+    await r.controller.setVolume(0);
+    await r.controller.stepVolume(-1);
+    expect(r.transport.volumes, [1.0, 0.0]);
   });
 
   test('two failures give two distinct notice instances', () async {

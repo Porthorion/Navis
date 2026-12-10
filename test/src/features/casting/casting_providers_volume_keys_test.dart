@@ -1,12 +1,19 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/src/features/casting/casting_providers.dart';
 import 'package:navis/src/features/casting/data/fake_cast_controller.dart';
+import 'package:navis/src/features/casting/data/upnp_cast_controller.dart';
 import 'package:navis/src/features/casting/domain/cast_models.dart';
 import 'package:navis/src/features/player/data/navis_audio_handler.dart'
-    show OutputSwitchingHandler, RemoteVolume;
+    show NavisPlaybackHandler, OutputSwitchingHandler, RemoteVolume;
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/providers/app_providers.dart';
+
+import '../../../helpers/test_database.dart';
 
 /// Records every setRemoteVolume call (null = local).
-class _Handler implements OutputSwitchingHandler {
+class _Handler implements OutputSwitchingHandler, NavisPlaybackHandler {
   final calls = <RemoteVolume?>[];
   @override
   void setRemoteVolume(RemoteVolume? remote) => calls.add(remote);
@@ -31,7 +38,8 @@ CastSessionState _state(
 void main() {
   late FakeCastController cast;
   late _Handler handler;
-  late ({void Function() apply, void Function() dispose}) keys;
+  late ({void Function([Object? previous]) apply, void Function() dispose})
+  keys;
 
   List<int?> volumes() => [for (final c in handler.calls) c?.volume];
 
@@ -108,4 +116,60 @@ void main() {
     await pumpEventQueue();
     expect(cast.session.volume, closeTo(0.75, 1e-9));
   });
+
+  group('castControllerProvider wiring', () {
+    late _Handler a;
+    late _Handler b;
+    late NavisDatabase db;
+
+    List<Override> overrides(_Handler h, {bool isAndroid = true}) =>
+        withTestDatabase(
+          db,
+          overrides: [
+            castingEnabledProvider.overrideWithValue(true),
+            castIsAndroidProvider.overrideWithValue(isAndroid),
+            audioHandlerProvider.overrideWithValue(h),
+          ],
+        );
+
+    setUp(() {
+      TestWidgetsFlutterBinding.ensureInitialized();
+      a = _Handler();
+      b = _Handler();
+      db = createTestDatabase();
+      addTearDown(db.close);
+    });
+
+    List<int?> volumesOf(_Handler h) => [for (final c in h.calls) c?.volume];
+
+    test('casting reports remote, a new handler takes over and the old '
+        'one is cleared, a dispose hands the keys back', () async {
+      final container = ProviderContainer(overrides: overrides(a));
+      addTearDown(container.dispose);
+      final real = container.read(castControllerProvider) as UpnpCastController;
+      real.debugEmit(_state(CastStatus.casting, volume: 0.4));
+      await pumpEventQueue();
+      expect(volumesOf(a), [40]);
+
+      container.updateOverrides(overrides(b));
+      expect(volumesOf(b), [40]);
+      expect(volumesOf(a), [40, null]);
+
+      container.dispose();
+      expect(volumesOf(b), [40, null]);
+      expect(volumesOf(a), [40, null]);
+    });
+
+    test('off Android the handler is never touched', () async {
+      final container = ProviderContainer(
+        overrides: overrides(a, isAndroid: false),
+      );
+      addTearDown(container.dispose);
+      final real = container.read(castControllerProvider) as UpnpCastController;
+      real.debugEmit(_state(CastStatus.casting));
+      await pumpEventQueue();
+      container.dispose();
+      expect(a.calls, isEmpty);
+    });
+  }, skip: !sqliteAvailable);
 }

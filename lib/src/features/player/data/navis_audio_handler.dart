@@ -1068,10 +1068,25 @@ class NavisAudioHandler extends BaseAudioHandler
       Future<String?>.value();
 
   RemoteVolume? _remoteVolume;
+  StreamSubscription<PlaybackState>? _remoteInfoResend;
 
   @override
   void setRemoteVolume(RemoteVolume? remote) {
     _remoteVolume = remote;
+    if (remote != null) {
+      // The Android session (re)starts idle -> active and forgets the volume
+      // provider, or the first send found the service down: send it again.
+      var idle =
+          playbackState.value.processingState == AudioProcessingState.idle;
+      _remoteInfoResend ??= playbackState.listen((s) {
+        final wasIdle = idle;
+        idle = s.processingState == AudioProcessingState.idle;
+        final info = androidPlaybackInfo.valueOrNull;
+        if (wasIdle && !idle && info is RemoteAndroidPlaybackInfo) {
+          androidPlaybackInfo.add(info);
+        }
+      });
+    }
     final current = androidPlaybackInfo.valueOrNull;
     if (remote == null) {
       // Local again, but only if the session was ever remote.
@@ -1449,6 +1464,7 @@ class NavisAudioHandler extends BaseAudioHandler
     await _activePositionSubscription?.cancel();
     await _bufferedPositionSubscription?.cancel();
     await _crossfadePositionSub?.cancel();
+    await _remoteInfoResend?.cancel();
     _playbackEventSubscription = null;
     _currentIndexSubscription = null;
     _positionDiscontinuitySubscription = null;
