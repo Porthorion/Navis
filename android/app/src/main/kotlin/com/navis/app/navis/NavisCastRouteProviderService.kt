@@ -52,8 +52,9 @@ class NavisCastRouteProviderService : MediaRoute2ProviderService(), NavisCastRou
     }
 
     override fun clear() {
-        if (published) notifySessionReleased(NavisCastRoute.SESSION_ID)
+        val wasPublished = published
         published = false
+        if (wasPublished) notifySessionReleased(NavisCastRoute.SESSION_ID)
         notifyRoutes(emptyList())
     }
 

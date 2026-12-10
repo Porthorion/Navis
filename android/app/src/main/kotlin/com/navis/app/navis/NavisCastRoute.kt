@@ -12,8 +12,8 @@ import io.flutter.plugin.common.MethodChannel
 /**
  * Publishes the active cast as a system media route (Android 11+), so SystemUI's output chip
  * reads the renderer's name. Dart drives [update]; the route service in
- * [NavisCastRouteProviderService] publishes it, and the system slider and "This phone" come back
- * to Dart as `setVolume` and `released`.
+ * [NavisCastRouteProviderService] publishes it, and the system slider and session release come
+ * back to Dart as `setVolume` and `released`.
  */
 object NavisCastRoute {
     /** Also the media session's volume control id (`NavisAudioService.remoteVolumeControlId`). */
@@ -83,7 +83,11 @@ object NavisCastRoute {
                 attempt("scan") { startScan() }
                 attempt("publish") { sink?.publish(next!!) }
             }
-            Op.Update -> attempt("publish") { sink?.publish(next!!) }
+            Op.Update -> {
+                // Retries a scan that failed on Create (idempotent while one is registered).
+                attempt("scan") { startScan() }
+                attempt("publish") { sink?.publish(next!!) }
+            }
             Op.Release -> {
                 attempt("clear") { sink?.clear() }
                 attempt("stop scan") { stopScan() }

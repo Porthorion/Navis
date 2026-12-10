@@ -89,6 +89,7 @@ void main() {
         c.arguments['volume'] == 1 ? throw PlatformException(code: 'x') : null;
     route.update((name: 'A', volume: 1));
     route.update((name: 'A', volume: 2));
+    await route.settled;
     route.update((name: 'A', volume: 2));
     await route.settled;
     expect(calls.length, 2);
