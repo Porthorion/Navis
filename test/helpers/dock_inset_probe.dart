@@ -50,6 +50,9 @@ Future<void> expectPageScrollsUnderDock(
         ? ((element.state as ScrollableState).position)
         : null;
     if (position == null || position.axis != Axis.vertical) continue;
+    // A shrink-wrapped list inside the page (Home Sections) can be taller
+    // than the page's own viewport but never scrolls.
+    if (position.physics is NeverScrollableScrollPhysics) continue;
     if (main == null || position.viewportDimension > main.viewportDimension) {
       main = position;
     }

@@ -36,7 +36,7 @@ import 'package:navis/src/features/equalizer/presentation/eq_screen.dart';
 import 'package:navis/src/features/settings/presentation/playback_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preview_stages.dart';
 import 'package:navis/src/features/settings/presentation/section_preview.dart';
-import 'package:navis/src/features/settings/presentation/interface_settings_screen.dart';
+import 'package:navis/src/features/settings/presentation/desktop_settings_screen.dart';
 import 'package:navis/src/features/settings/presentation/settings_pane.dart';
 import 'package:navis/src/features/settings/presentation/settings_search.dart';
 import 'package:navis/src/features/settings/presentation/sync_settings_screen.dart';
@@ -13603,12 +13603,12 @@ void main() {
       await pumpSettings(
         tester,
         const Size(1920, 1080),
-        location: SettingsPage.interface.location,
+        location: SettingsPage.desktop.location,
       );
       final list = tester.getRect(
         find
             .descendant(
-              of: find.byType(InterfaceSettingsScreen),
+              of: find.byType(DesktopSettingsScreen),
               matching: find.byType(ListView),
             )
             .first,

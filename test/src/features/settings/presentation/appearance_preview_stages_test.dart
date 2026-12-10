@@ -941,6 +941,18 @@ void main() {
         );
       });
 
+      testWidgets('sections hidden by default stay out until the user '
+          'saves a list', (tester) async {
+        await pumpHome(tester, (_) async {});
+        final ids = ProviderScope.containerOf(
+          tester.element(find.byType(HomeSectionsPreviewStage)),
+        ).read(visibleHomeSectionIdsProvider);
+        for (final hidden in HomeSectionIds.defaultHidden) {
+          expect(ids, isNot(contains(hidden)));
+        }
+        expect(ids, contains(HomeSectionIds.jumpBackIn));
+      });
+
       testWidgets('every section hidden leaves only the footer', (
         tester,
       ) async {

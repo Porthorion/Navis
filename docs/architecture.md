@@ -1928,6 +1928,18 @@ target-selection rules.
     Navigation lives on the Desktop page). Each is an always-open section under an
     `AppearanceHeading`; the page has no dropdowns
     (`SettingsCollapsibleGroup` remains for setup only).
+    The page is a `SectionPreviewScrollView` of three sections with their own
+    stages: `SongTitlesPreviewStage` (a song row whose title is the real
+    `MarqueeText`, so it follows `NavisDensityScope.keepTitleVersionOf`),
+    `HomeSectionsPreviewStage` (the first two Home shelves, crossfading on a
+    hide or reorder; it follows a drop, not a drag) and
+    `LibraryPagesPreviewStage` (a mini phone and the page picker, one dash and
+    row per visible page). Home, the stage and the settings screen share
+    `visibleHomeSectionIdsProvider` (saved order, minus hidden, minus sections
+    whose Library page is off, minus Quick Actions) and `homeSectionLabel`;
+    the Library picker, its stage and the page reorder share
+    `librarySectionLabel`, `librarySectionIcon` and `librarySectionCountProvider`.
+    Language, when enabled, ends the last section.
     Page rule: Appearance = `AppearanceSnapshot` fields + Looks + Auto
     sub-options; Interface = everything else, so changing an Interface
     control never flips the selected Look to Custom. Enforced by

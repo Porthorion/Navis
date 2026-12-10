@@ -9,6 +9,7 @@ import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/features/home/domain/home_section_ids.dart';
+import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/album_title_shade.dart';
@@ -193,6 +194,8 @@ void main() {
       overrides: withTestDatabase(
         database,
         overrides: <Override>[
+          // The Page Visibility stage's counts read playlists and a token.
+          librarySectionCountProvider.overrideWith((ref, section) => null),
           desktopWindowControllerProvider.overrideWith(
             (ref) => DesktopWindowController.fallback(desktopRuntime: true),
           ),
