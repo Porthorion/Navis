@@ -25,6 +25,7 @@ import 'package:navis/src/common_widgets/empty_state.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/song_playback_indicator.dart';
+import 'package:navis/src/common_widgets/tab_labels_fit.dart';
 import 'package:navis/src/database/navis_database.dart';
 import 'package:navis/src/database/tables/schema_enums.dart';
 import 'package:navis/src/features/player/presentation/play_song_in_collection.dart';
@@ -95,6 +96,23 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
     setState(() => _query = '');
   }
 
+  /// Equal-share tabs while the labels fit, scrollable ones otherwise (large
+  /// text on a narrow phone), so a label is never faded out.
+  TabBar _narrowTabBar(BuildContext context, double width, List<Widget> tabs) {
+    final scrollable = !tabLabelsFit(
+      context,
+      [for (final tab in tabs) (tab as Tab).text!],
+      width,
+      32,
+    );
+    return TabBar(
+      controller: _tabController,
+      isScrollable: scrollable,
+      tabAlignment: scrollable ? TabAlignment.start : TabAlignment.fill,
+      tabs: tabs,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
@@ -122,7 +140,7 @@ class _DownloadsScreenState extends ConsumerState<DownloadsScreen>
                   // Wide touch pages put the tabs under the title, left-aligned.
                   bottom: wide
                       ? null
-                      : TabBar(controller: _tabController, tabs: tabs),
+                      : _narrowTabBar(context, constraints.maxWidth, tabs),
                 ),
           body: SettingsPageWidth(
             maxWidth: wide ? 1200 : null,

@@ -1,5 +1,5 @@
-import 'dart:async';
 import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/common_widgets/navis_modal_sheet.dart';
@@ -65,6 +65,7 @@ import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/theme/navis_tokens.dart';
 import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/common_widgets/tab_labels_fit.dart';
 import 'package:navis/src/theme/motion_policy.dart';
 
 part 'library_support_widgets.dart';
@@ -652,27 +653,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     // widest label decides whether they all fit. [width] is the page's own
     // width, not the screen's: beside a rail the page is much narrower.
     TabBar tabBarFor(double width) {
-      final labelStyle =
-          Theme.of(context).tabBarTheme.labelStyle ??
-          Theme.of(context).textTheme.titleSmall ??
-          const TextStyle();
-      final textDirection = Directionality.of(context);
-      final textScaler = MediaQuery.textScalerOf(context);
-      var widestLabel = 0.0;
-      for (final section in visibleSections) {
-        final painter = TextPainter(
-          text: TextSpan(
-            text: librarySectionLabel(l10n, section),
-            style: labelStyle,
-          ),
-          textDirection: textDirection,
-          textScaler: textScaler,
-        )..layout();
-        widestLabel = math.max(widestLabel, painter.width);
-      }
       final horizontalLabelPadding = tabletMode ? 40.0 : 32.0;
-      final useScrollableTabs =
-          (widestLabel + horizontalLabelPadding + 4) * tabCount > width;
+      final useScrollableTabs = !tabLabelsFit(
+        context,
+        [
+          for (final section in visibleSections)
+            librarySectionLabel(l10n, section),
+        ],
+        width,
+        horizontalLabelPadding,
+      );
       return TabBar(
         controller: tabController,
         isScrollable: useScrollableTabs,
