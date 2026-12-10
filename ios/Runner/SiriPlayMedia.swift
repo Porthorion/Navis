@@ -145,16 +145,16 @@ final class SiriBridge: NSObject, INPlayMediaIntentHandling {
       let type = SiriPlayMedia.mediaTypeName(search?.mediaType ?? .unknown)
       guard self.isInProcess else {
         NSLog(
-          "Navis Siri: handle scenes=%d dartReady=%d type=%@ name=%@ path=cold code=continueInApp",
-          self.sceneCount, self.dartReady ? 1 : 0, type, search?.mediaName ?? "-")
+          "Navis Siri: handle scenes=%d dartReady=%d type=%@ nameLength=%ld path=cold code=continueInApp",
+          self.sceneCount, self.dartReady ? 1 : 0, type, (search?.mediaName ?? "").count)
         completion(INPlayMediaIntentResponse(code: .continueInApp, userActivity: nil))
         return
       }
       self.call("playMedia", SiriPlayMedia.arguments(from: search), timeout: 10) { status in
         let code = SiriPlayMedia.responseCode(forPlayStatus: status)
         NSLog(
-          "Navis Siri: handle scenes=%d type=%@ name=%@ path=warm status=%@ code=%ld",
-          self.sceneCount, type, search?.mediaName ?? "-", status ?? "timeout", code.rawValue)
+          "Navis Siri: handle scenes=%d type=%@ nameLength=%ld path=warm status=%@ code=%ld",
+          self.sceneCount, type, (search?.mediaName ?? "").count, status ?? "timeout", code.rawValue)
         completion(INPlayMediaIntentResponse(code: code, userActivity: nil))
       }
     }
@@ -169,10 +169,10 @@ final class SiriBridge: NSObject, INPlayMediaIntentHandling {
     DispatchQueue.main.async {
       let search = intent.mediaSearch
       if self.dartReady && self.channel != nil {
-        NSLog("Navis Siri: activity played at once name=%@", search?.mediaName ?? "-")
+        NSLog("Navis Siri: activity played at once nameLength=%ld", (search?.mediaName ?? "").count)
         self.call("playMedia", SiriPlayMedia.arguments(from: search, deferred: true), timeout: 10) { _ in }
       } else {
-        NSLog("Navis Siri: activity held until ready name=%@", search?.mediaName ?? "-")
+        NSLog("Navis Siri: activity held until ready nameLength=%ld", (search?.mediaName ?? "").count)
         self.pendingSearch = search
       }
     }
@@ -183,7 +183,7 @@ final class SiriBridge: NSObject, INPlayMediaIntentHandling {
       self.dartReady = true
       guard let pending = self.pendingSearch else { return }
       self.pendingSearch = nil
-      NSLog("Navis Siri: flushing held activity name=%@", pending.mediaName ?? "-")
+      NSLog("Navis Siri: flushing held activity nameLength=%ld", (pending.mediaName ?? "").count)
       self.call("playMedia", SiriPlayMedia.arguments(from: pending, deferred: true), timeout: 10) { _ in }
     }
   }

@@ -132,7 +132,7 @@ class IosSiriBridge {
     } on TimeoutException {
       return 'notReady';
     } on Object catch (error) {
-      AppLogger.warning('Siri playMedia failed: $error');
+      AppLogger.warning('Siri playMedia failed: ${error.runtimeType}');
       return 'notFound';
     }
   }

@@ -484,10 +484,11 @@ class AutoMediaTreeService {
         'Android Auto search queryLength=${query.length} count=${items.length}',
       );
       return items;
-    } on Object catch (error, stackTrace) {
+    } on Object catch (error) {
+      // The error text can embed the query (SQL bound values): type only.
       AppLogger.warning(
         'AutoMediaTreeService.search(queryLength=${query.length}) failed: '
-        '$error\n$stackTrace',
+        '${error.runtimeType}',
       );
       return const [];
     }
