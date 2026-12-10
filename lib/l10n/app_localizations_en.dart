@@ -2513,6 +2513,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get librarySwitchToArtistList => 'Switch to Artist List View';
 
   @override
+  String get librarySwitchToAlbumGrid => 'Switch to Album Grid View';
+
+  @override
+  String get librarySwitchToAlbumList => 'Switch to Album List View';
+
+  @override
   String get libraryTabAlbums => 'Albums';
 
   @override

@@ -3946,6 +3946,18 @@ abstract class AppLocalizations {
   /// **'Switch to Artist List View'**
   String get librarySwitchToArtistList;
 
+  /// No description provided for @librarySwitchToAlbumGrid.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Album Grid View'**
+  String get librarySwitchToAlbumGrid;
+
+  /// No description provided for @librarySwitchToAlbumList.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to Album List View'**
+  String get librarySwitchToAlbumList;
+
   /// No description provided for @libraryTabAlbums.
   ///
   /// In en, this message translates to:

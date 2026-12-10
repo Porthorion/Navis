@@ -1015,6 +1015,8 @@
   "libraryTabArtists": "Artists",
   "librarySwitchToArtistGrid": "Switch to Artist Grid View",
   "librarySwitchToArtistList": "Switch to Artist List View",
+  "librarySwitchToAlbumGrid": "Switch to Album Grid View",
+  "librarySwitchToAlbumList": "Switch to Album List View",
   "libraryTabAlbums": "Albums",
   "libraryTabLiked": "Liked",
   "librarySyncRunning": "Syncing library metadata...",

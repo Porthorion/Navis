@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
+import 'package:flutter/gestures.dart'
+    show PointerDeviceKind, kSecondaryMouseButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift/drift.dart' show Value;
@@ -50,6 +51,8 @@ import 'package:navis/src/features/playlists/data/playlist_actions.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
 import 'package:navis/src/providers/app_providers.dart';
 import 'package:navis/src/utils/connectivity.dart';
+import 'package:navis/src/features/library/presentation/library_list_rows.dart';
+import 'package:navis/src/routing/app_routes.dart';
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
@@ -239,8 +242,9 @@ Widget _buildLibraryScreen({
   bool active = true,
   bool adaptiveFromViewport = false,
   bool desktopRuntime = false,
+  GoRouter? router,
 }) {
-  return ProviderScope(
+  final app = ProviderScope(
     overrides: withTestDatabase(
       _testDatabase,
       overrides: [
@@ -310,6 +314,7 @@ Widget _buildLibraryScreen({
       ),
     ),
   );
+  return router == null ? app : InheritedGoRouter(goRouter: router, child: app);
 }
 
 Widget _buildLibraryScreenRouter({
@@ -682,9 +687,11 @@ Future<void> _pumpLibraryScreen(
   AdaptiveContext? adaptiveContext,
   bool adaptiveFromViewport = false,
   bool desktopRuntime = false,
+  GoRouter? router,
 }) async {
   await tester.pumpWidget(
     _buildLibraryScreen(
+      router: router,
       overrides: overrides,
       showPlaylistsPage: showPlaylistsPage,
       showRadioPage: showRadioPage,
@@ -4111,32 +4118,46 @@ void main() {
       TextScaler? textScaler,
       List<Object>? seen,
       bool sidebarShowsSections = false,
+      GoRouter? router,
+      List<AlbumsTableData>? withAlbums,
+      TextDirection? direction,
+      List<ArtistsTableData>? withArtists,
     }) async {
       setAdaptiveTestViewport(tester, size);
       final pageLimits = <int>[];
-      final albums = <AlbumsTableData>[
-        _likedAlbum(id: 'a1', name: 'Café Sessions', artistName: 'Various'),
-        _likedAlbum(id: 'a2', name: 'Lemonade', artistName: 'Beyoncé'),
-        _likedAlbum(id: 'a3', name: 'Abbey Road', artistName: 'The Beatles'),
-        for (var i = 3; i < albumCount; i++)
-          _likedAlbum(id: 'g$i', name: 'Album $i'),
-      ].take(albumCount).toList();
-      const artists = <ArtistsTableData>[
-        ArtistsTableData(
-          isProvisional: false,
-          isExternal: false,
-          id: 'r1',
-          name: 'Beyoncé',
-        ),
-        ArtistsTableData(
-          isProvisional: false,
-          isExternal: false,
-          id: 'r2',
-          name: 'Rihanna',
-        ),
-      ];
+      final albums =
+          withAlbums ??
+          <AlbumsTableData>[
+            _likedAlbum(id: 'a1', name: 'Café Sessions', artistName: 'Various'),
+            _likedAlbum(id: 'a2', name: 'Lemonade', artistName: 'Beyoncé'),
+            _likedAlbum(
+              id: 'a3',
+              name: 'Abbey Road',
+              artistName: 'The Beatles',
+            ),
+            for (var i = 3; i < albumCount; i++)
+              _likedAlbum(id: 'g$i', name: 'Album $i'),
+          ].take(albumCount).toList();
+      final artists =
+          withArtists ??
+          const <ArtistsTableData>[
+            ArtistsTableData(
+              isProvisional: false,
+              isExternal: false,
+              id: 'r1',
+              name: 'Beyoncé',
+            ),
+            ArtistsTableData(
+              isProvisional: false,
+              isExternal: false,
+              id: 'r2',
+              name: 'Rihanna',
+            ),
+          ];
       await _pumpLibraryScreen(
         tester,
+        router: router,
+        direction: direction,
         adaptiveFromViewport: true,
         textScaler: textScaler,
         sidebarShowsSections: sidebarShowsSections,
@@ -4145,7 +4166,7 @@ void main() {
           librarySyncControllerProvider.overrideWith(
             () => _FakeLibrarySyncController(const LibrarySyncState.idle()),
           ),
-          artistsProvider.overrideWithValue(const AsyncData(artists)),
+          artistsProvider.overrideWithValue(AsyncData(artists)),
           likedArtistsProvider.overrideWithValue(
             const AsyncData(<ArtistsTableData>[
               ArtistsTableData(
@@ -4909,6 +4930,473 @@ void main() {
     ) async {
       await pumpAlbumsArtists(tester, const Size(390, 900), albumCount: 0);
       expect(find.byType(TextField), findsNothing);
+    });
+
+    group('list views (L1b P2b)', () {
+      final switchToList = find.byTooltip('Switch to Album List View');
+      final switchToGrid = find.byTooltip('Switch to Album Grid View');
+
+      AlbumsTableData album(
+        String id,
+        String name, {
+        String artist = 'Artist',
+        int? year,
+        int? songs,
+        int? duration,
+      }) => AlbumsTableData(
+        isProvisional: false,
+        isExternal: false,
+        id: id,
+        name: name,
+        artistName: artist,
+        year: year,
+        songCount: songs,
+        duration: duration,
+        songsHydrated: true,
+        artists: const <ArtistRef>[],
+      );
+
+      final abbey = album(
+        'a3',
+        'Abbey Road',
+        artist: 'The Beatles',
+        year: 1969,
+        songs: 17,
+        duration: 2820,
+      );
+      final albums = <AlbumsTableData>[
+        album('a1', 'Café Sessions', artist: 'Various', year: 2020, songs: 9),
+        album('a2', 'Lemonade', artist: 'Beyoncé', year: 2016, songs: 12),
+        abbey,
+        album('a4', 'Blue', artist: 'Joni Mitchell', year: 1971, songs: 10),
+      ];
+
+      Future<void> pumpList(
+        WidgetTester tester,
+        Size size, {
+        List<AlbumsTableData>? withAlbums,
+        TextScaler? textScaler,
+        TextDirection? direction,
+        GoRouter? router,
+        bool? desktop,
+      }) async {
+        await pumpAlbumsArtists(
+          tester,
+          size,
+          withAlbums: withAlbums ?? albums,
+          textScaler: textScaler,
+          direction: direction,
+          router: router,
+          desktop: desktop,
+        );
+        // A second pump in one test keeps the session's list mode.
+        if (switchToList.evaluate().isNotEmpty) {
+          await tester.tap(switchToList);
+          await tester.pumpAndSettle();
+        }
+      }
+
+      Finder row(String id) => find.byKey(ValueKey<String>('list-album-$id'));
+      Finder tableRow(String id) =>
+          find.byKey(ValueKey<String>('table-album-$id'));
+      Finder header(String id) =>
+          find.byKey(ValueKey<String>('libraryTableHeader-$id'));
+      final sortControl = find.byKey(
+        const ValueKey<String>('libraryAlbumSortControl'),
+      );
+
+      _testWidgetsWithCleanup('touch Albums switch toggles grid and list '
+          '(session only)', (tester) async {
+        await pumpAlbumsArtists(tester, const Size(390, 844));
+        expect(find.byType(AlbumCard), findsWidgets);
+        expect(find.byType(AlbumListRow), findsNothing);
+        expect(switchToGrid, findsNothing);
+        await tester.tap(switchToList);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlbumListRow), findsNWidgets(3));
+        expect(find.byType(AlbumCard), findsNothing);
+        await tester.tap(switchToGrid);
+        await tester.pumpAndSettle();
+        expect(find.byType(AlbumCard), findsWidgets);
+        expect(find.byType(AlbumListRow), findsNothing);
+      });
+
+      _testWidgetsWithCleanup('desktop Albums pair switches grid and table', (
+        tester,
+      ) async {
+        await pumpAlbumsArtists(tester, const Size(1280, 800));
+        expect(find.byType(LibraryTableHeader), findsNothing);
+        expect(switchToGrid, findsOneWidget, reason: 'the pair shows both');
+        await tester.tap(switchToList);
+        await tester.pumpAndSettle();
+        expect(find.byType(LibraryTableHeader), findsOneWidget);
+        expect(find.byType(AlbumTableRow), findsNWidgets(3));
+        await tester.tap(switchToGrid);
+        await tester.pumpAndSettle();
+        expect(find.byType(LibraryTableHeader), findsNothing);
+        expect(find.byType(AlbumCard), findsWidgets);
+      });
+
+      _testWidgetsWithCleanup(
+        'touch list: one column at 899, two at 900; rows are 64 high',
+        (tester) async {
+          await pumpList(tester, const Size(899, 900), desktop: false);
+          expect(
+            tester.getTopLeft(row('a1')).dx,
+            tester.getTopLeft(row('a2')).dx,
+          );
+          expect(tester.getSize(row('a3')).height, 64);
+
+          await pumpList(tester, const Size(900, 900), desktop: false);
+          expect(
+            tester.getTopLeft(row('a1')).dy,
+            tester.getTopLeft(row('a2')).dy,
+          );
+          expect(
+            tester.getTopLeft(row('a2')).dx,
+            greaterThan(tester.getTopLeft(row('a1')).dx + 300),
+          );
+          expect(
+            tester.getTopLeft(row('a3')).dy,
+            greaterThan(tester.getTopLeft(row('a1')).dy),
+          );
+          expect(tester.takeException(), isNull);
+
+          // Wide enough for the whole second line in the test font.
+          await pumpList(tester, const Size(1400, 900), desktop: false);
+          expect(tester.getSize(row('a1')).height, 64);
+          expect(tester.takeException(), isNull);
+        },
+      );
+
+      _testWidgetsWithCleanup('touch album row second line', (tester) async {
+        await pumpList(tester, const Size(390, 844));
+        expect(
+          find.descendant(
+            of: row('a3'),
+            matching: find.text('The Beatles · 1969 · 17 songs · 47 min'),
+          ),
+          findsOneWidget,
+        );
+        // No duration: it is left out, not shown as a placeholder.
+        expect(
+          find.descendant(
+            of: row('a1'),
+            matching: find.text('Various · 2020 · 9 songs'),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      _testWidgetsWithCleanup(
+        'touch Artists list: two columns from 900, albums line, letters and '
+        'rail stay',
+        (tester) async {
+          for (final (width, same) in const <(double, bool)>[
+            (899, false),
+            (900, true),
+          ]) {
+            await pumpAlbumsArtists(
+              tester,
+              Size(width, 900),
+              desktop: false,
+              withArtists: const <ArtistsTableData>[
+                ArtistsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: 'r1',
+                  name: 'Beyoncé',
+                  albumCount: 2,
+                ),
+                ArtistsTableData(
+                  isProvisional: false,
+                  isExternal: false,
+                  id: 'r2',
+                  name: 'Björk',
+                  albumCount: 1,
+                ),
+              ],
+            );
+            await _goToPage(tester, 'Artists');
+            expect(find.byKey(const Key('artistAlphabetRail')), findsOne);
+            expect(find.text('B'), findsWidgets, reason: 'letter header');
+            expect(find.text('2 albums'), findsOneWidget);
+            expect(find.text('1 album'), findsOneWidget);
+            final first = find.byKey(const ValueKey<String>('list-artist-r1'));
+            final second = find.byKey(const ValueKey<String>('list-artist-r2'));
+            expect(tester.getSize(first).height, 64);
+            expect(
+              tester.getTopLeft(first).dy == tester.getTopLeft(second).dy,
+              same,
+              reason: '$width',
+            );
+          }
+        },
+      );
+
+      for (final size in const <Size>[Size(1280, 800), Size(1920, 1080)]) {
+        _testWidgetsWithCleanup(
+          'desktop table at ${size.width.toInt()} stops at 1200 and centres',
+          (tester) async {
+            await pumpList(tester, size);
+            final page = tester.getRect(
+              find.byKey(const ValueKey<String>('libraryDesktopPage')),
+            );
+            expect(page.width, lessThanOrEqualTo(1200));
+            expect(page.center.dx, closeTo(size.width / 2, 1));
+            final table = tester.getRect(find.byType(LibraryTableHeader));
+            expect(table.left, greaterThanOrEqualTo(page.left));
+            expect(table.right, lessThanOrEqualTo(page.right));
+            expect(tester.getRect(tableRow('a1')).width, table.width);
+            for (final id in const <String>['title', 'artist', 'year']) {
+              expect(header(id), findsOneWidget);
+            }
+            expect(find.text('Songs'), findsWidgets);
+            expect(find.text('Duration'), findsOneWidget);
+            expect(tester.takeException(), isNull);
+          },
+        );
+      }
+
+      _testWidgetsWithCleanup(
+        'header click sorts Title, Artist and Year through the sort order '
+        'and the toolbar sort follows',
+        (tester) async {
+          final seen = <Object>[];
+          await pumpAlbumsArtists(
+            tester,
+            const Size(1280, 800),
+            withAlbums: albums,
+            seen: seen,
+          );
+          await tester.tap(switchToList);
+          await tester.pumpAndSettle();
+          expect(find.byIcon(Icons.arrow_upward), findsNothing);
+          expect(find.byIcon(Icons.arrow_downward), findsNothing);
+
+          for (final (id, order, label, arrow)
+              in const <(String, AlbumSortOrder, String, IconData)>[
+                ('title', AlbumSortOrder.name, 'Name', Icons.arrow_upward),
+                ('artist', AlbumSortOrder.artist, 'Artist', Icons.arrow_upward),
+                (
+                  'year',
+                  AlbumSortOrder.newest,
+                  'Newest (Year)',
+                  Icons.arrow_downward,
+                ),
+              ]) {
+            seen.clear();
+            await tester.tap(header(id));
+            await tester.pumpAndSettle();
+            expect(
+              seen.whereType<({AlbumSortOrder sort, int limit})>().any(
+                (r) => r.sort == order,
+              ),
+              isTrue,
+              reason: id,
+            );
+            expect(
+              find.descendant(of: sortControl, matching: find.text(label)),
+              findsOneWidget,
+              reason: id,
+            );
+            expect(
+              find.descendant(of: header(id), matching: find.byIcon(arrow)),
+              findsOneWidget,
+              reason: id,
+            );
+          }
+          expect(find.byIcon(Icons.arrow_upward), findsNothing);
+        },
+      );
+
+      _testWidgetsWithCleanup('non-sortable headers do nothing', (
+        tester,
+      ) async {
+        final seen = <Object>[];
+        await pumpAlbumsArtists(
+          tester,
+          const Size(1280, 800),
+          withAlbums: albums,
+          seen: seen,
+        );
+        await tester.tap(switchToList);
+        await tester.pumpAndSettle();
+        seen.clear();
+        for (final label in const <String>['Songs', 'Duration']) {
+          await tester.tap(
+            find.descendant(
+              of: find.byType(LibraryTableHeader),
+              matching: find.text(label),
+            ),
+          );
+          await tester.pumpAndSettle();
+        }
+        expect(seen, isEmpty);
+        expect(find.byIcon(Icons.arrow_upward), findsNothing);
+        expect(find.byIcon(Icons.arrow_downward), findsNothing);
+        expect(
+          find.descendant(
+            of: sortControl,
+            matching: find.text('Recently Added'),
+          ),
+          findsOneWidget,
+        );
+      });
+
+      _testWidgetsWithCleanup('table rows show Play, Like, More on hover', (
+        tester,
+      ) async {
+        await pumpList(tester, const Size(1280, 800));
+        Finder action(String name, String id) =>
+            find.byKey(ValueKey<String>('libraryTable$name-$id'));
+        expect(action('Play', 'a1'), findsNothing);
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(tester.getCenter(tableRow('a1')));
+        await tester.pumpAndSettle();
+        for (final name in const <String>['Play', 'Like', 'More']) {
+          expect(action(name, 'a1'), findsOneWidget, reason: name);
+          expect(action(name, 'a2'), findsNothing);
+        }
+        final before = tester.getRect(find.text('Café Sessions'));
+        await mouse.moveTo(tester.getCenter(tableRow('a2')));
+        await tester.pumpAndSettle();
+        expect(action('Play', 'a1'), findsNothing);
+        expect(action('Play', 'a2'), findsOneWidget);
+        expect(tester.getRect(find.text('Café Sessions')), before);
+        expect(tester.takeException(), isNull);
+      });
+
+      _testWidgetsWithCleanup('artists table: columns, More on hover only', (
+        tester,
+      ) async {
+        await pumpAlbumsArtists(tester, const Size(1280, 800));
+        await _goToPage(tester, 'Artists');
+        expect(find.byType(LibraryTableHeader), findsOneWidget);
+        expect(find.byType(ArtistCard), findsNothing);
+        expect(find.text('Albums'), findsWidgets);
+        expect(
+          find.descendant(
+            of: find.byType(LibraryTableHeader),
+            matching: find.byIcon(Icons.arrow_upward),
+          ),
+          findsOneWidget,
+        );
+        const more = ValueKey<String>('libraryTableMore-r1');
+        expect(find.byKey(more), findsNothing);
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: Offset.zero);
+        addTearDown(mouse.removePointer);
+        await mouse.moveTo(
+          tester.getCenter(
+            find.byKey(const ValueKey<String>('table-artist-r1')),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(more), findsOneWidget);
+        expect(find.byIcon(Icons.play_arrow_rounded), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      _testWidgetsWithCleanup('row tap opens the album, touch and desktop', (
+        tester,
+      ) async {
+        final router = _RecordingRouter();
+        await pumpList(tester, const Size(390, 844), router: router);
+        await tester.tap(row('a3'));
+        await tester.pumpAndSettle();
+        expect(router.pushed, <String>[AppRoutes.album('a3')]);
+
+        router.pushed.clear();
+        await pumpList(tester, const Size(1280, 800), router: router);
+        await tester.tap(tableRow('a2'));
+        await tester.pumpAndSettle();
+        expect(router.pushed, <String>[AppRoutes.album('a2')]);
+      });
+
+      _testWidgetsWithCleanup('lists stay lazy with 6000 albums', (
+        tester,
+      ) async {
+        final many = <AlbumsTableData>[
+          for (var i = 0; i < 6000; i++) album('m$i', 'Album $i', year: 2000),
+        ];
+        await pumpList(tester, const Size(390, 844), withAlbums: many);
+        expect(find.byType(AlbumListRow).evaluate().length, lessThan(40));
+        await pumpList(tester, const Size(1280, 800), withAlbums: many);
+        expect(find.byType(AlbumTableRow).evaluate().length, lessThan(40));
+        expect(tester.takeException(), isNull);
+      });
+
+      _testWidgetsWithCleanup('the list keeps paging as it scrolls', (
+        tester,
+      ) async {
+        final many = <AlbumsTableData>[
+          for (var i = 0; i < 6000; i++) album('m$i', 'Album $i', year: 2000),
+        ];
+        final limits = await pumpAlbumsArtists(
+          tester,
+          const Size(390, 844),
+          withAlbums: many,
+        );
+        await tester.tap(switchToList);
+        await tester.pumpAndSettle();
+        expect(limits, isNot(contains(120)));
+        await tester.fling(
+          find.byType(AlbumListRow).first,
+          const Offset(0, -6000),
+          8000,
+        );
+        await tester.pumpAndSettle();
+        expect(limits, contains(120));
+      });
+
+      _testWidgetsWithCleanup('text scale 2.0: phone list and desktop table '
+          'do not overflow', (tester) async {
+        await pumpList(
+          tester,
+          const Size(390, 844),
+          textScaler: const TextScaler.linear(2),
+        );
+        expect(find.byType(AlbumListRow), findsWidgets);
+        expect(tester.takeException(), isNull);
+        expect(
+          tester.getSize(row('a3')).height,
+          greaterThan(64),
+          reason: 'the row grows with the text',
+        );
+
+        await pumpList(
+          tester,
+          const Size(1100, 800),
+          textScaler: const TextScaler.linear(2),
+        );
+        expect(find.byType(AlbumTableRow), findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+
+      _testWidgetsWithCleanup('RTL mirrors the list row', (tester) async {
+        await pumpList(
+          tester,
+          const Size(390, 844),
+          direction: TextDirection.rtl,
+        );
+        final rowRect = tester.getRect(row('a3'));
+        final cover = tester.getRect(
+          find.descendant(of: row('a3'), matching: find.byType(CoverArtImage)),
+        );
+        final more = tester.getRect(
+          find.descendant(
+            of: row('a3'),
+            matching: find.byIcon(Icons.more_horiz),
+          ),
+        );
+        expect(cover.center.dx, greaterThan(rowRect.center.dx));
+        expect(more.center.dx, lessThan(rowRect.center.dx));
+        expect(tester.takeException(), isNull);
+      });
     });
 
     group('desktop toolbars (L1b P2a)', () {
@@ -5810,15 +6298,31 @@ void main() {
             final pageWidth = capped ? 1200.0 : width;
             final count = tester.getTopLeft(find.text('1 artist')).dx;
             final header = tester.getTopLeft(find.text('A').first).dx;
-            final firstItem = tester.getTopLeft(find.byType(ArtistCard)).dx;
-            final inset = mode == 'grid'
+            // The desktop table's rows sit on the page inset like the toolbar;
+            // a touch list starts at 16.
+            final inset = mode == 'grid' || capped
                 ? ContentLayout.padding(pageWidth)
                 : 16.0;
             // The toolbar sits on the same inset as the content below it.
             expect(count, left + inset);
             expect(header, left + inset);
             // List rows run edge to edge; only grid cells sit on the inset.
-            if (mode == 'grid') expect(firstItem, left + inset);
+            if (mode == 'grid') {
+              expect(
+                tester.getTopLeft(find.byType(ArtistCard)).dx,
+                left + inset,
+              );
+            }
+            if (capped) {
+              final row = find.byType(ArtistTableRow);
+              expect(
+                tester.getTopLeft(find.text('Aardvark')).dx,
+                left + inset + 40 + 12,
+                reason: 'cover 40 then the gap',
+              );
+              // The alphabet rail takes its strip off the right.
+              expect(tester.getRect(row).width, closeTo(1200 - 28, 1));
+            }
           },
         );
       }
@@ -5830,4 +6334,17 @@ class _OfflineReachabilityController extends ServerReachabilityController {
   @override
   ServerReachabilityState build() =>
       const ServerReachabilityState(status: ServerReachabilityStatus.offline);
+}
+
+class _RecordingRouter implements GoRouter {
+  final pushed = <String>[];
+
+  @override
+  Future<T?> push<T extends Object?>(String location, {Object? extra}) {
+    pushed.add(location);
+    return Future<T?>.value();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => null;
 }
