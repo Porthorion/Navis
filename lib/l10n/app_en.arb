@@ -1475,6 +1475,20 @@
   "quickSearchHint": "Search library...",
   "quickSearchSubmitTooltip": "Search",
   "quickSearchEverything": "Search Everything",
+  "quickSearchKeyEnter": "Enter",
+  "quickSearchKeyEsc": "Esc",
+  "quickSearchFooterSearch": "Search",
+  "quickSearchFooterShowAll": "Show all results in Search",
+  "quickSearchFooterOpen": "Open",
+  "quickSearchFooterClose": "Close",
+  "quickSearchFooterHintSemantics": "{key}: {action}",
+  "@quickSearchFooterHintSemantics": {
+    "description": "Screen-reader label of a keyboard hint in the quick-search footer, such as 'Enter: Search'.",
+    "placeholders": {
+      "key": {"type": "String"},
+      "action": {"type": "String"}
+    }
+  },
   "instantRadioAction": "Instant Radio",
   "homeShowcaseReasonListenBrainz": "ListenBrainz",
   "homeMoreShelvesFooter": "More shelves appear as you listen.",

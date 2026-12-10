@@ -5397,6 +5397,48 @@ abstract class AppLocalizations {
   /// **'Search Everything'**
   String get quickSearchEverything;
 
+  /// No description provided for @quickSearchKeyEnter.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter'**
+  String get quickSearchKeyEnter;
+
+  /// No description provided for @quickSearchKeyEsc.
+  ///
+  /// In en, this message translates to:
+  /// **'Esc'**
+  String get quickSearchKeyEsc;
+
+  /// No description provided for @quickSearchFooterSearch.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get quickSearchFooterSearch;
+
+  /// No description provided for @quickSearchFooterShowAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Show all results in Search'**
+  String get quickSearchFooterShowAll;
+
+  /// No description provided for @quickSearchFooterOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Open'**
+  String get quickSearchFooterOpen;
+
+  /// No description provided for @quickSearchFooterClose.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get quickSearchFooterClose;
+
+  /// Screen-reader label of a keyboard hint in the quick-search footer, such as 'Enter: Search'.
+  ///
+  /// In en, this message translates to:
+  /// **'{key}: {action}'**
+  String quickSearchFooterHintSemantics(String key, String action);
+
   /// No description provided for @instantRadioAction.
   ///
   /// In en, this message translates to:

@@ -144,18 +144,9 @@ final debouncedSearchProvider = StreamProvider.autoDispose<SearchResultsState?>(
 
     final filter = ref.watch(searchFilterProvider);
     final isOffline = ref.watch(searchIsOfflineProvider);
-    final localResult = _filterResultByType(
-      rankSearchResult(await _searchLocal(ref, query, filter), query),
-      filter,
-    );
+    final localResult = await searchLocalLibrary(ref, query, filter);
     if (!ref.mounted) return;
-    // Genre names live only in the local index and show under All only.
-    final genres = filter == null && ref.watch(showGenresPageProvider)
-        ? await ref
-              .read(navisDatabaseProvider)
-              .libraryDao
-              .searchGenres(query, limit: 5)
-        : const <GenreSummary>[];
+    final genres = await searchLocalGenres(ref, query, filter);
     if (!ref.mounted) return;
 
     if (isOffline || filter?.isCollection == true) {
@@ -363,6 +354,32 @@ Future<DeezerSearchHits?>? _startDeezerSearch(
   return run();
 }
 
+/// The local half of a search: artists, albums and songs from the Drift
+/// cache, ranked for [query] and cut to the type [filter]. Shared by the
+/// Search tab and the quick-search preview, so both rank the same way.
+Future<SearchResult3> searchLocalLibrary(
+  Ref ref,
+  String query,
+  SearchResultType? filter,
+) async => _filterResultByType(
+  rankSearchResult(await _searchLocal(ref, query, filter), query),
+  filter,
+);
+
+/// Genres matching [query] from the local index, so they work offline; empty
+/// while the Genres page is hidden or a type [filter] is active. Genre names
+/// live only in the local index and show under All only.
+Future<List<GenreSummary>> searchLocalGenres(
+  Ref ref,
+  String query,
+  SearchResultType? filter,
+) async => filter == null && ref.watch(showGenresPageProvider)
+    ? await ref
+          .read(navisDatabaseProvider)
+          .libraryDao
+          .searchGenres(query, limit: 5)
+    : const <GenreSummary>[];
+
 SearchResult3 _filterResultByType(
   SearchResult3 result,
   SearchResultType? filter,
@@ -480,27 +497,33 @@ class SearchCollectionMatches {
 /// drops the rows it last had; device playlists and device stations always
 /// stay searchable.
 final searchCollectionMatchesProvider =
-    Provider.autoDispose<SearchCollectionMatches>((ref) {
-      final query = ref.watch(searchQueryProvider).trim();
-      if (query.isEmpty) {
-        return const SearchCollectionMatches();
-      }
-      return SearchCollectionMatches(
-        playlists: _matchByName(
-          ref.watch(playlistListProvider).value ?? const <PlaylistsTableData>[],
-          (p) => p.name,
-          query,
-        ),
-        stations: _matchByName(
-          <InternetRadioStation>[
-            ...?ref.watch(localRadioStationsProvider).value,
-            ...?ref.watch(radioStationsProvider).value,
-          ],
-          (s) => s.name,
-          query,
-        ),
-      );
-    });
+    Provider.autoDispose<SearchCollectionMatches>(
+      (ref) => matchSearchCollections(ref, ref.watch(searchQueryProvider)),
+    );
+
+/// The playlists and radio stations whose name matches [rawQuery]; the body of
+/// [searchCollectionMatchesProvider], shared with the quick-search preview.
+SearchCollectionMatches matchSearchCollections(Ref ref, String rawQuery) {
+  final query = rawQuery.trim();
+  if (query.isEmpty) {
+    return const SearchCollectionMatches();
+  }
+  return SearchCollectionMatches(
+    playlists: _matchByName(
+      ref.watch(playlistListProvider).value ?? const <PlaylistsTableData>[],
+      (p) => p.name,
+      query,
+    ),
+    stations: _matchByName(
+      <InternetRadioStation>[
+        ...?ref.watch(localRadioStationsProvider).value,
+        ...?ref.watch(radioStationsProvider).value,
+      ],
+      (s) => s.name,
+      query,
+    ),
+  );
+}
 
 List<T> _matchByName<T>(List<T> items, String Function(T) name, String query) {
   final tiers = <SearchRelevanceTier>[

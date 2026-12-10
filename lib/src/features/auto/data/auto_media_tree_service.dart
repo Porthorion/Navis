@@ -485,7 +485,7 @@ class AutoMediaTreeService {
       return items;
     } on Object catch (error, stackTrace) {
       AppLogger.warning(
-        'AutoMediaTreeService.search($query) failed: '
+        'AutoMediaTreeService.search(length=${query.length}) failed: '
         '$error\n$stackTrace',
       );
       return const [];

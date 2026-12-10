@@ -3399,6 +3399,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get quickSearchEverything => 'Search Everything';
 
   @override
+  String get quickSearchKeyEnter => 'Enter';
+
+  @override
+  String get quickSearchKeyEsc => 'Esc';
+
+  @override
+  String get quickSearchFooterSearch => 'Search';
+
+  @override
+  String get quickSearchFooterShowAll => 'Show all results in Search';
+
+  @override
+  String get quickSearchFooterOpen => 'Open';
+
+  @override
+  String get quickSearchFooterClose => 'Close';
+
+  @override
+  String quickSearchFooterHintSemantics(String key, String action) {
+    return '$key: $action';
+  }
+
+  @override
   String get instantRadioAction => 'Instant Radio';
 
   @override

@@ -92,6 +92,7 @@ import 'package:navis/src/features/home/presentation/listenbrainz_playlist_artwo
 import 'package:navis/src/features/playlists/presentation/create_playlist_dialog.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_cover_thumb.dart';
 import 'package:navis/src/features/playlists/presentation/playlist_providers.dart';
+import 'package:navis/src/features/search/presentation/quick_search_preview.dart';
 import 'package:navis/src/features/search/presentation/search_controller_provider.dart';
 import 'package:navis/src/features/downloads/presentation/downloads_screen.dart'
     show downloadFolderProblemMessage;
@@ -182,6 +183,9 @@ class _AppShellState extends ConsumerState<AppShell> {
   bool _restoreQueueFocusOnDismiss = false;
   bool _desktopStageLyrics = false;
   bool _showQuickSearchOverlay = false;
+  // What had focus when the quick search opened; Esc and click-outside
+  // return to it.
+  FocusNode? _quickSearchReturnFocus;
   Timer? _queueCoverArtPrefetchDebounce;
   int _queueCoverArtPrefetchToken = 0;
   bool _globalKeyHandlerInstalled = false;
@@ -686,6 +690,7 @@ class _AppShellState extends ConsumerState<AppShell> {
       _quickSearchFocusNode.requestFocus();
       return;
     }
+    _quickSearchReturnFocus = FocusManager.instance.primaryFocus;
     setState(() {
       _showQuickSearchOverlay = true;
     });
@@ -703,7 +708,10 @@ class _AppShellState extends ConsumerState<AppShell> {
     });
   }
 
-  void _closeQuickSearchOverlay() {
+  /// Closes the quick search. [restoreFocus] hands focus back to the node that
+  /// had it before opening; a submit or an opened row moves on instead, so the
+  /// shell takes focus.
+  void _closeQuickSearchOverlay({bool restoreFocus = true}) {
     if (!_showQuickSearchOverlay) {
       return;
     }
@@ -712,6 +720,16 @@ class _AppShellState extends ConsumerState<AppShell> {
       _showQuickSearchOverlay = false;
     });
     ref.read(quickSearchOverlayVisibleProvider.notifier).visible = false;
+    final returnTo = _quickSearchReturnFocus;
+    _quickSearchReturnFocus = null;
+    if (restoreFocus && returnTo != null && returnTo.context != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && returnTo.context != null && returnTo.canRequestFocus) {
+          returnTo.requestFocus();
+        }
+      });
+      return;
+    }
     _requestShellFocus();
   }
 
@@ -1685,7 +1703,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     }) {
       final query = rawQuery.trim();
       AppLogger.debug(
-        '[ACP_INPUT] quickSearch submitted query="$query" '
+        '[ACP_INPUT] quickSearch submitted length=${query.length} '
         'filter=${filter?.name} explicitFilter=$explicitFilter',
       );
       // New shortcut searches start compact unless the overlay filter was
@@ -1701,7 +1719,7 @@ class _AppShellState extends ConsumerState<AppShell> {
           ref.read(navisDatabaseProvider).historyDao.saveSearchQuery(query),
         );
       }
-      _closeQuickSearchOverlay();
+      _closeQuickSearchOverlay(restoreFocus: false);
       onDestinationSelected(ShellBranch.search.index);
     }
 
@@ -2981,6 +2999,9 @@ class _AppShellState extends ConsumerState<AppShell> {
                                 controller: _quickSearchController,
                                 focusNode: _quickSearchFocusNode,
                                 onDismiss: _closeQuickSearchOverlay,
+                                onOpened: () => _closeQuickSearchOverlay(
+                                  restoreFocus: false,
+                                ),
                                 onSubmitted: submitQuickSearch,
                               ),
                             ),
