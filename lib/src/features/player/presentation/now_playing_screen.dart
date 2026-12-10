@@ -2362,10 +2362,16 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           final showInfoPanel =
               !(shellOwnsSideInsets && constraints.maxHeight < 400);
           const gap = 10.0;
-          final artPaneWidth = (constraints.maxWidth * 0.44).clamp(
-            220.0,
-            440.0,
-          );
+          // The mini window gives the cover only the width it can draw (the
+          // rest goes to the controls column, which needs it for one row).
+          final artPaneWidth =
+              (widget.miniPlayerWindow
+                      ? math.min(
+                          constraints.maxWidth * 0.44,
+                          constraints.maxHeight * 0.68 + 12,
+                        )
+                      : constraints.maxWidth * 0.44)
+                  .clamp(220.0, 440.0);
           final artMaxSize = math
               .min(artPaneWidth - 12, constraints.maxHeight * 0.68)
               .clamp(180.0, 380.0);
@@ -2454,7 +2460,17 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         padding: EdgeInsets.only(
                           right: widget.miniPlayerWindow ? 80 : 0,
                         ),
-                        child: buildTrackInfo(compact: true),
+                        // The switcher's loose Stack would shrink and centre a
+                        // start-aligned block: fill the column's width.
+                        child: SizedBox(
+                          width: widget.miniPlayerWindow
+                              ? double.infinity
+                              : null,
+                          child: buildTrackInfo(
+                            compact: true,
+                            startAligned: widget.miniPlayerWindow,
+                          ),
+                        ),
                       ),
                     ),
                     if (!isRadio) ...<Widget>[
@@ -2496,6 +2512,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
                         trailing: widget.miniPlayerWindow
                             ? const _NowPlayingEmbeddedVolumeControl()
                             : null,
+                        denseTrailing: widget.miniPlayerWindow,
                         vm: vm,
                         showLyrics: _showLyrics,
                         onLyricsToggle: playback.currentSongId == null

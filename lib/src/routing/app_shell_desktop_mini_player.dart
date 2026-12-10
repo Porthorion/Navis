@@ -114,7 +114,7 @@ class _DesktopMiniPlayerSurfaceState
   }
 }
 
-/// Compact, transparent edge controls sit in the top-right corner. They are
+/// The Pin and Return buttons float in the top-right corner. They are
 /// removed while an embedded panel is active so Queue, Lyrics, and settings
 /// controls own their full surface.
 class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
@@ -512,14 +512,14 @@ class _DesktopMiniPlayerTightPlaybackState
                       ),
                       if (isExternalSource)
                         const Align(
-                          alignment: Alignment.centerLeft,
+                          alignment: AlignmentDirectional.centerStart,
                           child: RemoteSourceIndicator(
                             variant: RemoteSourceIndicatorVariant.inline,
                           ),
                         ),
                       if (playback.isRadioMode)
                         Align(
-                          alignment: Alignment.centerLeft,
+                          alignment: AlignmentDirectional.centerStart,
                           child: Chip(
                             visualDensity: VisualDensity.compact,
                             avatar: const Icon(
@@ -575,7 +575,13 @@ class _DesktopMiniPlayerTightPlaybackState
                           ),
                         ),
                       transport,
-                      const _DesktopMiniPlayerInlineVolumeControl(),
+                      // The seek track ends 24 px inside its box (the Slider's
+                      // overlay inset), the volume slider ~4: pull the volume in
+                      // so both end on the same x.
+                      const Padding(
+                        padding: EdgeInsets.only(right: 20),
+                        child: _DesktopMiniPlayerInlineVolumeControl(),
+                      ),
                     ],
                   ),
                 ),

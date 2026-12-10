@@ -219,9 +219,10 @@ const List<ChangelogVersion> changelogs = [
     entries: [
       ChangelogEntry(
         'The desktop Mini Player is tidier: the controls sit on one grid '
-        'under the seek bar, Play stays centred in both window sizes, the '
-        'title and artist start-align in the small window, the cover follows '
-        'Cover Shape, and Pin and Return are round buttons.',
+        'under the seek bar, the volume shares the row of Like, Queue and '
+        'the other buttons, Play stays centred in both window sizes, the '
+        'title and artist start-align, the cover follows Cover Shape, and '
+        'Pin and Return are round buttons.',
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(

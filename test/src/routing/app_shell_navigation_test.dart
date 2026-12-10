@@ -2481,11 +2481,10 @@ void main() {
       expect(volume, findsOneWidget);
       expect(like, findsOneWidget);
       final volumeRect = tester.getRect(volume);
-      expect(volumeRect.width, greaterThan(220));
+      expect(volumeRect.width, greaterThanOrEqualTo(120));
       expect(volumeRect.left, greaterThan(300));
-      // The column (361 px) has no room for the volume beside the actions
-      // (it needs ~470), so it takes its own full-width row under them.
-      expect(volumeRect.top, greaterThanOrEqualTo(tester.getRect(like).bottom));
+      // One secondary row: the volume shares the Like button's row.
+      expect(volumeRect.center.dy, closeTo(tester.getRect(like).center.dy, 4));
       expect(
         find.byKey(const ValueKey<String>('desktopMiniPlayerTightPlayback')),
         findsNothing,
@@ -7362,7 +7361,7 @@ void main() {
       ],
     );
     final column = tester.getRect(
-      find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+      find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
     );
     final play = tester.getCenter(find.byTooltip('Pause'));
     final prev = tester.getCenter(find.byTooltip('Previous'));
@@ -7375,6 +7374,18 @@ void main() {
     expect(next.dx, greaterThan(play.dx));
     expect(more.left, greaterThan(next.dx));
     expect(more.right, closeTo(column.right, 1));
+    // The volume slider ends where the seek track does (both inset by their
+    // slider's own padding: 24 and ~4 px, so the volume is pulled in 20).
+    final seekSlider = tester.getRect(
+      find.byKey(const ValueKey<String>('desktopMiniPlayerSeekSlider')),
+    );
+    final volumeSlider = tester.getRect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+        matching: find.byType(Slider),
+      ),
+    );
+    expect(volumeSlider.right, closeTo(seekSlider.right - 20, 1));
     final tight = find.byKey(
       const ValueKey<String>('desktopMiniPlayerTightPlayback'),
     );
@@ -7397,7 +7408,7 @@ void main() {
       'More at the edge', (tester) async {
     await pumpTightMini(tester, playback: radioMiniPlayback);
     final column = tester.getRect(
-      find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+      find.byKey(const ValueKey<String>('desktopMiniPlayerTitle')),
     );
     final play = tester.getCenter(find.byTooltip('Pause'));
     final stop = tester.getCenter(find.byTooltip('Stop Radio'));
@@ -7522,12 +7533,29 @@ void main() {
       final play = tester.getCenter(find.byTooltip('Pause'));
       expect(play.dx, closeTo(seek.center.dx, 1));
       expect(volume.right, closeTo(seek.right, 1));
-      // Too narrow to share the Like row: its own row, as wide as the seek bar.
+      // One secondary row: the volume ends the action row.
       expect(
-        volume.top,
-        greaterThanOrEqualTo(tester.getRect(find.byTooltip('Like')).bottom),
+        volume.center.dy,
+        closeTo(tester.getCenter(find.byTooltip('Like')).dy, 4),
       );
-      expect(volume.left, closeTo(seek.left, 12));
+      expect(
+        volume.left,
+        greaterThan(tester.getRect(find.byTooltip('Settings')).right),
+      );
+      expect(volume.width, greaterThanOrEqualTo(120));
+      // The title is start-aligned with the column, not centred.
+      final titleText = find.descendant(
+        of: find
+            .descendant(
+              of: find.byKey(
+                const ValueKey<String>('compact-wide-player-page'),
+              ),
+              matching: find.byType(MarqueeText),
+            )
+            .first,
+        matching: find.byType(RichText),
+      );
+      expect(tester.getRect(titleText.first).left, closeTo(seek.left, 1));
       // The wide cover follows Cover Shape.
       expect(
         tester
@@ -7632,13 +7660,13 @@ void main() {
         const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
       );
       expect(volume, findsOneWidget);
-      if (scale > 1) {
-        // No room for the trailing volume: it takes its own row.
-        expect(
-          tester.getRect(volume).top,
-          greaterThanOrEqualTo(tester.getRect(find.byTooltip('Like')).bottom),
-        );
-      }
+      // One secondary row, with room to spare, at every size and text scale.
+      expect(
+        tester.getCenter(volume).dy,
+        closeTo(tester.getCenter(find.byTooltip('Like')).dy, 4),
+      );
+      expect(tester.getRect(volume).right, closeTo(seek.right, 1));
+      expect(tester.getSize(volume).width, greaterThanOrEqualTo(120));
       expect(tester.takeException(), isNull);
     });
   }
@@ -11752,48 +11780,71 @@ void main() {
       },
     );
 
-    testWidgets('720x405 Mini Player keeps the cast-aware volume row while '
-        'casting', (tester) async {
-      tester.view.devicePixelRatio = 1;
-      tester.view.physicalSize = const Size(720, 405);
-      addTearDown(() {
-        tester.view.resetPhysicalSize();
-        tester.view.resetDevicePixelRatio();
+    // Five buttons need 384 px beside the 120 px volume: the 390.6 px column at
+    // 720x405 holds them in one row; the 381.2 px column at 680x360 puts the
+    // buttons on the slot grid across the column with the volume under them.
+    for (final (size, oneRow) in <(Size, bool)>[
+      (const Size(720, 405), true),
+      (const Size(680, 360), false),
+    ]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()} Mini Player '
+          'casting: cast-aware volume, ${oneRow ? 'one row' : 'slot grid'}', (
+        tester,
+      ) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = size;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final fake = FakeCastController();
+        addTearDown(fake.dispose);
+        final windowController = DesktopWindowController.fallback(
+          desktopRuntime: true,
+        );
+        await windowController.setMiniPlayerMode(true);
+        final container = _createContainerWithDatabase(
+          overrides: <Override>[
+            ..._authenticatedShellOverrides(desktopRuntime: true),
+            desktopWindowControllerProvider.overrideWith(
+              (ref) => windowController,
+            ),
+            castingEnabledProvider.overrideWithValue(true),
+            castControllerProvider.overrideWithValue(fake),
+          ],
+        );
+        await tester.pumpWidget(
+          UncontrolledProviderScope(container: container, child: testNavisApp),
+        );
+        await tester.pumpAndSettle();
+        fake.forceSession(casting(caps: const CastCapabilities(seek: true)));
+        await tester.pumpAndSettle();
+        final volume = tester.getRect(
+          find.byKey(const ValueKey<String>('desktopMiniPlayerVolumeSlider')),
+        );
+        final seek = tester.getRect(
+          find.byKey(const ValueKey<String>('nowPlayingSeekSlider')),
+        );
+        final queue = tester.getRect(find.byTooltip('Queue'));
+        final settings = tester.getRect(find.byTooltip('Settings'));
+        final like = tester.getRect(find.byTooltip('Like'));
+        expect(find.byTooltip('Casting to Living Room TV'), findsOneWidget);
+        expect(find.byTooltip('Volume is set on Living Room TV'), findsWidgets);
+        expect(volume.right, closeTo(seek.right, 1));
+        if (oneRow) {
+          expect(volume.center.dy, closeTo(like.center.dy, 4));
+          expect(volume.left, greaterThan(settings.right));
+          expect(volume.width, greaterThanOrEqualTo(120));
+        } else {
+          expect(queue.left, closeTo(seek.left, 1));
+          expect(settings.right, closeTo(seek.right, 1));
+          expect(volume.top, greaterThanOrEqualTo(like.bottom));
+          expect(volume.left, closeTo(seek.left, 1));
+        }
+        expect(tester.takeException(), isNull);
+        await tester.pump(const Duration(seconds: 5));
       });
-      final fake = FakeCastController();
-      addTearDown(fake.dispose);
-      final windowController = DesktopWindowController.fallback(
-        desktopRuntime: true,
-      );
-      await windowController.setMiniPlayerMode(true);
-      final container = _createContainerWithDatabase(
-        overrides: <Override>[
-          ..._authenticatedShellOverrides(desktopRuntime: true),
-          desktopWindowControllerProvider.overrideWith(
-            (ref) => windowController,
-          ),
-          castingEnabledProvider.overrideWithValue(true),
-          castControllerProvider.overrideWithValue(fake),
-        ],
-      );
-      await tester.pumpWidget(
-        UncontrolledProviderScope(container: container, child: testNavisApp),
-      );
-      await tester.pumpAndSettle();
-      fake.forceSession(casting(caps: const CastCapabilities(seek: true)));
-      await tester.pumpAndSettle();
-      final volume = find.byKey(
-        const ValueKey<String>('desktopMiniPlayerVolumeSlider'),
-      );
-      expect(volume, findsOneWidget);
-      expect(
-        tester.getRect(volume).top,
-        greaterThanOrEqualTo(tester.getRect(find.byTooltip('Like')).bottom),
-      );
-      expect(find.byTooltip('Volume is set on Living Room TV'), findsWidgets);
-      expect(tester.takeException(), isNull);
-      await tester.pump(const Duration(seconds: 5));
-    });
+    }
 
     for (final enabled in <bool>[false, true]) {
       testWidgets('desktop mini window overflow: cast entry flag '

@@ -42,6 +42,7 @@ class NowPlayingActionRow extends StatelessWidget {
     this.castCaption = false,
     this.trailing,
     this.trailingCompact,
+    this.denseTrailing = false,
     this.quiet = false,
     this.phoneGrid = false,
     this.phoneHalfSpan,
@@ -71,6 +72,12 @@ class NowPlayingActionRow extends StatelessWidget {
   /// (narrower than the buttons, a gap and the 156 px box), the icon-only
   /// mute button. There is no volume popover to fall back to.
   final Widget? trailingCompact;
+
+  /// [trailing] only (not [quiet]), for the narrow desktop Mini Player column:
+  /// 4 px between the buttons and 8 before the volume, which needs only 120
+  /// (not 164); without even that the buttons take the slot grid across the
+  /// full width, never bunched at the start, with the volume under them.
+  final bool denseTrailing;
   final bool showLyrics;
   final VoidCallback onQueue;
 
@@ -199,49 +206,8 @@ class NowPlayingActionRow extends StatelessWidget {
     // Classic and Cover First).
     final castAt = actionButtons.indexWhere((b) => b is CastButton);
     final trailing = this.trailing;
-    if (trailing != null) {
-      final actionsW =
-          actionButtons.length * 48.0 + (actionButtons.length - 1) * 12;
-      final actions = Row(
-        mainAxisSize: MainAxisSize.min,
-        spacing: 12,
-        children: <Widget>[
-          for (var i = 0; i < actionButtons.length; i++)
-            if (i == castAt && castCaption && vm.castDeviceName != null)
-              _slotButton(
-                actionButtons[i],
-                caption: vm.castDeviceName,
-                captionStyle: captionStyle,
-              )
-            else
-              actionButtons[i],
-        ],
-      );
-      return LayoutBuilder(
-        builder: (context, box) => box.maxWidth >= actionsW + 16 + 164
-            ? Row(
-                children: <Widget>[
-                  actions,
-                  const SizedBox(width: 16),
-                  Expanded(child: trailing),
-                ],
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Align(
-                    alignment: AlignmentDirectional.centerStart,
-                    child: actions,
-                  ),
-                  const SizedBox(height: 4),
-                  trailing,
-                ],
-              ),
-      );
-    }
-
-    if (onSlotGrid) {
-      // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
+    // 4 buttons on slots 0/2/4/6; 5 on 0/2/3/4/6 (spacing-spec 2).
+    Widget slotGridRow() {
       const slots = nowPlayingSlotWidths;
       final onSlot = actionButtons.length > 4
           ? const <int>[0, 2, 3, 4, 6]
@@ -265,6 +231,56 @@ class NowPlayingActionRow extends StatelessWidget {
         ],
       );
     }
+
+    if (trailing != null) {
+      final gap = denseTrailing ? 4.0 : 12.0;
+      final beforeTrailing = denseTrailing ? 8.0 : 16.0;
+      final actionsW =
+          actionButtons.length * 48.0 + (actionButtons.length - 1) * gap;
+      final actions = Row(
+        mainAxisSize: MainAxisSize.min,
+        spacing: gap,
+        children: <Widget>[
+          for (var i = 0; i < actionButtons.length; i++)
+            if (i == castAt && castCaption && vm.castDeviceName != null)
+              _slotButton(
+                actionButtons[i],
+                caption: vm.castDeviceName,
+                captionStyle: captionStyle,
+              )
+            else
+              actionButtons[i],
+        ],
+      );
+      return LayoutBuilder(
+        builder: (context, box) =>
+            box.maxWidth >=
+                actionsW + beforeTrailing + (denseTrailing ? 120 : 164)
+            ? Row(
+                children: <Widget>[
+                  actions,
+                  SizedBox(width: beforeTrailing),
+                  Expanded(child: trailing),
+                ],
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (denseTrailing)
+                    slotGridRow()
+                  else
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: actions,
+                    ),
+                  const SizedBox(height: 4),
+                  trailing,
+                ],
+              ),
+      );
+    }
+
+    if (onSlotGrid) return slotGridRow();
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: <Widget>[
