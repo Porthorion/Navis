@@ -233,15 +233,20 @@ void main() {
       socket.done.ignore();
       socket.listen(
         (_) {},
-        onDone: gone.complete,
-        onError: (Object _) => gone.complete(),
+        // A reset can fire onError and then onDone.
+        onDone: () {
+          if (!gone.isCompleted) gone.complete();
+        },
+        onError: (Object _) {
+          if (!gone.isCompleted) gone.complete();
+        },
       );
       while (!gone.isCompleted) {
         try {
           socket.add(audio);
           await socket.flush();
         } on Object {
-          gone.complete();
+          if (!gone.isCompleted) gone.complete();
         }
         await Future<void>.delayed(const Duration(milliseconds: 20));
       }
@@ -327,8 +332,13 @@ void main() {
     final end = Completer<void>();
     socket.listen(
       (_) {},
-      onDone: end.complete,
-      onError: (Object _) => end.complete(),
+      // A reset can fire onError and then onDone.
+      onDone: () {
+        if (!end.isCompleted) end.complete();
+      },
+      onError: (Object _) {
+        if (!end.isCompleted) end.complete();
+      },
     );
     socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
     await end.future.timeout(const Duration(seconds: 2));

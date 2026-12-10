@@ -732,8 +732,13 @@ void main() {
         socket.done.ignore();
         socket.listen(
           (_) {},
-          onDone: closed.complete,
-          onError: (Object _) => closed.complete(),
+          // A reset can fire onError and then onDone.
+          onDone: () {
+            if (!closed.isCompleted) closed.complete();
+          },
+          onError: (Object _) {
+            if (!closed.isCompleted) closed.complete();
+          },
         );
       },
     );
@@ -1024,8 +1029,13 @@ void main() {
       final end = Completer<void>();
       socket.listen(
         got.addAll,
-        onDone: end.complete,
-        onError: (Object _) => end.complete(),
+        // A reset can fire onError and then onDone.
+        onDone: () {
+          if (!end.isCompleted) end.complete();
+        },
+        onError: (Object _) {
+          if (!end.isCompleted) end.complete();
+        },
       );
       socket.write('GET ${url.path} HTTP/1.1\r\nhost: x\r\n\r\n');
       await end.future.timeout(const Duration(seconds: 3));
@@ -1071,8 +1081,13 @@ void main() {
       final end = Completer<void>();
       b.listen(
         got.addAll,
-        onDone: end.complete,
-        onError: (Object _) => end.complete(),
+        // A reset can fire onError and then onDone.
+        onDone: () {
+          if (!end.isCompleted) end.complete();
+        },
+        onError: (Object _) {
+          if (!end.isCompleted) end.complete();
+        },
       );
       // After A's timer (800 ms) and before B's would fire (900 ms).
       await Future<void>.delayed(const Duration(milliseconds: 750));
@@ -1198,8 +1213,13 @@ void main() {
       final end = Completer<void>();
       second.listen(
         (_) {},
-        onDone: end.complete,
-        onError: (Object _) => end.complete(),
+        // A reset can fire onError and then onDone.
+        onDone: () {
+          if (!end.isCompleted) end.complete();
+        },
+        onError: (Object _) {
+          if (!end.isCompleted) end.complete();
+        },
       );
       await end.future.timeout(const Duration(seconds: 2));
       held.destroy();
@@ -1212,8 +1232,13 @@ void main() {
       final end = Completer<void>();
       socket.listen(
         (_) {},
-        onDone: end.complete,
-        onError: (Object _) => end.complete(),
+        // A reset can fire onError and then onDone.
+        onDone: () {
+          if (!end.isCompleted) end.complete();
+        },
+        onError: (Object _) {
+          if (!end.isCompleted) end.complete();
+        },
       );
       await end.future.timeout(const Duration(seconds: 2));
     });
