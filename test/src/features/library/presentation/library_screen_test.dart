@@ -976,9 +976,11 @@ void main() {
         final gesture = await tester.startGesture(
           tester.getCenter(find.byType(TabBarView)),
         );
+        final xs = <double>[chevronX];
         for (var i = 0; i < 8; i++) {
           await gesture.moveBy(Offset(-0.05 * _phone.width, 0));
           await tester.pump(const Duration(milliseconds: 16));
+          xs.add(tester.getTopLeft(chevron).dx);
         }
 
         expect(_headerTitles(tester), <String>['Albums', 'Liked']);
@@ -1003,25 +1005,34 @@ void main() {
         expect(opacityOf(incoming), greaterThan(0));
         expect(opacityOf(outgoing), greaterThan(0));
         expect(tester.getSize(_activePill).width, greaterThan(restWidth));
-        // The outgoing title sizes the row: the chevron holds still.
-        expect(tester.getTopLeft(chevron).dx, chevronX);
+        // Liked is narrower than Albums: the chevron follows the title in,
+        // moving monotonically left and never past the settled position.
+        for (var i = 1; i < xs.length; i++) {
+          expect(xs[i], lessThanOrEqualTo(xs[i - 1]));
+        }
+        expect(xs.last, lessThan(chevronX));
 
         await gesture.up();
         await tester.pumpAndSettle();
 
-        // Liked → Artists: a wider incoming title must not push it either.
+        // Liked → Artists: a wider incoming title moves it right.
         await _goToPage(tester, 'Liked');
         expect(_headerTitles(tester), <String>['Liked']);
         final likedChevronX = tester.getTopLeft(chevron).dx;
         final gesture2 = await tester.startGesture(
           tester.getCenter(find.byType(TabBarView)),
         );
+        final xs2 = <double>[likedChevronX];
         for (var i = 0; i < 8; i++) {
           await gesture2.moveBy(Offset(-0.05 * _phone.width, 0));
           await tester.pump(const Duration(milliseconds: 16));
+          xs2.add(tester.getTopLeft(chevron).dx);
         }
         expect(_headerTitles(tester), <String>['Liked', 'Artists']);
-        expect(tester.getTopLeft(chevron).dx, likedChevronX);
+        for (var i = 1; i < xs2.length; i++) {
+          expect(xs2[i], greaterThanOrEqualTo(xs2[i - 1]));
+        }
+        expect(xs2.last, greaterThan(likedChevronX));
         await gesture2.up();
         await tester.pumpAndSettle();
       },

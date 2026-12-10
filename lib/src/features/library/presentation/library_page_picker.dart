@@ -176,6 +176,60 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
           return text;
         }
 
+        // A title's one-line size at the current text scale, its width capped
+        // to what the row leaves beside the chevron (button padding 8 + 8 and
+        // the 24 px icon).
+        final maxTitle = math.max(0.0, width - 48 - 16 - 24);
+        final scaler = MediaQuery.textScalerOf(context);
+        final direction = Directionality.of(context);
+        Size titleBox(int index) {
+          final painter = TextPainter(
+            text: TextSpan(
+              text: librarySectionLabel(l10n, widget.sections[index]),
+              style: theme.textTheme.headlineMedium,
+            ),
+            maxLines: 1,
+            textDirection: direction,
+            textScaler: scaler,
+          )..layout();
+          final size = Size(
+            math.min(painter.width.ceilToDouble(), maxTitle),
+            painter.height,
+          );
+          painter.dispose();
+          return size;
+        }
+
+        Widget swipeTitles(_PageProgress p, double f, double dir, double w) {
+          final from = titleBox(p.from);
+          final to = titleBox(p.to);
+          return ClipRect(
+            child: SizedBox(
+              width: from.width + (to.width - from.width) * f,
+              height: math.max(from.height, to.height),
+              child: Stack(
+                clipBehavior: Clip.none,
+                children: <Widget>[
+                  PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: from.width,
+                    child: title(p.from, opacity: 1 - f, dx: -dir * f * w / 2),
+                  ),
+                  PositionedDirectional(
+                    start: 0,
+                    top: 0,
+                    bottom: 0,
+                    width: to.width,
+                    child: title(p.to, opacity: f, dx: dir * (1 - f) * w / 2),
+                  ),
+                ],
+              ),
+            ),
+          );
+        }
+
         return AnimatedBuilder(
           animation: Listenable.merge(<Listenable>[
             controller,
@@ -205,28 +259,10 @@ class _LibraryPageHeaderState extends State<_LibraryPageHeader> {
                           child: button(
                             resting
                                 ? title(shown)
-                                // The outgoing title sizes the row, so the
-                                // chevron holds still during the swipe.
-                                : Stack(
-                                    clipBehavior: Clip.none,
-                                    children: <Widget>[
-                                      title(
-                                        p.from,
-                                        opacity: 1 - f,
-                                        dx: -dir * f * width / 2,
-                                      ),
-                                      PositionedDirectional(
-                                        start: 0,
-                                        top: 0,
-                                        bottom: 0,
-                                        child: title(
-                                          p.to,
-                                          opacity: f,
-                                          dx: dir * (1 - f) * width / 2,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                // The title slot grows from the outgoing to
+                                // the incoming title's width, so the chevron
+                                // travels with the visible title.
+                                : swipeTitles(p, f, dir, width),
                             librarySectionLabel(l10n, page),
                           ),
                         ),
