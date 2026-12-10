@@ -2074,13 +2074,30 @@ final artistByIdProvider = StreamProvider.autoDispose
       return dao.watchArtistById(artistId);
     });
 
+/// The artist pages' discography sort. Not auto-disposed: the choice holds
+/// across artist pages for the session and resets on restart (not persisted).
+class ArtistAlbumSortController extends Notifier<AlbumSortOrder> {
+  @override
+  AlbumSortOrder build() => AlbumSortOrder.newest;
+
+  // Notifier convention: callers use a named method, not a setter.
+  // ignore: use_setters_to_change_properties
+  void select(AlbumSortOrder sort) => state = sort;
+}
+
+final artistAlbumSortProvider =
+    NotifierProvider<ArtistAlbumSortController, AlbumSortOrder>(
+      ArtistAlbumSortController.new,
+    );
+
 // Auto-disposed: a visited artist's album watch must not keep re-running on
 // every library write after the page closes.
 final artistAlbumSectionsProvider = StreamProvider.autoDispose
     .family<ArtistAlbumSections, String>((ref, artistId) {
       final dao = ref.watch(navisDatabaseProvider).libraryDao;
+      final sort = ref.watch(artistAlbumSortProvider);
       return dao
-          .watchArtistAlbumBuckets(artistId)
+          .watchArtistAlbumBuckets(artistId, sort: sort)
           .map(
             (buckets) => ArtistAlbumSections(
               albums: buckets.primaryAlbums,

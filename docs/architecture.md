@@ -4853,6 +4853,23 @@ reads "Not Found".
   that already shows its entity keeps it and reports a failed refresh with a
   notice.
 
+### Artist page layout and discography sort
+
+The page order is header, action bar, filter field (touch only), Top Tracks
+with the "This Is" card (side by side from a 1200 px desktop pane, else the card
+under the tracks), Albums, Featured In, Missing Albums, then the biography
+beside Fans Also Like or Similar Artists (from an 840 px pane; stacked below
+that, and the related artists alone without a biography). Widths are the pane's
+(`LayoutBuilder`), not the window's. The Albums header carries a sort menu
+(Newest (Year), Name, Recently Added) shown with two or more albums.
+`artistAlbumSortProvider` holds the choice for the session (not persisted) and
+`artistAlbumSectionsProvider` passes it to `watchArtistAlbumBuckets(sort:)`,
+whose comparator orders Albums and Featured In by the same key; the default is
+the old year-first order and `watchAlbumsByArtist` is unchanged. Once the hero
+has scrolled under the app bar (a `ValueNotifier` flipped by the page's scroll
+controller, not per-pixel rebuilds) the app bar shows the name, with a small
+portrait, Play and Like from a 600 px pane.
+
 ### Deezer on the artist page
 
 Three more artist-page features use Deezer, each behind its own switch and each

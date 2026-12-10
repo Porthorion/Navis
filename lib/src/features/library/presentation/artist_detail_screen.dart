@@ -53,6 +53,21 @@ import 'package:navis/src/theme/artwork_shape.dart';
 import 'package:navis/src/common_widgets/artwork_scrim.dart';
 import 'package:navis/src/theme/navis_color_style_data.dart';
 import 'package:navis/src/common_widgets/dock_inset.dart';
+import 'package:navis/src/database/daos/library_dao.dart' show AlbumSortOrder;
+import 'package:navis/src/theme/motion_policy.dart';
+
+/// The pane width from which the scrolled app bar adds the portrait, Play and
+/// Like (a phone pane keeps just the name).
+const double _slimActionsMinWidth = 600;
+
+/// The pane width from which Biography sits beside the related artists.
+const double _wideBioMinWidth = 840;
+
+/// The desktop pane width from which "This Is" sits beside Top Tracks.
+const double _thisIsBesideMinWidth = 1200;
+
+/// "This Is" card width when it sits beside Top Tracks.
+const double _thisIsBesideWidth = 360;
 
 /// The hero's artist-name size; the header height reserves its line.
 const double _artistNameFontSize = 64;
@@ -118,15 +133,39 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
   int _hydrationGeneration = 0;
   Timer? _hydrationTimeout;
 
+  final ScrollController _scroll = ScrollController();
+  final GlobalKey _heroKey = GlobalKey();
+
+  /// The hero's height once measured; kept for after it scrolls out of the
+  /// sliver cache and unmounts.
+  double? _heroHeight;
+
+  /// True once the hero has scrolled under the app bar; flips only then, so
+  /// the app bar rebuilds twice per scroll, not per pixel.
+  final ValueNotifier<bool> _heroGone = ValueNotifier<bool>(false);
+
+  void _onScroll() {
+    if (!_scroll.hasClients) return;
+    final box = _heroKey.currentContext?.findRenderObject();
+    if (box is RenderBox && box.hasSize) _heroHeight = box.size.height;
+    final height = _heroHeight;
+    _heroGone.value = height == null
+        ? _scroll.offset > 0
+        : _scroll.offset >= height;
+  }
+
   @override
   void dispose() {
     _hydrationTimeout?.cancel();
+    _scroll.dispose();
+    _heroGone.dispose();
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    _scroll.addListener(_onScroll);
     unawaited(
       _hydrate(
         ref
@@ -354,8 +393,17 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
     final artistInfo = ref.watch(artistInfoProvider(widget.artistId));
     final currentArtist = artist.value;
     final showsArtist = _showsArtist(currentArtist, albumSections);
+    final isStarred = _isStarred || currentArtist?.starred != null;
+    if (!showsArtist && _heroGone.value) {
+      // The pending body has no hero to scroll; start the next one clean.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _heroGone.value = false;
+      });
+    }
 
     final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
+    // The photo the scrolled app bar shows beside the name.
+    String? portraitUrl;
     final artistBody = artist.when(
       data: (artistData) {
         if (artistData == null || !showsArtist) {
@@ -371,7 +419,6 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
           );
         }
 
-        final isStarred = _isStarred || artistData.starred != null;
         final artistKey = (artistId: artistData.id, name: artistData.name);
         final deezerArtist = ref
             .watch(artistDeezerDetailsProvider(artistKey))
@@ -396,6 +443,7 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                       );
                 })
                 .toList(growable: false);
+        portraitUrl = headerImageUrls.firstOrNull;
         final fanCount = deezerArtist?.fanCount ?? 0;
         final albumCount = artistPageAlbumCount(
           stored: artistData.albumCount,
@@ -411,46 +459,30 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
           onRefresh: _refresh,
           child: DockInsetBuilder(
             builder: (context, dockInset) => CustomScrollView(
+              controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
               slivers: <Widget>[
                 SliverList.list(
                   children: [
                     // ── Artist image header with name + heart overlaid ──────────
-                    _ArtistHeader(
-                      key: ValueKey<int>(_headerGeneration),
-                      artist: artistData,
-                      imageUrls: headerImageUrls,
-                      summary: headerSummary,
-                      // The server's photo may still arrive; until then the
-                      // plain header stands in and the heart waits.
-                      waitingForServerPhoto:
-                          artistInfo.isLoading && !artistInfo.hasValue,
-                      isStarred: isStarred,
-                      isStarring: _isStarring,
-                      onStarToggle: _isStarring
-                          ? null
-                          : () => _toggleStar(isStarred: isStarred),
-                      starTooltip: l10n.albumDetailStarAction,
-                    ),
-                    // ── Bio ─────────────────────────────────────────────────────
-                    artistInfo.when(
-                      data: (info) {
-                        if (info == null) {
-                          return const SizedBox.shrink();
-                        }
-                        return _ArtistInfoSection(
-                          info: info,
-                          albumCount: albumCount,
-                        );
-                      },
-                      loading: () => const Padding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 4,
-                        ),
-                        child: LinearProgressIndicator(minHeight: 2),
+                    KeyedSubtree(
+                      key: _heroKey,
+                      child: _ArtistHeader(
+                        key: ValueKey<int>(_headerGeneration),
+                        artist: artistData,
+                        imageUrls: headerImageUrls,
+                        summary: headerSummary,
+                        // The server's photo may still arrive; until then the
+                        // plain header stands in and the heart waits.
+                        waitingForServerPhoto:
+                            artistInfo.isLoading && !artistInfo.hasValue,
+                        isStarred: isStarred,
+                        isStarring: _isStarring,
+                        onStarToggle: _isStarring
+                            ? null
+                            : () => _toggleStar(isStarred: isStarred),
+                        starTooltip: l10n.albumDetailStarAction,
                       ),
-                      error: (_, _) => const SizedBox.shrink(),
                     ),
                     // ── Play / Shuffle buttons ────────────────────────────────
                     Padding(
@@ -497,21 +529,20 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                         onChanged: onSearchChanged,
                         onClear: _clearFilter,
                       ),
-                    // ── Top Tracks (Deezer, else Last.fm; hidden without either) ──
-                    if (ref.watch(artistTopSongsAllowedProvider))
-                      ArtistTopTracksSection(
-                        artistId: artistData.id,
-                        artistName: artistData.name,
-                        filterQuery: _filterQuery,
-                      ),
-                    _ArtistTopTracksPlaylistCard(
+                    // ── Top Tracks (Deezer, else Last.fm; hidden without either) and
+                    // "This Is", beside it on a wide desktop pane ──────────────
+                    _ArtistTopTracksBlock(
                       artistId: artistData.id,
                       artistName: artistData.name,
+                      filterQuery: _filterQuery,
                       imageUrl: headerImageUrls.firstOrNull,
+                      desktopMode: desktopMode,
                     ),
                   ],
                 ),
                 albumSections.when(
+                  // A sort change rebuilds the provider; keep the grid.
+                  skipLoadingOnReload: true,
                   data: (sections) {
                     if (sections.isEmpty) {
                       return SliverToBoxAdapter(
@@ -562,6 +593,8 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                           _ArtistAlbumSection(
                             title: l10n.artistDetailAlbumsSection,
                             albums: albums,
+                            // Sorting one or no album changes nothing.
+                            sortable: sections.albums.length >= 2,
                           ),
                         if (featuredIn.isNotEmpty)
                           _ArtistAlbumSection(
@@ -588,15 +621,14 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
                   artistKey: artistKey,
                   artistName: artistData.name,
                 ),
-                SliverList.list(
-                  children: [
-                    // ── Fans also like / Similar Artists (below albums) ─────────
-                    _RelatedArtistsSection(
-                      artistKey: artistKey,
-                      artistInfo: artistInfo,
-                    ),
-                    const SizedBox(height: 12),
-                  ],
+                // ── Biography, beside Fans Also Like / Similar Artists on a
+                // wide pane ───────────────────────────────────────────────────
+                SliverToBoxAdapter(
+                  child: _ArtistBioAndRelated(
+                    artistKey: artistKey,
+                    artistInfo: artistInfo,
+                    albumCount: albumCount,
+                  ),
                 ),
                 SliverToBoxAdapter(child: SizedBox(height: dockInset)),
               ],
@@ -612,71 +644,148 @@ class _ArtistDetailScreenState extends ConsumerState<ArtistDetailScreen>
       error: (error, _) =>
           _buildPendingBody(context, null, libraryFailed: true),
     );
-    return Scaffold(
-      appBar: AppBar(
-        // The page always offers a way back, even when it was opened without
-        // history while the artist loads.
-        leading: showsArtist
-            ? null
-            : BackButton(
-                onPressed: () =>
-                    NavService.back(context, fallback: AppRoutes.library),
-              ),
-        title: Text(
-          currentArtist?.name ??
-              _nonBlank(widget.nameHint) ??
-              l10n.artistDetailTitle,
-        ),
-        actions: <Widget>[
-          DetailRefreshButton(
-            refreshing: _refreshing,
-            onRefresh: () => unawaited(_refresh()),
-          ),
-          if (currentArtist != null && showsArtist)
-            Builder(
-              builder: (buttonContext) => IconButton(
-                icon: const Icon(Icons.more_horiz),
-                tooltip: MaterialLocalizations.of(buttonContext)
-                    .showMenuTooltip,
-                onPressed: () {
-                  final renderObject = buttonContext.findRenderObject();
-                  if (renderObject is! RenderBox) return;
-                  unawaited(
-                    showArtistContextMenu(
-                      context,
-                      ref,
-                      currentArtist.id,
-                      anchor: renderObject.localToGlobal(
-                        renderObject.size.center(Offset.zero),
-                      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final paneWidth = constraints.maxWidth;
+        return Scaffold(
+          appBar: AppBar(
+            // The page always offers a way back, even when it was opened without
+            // history while the artist loads.
+            leading: showsArtist
+                ? null
+                : BackButton(
+                    onPressed: () =>
+                        NavService.back(context, fallback: AppRoutes.library),
+                  ),
+            title: currentArtist != null && showsArtist
+                ? ValueListenableBuilder<bool>(
+                    valueListenable: _heroGone,
+                    // The hero carries the name until it scrolls away.
+                    builder: (context, gone, _) => AnimatedSwitcher(
+                      duration: MotionPolicy.of(context).surface,
+                      child: gone
+                          ? _ArtistSlimTitle(
+                              key: const ValueKey<String>(
+                                'artist-appbar-title',
+                              ),
+                              name: currentArtist.name,
+                              imageUrl: portraitUrl,
+                              showPortrait: paneWidth >= _slimActionsMinWidth,
+                            )
+                          : const SizedBox.shrink(),
                     ),
-                  );
-                },
+                  )
+                : Text(
+                    currentArtist?.name ??
+                        _nonBlank(widget.nameHint) ??
+                        l10n.artistDetailTitle,
+                  ),
+            actions: <Widget>[
+              if (currentArtist != null &&
+                  showsArtist &&
+                  paneWidth >= _slimActionsMinWidth)
+                ValueListenableBuilder<bool>(
+                  valueListenable: _heroGone,
+                  builder: (context, gone, _) => AnimatedSwitcher(
+                    duration: MotionPolicy.of(context).surface,
+                    child: gone
+                        ? Row(
+                            key: const ValueKey<String>(
+                              'artist-appbar-actions',
+                            ),
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              IconButton.filledTonal(
+                                key: const ValueKey<String>(
+                                  'artist-appbar-play',
+                                ),
+                                style: NavisColorStyleData.tonalStyleOf(
+                                  context,
+                                  circular: true,
+                                ),
+                                tooltip: l10n.albumDetailPlayAction,
+                                icon: const Icon(Icons.play_arrow_rounded),
+                                onPressed: () => unawaited(
+                                  startArtistPlayback(
+                                    ProviderScope.containerOf(
+                                      context,
+                                      listen: false,
+                                    ),
+                                    widget.artistId,
+                                    ArtistPlaybackAction.play,
+                                  ),
+                                ),
+                              ),
+                              IconButton(
+                                key: const ValueKey<String>(
+                                  'artist-appbar-like',
+                                ),
+                                tooltip: l10n.albumDetailStarAction,
+                                icon: Icon(
+                                  isStarred
+                                      ? Icons.favorite
+                                      : Icons.favorite_border,
+                                ),
+                                onPressed: _isStarring
+                                    ? null
+                                    : () => _toggleStar(isStarred: isStarred),
+                              ),
+                            ],
+                          )
+                        : const SizedBox.shrink(),
+                  ),
+                ),
+              DetailRefreshButton(
+                refreshing: _refreshing,
+                onRefresh: () => unawaited(_refresh()),
               ),
+              if (currentArtist != null && showsArtist)
+                Builder(
+                  builder: (buttonContext) => IconButton(
+                    icon: const Icon(Icons.more_horiz),
+                    tooltip: MaterialLocalizations.of(buttonContext)
+                        .showMenuTooltip,
+                    onPressed: () {
+                      final renderObject = buttonContext.findRenderObject();
+                      if (renderObject is! RenderBox) return;
+                      unawaited(
+                        showArtistContextMenu(
+                          context,
+                          ref,
+                          currentArtist.id,
+                          anchor: renderObject.localToGlobal(
+                            renderObject.size.center(Offset.zero),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
+          body: typeFilterFrame(
+            KeyedSubtree(
+              key: showsArtist ? detailPageShownKey : null,
+              child: desktopMode
+                  ? DesktopFrame(
+                      layoutClass: resolveDesktopLayoutClass(
+                        MediaQuery.sizeOf(context).width,
+                      ),
+                      // The sections add NavisSpace.md themselves, so the page
+                      // gutter is xs + md = xl; the hero bleeds md beyond it.
+                      padding: const EdgeInsets.fromLTRB(
+                        NavisSpace.xs,
+                        NavisSpace.sm,
+                        NavisSpace.xs,
+                        NavisSpace.lg,
+                      ),
+                      child: artistBody,
+                    )
+                  : artistBody,
             ),
-        ],
-      ),
-      body: typeFilterFrame(
-        KeyedSubtree(
-          key: showsArtist ? detailPageShownKey : null,
-          child: desktopMode
-              ? DesktopFrame(
-                  layoutClass: resolveDesktopLayoutClass(
-                    MediaQuery.sizeOf(context).width,
-                  ),
-                  // The sections add NavisSpace.md themselves, so the page
-                  // gutter is xs + md = xl; the hero bleeds md beyond it.
-                  padding: const EdgeInsets.fromLTRB(
-                    NavisSpace.xs,
-                    NavisSpace.sm,
-                    NavisSpace.xs,
-                    NavisSpace.lg,
-                  ),
-                  child: artistBody,
-                )
-              : artistBody,
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }
@@ -1237,7 +1346,7 @@ class _ArtistInfoSection extends StatelessWidget {
           maxWidth: ContentLayout.readingWidth + 32,
         ),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 32, 16, 0),
+          padding: const EdgeInsets.fromLTRB(16, NavisSpace.xl, 16, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
@@ -1263,6 +1372,263 @@ class _ArtistInfoSection extends StatelessWidget {
   }
 }
 
+/// The discography sort: "Newest (Year) ▾" opening Newest (Year), Name and
+/// Recently Added. The choice lives in [artistAlbumSortProvider].
+class _ArtistAlbumSortMenu extends ConsumerWidget {
+  const new();
+
+  static const List<AlbumSortOrder> _options = <AlbumSortOrder>[
+    AlbumSortOrder.newest,
+    AlbumSortOrder.name,
+    AlbumSortOrder.recentlyAdded,
+  ];
+
+  static String _label(AppLocalizations l10n, AlbumSortOrder sort) =>
+      switch (sort) {
+        AlbumSortOrder.name => l10n.librarySortName,
+        AlbumSortOrder.recentlyAdded => l10n.librarySortRecentlyAdded,
+        AlbumSortOrder.newest ||
+        AlbumSortOrder.artist => l10n.librarySortNewest,
+      };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final current = ref.watch(artistAlbumSortProvider);
+    return MenuAnchor(
+      menuChildren: <Widget>[
+        for (final sort in _options)
+          RadioMenuButton<AlbumSortOrder>(
+            key: ValueKey<String>('artist-albums-sort-${sort.name}'),
+            value: sort,
+            groupValue: current,
+            onChanged: (value) {
+              if (value != null) {
+                ref.read(artistAlbumSortProvider.notifier).select(value);
+              }
+            },
+            child: Text(_label(l10n, sort)),
+          ),
+      ],
+      builder: (context, controller, _) => ConstrainedBox(
+        // Leaves the title room at large text sizes; the label ellipsizes.
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width * 0.45,
+        ),
+        // The label alone says only the current value; screen readers also
+        // hear what the button sorts.
+        child: Semantics(
+          button: true,
+          label: '${l10n.libraryAlbumsSortLabel}: ${_label(l10n, current)}',
+          onTap: () =>
+              controller.isOpen ? controller.close() : controller.open(),
+          excludeSemantics: true,
+          child: Tooltip(
+            message: l10n.libraryAlbumsSortLabel,
+            excludeFromSemantics: true,
+            child: TextButton.icon(
+              key: const ValueKey<String>('artist-albums-sort'),
+              style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+              onPressed: () =>
+                  controller.isOpen ? controller.close() : controller.open(),
+              iconAlignment: IconAlignment.end,
+              icon: const Icon(Icons.arrow_drop_down),
+              label: Text(
+                _label(l10n, current),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The app bar title once the hero has scrolled away: the name, with a small
+/// round portrait on a wide pane.
+class _ArtistSlimTitle extends StatelessWidget {
+  const new({
+    required this.name,
+    required this.imageUrl,
+    required this.showPortrait,
+    super.key,
+  });
+
+  final String name;
+  final String? imageUrl;
+  final bool showPortrait;
+
+  static const double _portraitSize = 28;
+
+  @override
+  Widget build(BuildContext context) {
+    final colorScheme = Theme.of(context).colorScheme;
+    final trimmed = name.trim();
+    final initial = Container(
+      color: colorScheme.secondaryContainer,
+      alignment: Alignment.center,
+      child: trimmed.isEmpty
+          ? Icon(
+              Icons.person,
+              size: 16,
+              color: colorScheme.onSecondaryContainer,
+            )
+          : Text(
+              trimmed.characters.first.toUpperCase(),
+              style: Theme.of(context).textTheme.labelMedium
+                  ?.copyWith(color: colorScheme.onSecondaryContainer),
+            ),
+    );
+    final url = imageUrl;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: <Widget>[
+        if (showPortrait) ...<Widget>[
+          ExcludeSemantics(
+            child: ClipOval(
+              child: SizedBox.square(
+                dimension: _portraitSize,
+                child: url == null
+                    ? initial
+                    : ExternalArtworkImage(
+                        url: url,
+                        fit: BoxFit.cover,
+                        fallbackBuilder: (_) => initial,
+                      ),
+              ),
+            ),
+          ),
+          const SizedBox(width: NavisSpace.sm),
+        ],
+        Flexible(
+          child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        ),
+      ],
+    );
+  }
+}
+
+/// Top Tracks and, when the library has some of the artist's top songs, the
+/// "This Is" card: stacked, or side by side on a wide desktop pane.
+class _ArtistTopTracksBlock extends ConsumerWidget {
+  const new({
+    required this.artistId,
+    required this.artistName,
+    required this.filterQuery,
+    required this.imageUrl,
+    required this.desktopMode,
+  });
+
+  final String artistId;
+  final String artistName;
+  final String filterQuery;
+  final String? imageUrl;
+  final bool desktopMode;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (!ref.watch(artistTopSongsAllowedProvider)) {
+      return const SizedBox.shrink();
+    }
+    final hasThisIs =
+        ref
+            .watch(
+              artistTopTracksProvider((artistId: artistId, name: artistName)),
+            )
+            .value
+            ?.any((track) => track.resolvedSong != null) ??
+        false;
+    final tracks = ArtistTopTracksSection(
+      artistId: artistId,
+      artistName: artistName,
+      filterQuery: filterQuery,
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final beside =
+            desktopMode &&
+            hasThisIs &&
+            constraints.maxWidth >= _thisIsBesideMinWidth;
+        final card = _ArtistTopTracksPlaylistCard(
+          artistId: artistId,
+          artistName: artistName,
+          imageUrl: imageUrl,
+          beside: beside,
+        );
+        if (!beside) {
+          return Column(children: <Widget>[tracks, card]);
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(child: tracks),
+            SizedBox(width: _thisIsBesideWidth, child: card),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// The biography (with its loading bar) and the related artists, below the
+/// albums: side by side from [_wideBioMinWidth], else stacked. Without a
+/// biography the related artists take the full width.
+class _ArtistBioAndRelated extends StatelessWidget {
+  const new({
+    required this.artistKey,
+    required this.artistInfo,
+    required this.albumCount,
+  });
+
+  final ArtistPageKey artistKey;
+  final AsyncValue<ArtistInfo?> artistInfo;
+  final int? albumCount;
+
+  @override
+  Widget build(BuildContext context) {
+    final bio = artistInfo.when(
+      data: (info) => info == null || (info.biography?.trim().isEmpty ?? true)
+          ? null
+          : _ArtistInfoSection(info: info, albumCount: albumCount),
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+        child: LinearProgressIndicator(minHeight: 2),
+      ),
+      error: (_, _) => null,
+    );
+    final related = _RelatedArtistsSection(
+      artistKey: artistKey,
+      artistInfo: artistInfo,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          if (bio == null) return related;
+          if (constraints.maxWidth < _wideBioMinWidth) {
+            return Column(children: <Widget>[bio, related]);
+          }
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              SizedBox(
+                width: math.min(
+                  ContentLayout.readingWidth + 32,
+                  constraints.maxWidth / 2,
+                ),
+                child: bio,
+              ),
+              Expanded(child: related),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
 /// "This Is" the artist, opening the top songs page, while a top-songs source
 /// is allowed and some of the first ten songs are in the library. Otherwise
 /// nothing: the page's own Shuffle button covers shuffling the artist.
@@ -1274,11 +1640,15 @@ class _ArtistTopTracksPlaylistCard extends ConsumerWidget {
     required this.artistId,
     required this.artistName,
     required this.imageUrl,
+    this.beside = false,
   });
 
   final String artistId;
   final String artistName;
   final String? imageUrl;
+
+  /// Sits beside Top Tracks (aligned with its title) instead of under it.
+  final bool beside;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1300,6 +1670,7 @@ class _ArtistTopTracksPlaylistCard extends ConsumerWidget {
         return _ArtistVirtualPlaylistCard(
           key: const ValueKey<String>('artist-this-is-card'),
           title: l10n.artistTopTracksPlaylistTitle(artistName),
+          beside: beside,
           artwork: ArtistVirtualPlaylistArtwork(
             coverArtIds: resolved
                 .map((song) => song.coverArt)
@@ -1323,18 +1694,23 @@ class _ArtistVirtualPlaylistCard extends StatelessWidget {
     required this.title,
     required this.artwork,
     required this.onTap,
+    this.beside = false,
     super.key,
   });
 
   final String title;
   final Widget artwork;
   final VoidCallback onTap;
+  final bool beside;
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 24, 16, 0),
+      // Beside Top Tracks the card starts level with that section's title.
+      padding: beside
+          ? const EdgeInsetsDirectional.fromSTEB(0, 28, 16, 0)
+          : const EdgeInsets.fromLTRB(16, 24, 16, 0),
       child: Material(
         color: colorScheme.secondaryContainer.withValues(alpha: 0.55),
         borderRadius: NavisShapeData.of(context).smAll,
@@ -1369,10 +1745,13 @@ class _ArtistVirtualPlaylistCard extends StatelessWidget {
 }
 
 class _ArtistAlbumSection extends ConsumerWidget {
-  const new({required this.title, required this.albums});
+  const new({required this.title, required this.albums, this.sortable = false});
 
   final String title;
   final List<AlbumsTableData> albums;
+
+  /// Offers the discography sort menu in the header.
+  final bool sortable;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1381,7 +1760,10 @@ class _ArtistAlbumSection extends ConsumerWidget {
         SliverToBoxAdapter(
           child: Padding(
             padding: const EdgeInsets.fromLTRB(16, 24, 16, 8),
-            child: NavisSectionHeader(title: title),
+            child: NavisSectionHeader(
+              title: title,
+              trailing: <Widget>[if (sortable) const _ArtistAlbumSortMenu()],
+            ),
           ),
         ),
         ResponsiveContentSliverGrid(
