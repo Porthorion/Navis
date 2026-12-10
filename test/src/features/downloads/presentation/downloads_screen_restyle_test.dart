@@ -1,0 +1,496 @@
+import 'package:flutter/semantics.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:navis/l10n/app_localizations.dart';
+import 'package:navis/l10n/navis_localizations.dart';
+import 'package:navis/src/common_widgets/song_playback_indicator.dart';
+import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/database/tables/schema_enums.dart';
+import 'package:navis/src/features/downloads/data/download_service.dart';
+import 'package:navis/src/features/downloads/data/permanent_download_path_resolver.dart';
+import 'package:navis/src/features/downloads/presentation/downloads_screen.dart';
+import 'package:navis/src/providers/app_providers.dart';
+import 'package:navis/src/routing/desktop_layout.dart';
+import 'package:navis/src/utils/format_utils.dart';
+
+import '../../../../helpers/adaptive_test_harness.dart';
+import '../../../../helpers/test_database.dart';
+import '../../../../helpers/test_theme.dart';
+
+class _MockDownloadService extends Mock implements DownloadService {}
+
+const _strip = ValueKey<String>('downloadsDesktopCommandStrip');
+const _bottomBar = ValueKey<String>('downloadsQueueBottomBar');
+const _pause = ValueKey<String>('downloadsPauseToggle');
+const _retry = ValueKey<String>('downloadsRetryAll');
+const _clear = ValueKey<String>('downloadsClear');
+
+SongsTableData _song(int i) => SongsTableData(
+  id: 's$i',
+  title: 'Song $i',
+  artistName: 'Artist $i',
+  duration: 200,
+  isProvisional: false,
+  isExternal: false,
+);
+
+DownloadQueueTableData _item(
+  int id,
+  DownloadStatus status, {
+  double progress = 0,
+  DownloadFailureReason? reason,
+}) => DownloadQueueTableData(
+  id: id,
+  songId: 's$id',
+  status: status,
+  progress: progress,
+  addedAt: DateTime(2026),
+  priority: 0,
+  retryCount: 0,
+  failureReason: reason,
+);
+
+CachedTracksTableData _track(int i) => CachedTracksTableData(
+  songId: 's$i',
+  filePath: '/music/s$i.flac',
+  storageKind: 'filesystem',
+  fileSize: 32 * 1024 * 1024,
+  format: 'flac',
+  bitRate: 900,
+  lastAccessedAt: DateTime(2026),
+  cacheType: CacheType.permanent,
+  downloadStatus: DownloadStatus.complete,
+);
+
+void main() {
+  late NavisDatabase database;
+
+  setUp(() => database = createTestDatabase());
+  tearDown(() => database.close());
+
+  Future<void> pump(
+    WidgetTester tester, {
+    Size size = const Size(390, 844),
+    bool desktop = false,
+    List<DownloadQueueTableData> queue = const [],
+    List<CachedTracksTableData> tracks = const [],
+    bool paused = false,
+    DownloadFolderProblem? problem,
+    ThemeData? theme,
+    double textScale = 1,
+    int songCount = 8,
+    double dock = 0,
+    String? playingSongId,
+  }) async {
+    setAdaptiveTestViewport(tester, size);
+    if (dock > 0) {
+      tester.view.padding = FakeViewPadding(bottom: dock);
+      tester.view.viewPadding = FakeViewPadding(bottom: dock);
+      addTearDown(tester.view.resetPadding);
+      addTearDown(tester.view.resetViewPadding);
+    }
+    tester.platformDispatcher.textScaleFactorTestValue = textScale;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final songs = <String, SongsTableData>{
+      for (var i = 0; i < songCount; i++) 's$i': _song(i),
+      for (final item in queue) item.songId!: _song(item.id),
+    };
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: withTestDatabase(
+          database,
+          overrides: [
+            downloadServiceProvider.overrideWithValue(_MockDownloadService()),
+            downloadFolderProblemProvider.overrideWithValue(AsyncData(problem)),
+            downloadsPausedProvider.overrideWithValue(AsyncData(paused)),
+            downloadQueueProvider.overrideWithValue(AsyncData(queue)),
+            permanentCachedTracksProvider.overrideWithValue(AsyncData(tracks)),
+            downloadRelatedSongsProvider.overrideWith(
+              (ref) => Stream.value(songs),
+            ),
+            songByIdProvider.overrideWith((ref, id) => Stream.value(songs[id])),
+            songPlaybackIndicatorStateProvider.overrideWith(
+              (ref, id) => id == playingSongId
+                  ? SongPlaybackIndicatorState.current
+                  : SongPlaybackIndicatorState.inactive,
+            ),
+          ],
+        ),
+        child: MaterialApp(
+          theme: theme ?? testTheme(),
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: AdaptiveContextScope(
+            adaptiveContext: resolveAdaptiveContext(
+              desktopRuntime: desktop,
+              viewportSize: size,
+              safePadding: EdgeInsets.zero,
+            ),
+            child: const DownloadsScreen(),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+
+  final mixed = <DownloadQueueTableData>[
+    _item(1, DownloadStatus.downloading, progress: 0.64),
+    _item(2, DownloadStatus.queued),
+    _item(3, DownloadStatus.failed, reason: DownloadFailureReason.network),
+  ];
+  const en = 'Artist';
+
+  group('queue actions', () {
+    testWidgets('phone: a bottom bar under the list', (tester) async {
+      await pump(tester, queue: mixed);
+      final bar = tester.getRect(find.byKey(_bottomBar));
+      final list = tester.getRect(find.byType(ListView).first);
+      expect(bar.top, greaterThanOrEqualTo(list.bottom));
+      for (final key in [_pause, _retry, _clear]) {
+        expect(
+          tester.getRect(find.byKey(key)).top,
+          greaterThanOrEqualTo(bar.top),
+        );
+      }
+      expect(find.byTooltip('Retry All Failed Downloads'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('phone: the bar clears the floating dock', (tester) async {
+      await pump(tester, queue: mixed, dock: 76);
+      expect(
+        tester.getRect(find.byKey(_clear)).bottom,
+        lessThanOrEqualTo(844 - 76),
+      );
+      expect(
+        tester.getRect(find.byType(ListView).first).bottom,
+        lessThan(844 - 76),
+      );
+    });
+
+    testWidgets('Retry is absent without failed items', (tester) async {
+      await pump(tester, queue: mixed.take(2).toList());
+      expect(find.byKey(_retry), findsNothing);
+      expect(find.byKey(_pause), findsOneWidget);
+      expect(find.byKey(_clear), findsOneWidget);
+    });
+
+    testWidgets('wide: in the toolbar, the last ending on the measure edge', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        queue: mixed,
+      );
+      expect(find.byKey(_bottomBar), findsNothing);
+      final strip = tester.getRect(find.byKey(_strip));
+      expect(tester.getRect(find.byKey(_clear)).right, strip.right - 48);
+      final field = tester.getRect(find.byType(TextField));
+      expect(field.right, lessThan(tester.getRect(find.byKey(_pause)).left));
+      expect(
+        tester.getRect(find.byKey(_clear)).center.dy,
+        closeTo(field.center.dy, 4),
+      );
+    });
+
+    testWidgets('wide, large text: the buttons go under the field', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        size: const Size(900, 700),
+        desktop: true,
+        queue: mixed,
+        textScale: 2,
+      );
+      expect(
+        tester.getRect(find.byKey(_pause)).top,
+        greaterThan(tester.getRect(find.byType(TextField)).bottom - 1),
+      );
+    });
+  });
+
+  group('queue rows', () {
+    testWidgets('subtitles: active, queued, failed', (tester) async {
+      await pump(tester, queue: mixed);
+      expect(find.text('$en 1 · 64%'), findsOneWidget);
+      expect(find.text('$en 2 · Queued'), findsOneWidget);
+      expect(
+        find.text(
+          'Failed · The connection was lost. Check your network and try again.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    });
+
+    testWidgets('paused queue keeps the banner and queued rows', (
+      tester,
+    ) async {
+      await pump(tester, queue: mixed.take(2).toList(), paused: true);
+      expect(
+        find.byKey(const ValueKey<String>('downloadsPausedBanner')),
+        findsOneWidget,
+      );
+      expect(find.text('Resume'), findsOneWidget);
+      expect(find.text('$en 2 · Queued'), findsOneWidget);
+    });
+
+    testWidgets('wide: a SONG / STATUS table', (tester) async {
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        queue: mixed,
+      );
+      expect(find.text('Song'), findsOneWidget);
+      expect(find.text('Status'), findsOneWidget);
+      expect(find.text('64%'), findsOneWidget);
+      expect(find.text('Queued'), findsOneWidget);
+      // The status is no longer part of the artist line.
+      expect(find.text('$en 1 · 64%'), findsNothing);
+      final song = tester.getRect(find.text('Song'));
+      final status = tester.getRect(find.text('Status'));
+      expect(status.left, greaterThanOrEqualTo(song.right));
+    });
+
+    testWidgets('phone: the playing and failed rows keep their tints', (
+      tester,
+    ) async {
+      await pump(tester, queue: mixed, playingSongId: 's2');
+      final tiles = tester
+          .widgetList<ListTile>(find.byType(ListTile))
+          .where((t) => t.selectedTileColor != null || t.tileColor != null)
+          .toList();
+      final colors = Theme.of(tester.element(find.byType(ListTile).first))
+          .colorScheme;
+      final playing = tiles.firstWhere((t) => t.selected);
+      expect(playing.selectedTileColor, colors.primary.withValues(alpha: 0.08));
+      final failed = tiles.firstWhere(
+        (t) => t.selectedTileColor == t.tileColor && !t.selected,
+      );
+      expect(failed.selectedTileColor, colors.error.withValues(alpha: 0.08));
+    });
+
+    testWidgets('wide: text cells merge, the button and long-press stay '
+        'their own', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        queue: [
+          _item(
+            3,
+            DownloadStatus.failed,
+            reason: DownloadFailureReason.network,
+          ),
+        ],
+      );
+      final text = tester.getSemantics(find.text('Song 3'));
+      expect(text.label, allOf(contains('Song 3'), contains('Failed')));
+      expect(text.getSemanticsData().hasAction(SemanticsAction.tap), isFalse);
+      final button = tester.getSemantics(find.byTooltip('Retry Failed'));
+      expect(button.getSemanticsData().tooltip, 'Retry Failed');
+      expect(button.label, isNot(contains('Song 3')));
+      expect(button.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+      // The row itself carries the long-press (copy details) action.
+      SemanticsNode? node = text;
+      var found = false;
+      while (node != null) {
+        found |= node.getSemanticsData().hasAction(SemanticsAction.longPress);
+        node = node.parent;
+      }
+      expect(found, isTrue);
+      // No tap handler, so the row is no focus stop.
+      expect(
+        find.ancestor(of: find.text('Song 3'), matching: find.byType(InkWell)),
+        findsNothing,
+      );
+      handle.dispose();
+    });
+
+    testWidgets('500 items stay lazy', (tester) async {
+      await pump(
+        tester,
+        queue: [for (var i = 0; i < 500; i++) _item(i, DownloadStatus.queued)],
+        songCount: 0,
+      );
+      expect(find.byType(ListTile).evaluate().length, lessThan(40));
+    });
+
+    testWidgets('empty queue and no search results', (tester) async {
+      await pump(tester);
+      expect(find.text('No Pending Downloads'), findsOneWidget);
+      expect(find.byKey(_clear), findsNothing);
+      await pump(tester, queue: mixed);
+      await tester.enterText(find.byType(TextField), 'zzz');
+      await tester.pump();
+      expect(find.text('No results for "zzz"'), findsOneWidget);
+      expect(find.byKey(_bottomBar), findsNothing);
+    });
+  });
+
+  group('downloaded', () {
+    testWidgets('wide: Format and Size columns and a ⋯ menu', (tester) async {
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        tracks: [_track(1), _track(2)],
+      );
+      await tester.tap(find.text('Downloaded'));
+      await tester.pumpAndSettle();
+      expect(find.text('Format'), findsOneWidget);
+      expect(find.text('Size'), findsOneWidget);
+      expect(find.text('FLAC'), findsNWidgets(2));
+      expect(find.text(formatBytes(32 * 1024 * 1024)), findsNWidgets(2));
+      await tester.tap(
+        find.byKey(const ValueKey<String>('downloadsTrackMenu-s1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Play Now'), findsOneWidget);
+    });
+
+    testWidgets('phone: one FORMAT · size line, no table', (tester) async {
+      await pump(tester, tracks: [_track(1)]);
+      await tester.tap(find.text('Downloaded'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('FLAC · ${formatBytes(32 * 1024 * 1024)}'),
+        findsOneWidget,
+      );
+      expect(find.text('Format'), findsNothing);
+    });
+
+    testWidgets('empty', (tester) async {
+      await pump(tester);
+      await tester.tap(find.text('Downloaded'));
+      await tester.pumpAndSettle();
+      expect(find.text('No Downloaded Tracks'), findsOneWidget);
+    });
+  });
+
+  group('settings', () {
+    Future<void> openSettings(WidgetTester tester) async {
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('two columns at 1280 desktop', (tester) async {
+      await pump(tester, size: const Size(1920, 1000), desktop: true);
+      await openSettings(tester);
+      final storage = tester.getRect(
+        find.byKey(const ValueKey<String>('downloadsStorageCard')),
+      );
+      final group = tester.getRect(
+        find.byKey(const ValueKey<String>('downloadsSettingsCard')),
+      );
+      expect(group.left, greaterThan(storage.right));
+      expect(group.top, closeTo(storage.top, 1));
+      expect(find.text('Clear Permanent Downloads'), findsNothing);
+    });
+
+    testWidgets('one column at 390', (tester) async {
+      await pump(tester);
+      await openSettings(tester);
+      expect(
+        find.byKey(const ValueKey<String>('downloadsSettingsCard')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey<String>('downloadsStorageCard')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  testWidgets('content shares one 1200 measure at 1920', (tester) async {
+    await pump(
+      tester,
+      size: const Size(1920, 1080),
+      desktop: true,
+      queue: mixed,
+    );
+    final strip = tester.getRect(find.byKey(_strip));
+    expect(strip.width, 1200);
+    expect(strip.center.dx, closeTo(960, 1));
+    expect(
+      tester.getRect(find.byType(ListView).first).width,
+      lessThanOrEqualTo(1200),
+    );
+  });
+
+  for (final problem in DownloadFolderProblem.values) {
+    testWidgets('folder hold banner shows for ${problem.name}', (tester) async {
+      await pump(tester, problem: problem);
+      expect(
+        find.byKey(const ValueKey<String>('downloadsFolderHoldBanner')),
+        findsOneWidget,
+      );
+    });
+  }
+
+  testWidgets('phone reading order: title, tabs, search, list, bar', (
+    tester,
+  ) async {
+    await pump(tester, queue: mixed);
+    double top(Finder f) => tester.getRect(f.first).top;
+    final order = [
+      top(find.text('Downloads')),
+      top(find.byType(TabBar)),
+      top(find.byType(TextField)),
+      top(find.byType(ListTile)),
+      top(find.byKey(_bottomBar)),
+    ];
+    expect(order, orderedEquals([...order]..sort()));
+  });
+
+  for (final size in const [Size(320, 640), Size(390, 844)]) {
+    for (final tab in ['Queue', 'Downloaded', 'Settings']) {
+      testWidgets(
+        'no overflow at text scale 2 on ${size.width.toInt()}: $tab',
+        (tester) async {
+          await pump(
+            tester,
+            size: size,
+            queue: mixed,
+            tracks: [_track(1), _track(2)],
+            textScale: 2,
+          );
+          await tester.tap(find.text(tab));
+          await tester.pumpAndSettle();
+          final error = tester.takeException();
+          expect(
+            error is FlutterError
+                ? error.toStringDeep().split('\n').take(14).join('\n')
+                : error,
+            isNull,
+          );
+        },
+      );
+    }
+  }
+
+  for (final dark in [false, true]) {
+    testWidgets('builds in ${dark ? 'dark' : 'light'}', (tester) async {
+      await pump(
+        tester,
+        size: const Size(1280, 800),
+        desktop: true,
+        queue: mixed,
+        theme: testTheme(
+          ThemeData(brightness: dark ? Brightness.dark : Brightness.light),
+        ),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+}

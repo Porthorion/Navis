@@ -11,6 +11,7 @@ import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/src/common_widgets/confirm_dialog.dart';
 import 'package:navis/src/common_widgets/navis_icon.dart';
+import 'package:navis/src/common_widgets/onboarding_backdrop.dart';
 import 'package:navis/src/features/home/presentation/home_onboarding_warmup.dart';
 import 'package:navis/src/features/auth/data/secure_credential_store.dart';
 import 'package:navis/src/features/integrations/domain/integration_feature.dart';
@@ -423,13 +424,10 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     // actions step aside while it is up; the actions would sit behind it
     // anyway.
     final typing = compact && keyboardOpen;
-    final stepPanel = _stepPanel(
-      draft,
-      previewTheme,
-      motion,
-      framed: false,
-      typing: typing,
-    );
+    final stepPanel = _stepPanel(draft, motion, typing: typing);
+    // Wide windows show the steps in a framed panel over the backdrop; phones
+    // and short windows keep the full page.
+    final panel = !compact;
     return Theme(
       data: previewTheme,
       child: PopScope(
@@ -446,80 +444,129 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
           // by the keyboard height below. Resizing the body squeezed the step
           // list to nothing on phones.
           resizeToAvoidBottomInset: false,
-          body: SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) => Align(
-                alignment: Alignment.topCenter,
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: compact ? 760 : 900),
-                  child: SizedBox(
-                    height: constraints.maxHeight,
+          body: panel
+              ? OnboardingBackdrop(
+                  child: SafeArea(
+                    // The panel shrinks above the soft keyboard (iPad) so its
+                    // actions stay reachable.
                     child: Padding(
-                      padding: EdgeInsets.fromLTRB(
-                        24,
-                        typing ? 0 : 20,
-                        24,
-                        keyboardOpen
-                            ? keyboardInset + (typing ? 0 : NavisSpace.md)
-                            : 24,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          if (!typing) ...[
-                            KeyedSubtree(
-                              key: const ValueKey<String>('onboarding-header'),
-                              // A phone on its side gets the one-row header,
-                              // which leaves the step room to show.
-                              child: _header(
-                                stacked: viewport.width < kAdaptiveMediumWidth,
-                                previewTheme,
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            LinearProgressIndicator(
-                              value: (_step + 1) / _steps,
-                            ),
-                            const SizedBox(height: 28),
-                          ],
-                          // Keyed so the step, and a focused field in it,
-                          // survive the header and actions coming and going.
-                          Expanded(
-                            key: const ValueKey<String>('onboarding-step'),
-                            child: stepPanel,
+                      padding: EdgeInsets.only(bottom: keyboardInset),
+                      child: Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: 560 + 48,
+                            maxHeight: 760 + 48,
                           ),
-                          if (!typing) ...[
-                            if (_saveError != null)
+                          child: Padding(
+                            padding: const EdgeInsets.all(24),
+                            child: _framed(
+                              previewTheme,
                               Padding(
-                                padding: const EdgeInsets.only(bottom: 8),
-                                child: Text(
-                                  _saveError!,
-                                  style: TextStyle(
-                                    color: previewTheme.colorScheme.error,
-                                  ),
+                                padding: const EdgeInsets.all(24),
+                                child: _pageColumn(
+                                  previewTheme,
+                                  stepPanel,
+                                  compact: compact,
+                                  typing: typing,
+                                  stacked: false,
+                                  panel: true,
                                 ),
                               ),
-                            const SizedBox(height: 24),
-                            Divider(
-                              color: previewTheme.colorScheme.outlineVariant,
                             ),
-                            const SizedBox(height: 16),
-                            _actions(compact),
-                          ],
-                        ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : SafeArea(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => Align(
+                      alignment: Alignment.topCenter,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 760),
+                        child: SizedBox(
+                          height: constraints.maxHeight,
+                          child: Padding(
+                            padding: EdgeInsets.fromLTRB(
+                              24,
+                              typing ? 0 : 20,
+                              24,
+                              keyboardOpen
+                                  ? keyboardInset + (typing ? 0 : NavisSpace.md)
+                                  : 24,
+                            ),
+                            child: _pageColumn(
+                              previewTheme,
+                              stepPanel,
+                              compact: compact,
+                              typing: typing,
+                              stacked: viewport.width < kAdaptiveMediumWidth,
+                              panel: false,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
         ),
       ),
     );
   }
 
-  Widget _header(ThemeData previewTheme, {required bool stacked}) {
+  /// Header, progress bar, the step, any save error and the actions.
+  Widget _pageColumn(
+    ThemeData previewTheme,
+    Widget stepPanel, {
+    required bool compact,
+    required bool typing,
+    required bool stacked,
+    required bool panel,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!typing) ...[
+          KeyedSubtree(
+            key: const ValueKey<String>('onboarding-header'),
+            // A phone on its side gets the one-row header, which leaves the
+            // step room to show.
+            child: _header(previewTheme, stacked: stacked, panel: panel),
+          ),
+          const SizedBox(height: 12),
+          LinearProgressIndicator(value: (_step + 1) / _steps),
+          SizedBox(height: panel ? 12 : 28),
+        ],
+        // Keyed so the step, and a focused field in it, survive the header
+        // and actions coming and going.
+        Expanded(
+          key: const ValueKey<String>('onboarding-step'),
+          child: stepPanel,
+        ),
+        if (!typing) ...[
+          if (_saveError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                _saveError!,
+                style: TextStyle(color: previewTheme.colorScheme.error),
+              ),
+            ),
+          SizedBox(height: panel ? 12 : 24),
+          Divider(color: previewTheme.colorScheme.outlineVariant),
+          const SizedBox(height: 16),
+          _actions(compact),
+        ],
+      ],
+    );
+  }
+
+  Widget _header(
+    ThemeData previewTheme, {
+    required bool stacked,
+    required bool panel,
+  }) {
     final l10n = AppLocalizations.of(context)!;
     final title = widget.reviewMode
         ? l10n.onboardingReviewTitle
@@ -529,23 +576,28 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _step + 1,
       _steps,
     );
+    if (panel) {
+      return Row(
+        children: [
+          Expanded(
+            child: Text(
+              title,
+              style: previewTheme.textTheme.titleSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          Text(progress, semanticsLabel: progressSemantics),
+        ],
+      );
+    }
     if (stacked) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Align(child: NavisIcon(size: 74, tintWithAccent: true)),
-          const SizedBox(height: 12),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: previewTheme.textTheme.headlineSmall,
-          ),
+          Text(title, style: previewTheme.textTheme.headlineSmall),
           const SizedBox(height: 6),
-          Text(
-            progress,
-            textAlign: TextAlign.center,
-            semanticsLabel: progressSemantics,
-          ),
+          Text(progress, semanticsLabel: progressSemantics),
         ],
       );
     }
@@ -569,35 +621,28 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _stepPanel(
     AppSettingsModel draft,
-    ThemeData previewTheme,
     MotionPolicy motion, {
-    required bool framed,
     required bool typing,
-  }) {
-    final content = Padding(
-      padding: EdgeInsets.fromLTRB(
-        framed ? 20 : 0,
-        typing ? 0 : 18,
-        framed ? 20 : 0,
-        typing ? 0 : 8,
-      ),
-      child: AnimatedSwitcher(
-        duration: motion.reduceMotion ? Duration.zero : motion.surface,
-        layoutBuilder: (currentChild, _) => currentChild ?? const SizedBox(),
-        child: KeyedSubtree(key: ValueKey(_step), child: _buildStep(draft)),
-      ),
-    );
-    if (!framed) return content;
-    return Material(
-      color: previewTheme.colorScheme.surfaceContainerLow,
-      clipBehavior: Clip.antiAlias,
-      shape: RoundedRectangleBorder(
-        borderRadius: NavisShapeData.of(context).scaledAll(28),
-        side: BorderSide(color: previewTheme.colorScheme.outlineVariant),
-      ),
-      child: content,
-    );
-  }
+  }) => Padding(
+    padding: EdgeInsets.fromLTRB(0, typing ? 0 : 18, 0, typing ? 0 : 8),
+    child: AnimatedSwitcher(
+      duration: motion.reduceMotion ? Duration.zero : motion.surface,
+      layoutBuilder: (currentChild, _) => currentChild ?? const SizedBox(),
+      child: KeyedSubtree(key: ValueKey(_step), child: _buildStep(draft)),
+    ),
+  );
+
+  /// The wide window's panel: a card in the preview theme's surface.
+  Widget _framed(ThemeData previewTheme, Widget child) => Material(
+    key: const ValueKey<String>('onboarding-panel'),
+    color: previewTheme.colorScheme.surfaceContainerLow,
+    clipBehavior: Clip.antiAlias,
+    shape: RoundedRectangleBorder(
+      borderRadius: NavisShapeData.of(context).scaledAll(28),
+      side: BorderSide(color: previewTheme.colorScheme.outlineVariant),
+    ),
+    child: child,
+  );
 
   Widget _actions(bool compact) {
     final l10n = AppLocalizations.of(context)!;
@@ -632,7 +677,8 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   : l10n.onboardingContinue,
             ),
     );
-    if (compact) {
+    // The panel is 512 wide inside: large text wraps the buttons like a phone.
+    if (compact || MediaQuery.textScalerOf(context).scale(1) > 1.3) {
       return Wrap(
         alignment: WrapAlignment.spaceBetween,
         runSpacing: 8,
@@ -1163,6 +1209,7 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               ),
             ),
             DropdownButtonFormField<String>(
+              isExpanded: true,
               initialValue: draft.crossfadeType,
               decoration: InputDecoration(
                 labelText: l10n.onboardingCrossfadeType,
@@ -1200,6 +1247,7 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: DropdownButtonFormField<int?>(
+        isExpanded: true,
         initialValue: value,
         decoration: InputDecoration(labelText: label),
         items: [
@@ -1225,6 +1273,7 @@ class OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   ) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: DropdownButtonFormField<String?>(
+      isExpanded: true,
       initialValue: value,
       decoration: InputDecoration(labelText: label),
       items: [

@@ -886,7 +886,10 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('The download was cut short. Try again.'), findsOneWidget);
+    expect(
+      find.text('Failed · The download was cut short. Try again.'),
+      findsOneWidget,
+    );
     await tester.tap(find.byIcon(Icons.refresh).last);
     await tester.pumpAndSettle();
     final item = (await tester.runAsync(
@@ -1126,7 +1129,7 @@ void main() {
     await tester.pump();
   });
 
-  // P2.6: the body caps at 1040 and centres, like the settings pages.
+  // The body caps at 1200 and centres (U1; Downloads/Search measure).
   for (final (width, capped, rtl) in [
     (1376.0, true, false),
     (1376.0, true, true),
@@ -1210,17 +1213,32 @@ void main() {
       await tester.pumpAndSettle();
       void expectBody(Finder finder) {
         final rect = tester.getRect(finder.first);
-        expect(rect.width, capped ? 1040 : width);
+        expect(rect.width, capped ? 1200 : width);
         expect(rect.center.dx, closeTo(width / 2, .5));
       }
+
+      // Rows sit inside the page margin (32, 48 from 1280), minus their own 12.
+      final measure = capped ? 1200.0 : width;
+      final inset = 2 * ((width >= 1280 ? 48.0 : 32.0) - 12);
 
       // Queue tab: the active-download row and the tab body.
       expectBody(find.byType(TabBarView));
       expect(find.text('Capped Song'), findsOneWidget);
-      expectBody(find.byType(ListTile));
+      // From 840 wide the queue is a table whose rows are not ListTiles.
+      expectBody(
+        width >= 840
+            ? find.ancestor(
+                of: find.text('Capped Song'),
+                matching: find.byType(Material),
+              )
+            : find.byType(ListTile),
+      );
       await tester.tap(find.text('Downloaded'));
       await tester.pumpAndSettle();
-      expectBody(find.byType(AdaptiveTrackRow));
+      expect(
+        tester.getRect(find.byType(AdaptiveTrackRow).first).width,
+        measure - inset,
+      );
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
       expectBody(find.byType(TabBarView));
@@ -1740,7 +1758,9 @@ void main() {
     ),
   );
 
-  for (final tab in <String>['Downloaded', 'Queue']) {
+  // The Queue tab's actions bar takes the dock slot itself (see
+  // downloads_screen_restyle_test.dart), so only Downloaded scrolls under it.
+  for (final tab in <String>['Downloaded']) {
     testWidgets('phone $tab list pads for the floating dock', (tester) async {
       final songs = <SongsTableData>[
         for (var i = 0; i < 30; i++)

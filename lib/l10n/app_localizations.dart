@@ -6357,6 +6357,18 @@ abstract class AppLocalizations {
   /// **'Failed'**
   String get downloadsStatusFailed;
 
+  /// Column label of the wide Downloads queue table, above each download's progress or state.
+  ///
+  /// In en, this message translates to:
+  /// **'Status'**
+  String get downloadsColumnStatus;
+
+  /// Column label of the wide Downloaded table, above each file's audio format.
+  ///
+  /// In en, this message translates to:
+  /// **'Format'**
+  String get downloadsColumnFormat;
+
   /// No description provided for @downloadsRetryAllFailed.
   ///
   /// In en, this message translates to:

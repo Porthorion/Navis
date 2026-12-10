@@ -227,6 +227,14 @@ const List<ChangelogVersion> changelogs = [
         type: ChangelogEntryType.improvement,
       ),
       ChangelogEntry(
+        'Downloads and first-run setup restyled for phones, tablets and '
+        'desktop: Queue actions in a bar at your thumb on phones, a table of '
+        'songs and progress on wide screens, Downloaded with Format and Size '
+        'columns, two-column Settings, and a framed panel over a quiet '
+        'backdrop for setup, sign-in and the first sync.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'New setting, Title Alignment in Appearance, Layout: the phone Now '
         'Playing title can start at the left edge instead of the centre.',
         type: ChangelogEntryType.improvement,

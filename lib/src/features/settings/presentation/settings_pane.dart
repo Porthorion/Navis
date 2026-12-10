@@ -253,14 +253,26 @@ class SettingsColumns extends StatelessWidget {
 /// The measure of a Settings page: [kSettingsPageMeasure] left-aligned in the
 /// pane (the whole page column when [fill], for a page with a preview
 /// column or one split by [SettingsColumns]), a centred [kSettingsPageMaxWidth] outside it.
+/// A [maxWidth] overrides both: the page is centred at that measure, in the
+/// pane or not (Downloads uses 1200).
 class SettingsPageWidth extends StatelessWidget {
-  const new({required this.child, this.fill = false, super.key});
+  const new({required this.child, this.fill = false, this.maxWidth, super.key});
 
   final Widget child;
   final bool fill;
+  final double? maxWidth;
 
   @override
   Widget build(BuildContext context) {
+    if (maxWidth case final width?) {
+      return Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: width),
+          child: child,
+        ),
+      );
+    }
     if (!settingsInPane(context)) {
       return Align(
         alignment: Alignment.topCenter,

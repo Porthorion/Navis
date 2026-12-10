@@ -12815,31 +12815,32 @@ void main() {
         await tester.pump(const Duration(seconds: 10));
       });
 
-      testWidgets('single-column pages keep the 720 measure at 1920', (
-        tester,
-      ) async {
-        final container = await pumpSettings(
-          tester,
-          const Size(1920, 1080),
-          location: SettingsPage.downloads.location,
-        );
-        void expectMeasure() {
-          expect(
-            pageRect(tester).width,
-            lessThanOrEqualTo(kSettingsPageMeasure),
+      testWidgets(
+        'single-column pages keep the 720 measure at 1920 (Downloads has its own 1200)',
+        (tester) async {
+          final container = await pumpSettings(
+            tester,
+            const Size(1920, 1080),
+            location: SettingsPage.interface.location,
           );
-          expect(
-            pageRect(tester).left,
-            tester.getTopLeft(find.byType(SettingsPageWidth)).dx,
-          );
-        }
+          void expectMeasure() {
+            expect(
+              pageRect(tester).width,
+              lessThanOrEqualTo(kSettingsPageMeasure),
+            );
+            expect(
+              pageRect(tester).left,
+              tester.getTopLeft(find.byType(SettingsPageWidth)).dx,
+            );
+          }
 
-        expectMeasure();
-        container.read(appRouterProvider).go(SettingsPage.interface.location);
-        await tester.pumpAndSettle();
-        expectMeasure();
-        await tester.pump(const Duration(seconds: 10));
-      });
+          expectMeasure();
+          container.read(appRouterProvider).go(SettingsPage.server.location);
+          await tester.pumpAndSettle();
+          expectMeasure();
+          await tester.pump(const Duration(seconds: 10));
+        },
+      );
 
       for (final (name, size, desktop) in <(String, Size, bool)>[
         ('desktop 1000', const Size(1000, 800), true),

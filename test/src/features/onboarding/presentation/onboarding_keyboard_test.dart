@@ -144,6 +144,43 @@ void main() {
     await typeTokenWithKeyboardOpen(tester, const Size(412, 915));
   });
 
+  // An iPad keeps the framed panel while the keyboard is up: the panel
+  // shrinks above it and the actions stay reachable.
+  testWidgets('wide panel: actions and field stay above the keyboard', (
+    tester,
+  ) async {
+    const size = Size(1194, 834);
+    await openIntegrationsStep(tester, size);
+    final field = find.byType(TextField);
+    await tester.scrollUntilVisible(
+      field,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(field);
+    await tester.pump();
+    tester.view.viewInsets = const FakeViewPadding(
+      bottom: 350 * devicePixelRatio,
+    );
+    await tester.pumpAndSettle();
+    final top = size.height - 350;
+    expect(
+      tester.getRect(find.byType(FilledButton).last).bottom,
+      lessThan(top),
+    );
+    expect(tester.getRect(find.text('Skip Setup')).bottom, lessThan(top));
+    expect(tester.getRect(find.byType(EditableText)).bottom, lessThan(top));
+    expect(
+      tester
+          .state<EditableTextState>(find.byType(EditableText))
+          .widget
+          .focusNode
+          .hasFocus,
+      isTrue,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   // The step fits until the keyboard opens, so "scroll for more" appears
   // only then: the case that used to rebuild the field and close the
   // keyboard again.
@@ -198,7 +235,7 @@ void main() {
     testWidgets('showing and hiding it does not remount the list rows', (
       tester,
     ) async {
-      await openIntegrationsStep(tester, const Size(412, 1360));
+      await openIntegrationsStep(tester, const Size(412, 1270));
       expect(hint, findsOneWidget);
       final row = find.text('Online Services');
       final element = tester.element(row);

@@ -429,7 +429,18 @@ void main() {
       ),
       const Size.square(128),
     );
-    expect(tester.widget<NavisIcon>(find.byType(NavisIcon)).size, 132);
+    // Wide windows also draw the backdrop's marks, so look inside the ring.
+    expect(
+      tester
+          .widget<NavisIcon>(
+            find.descendant(
+              of: find.byKey(const ValueKey('requiredSyncProgressSemantics')),
+              matching: find.byType(NavisIcon),
+            ),
+          )
+          .size,
+      132,
+    );
     expect(find.text('Getting song index'), findsOneWidget);
     final semantics = tester.getSemantics(
       find.byKey(const ValueKey('requiredSyncProgressSemantics')),
