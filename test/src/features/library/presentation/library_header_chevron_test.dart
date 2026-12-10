@@ -172,7 +172,7 @@ Future<void> _swipeToNext(WidgetTester tester, String from, String to) async {
   expect(find.descendant(of: _button, matching: find.text(to)), findsOneWidget);
   // Never a jump: one 16 ms frame moves the chevron a few px at most.
   for (var i = 1; i < lefts.length; i++) {
-    if ((lefts[i] - lefts[i - 1]).abs() >= 12) {
+    if ((lefts[i] - lefts[i - 1]).abs() >= 3) {
       failures.add(
         'JUMP $from->$to sample $i: chevron.left ${lefts[i - 1]} -> '
         '${lefts[i]} in one frame',
