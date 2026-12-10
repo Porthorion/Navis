@@ -576,11 +576,14 @@ class _DesktopMiniPlayerTightPlaybackState
                         ),
                       transport,
                       // The seek track ends 24 px inside its box (the Slider's
-                      // overlay inset), the volume slider ~4: pull the volume in
-                      // so both end on the same x.
-                      const Padding(
-                        padding: EdgeInsets.only(right: 20),
-                        child: _DesktopMiniPlayerInlineVolumeControl(),
+                      // overlay inset), the volume track 10 (its overlay
+                      // radius): pull the volume in so both tracks end on the
+                      // same x. A radio has no seek bar, so its volume spans.
+                      Padding(
+                        padding: EdgeInsets.only(
+                          right: playback.isRadioMode ? 0 : 14,
+                        ),
+                        child: const _DesktopMiniPlayerInlineVolumeControl(),
                       ),
                     ],
                   ),

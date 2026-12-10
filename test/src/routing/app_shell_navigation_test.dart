@@ -7374,8 +7374,8 @@ void main() {
     expect(next.dx, greaterThan(play.dx));
     expect(more.left, greaterThan(next.dx));
     expect(more.right, closeTo(column.right, 1));
-    // The volume slider ends where the seek track does (both inset by their
-    // slider's own padding: 24 and ~4 px, so the volume is pulled in 20).
+    // The volume track ends where the seek track does (track insets 24 and
+    // 10 px, so the volume box is pulled in 14).
     final seekSlider = tester.getRect(
       find.byKey(const ValueKey<String>('desktopMiniPlayerSeekSlider')),
     );
@@ -7385,7 +7385,7 @@ void main() {
         matching: find.byType(Slider),
       ),
     );
-    expect(volumeSlider.right, closeTo(seekSlider.right - 20, 1));
+    expect(volumeSlider.right, closeTo(seekSlider.right - 14, 1));
     final tight = find.byKey(
       const ValueKey<String>('desktopMiniPlayerTightPlayback'),
     );
