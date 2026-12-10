@@ -456,8 +456,6 @@ class _HomeDecadeChipsState extends State<HomeDecadeChips> {
   }
 
   void _revealSelected() {
-    final first = _first;
-    _first = false;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final chip = _selectedKey.currentContext;
       if (!mounted || chip == null) return;
@@ -468,6 +466,10 @@ class _HomeDecadeChipsState extends State<HomeDecadeChips> {
           ? _controller.position.context.storageContext.findRenderObject()
           : null;
       if (box is! RenderBox || viewport is! RenderBox) return;
+      // Cleared only once the jump can happen, so a missed first frame
+      // still gets the instant reveal.
+      final first = _first;
+      _first = false;
       final position = _controller.position;
       final chipStart = box.localToGlobal(Offset.zero, ancestor: viewport).dx;
       final target =
