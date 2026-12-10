@@ -129,7 +129,12 @@ List<Widget> _nowPlayingSettingsItems(
         subtitle: Text(l10n.mediaInfoTrackInfoRowHint),
         onTap: () {
           beforeAction();
-          unawaited(showMediaInfo(context));
+          unawaited(
+            showMediaInfo(
+              context,
+              onOpenQueue: () => NavService.showQueue(context, actionRef),
+            ),
+          );
         },
       ),
     if (song != null &&

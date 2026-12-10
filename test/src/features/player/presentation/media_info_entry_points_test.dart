@@ -93,7 +93,7 @@ void main() {
     await tester.longPress(find.text(_chip));
     await tester.pumpAndSettle();
     expect(sheet, findsOneWidget);
-    expect(find.text('Server file'), findsOneWidget);
+    expect(find.text('SERVER FILE'), findsOneWidget);
     expect(tester.takeException(), isNull);
   }, skip: !sqliteAvailable);
 

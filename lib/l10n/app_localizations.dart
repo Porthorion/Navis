@@ -5157,6 +5157,12 @@ abstract class AppLocalizations {
   /// **'Playing {current} of {total}'**
   String nowPlayingQueuePosition(int current, int total);
 
+  /// No description provided for @nowPlayingQueuePositionShort.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total}'**
+  String nowPlayingQueuePositionShort(int current, int total);
+
   /// No description provided for @nowPlayingInstantMix.
   ///
   /// In en, this message translates to:
@@ -11953,59 +11959,11 @@ abstract class AppLocalizations {
   /// **'Genres'**
   String get searchGenresSection;
 
-  /// No description provided for @mediaInfoSectionTrack.
-  ///
-  /// In en, this message translates to:
-  /// **'Track'**
-  String get mediaInfoSectionTrack;
-
-  /// No description provided for @mediaInfoSectionLibrary.
-  ///
-  /// In en, this message translates to:
-  /// **'Library & IDs'**
-  String get mediaInfoSectionLibrary;
-
-  /// No description provided for @mediaInfoFormat.
-  ///
-  /// In en, this message translates to:
-  /// **'Format'**
-  String get mediaInfoFormat;
-
-  /// No description provided for @mediaInfoBitrate.
-  ///
-  /// In en, this message translates to:
-  /// **'Bitrate'**
-  String get mediaInfoBitrate;
-
-  /// No description provided for @mediaInfoSampleRate.
-  ///
-  /// In en, this message translates to:
-  /// **'Sample rate'**
-  String get mediaInfoSampleRate;
-
-  /// No description provided for @mediaInfoBitDepth.
-  ///
-  /// In en, this message translates to:
-  /// **'Bit depth'**
-  String get mediaInfoBitDepth;
-
-  /// No description provided for @mediaInfoChannels.
-  ///
-  /// In en, this message translates to:
-  /// **'Channels'**
-  String get mediaInfoChannels;
-
   /// No description provided for @mediaInfoSize.
   ///
   /// In en, this message translates to:
   /// **'Size'**
   String get mediaInfoSize;
-
-  /// No description provided for @mediaInfoDuration.
-  ///
-  /// In en, this message translates to:
-  /// **'Duration'**
-  String get mediaInfoDuration;
 
   /// No description provided for @mediaInfoPlayCount.
   ///
@@ -12049,42 +12007,6 @@ abstract class AppLocalizations {
   /// **'Album {gain}'**
   String mediaInfoReplayGainAlbum(String gain);
 
-  /// No description provided for @mediaInfoRecordingId.
-  ///
-  /// In en, this message translates to:
-  /// **'MusicBrainz recording ID'**
-  String get mediaInfoRecordingId;
-
-  /// No description provided for @mediaInfoAlbumId.
-  ///
-  /// In en, this message translates to:
-  /// **'MusicBrainz release ID'**
-  String get mediaInfoAlbumId;
-
-  /// No description provided for @mediaInfoArtistId.
-  ///
-  /// In en, this message translates to:
-  /// **'MusicBrainz artist ID'**
-  String get mediaInfoArtistId;
-
-  /// No description provided for @mediaInfoBpm.
-  ///
-  /// In en, this message translates to:
-  /// **'BPM'**
-  String get mediaInfoBpm;
-
-  /// No description provided for @mediaInfoComment.
-  ///
-  /// In en, this message translates to:
-  /// **'Comment'**
-  String get mediaInfoComment;
-
-  /// No description provided for @mediaInfoServerPath.
-  ///
-  /// In en, this message translates to:
-  /// **'File path on server'**
-  String get mediaInfoServerPath;
-
   /// No description provided for @mediaInfoClose.
   ///
   /// In en, this message translates to:
@@ -12115,23 +12037,11 @@ abstract class AppLocalizations {
   /// **'Now playing'**
   String get mediaInfoNowPlaying;
 
-  /// No description provided for @mediaInfoSourceDownloaded.
-  ///
-  /// In en, this message translates to:
-  /// **'Downloaded copy'**
-  String get mediaInfoSourceDownloaded;
-
   /// No description provided for @mediaInfoSourceDownloadedNote.
   ///
   /// In en, this message translates to:
   /// **'Plays from this device'**
   String get mediaInfoSourceDownloadedNote;
-
-  /// No description provided for @mediaInfoSourceServer.
-  ///
-  /// In en, this message translates to:
-  /// **'Server stream'**
-  String get mediaInfoSourceServer;
 
   /// No description provided for @mediaInfoSourceServerNote.
   ///
@@ -12139,23 +12049,11 @@ abstract class AppLocalizations {
   /// **'Streamed from your server'**
   String get mediaInfoSourceServerNote;
 
-  /// No description provided for @mediaInfoSourceTranscoded.
-  ///
-  /// In en, this message translates to:
-  /// **'Server stream, transcoded'**
-  String get mediaInfoSourceTranscoded;
-
   /// No description provided for @mediaInfoSourceTranscodedNote.
   ///
   /// In en, this message translates to:
   /// **'Converted by the server while streaming'**
   String get mediaInfoSourceTranscodedNote;
-
-  /// No description provided for @mediaInfoSourceRemote.
-  ///
-  /// In en, this message translates to:
-  /// **'Remote track'**
-  String get mediaInfoSourceRemote;
 
   /// No description provided for @mediaInfoSourceRemoteNote.
   ///
@@ -12163,23 +12061,11 @@ abstract class AppLocalizations {
   /// **'Not in your library, streamed'**
   String get mediaInfoSourceRemoteNote;
 
-  /// No description provided for @mediaInfoOriginal.
-  ///
-  /// In en, this message translates to:
-  /// **'Original'**
-  String get mediaInfoOriginal;
-
   /// No description provided for @mediaInfoFileDownloaded.
   ///
   /// In en, this message translates to:
   /// **'Downloaded file'**
   String get mediaInfoFileDownloaded;
-
-  /// No description provided for @mediaInfoFileDownloadedNote.
-  ///
-  /// In en, this message translates to:
-  /// **'Stored on this device'**
-  String get mediaInfoFileDownloadedNote;
 
   /// No description provided for @mediaInfoFileServer.
   ///
@@ -12187,47 +12073,17 @@ abstract class AppLocalizations {
   /// **'Server file'**
   String get mediaInfoFileServer;
 
-  /// No description provided for @mediaInfoFileServerNote.
-  ///
-  /// In en, this message translates to:
-  /// **'As stored on your server'**
-  String get mediaInfoFileServerNote;
-
-  /// No description provided for @mediaInfoFileServerOriginalNote.
-  ///
-  /// In en, this message translates to:
-  /// **'The original, not what you hear'**
-  String get mediaInfoFileServerOriginalNote;
-
   /// No description provided for @mediaInfoFileRemote.
   ///
   /// In en, this message translates to:
   /// **'Remote file'**
   String get mediaInfoFileRemote;
 
-  /// No description provided for @mediaInfoFileRemoteNote.
-  ///
-  /// In en, this message translates to:
-  /// **'From the remote catalogue'**
-  String get mediaInfoFileRemoteNote;
-
   /// No description provided for @mediaInfoBitDepthValue.
   ///
   /// In en, this message translates to:
   /// **'{bits}-bit'**
   String mediaInfoBitDepthValue(int bits);
-
-  /// No description provided for @mediaInfoTrackNumber.
-  ///
-  /// In en, this message translates to:
-  /// **'Track number'**
-  String get mediaInfoTrackNumber;
-
-  /// No description provided for @mediaInfoDiscNumber.
-  ///
-  /// In en, this message translates to:
-  /// **'Disc'**
-  String get mediaInfoDiscNumber;
 
   /// No description provided for @mediaInfoTrackInfoAction.
   ///

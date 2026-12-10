@@ -3247,6 +3247,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String nowPlayingQueuePositionShort(int current, int total) {
+    return '$current of $total';
+  }
+
+  @override
   String get nowPlayingInstantMix => 'Start Instant Mix';
 
   @override
@@ -7501,31 +7506,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get searchGenresSection => 'Genres';
 
   @override
-  String get mediaInfoSectionTrack => 'Track';
-
-  @override
-  String get mediaInfoSectionLibrary => 'Library & IDs';
-
-  @override
-  String get mediaInfoFormat => 'Format';
-
-  @override
-  String get mediaInfoBitrate => 'Bitrate';
-
-  @override
-  String get mediaInfoSampleRate => 'Sample rate';
-
-  @override
-  String get mediaInfoBitDepth => 'Bit depth';
-
-  @override
-  String get mediaInfoChannels => 'Channels';
-
-  @override
   String get mediaInfoSize => 'Size';
-
-  @override
-  String get mediaInfoDuration => 'Duration';
 
   @override
   String get mediaInfoPlayCount => 'Play count';
@@ -7564,24 +7545,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get mediaInfoRecordingId => 'MusicBrainz recording ID';
-
-  @override
-  String get mediaInfoAlbumId => 'MusicBrainz release ID';
-
-  @override
-  String get mediaInfoArtistId => 'MusicBrainz artist ID';
-
-  @override
-  String get mediaInfoBpm => 'BPM';
-
-  @override
-  String get mediaInfoComment => 'Comment';
-
-  @override
-  String get mediaInfoServerPath => 'File path on server';
-
-  @override
   String get mediaInfoClose => 'Close';
 
   @override
@@ -7597,65 +7560,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mediaInfoNowPlaying => 'Now playing';
 
   @override
-  String get mediaInfoSourceDownloaded => 'Downloaded copy';
-
-  @override
   String get mediaInfoSourceDownloadedNote => 'Plays from this device';
 
   @override
-  String get mediaInfoSourceServer => 'Server stream';
-
-  @override
   String get mediaInfoSourceServerNote => 'Streamed from your server';
-
-  @override
-  String get mediaInfoSourceTranscoded => 'Server stream, transcoded';
 
   @override
   String get mediaInfoSourceTranscodedNote =>
       'Converted by the server while streaming';
 
   @override
-  String get mediaInfoSourceRemote => 'Remote track';
-
-  @override
   String get mediaInfoSourceRemoteNote => 'Not in your library, streamed';
-
-  @override
-  String get mediaInfoOriginal => 'Original';
 
   @override
   String get mediaInfoFileDownloaded => 'Downloaded file';
 
   @override
-  String get mediaInfoFileDownloadedNote => 'Stored on this device';
-
-  @override
   String get mediaInfoFileServer => 'Server file';
-
-  @override
-  String get mediaInfoFileServerNote => 'As stored on your server';
-
-  @override
-  String get mediaInfoFileServerOriginalNote =>
-      'The original, not what you hear';
 
   @override
   String get mediaInfoFileRemote => 'Remote file';
 
   @override
-  String get mediaInfoFileRemoteNote => 'From the remote catalogue';
-
-  @override
   String mediaInfoBitDepthValue(int bits) {
     return '$bits-bit';
   }
-
-  @override
-  String get mediaInfoTrackNumber => 'Track number';
-
-  @override
-  String get mediaInfoDiscNumber => 'Disc';
 
   @override
   String get mediaInfoTrackInfoAction => 'Track info';

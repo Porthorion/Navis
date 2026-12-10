@@ -218,6 +218,14 @@ const List<ChangelogVersion> changelogs = [
     ],
     entries: [
       ChangelogEntry(
+        'Track Info is one sheet: who is playing it (cast device), Queue '
+        'position, speed and rating chips, then the format, bit depth, '
+        'sample rate, bitrate, size, play count and ReplayGain. It opens as a '
+        'popover on tablets and desktop. MusicBrainz IDs, genres, BPM, '
+        'comment and the server path are no longer listed.',
+        type: ChangelogEntryType.improvement,
+      ),
+      ChangelogEntry(
         'New setting, Title Alignment in Appearance, Layout: the phone Now '
         'Playing title can start at the left edge instead of the centre.',
         type: ChangelogEntryType.improvement,
