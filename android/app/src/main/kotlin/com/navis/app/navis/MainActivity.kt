@@ -70,8 +70,10 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine.addEngineLifecycleListener(CastLockEngineListener {
                 releaseCastWifiLock()
                 releaseMulticastLock()
+                NavisCastRoute.update(null)
             })
         }
+        NavisCastRoute.attach(this, flutterEngine.dartExecutor.binaryMessenger)
         if (BuildConfig.APPLICATION_ID != "com.navis.app.navis" &&
             (BuildConfig.DEBUG || BuildConfig.BUILD_TYPE == "profile")) {
             MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.navis.app/playback_recovery")
