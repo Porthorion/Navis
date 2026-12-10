@@ -2110,7 +2110,6 @@
   "appearanceColorTuningSummaryWhiteControls": "White controls",
   "appearanceLooksLabel": "Looks",
   "appearanceLooksSub": "Save and switch your whole appearance.",
-  "appearanceLooksSubEmpty": "Save your whole appearance from the menu, then switch back to it any time.",
   "appearanceLooksPicker": "Look",
   "appearanceLooksActions": "Look Actions",
   "appearanceLooksSaveNew": "Save Current as New Look",
@@ -2160,6 +2159,12 @@
   "appearanceStarterLookPaper": "Paper",
   "appearanceStarterLookCinema": "Cinema",
   "appearanceStarterLookEvening": "Evening",
+  "appearanceStarterLookSemantics": "{name}, starter Look",
+  "@appearanceStarterLookSemantics": {
+    "placeholders": {
+      "name": {"type": "String"}
+    }
+  },
   "appearancePresetMissing": "That preset no longer exists.",
   "appearancePresetSaveFailure": "Could not save your changes. Try again.",
   "appearanceLanguageLabel": "Language",

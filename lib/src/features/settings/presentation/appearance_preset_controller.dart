@@ -139,7 +139,13 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<PresetFailure?> restore(AppearanceSnapshot previous) =>
       _writes.run(() async {
         try {
-          await _applySnapshot(previous, select: _selectionBeforeApply);
+          await _applySnapshot(
+            previous,
+            select: _selectionBeforeApply,
+            // Back to an appearance that was on no Look: do not keep the
+            // Look Undo came from as its origin.
+            forgetOrigin: _selectionBeforeApply == null,
+          );
           return null;
         } on Object {
           return PresetFailure.persistence;
@@ -149,6 +155,7 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
   Future<AppearanceSnapshot> _applySnapshot(
     AppearanceSnapshot snapshot, {
     String? select,
+    bool forgetOrigin = false,
   }) async {
     final dao = ref.read(navisDatabaseProvider).appSettingsDao;
     final repository = ref.read(settingsRepositoryProvider);
@@ -157,9 +164,12 @@ class AppearanceLooksController extends Notifier<AppearanceLooksState> {
       final before = AppearanceSnapshot.capture(await repository.getSettings());
       await dao.applyAppearanceSnapshot(snapshot);
       applied = await repository.getSettings();
-      final selected = storedAppearanceLookId(applied, prefer: select);
+      final selected = forgetOrigin
+          ? matchingAppearanceLookId(applied)
+          : storedAppearanceLookId(applied, prefer: select);
       await dao.updateAppearanceLooks(selectedLookId: selected);
-      applied = applied.copyWith(selectedAppearanceLookId: selected);
+      // Re-read: copyWith cannot clear the selection.
+      applied = await repository.getSettings();
       return before;
     });
     if (ref.mounted) ref.read(colorTuningPreviewProvider.notifier).clear();

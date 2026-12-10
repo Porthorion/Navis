@@ -4529,10 +4529,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get appearanceLooksSub => 'Save and switch your whole appearance.';
 
   @override
-  String get appearanceLooksSubEmpty =>
-      'Save your whole appearance from the menu, then switch back to it any time.';
-
-  @override
   String get appearanceLooksPicker => 'Look';
 
   @override
@@ -4601,6 +4597,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get appearanceStarterLookEvening => 'Evening';
+
+  @override
+  String appearanceStarterLookSemantics(String name) {
+    return '$name, starter Look';
+  }
 
   @override
   String get appearancePresetMissing => 'That preset no longer exists.';

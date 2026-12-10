@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:ui' show Tristate;
+
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -13,6 +16,7 @@ import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/domain/appearance_presets.dart';
 import 'package:navis/src/features/settings/domain/navis_density.dart';
+import 'package:navis/src/features/settings/presentation/appearance_options.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_controller.dart';
 import 'package:navis/src/features/settings/presentation/appearance_preset_pickers.dart';
 import 'package:navis/src/features/settings/presentation/appearance_settings_screen.dart';
@@ -36,6 +40,10 @@ void main() {
   late NavisDatabase database;
   late ProviderContainer container;
   late AppNoticeController notices;
+  ThemeData Function() buildTheme = () => buildDarkTheme(
+    resolveColorSchemeSeedColor(null),
+    style: NavisColorStyle.pastel,
+  );
 
   setUpAll(() async {
     final inter = FontLoader(navisFontFamily)
@@ -48,6 +56,10 @@ void main() {
   setUp(() {
     VisibilityDetectorController.instance.updateInterval = Duration.zero;
     seen.clear();
+    buildTheme = () => buildDarkTheme(
+      resolveColorSchemeSeedColor(null),
+      style: NavisColorStyle.pastel,
+    );
     notices = AppNoticeController();
     addTearDown(notices.dispose);
   });
@@ -93,10 +105,7 @@ void main() {
           ),
         ),
       ),
-      theme: buildDarkTheme(
-        resolveColorSchemeSeedColor(null),
-        style: NavisColorStyle.pastel,
-      ),
+      theme: buildTheme(),
       home: screen
           ? const AppearanceSettingsScreen(page: AppearancePage.colors)
           : Scaffold(
@@ -207,27 +216,51 @@ void main() {
 
   /// The option's own height, so the golden holds the option and little else.
   Future<void> shrinkToOption(WidgetTester tester) async {
-    tester.view.physicalSize = const Size(390, 156);
+    tester.view.physicalSize = Size(
+      390,
+      tester.getSize(find.byType(AppearanceChoiceSection)).height,
+    );
     await tester.pumpAndSettle();
   }
 
-  final dropdown = find.byKey(const ValueKey<String>('appearanceLookDropdown'));
   final input = find.byKey(const ValueKey<String>('appearanceLookNameInput'));
+  final actionsButton = find.byKey(
+    const ValueKey<String>('appearanceLookActions'),
+  );
+  Finder chip(String id) =>
+      find.byKey(ValueKey<String>('appearanceLookChip-$id'));
 
   /// The picker's text for values changed away from the Look [name].
   String edited(String name) => '$name*';
 
-  String pickerText(WidgetTester tester) => tester
-      .widget<TextField>(
-        find.descendant(of: dropdown, matching: find.byType(TextField)),
-      )
-      .controller!
-      .text;
+  String chipLabel(ChoiceChip chip) =>
+      ((chip.label as Semantics).child! as Text).data!;
+
+  /// Every chip's text, in reading order.
+  List<String> chipNames(WidgetTester tester) => tester
+      .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+      .map(chipLabel)
+      .toList();
+
+  /// The selected chip's text, else Custom (no chip is selected).
+  String pickerText(WidgetTester tester) =>
+      tester
+          .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+          .where((chip) => chip.selected)
+          .map(chipLabel)
+          .firstOrNull ??
+      'Custom';
 
   Future<void> menu(WidgetTester tester, String action) async {
-    await tester.tap(
-      find.byKey(const ValueKey<String>('appearanceLookActions')),
-    );
+    // Saving as new is the button beside the chips, not a menu item.
+    if (action == 'SaveNew') {
+      await tester.tap(
+        find.byKey(const ValueKey<String>('appearanceLookSaveNew')),
+      );
+      await tester.pumpAndSettle();
+      return;
+    }
+    await tester.tap(actionsButton);
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(ValueKey<String>('appearanceLook$action')));
     await tester.pumpAndSettle();
@@ -250,9 +283,13 @@ void main() {
     String name, {
     bool keepNotice = false,
   }) async {
-    await tester.tap(dropdown);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text(name).last);
+    await tester.tap(
+      find.byWidgetPredicate(
+        (w) =>
+            w is ChoiceChip &&
+            chipLabel(w).replaceFirst(RegExp(r'\*$'), '') == name,
+      ),
+    );
     await tester.pump();
     await settleWrites(tester);
     await tester.pumpAndSettle();
@@ -270,24 +307,12 @@ void main() {
       expect(find.text('Looks'), findsOneWidget);
       expect(pickerText(tester), 'Custom');
       expect(
-        find.text(
-          'Save your whole appearance from the menu, then switch back to it '
-          'any time.',
-        ),
+        find.text('Save and switch your whole appearance.'),
         findsOneWidget,
       );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('appearanceLookActions')),
-      );
-      await tester.pumpAndSettle();
       expect(find.text('Save Current as New Look'), findsOneWidget);
-      for (final action in <String>['Update', 'Rename', 'Delete']) {
-        expect(
-          find.byKey(ValueKey<String>('appearanceLook$action')),
-          findsNothing,
-          reason: action,
-        );
-      }
+      // Nothing saved and no starter chosen: the menu has nothing to act on.
+      expect(tester.widget<IconButton>(actionsButton).onPressed, isNull);
     });
 
     testWidgets('golden: empty', (tester) async {
@@ -494,33 +519,37 @@ void main() {
       final discard = find.byKey(
         const ValueKey<String>('appearanceLookDiscard'),
       );
+      Future<void> openMenu() async {
+        await tester.tap(actionsButton);
+        await tester.pumpAndSettle();
+      }
+
       await pump(tester);
       await saveLook(tester, 'Night Out');
       final saved = container.read(appSettingsProvider).requireValue;
       // Not edited: nothing to discard.
+      await openMenu();
       expect(discard, findsNothing);
+      await tester.tapAt(const Offset(5, 295));
+      await tester.pumpAndSettle();
       await change(tester, [
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
       expect(pickerText(tester), edited('Night Out'));
-      expect(discard, findsOneWidget);
 
       // Cancelling keeps the edits.
-      await tester.tap(discard);
-      await tester.pumpAndSettle();
+      await menu(tester, 'Discard');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(pickerText(tester), edited('Night Out'));
 
-      await tester.tap(discard);
-      await tester.pumpAndSettle();
+      await menu(tester, 'Discard');
       await tester.tap(
         find.byKey(const ValueKey<String>('appearanceLookDiscardConfirm')),
       );
       await settleWrites(tester);
       await tester.pumpAndSettle();
       expect(pickerText(tester), 'Night Out');
-      expect(discard, findsNothing);
       final after = container.read(appSettingsProvider).requireValue;
       expect(after.cornerStyle, saved.cornerStyle);
       // Stored, not just shown: the selection survives a restart.
@@ -529,7 +558,9 @@ void main() {
       expect(pickerText(tester), 'Night Out');
     });
 
-    testWidgets('a long Look name is shown in full', (tester) async {
+    testWidgets('a long Look name stays on one line with an ellipsis', (
+      tester,
+    ) async {
       const name = 'RP150 Green Teal Night Variant With A Long Name';
       await pump(tester);
       await saveLook(tester, name);
@@ -537,15 +568,8 @@ void main() {
         () => database.appSettingsDao.updateCornerStyle('square'),
       ]);
       expect(pickerText(tester), edited(name));
-      // Taller than the 56 dp single-line field: wrapped, not cut off.
-      expect(
-        tester
-            .getSize(
-              find.descendant(of: dropdown, matching: find.byType(TextField)),
-            )
-            .height,
-        greaterThan(60),
-      );
+      expect(tester.takeException(), isNull);
+      expect(tester.getSize(find.byType(ChoiceChip).last).width, lessThan(390));
     });
 
     testWidgets('Update saves the current appearance over the Look it came '
@@ -716,10 +740,7 @@ void main() {
       expect(looks().looks, isEmpty);
       expect(pickerText(tester), 'Custom');
       expect(
-        find.text(
-          'Save your whole appearance from the menu, then switch back to it '
-          'any time.',
-        ),
+        find.text('Save and switch your whole appearance.'),
         findsOneWidget,
       );
     });
@@ -777,9 +798,7 @@ void main() {
 
   group('the chosen Look', () {
     Future<String> deleteLabel(WidgetTester tester) async {
-      await tester.tap(
-        find.byKey(const ValueKey<String>('appearanceLookActions')),
-      );
+      await tester.tap(actionsButton);
       await tester.pumpAndSettle();
       final item = find.byKey(const ValueKey<String>('appearanceLookDelete'));
       final text = tester
@@ -843,6 +862,225 @@ void main() {
       await settleWrites(tester);
       await tester.pumpAndSettle();
       expect(selectedName(), 'Same B');
+    });
+  });
+
+  group('starter Looks', () {
+    /// A saved Look that shares a starter's name, as an older build could.
+    Future<void> seedLegacyPaper() =>
+        database.appSettingsDao.updateAppearanceLooks(
+          selectedLookId: null,
+          looksJson: jsonEncode([
+            const AppearanceLook(
+              id: 'legacy-paper',
+              name: 'Paper',
+              snapshot: AppearanceSnapshot(cornerStyle: 'square'),
+            ).toJson(),
+          ]),
+        );
+
+    Future<void> openMenu(WidgetTester tester) async {
+      await tester.tap(actionsButton);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the four come before the saved Looks', (tester) async {
+      await pump(tester);
+      await saveLook(tester, 'Night Out');
+      expect(chipNames(tester), <String>[
+        'Navis',
+        'Paper',
+        'Cinema',
+        'Evening',
+        'Night Out',
+      ]);
+    });
+
+    testWidgets('choosing one applies it and offers Undo', (tester) async {
+      await pump(tester);
+      await chooseLook(tester, 'Paper', keepNotice: true);
+      final settings = container.read(appSettingsProvider).requireValue;
+      expect(settings.themeMode, 'light');
+      expect(settings.colorStyle, 'pastel');
+      expect(settings.cornerStyle.name, 'soft');
+      expect(settings.flatSurfaces, isTrue);
+      expect(looks().selectedLookId, 'starter.paper');
+      expect(pickerText(tester), 'Paper');
+      expect(find.text('Applied Paper'), findsOneWidget);
+      expect(find.text('Undo'), findsOneWidget);
+
+      await tester.tap(find.text('Undo'));
+      await tester.pump();
+      await settleWrites(tester);
+      await tester.pumpAndSettle();
+      final back = container.read(appSettingsProvider).requireValue;
+      expect(back.themeMode, 'dark');
+      expect(back.colorStyle, 'pastel');
+      expect(pickerText(tester), 'Custom');
+    });
+
+    testWidgets('its menu never offers Update, Rename or Delete', (
+      tester,
+    ) async {
+      await pump(tester);
+      await chooseLook(tester, 'Paper');
+      // Chosen and unchanged: nothing to offer.
+      expect(tester.widget<IconButton>(actionsButton).onPressed, isNull);
+
+      await change(tester, [
+        () => database.appSettingsDao.updateCornerStyle('square'),
+      ]);
+      expect(pickerText(tester), edited('Paper'));
+      await openMenu(tester);
+      for (final action in <String>['Update', 'Rename', 'Delete']) {
+        expect(
+          find.byKey(ValueKey<String>('appearanceLook$action')),
+          findsNothing,
+          reason: action,
+        );
+      }
+      expect(
+        find.byKey(const ValueKey<String>('appearanceLookDiscard')),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('edited reads "Paper*" and Discard re-applies it', (
+      tester,
+    ) async {
+      await pump(tester);
+      await chooseLook(tester, 'Paper');
+      await change(tester, [
+        () => database.appSettingsDao.updateCornerStyle('square'),
+      ]);
+      expect(pickerText(tester), 'Paper*');
+      expect(looks().selectedLookId, isNull);
+      expect(looks().originLookId, 'starter.paper');
+
+      await menu(tester, 'Discard');
+      await tester.tap(
+        find.byKey(const ValueKey<String>('appearanceLookDiscardConfirm')),
+      );
+      await settleWrites(tester);
+      await tester.pumpAndSettle();
+      expect(pickerText(tester), 'Paper');
+      expect(
+        container.read(appSettingsProvider).requireValue.cornerStyle.name,
+        'soft',
+      );
+    });
+
+    testWidgets('Save Current as New Look still works from a starter', (
+      tester,
+    ) async {
+      await pump(tester);
+      await chooseLook(tester, 'Paper');
+      await change(tester, [
+        () => database.appSettingsDao.updateCornerStyle('square'),
+      ]);
+      await menu(tester, 'SaveNew');
+      expect(await submitName(tester, 'My Paper'), isNull);
+      expect(looks().looks.single.name, 'My Paper');
+      expect(pickerText(tester), 'My Paper');
+    });
+
+    testWidgets('a starter reads as one even beside a saved Look of its name', (
+      tester,
+    ) async {
+      await pump(tester, seed: seedLegacyPaper);
+      final handle = tester.ensureSemantics();
+      expect(chipNames(tester).where((n) => n == 'Paper'), hasLength(2));
+      final starter = tester.getSemantics(chip('starter.paper'));
+      final saved = tester.getSemantics(chip('legacy-paper'));
+      expect(starter.label, contains('Paper, starter Look'));
+      expect(saved.label, 'Paper');
+      expect(starter.flagsCollection.isSelected, Tristate.isFalse);
+
+      await chooseLook(tester, 'Navis');
+      final selected = tester.getSemantics(chip('starter.navis'));
+      expect(selected.label, contains('Navis, starter Look'));
+      expect(selected.flagsCollection.isSelected, Tristate.isTrue);
+      handle.dispose();
+    });
+
+    testWidgets('the dots show each starter in its own colours', (
+      tester,
+    ) async {
+      await pump(tester);
+      Color surface(String id) =>
+          ((tester
+                              .widget<DecoratedBox>(
+                                find.descendant(
+                                  of: chip(id),
+                                  matching: find.byWidgetPredicate(
+                                    (w) =>
+                                        w is DecoratedBox &&
+                                        (w.decoration as BoxDecoration)
+                                                .gradient !=
+                                            null,
+                                  ),
+                                ),
+                              )
+                              .decoration
+                          as BoxDecoration)
+                      .gradient!
+                  as LinearGradient)
+              .colors
+              .first;
+      // OLED black, light paper, dark cinema: three different pages.
+      expect(surface('starter.navis').computeLuminance(), 0);
+      expect(surface('starter.paper').computeLuminance(), greaterThan(0.5));
+      expect(
+        surface('starter.cinema').computeLuminance(),
+        inExclusiveRange(0, 0.2),
+      );
+    });
+
+    group('layout', () {
+      Future<void> fit(WidgetTester tester, double width) async {
+        tester.view.physicalSize = Size(width, 1500);
+        tester.platformDispatcher.textScaleFactorTestValue = 2;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      Future<void> withLongLook() =>
+          database.appSettingsDao.updateAppearanceLooks(
+            selectedLookId: null,
+            looksJson: jsonEncode([
+              const AppearanceLook(
+                id: 'long',
+                name: 'RP150 Green Teal Night Variant With A Long Name',
+                snapshot: AppearanceSnapshot(cornerStyle: 'square'),
+              ).toJson(),
+            ]),
+          );
+
+      for (final width in <double>[320, 390, 768, 1280]) {
+        testWidgets('the Colors page fits at ${width.toInt()} dp, text 2x', (
+          tester,
+        ) async {
+          await pump(tester, screen: true, seed: withLongLook);
+          await fit(tester, width);
+          expect(find.byType(ChoiceChip), findsNWidgets(5));
+        });
+      }
+
+      for (final (name, build) in <(String, ThemeData Function())>[
+        ('light', () => buildLightTheme(resolveColorSchemeSeedColor(null))),
+        ('dark', () => buildDarkTheme(resolveColorSchemeSeedColor(null))),
+        ('OLED', () => buildOledTheme(resolveColorSchemeSeedColor(null))),
+      ]) {
+        testWidgets('the row fits in the $name theme at 320 dp, text 2x', (
+          tester,
+        ) async {
+          buildTheme = build;
+          await pump(tester, seed: withLongLook);
+          await fit(tester, 320);
+          expect(find.byType(ChoiceChip), findsNWidgets(5));
+        });
+      }
     });
   });
 }

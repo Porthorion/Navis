@@ -7107,12 +7107,6 @@ abstract class AppLocalizations {
   /// **'Save and switch your whole appearance.'**
   String get appearanceLooksSub;
 
-  /// No description provided for @appearanceLooksSubEmpty.
-  ///
-  /// In en, this message translates to:
-  /// **'Save your whole appearance from the menu, then switch back to it any time.'**
-  String get appearanceLooksSubEmpty;
-
   /// No description provided for @appearanceLooksPicker.
   ///
   /// In en, this message translates to:
@@ -7226,6 +7220,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Evening'**
   String get appearanceStarterLookEvening;
+
+  /// No description provided for @appearanceStarterLookSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'{name}, starter Look'**
+  String appearanceStarterLookSemantics(String name);
 
   /// No description provided for @appearancePresetMissing.
   ///
