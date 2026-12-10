@@ -507,6 +507,12 @@ const List<ChangelogVersion> changelogs = [
         'Library: tap the page title to switch pages, or swipe between them.',
         type: ChangelogEntryType.improvement,
       ),
+      ChangelogEntry(
+        'Library pages have one toolbar: the page count, search, Filters and '
+        'a plus for New Playlist and Add Station. Albums and Artists switch '
+        'between a grid and a list, and on desktop the list is a sortable table.',
+        type: ChangelogEntryType.improvement,
+      ),
     ],
   ),
   ChangelogVersion(
