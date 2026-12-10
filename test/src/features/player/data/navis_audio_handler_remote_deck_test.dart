@@ -1285,6 +1285,20 @@ void main() {
       },
     );
 
+    test('player recovery keeps the remote info re-send alive', () async {
+      void state(AudioProcessingState p) => handler.playbackState.add(
+        handler.playbackState.value.copyWith(processingState: p),
+      );
+      handler.setRemoteVolume(remote(40));
+      await handler.debugRecoverPlayersFromTimeout();
+      await pumpEventQueue();
+      final before = seen.whereType<RemoteAndroidPlaybackInfo>().length;
+      state(AudioProcessingState.idle);
+      state(AudioProcessingState.ready);
+      await pumpEventQueue();
+      expect(seen.whereType<RemoteAndroidPlaybackInfo>().length, before + 1);
+    });
+
     test(
       'keys reach the callbacks: set, raise and lower; same is ignored',
       () async {

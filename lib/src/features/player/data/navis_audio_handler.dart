@@ -1464,7 +1464,6 @@ class NavisAudioHandler extends BaseAudioHandler
     await _activePositionSubscription?.cancel();
     await _bufferedPositionSubscription?.cancel();
     await _crossfadePositionSub?.cancel();
-    await _remoteInfoResend?.cancel();
     _playbackEventSubscription = null;
     _currentIndexSubscription = null;
     _positionDiscontinuitySubscription = null;
@@ -3974,6 +3973,9 @@ class NavisAudioHandler extends BaseAudioHandler
     await _becomingNoisySubscription?.cancel();
     await _queueEmissionCounter?.cancel();
     await _disposePlayerListeners();
+    // Listens to this handler's own state, not a player: only dispose ends it.
+    await _remoteInfoResend?.cancel();
+    _remoteInfoResend = null;
     await Future.wait(progressStops);
     _cacheProgressSubscriptions.clear();
     _rollingCacheActivities.clear();
