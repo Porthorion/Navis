@@ -67,7 +67,7 @@ class _DesktopMiniPlayerSurfaceState
                           child: NowPlayingScreen(
                             wideEmbeddedMode: true,
                             compactWideLandscapeMode: true,
-                            showEmbeddedVolumeBelowActions: true,
+                            miniPlayerWindow: true,
                             onShowQueue: () => _queueRequest?.call(),
                             onBackInterceptorChanged:
                                 widget.onBackInterceptorChanged,
@@ -136,6 +136,7 @@ class _DesktopMiniPlayerFloatingWindowControls extends StatelessWidget {
       // A 40 px hit target around a 32 px translucent disc ([disc]).
       minimumSize: const WidgetStatePropertyAll<Size>(Size(40, 40)),
       maximumSize: const WidgetStatePropertyAll<Size>(Size(40, 40)),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       padding: const WidgetStatePropertyAll<EdgeInsetsGeometry>(
         EdgeInsets.zero,
       ),

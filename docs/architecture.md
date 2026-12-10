@@ -4050,8 +4050,17 @@ minimum is 560×360 logical pixels. Desktop View is valid at 800×600 or larger;
 Mini Player defaults to 720×405 and uses both usable width and height to choose
 its centered, constrained composition. Every Mini Player entry starts at that
 canonical size while retaining the last Mini screen position; manual resizing
-is allowed only for the current Mini session down to 560×360. Its volume row is
-embedded below transport/actions and fills the metadata pane. A window-manager
+is allowed only for the current Mini session down to 560×360. The wide window
+(≥ 680×340) is `NowPlayingScreen(miniPlayerWindow: true)` in compact-wide mode:
+the transport spans the seek bar on the 7-slot grid (`spanColumn`, scaled down
+if the column is under 360 px), the volume ends the action row (its own
+full-width row under it when the column cannot hold it beside the buttons, and
+for a radio, which has no action row), and the title keeps 80 px clear of the
+Pin/Return cluster. The tight window (`_DesktopMiniPlayerTightPlayback`) puts
+Play on the controls column axis with Previous (an empty slot for a radio),
+Next or Stop and More in equal slots, start-aligned metadata and 24 px gutters.
+Both draw the cover in Cover Shape (`ArtworkShapeRole.nowPlaying`). Pin and
+Return are 32 px translucent discs in 40 px hit targets. A window-manager
 size below 560×360 is blocked and automatically restored to 720×405. A 400 ms
 settled resize across the Desktop boundary blocks the invalid surface and
 requests an explicit mode decision. The last valid Desktop bounds, previous

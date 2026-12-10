@@ -414,7 +414,7 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
     this.compactWideLandscapeMode = false,
     this.sheetProgress,
     this.artworkFailedKey,
-    this.showEmbeddedVolumeBelowActions = false,
+    this.miniPlayerWindow = false,
     this.onBackInterceptorChanged,
     this.onCompactWideOverlayActiveChanged,
     this.onCompactWideQueueRequestChanged,
@@ -452,7 +452,12 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
   /// Shared with the shell's backdrop (see [NowPlayingBackdrop]), so the pane
   /// learns of a cover that failed to load while the shell draws the backdrop.
   final ValueNotifier<String?>? artworkFailedKey;
-  final bool showEmbeddedVolumeBelowActions;
+
+  /// The desktop Mini Player window (only `_DesktopMiniPlayerSurface` sets it):
+  /// the compact-wide page lays its transport on the seek bar's slot grid, ends
+  /// the action row with the volume (a radio, with no action row, keeps the
+  /// volume on its own row) and keeps its title clear of the window controls.
+  final bool miniPlayerWindow;
   final BackInterceptorSetter? onBackInterceptorChanged;
   final ValueChanged<bool>? onCompactWideOverlayActiveChanged;
   final ValueChanged<VoidCallback?>? onCompactWideQueueRequestChanged;
@@ -618,8 +623,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                 wideEmbeddedMode:
                     widget.compactWideLandscapeMode || effectiveWideMode,
                 compactWideLandscapeMode: widget.compactWideLandscapeMode,
-                showEmbeddedVolumeBelowActions:
-                    widget.showEmbeddedVolumeBelowActions,
+                miniPlayerWindow: widget.miniPlayerWindow,
                 onCollapse: widget.onCollapse,
                 onShowQueue: widget.onShowQueue,
                 onBackInterceptorChanged: widget.onBackInterceptorChanged,
@@ -1250,7 +1254,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
     this.diagnosticsTransportCue,
     this.wideEmbeddedMode = false,
     this.compactWideLandscapeMode = false,
-    this.showEmbeddedVolumeBelowActions = false,
+    this.miniPlayerWindow = false,
     this.onCollapse,
     this.onShowQueue,
     this.onBackInterceptorChanged,
@@ -1291,7 +1295,7 @@ class _NowPlayingBody extends ConsumerStatefulWidget {
   final TransportVisualCue? diagnosticsTransportCue;
   final bool wideEmbeddedMode;
   final bool compactWideLandscapeMode;
-  final bool showEmbeddedVolumeBelowActions;
+  final bool miniPlayerWindow;
   final VoidCallback? onCollapse;
 
   /// The host's queue opener (the shell's touch Queue panel, which also picks
@@ -2406,76 +2410,112 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
           // Spacing between the two groups (info and playback) is proportional
           // to the available height so the layout breathes on larger screens.
           final vSpacing = (constraints.maxHeight * 0.06).clamp(10.0, 28.0);
+          // The slot grid is 360 px wide; the narrowest mini window's column is
+          // a little less, so the row scales down to the seek bar's width.
+          Widget miniTransport(Widget transport) => !widget.miniPlayerWindow
+              ? transport
+              : LayoutBuilder(
+                  builder: (context, box) => box.maxWidth >= 360
+                      ? transport
+                      : FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: SizedBox(width: 360, child: transport),
+                        ),
+                );
+          // The smallest wide window and large text scales leave the column a
+          // few px short: the mini window scales it down rather than clip.
+          Widget miniFit(Widget column) => !widget.miniPlayerWindow
+              ? column
+              : LayoutBuilder(
+                  builder: (context, box) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: SizedBox(width: box.maxWidth, child: column),
+                  ),
+                );
           final infoColumn = Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  AnimatedSwitcher(
-                    key: const ValueKey<String>(
-                      'compactWideNowPlayingTrackInfoSwitcher',
-                    ),
-                    duration: motion.track,
-                    transitionBuilder: songSwapTransitionBuilder,
-                    child: buildTrackInfo(
-                      key: ValueKey<String>(
-                        'compact-wide-track-$nowPlayingVisualKey',
+              child: miniFit(
+                Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    AnimatedSwitcher(
+                      key: const ValueKey<String>(
+                        'compactWideNowPlayingTrackInfoSwitcher',
                       ),
-                      compact: true,
-                    ),
-                  ),
-                  if (!isRadio) ...<Widget>[
-                    if (showInfoPanel) ...<Widget>[
-                      SizedBox(height: vSpacing * 0.4),
-                      _NowPlayingInfoPanel(
+                      duration: motion.track,
+                      transitionBuilder: songSwapTransitionBuilder,
+                      child: Padding(
                         key: ValueKey<String>(
-                          'compact-wide-info-$nowPlayingVisualKey',
+                          'compact-wide-track-$nowPlayingVisualKey',
                         ),
+                        // The Pin and Return buttons float over the top right.
+                        padding: EdgeInsets.only(
+                          right: widget.miniPlayerWindow ? 80 : 0,
+                        ),
+                        child: buildTrackInfo(compact: true),
+                      ),
+                    ),
+                    if (!isRadio) ...<Widget>[
+                      if (showInfoPanel) ...<Widget>[
+                        SizedBox(height: vSpacing * 0.4),
+                        _NowPlayingInfoPanel(
+                          key: ValueKey<String>(
+                            'compact-wide-info-$nowPlayingVisualKey',
+                          ),
+                          vm: vm,
+                          song: song,
+                          album: albumDetails,
+                          playback: playback,
+                          currentMediaItem: currentMediaItem,
+                          playbackSpeed: playbackSpeed,
+                          onOpenQueue: _showQueuePanel,
+                        ),
+                      ],
+                      SizedBox(height: vSpacing),
+                      _SeekBar(vm: vm),
+                      SizedBox(height: vSpacing * 0.6),
+                    ] else ...<Widget>[SizedBox(height: vSpacing)],
+                    miniTransport(
+                      _TransportControls(
                         vm: vm,
-                        song: song,
-                        album: albumDetails,
-                        playback: playback,
-                        currentMediaItem: currentMediaItem,
-                        playbackSpeed: playbackSpeed,
-                        onOpenQueue: _showQueuePanel,
+                        compact: true,
+                        showVolumeControl: false,
+                        spanColumn: widget.miniPlayerWindow,
+                        quickActionsShown: _transportQuickActionsShown,
+                        onSkipPrevious: _handleManualPreviousButton,
+                        onSkipNext: _handleManualNextButton,
+                      ),
+                    ),
+                    if (!isRadio) ...<Widget>[
+                      SizedBox(height: vSpacing * 0.6),
+                      _ActionRow(
+                        // The volume ends the one secondary row, right-aligned
+                        // to the seek bar (its own row below when too narrow).
+                        trailing: widget.miniPlayerWindow
+                            ? const _NowPlayingEmbeddedVolumeControl()
+                            : null,
+                        vm: vm,
+                        showLyrics: _showLyrics,
+                        onLyricsToggle: playback.currentSongId == null
+                            ? null
+                            : () => _updateWideOverlayState(() {
+                                _showLyrics = !_showLyrics;
+                              }),
+                        wideEmbeddedMode: true,
+                        onOpenQueuePanel: _showQueuePanel,
+                        onOpenSettingsPanel: openWidePanelAction(
+                          _WideNowPlayingPanel.settings,
+                        ),
                       ),
                     ],
-                    SizedBox(height: vSpacing),
-                    _SeekBar(vm: vm),
-                    SizedBox(height: vSpacing * 0.6),
-                  ] else ...<Widget>[SizedBox(height: vSpacing)],
-                  _TransportControls(
-                    vm: vm,
-                    compact: true,
-                    showVolumeControl: false,
-                    quickActionsShown: _transportQuickActionsShown,
-                    onSkipPrevious: _handleManualPreviousButton,
-                    onSkipNext: _handleManualNextButton,
-                  ),
-                  if (!isRadio) ...<Widget>[
-                    SizedBox(height: vSpacing * 0.6),
-                    _ActionRow(
-                      vm: vm,
-                      showLyrics: _showLyrics,
-                      onLyricsToggle: playback.currentSongId == null
-                          ? null
-                          : () => _updateWideOverlayState(() {
-                              _showLyrics = !_showLyrics;
-                            }),
-                      wideEmbeddedMode: true,
-                      onOpenQueuePanel: _showQueuePanel,
-                      onOpenSettingsPanel: openWidePanelAction(
-                        _WideNowPlayingPanel.settings,
-                      ),
-                    ),
+                    if (widget.miniPlayerWindow && isRadio) ...<Widget>[
+                      SizedBox(height: vSpacing * 0.35),
+                      const _NowPlayingEmbeddedVolumeControl(),
+                    ],
                   ],
-                  if (widget.showEmbeddedVolumeBelowActions) ...<Widget>[
-                    SizedBox(height: vSpacing * 0.35),
-                    const _NowPlayingEmbeddedVolumeControl(),
-                  ],
-                ],
+                ),
               ),
             ),
           );
@@ -2971,7 +3011,7 @@ class _NowPlayingBodyState extends ConsumerState<_NowPlayingBody>
             transportControls,
             SizedBox(height: compactSpacing ? 4 : 8),
             ?actionRow,
-            if (widget.showEmbeddedVolumeBelowActions) ...<Widget>[
+            if (widget.miniPlayerWindow) ...<Widget>[
               SizedBox(height: compactSpacing ? 2 : 6),
               const _NowPlayingEmbeddedVolumeControl(),
             ],
