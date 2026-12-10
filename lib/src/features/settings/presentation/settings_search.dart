@@ -573,15 +573,26 @@ class SettingsSearchTarget extends StatefulWidget {
 class _SettingsSearchTargetState extends State<SettingsSearchTarget> {
   Timer? _timer;
   bool _lit = false;
+  int? _seenGeneration;
 
-  // Runs on mount and whenever the page gets a new `focus`.
+  // Runs on mount, whenever the page gets a new `focus`, and for theme or
+  // MediaQuery changes (those must not cut a live tint short).
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    final scope = context
-        .dependOnInheritedWidgetOfExactType<_ScopeMarker>()
-        ?.state;
-    if (scope == null || !scope.consume(widget.item)) return;
+    final marker = context.dependOnInheritedWidgetOfExactType<_ScopeMarker>();
+    final scope = marker?.state;
+    final newFocus =
+        _seenGeneration != null && marker?.generation != _seenGeneration;
+    _seenGeneration = marker?.generation;
+    if (scope == null || !scope.consume(widget.item)) {
+      // The page's focus moved to another row: this one's tint ends now.
+      if (newFocus) {
+        _timer?.cancel();
+        _lit = false;
+      }
+      return;
+    }
     _lit = true;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: 2500), () {
