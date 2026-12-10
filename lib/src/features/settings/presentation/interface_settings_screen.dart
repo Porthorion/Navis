@@ -200,14 +200,7 @@ class _InterfaceSettingsScreenState
                     _HomeSectionReorder(
                       order: displayOrder,
                       hidden: sanitizedHidden,
-                      hiddenPages: <LibrarySection>{
-                        if (!ref.watch(showArtistsPageProvider))
-                          LibrarySection.artists,
-                        if (!ref.watch(showGenresPageProvider))
-                          LibrarySection.genres,
-                        if (!ref.watch(showRadioPageProvider))
-                          LibrarySection.radio,
-                      },
+                      hiddenPages: ref.watch(homeHiddenPagesProvider),
                       onTurnOnPage: (page) async {
                         final dao = ref
                             .read(navisDatabaseProvider)
@@ -290,15 +283,9 @@ class _InterfaceSettingsScreenState
                           ? LibrarySection.genres
                           : null,
                       order: libraryPageOrder,
-                      visibleSections: visibleLibrarySections(
-                        orderedSections: libraryPageOrder,
-                        showAlbums: ref.watch(showAlbumsPageProvider),
-                        showLiked: ref.watch(showLikedPageProvider),
-                        showArtists: ref.watch(showArtistsPageProvider),
-                        showGenres: ref.watch(showGenresPageProvider),
-                        showPlaylists: ref.watch(showPlaylistsPageProvider),
-                        showRadio: ref.watch(showRadioPageProvider),
-                      ).toSet(),
+                      visibleSections: ref
+                          .watch(visibleLibrarySectionsProvider)
+                          .toSet(),
                       onReorder: (newOrder) async {
                         final db = ref.read(navisDatabaseProvider);
                         await db.appSettingsDao.updateLibraryPageOrder(
