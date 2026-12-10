@@ -1879,9 +1879,11 @@ void main() {
         await r.connect();
         await refuse(r, 41, RefusalKind.refused);
         r.transport.eventsC.add(const RemoteFailed());
-        await r.settle();
-        await r.settle();
-        expect(r.controller.session.status, CastStatus.idle);
+        // The hand-back closes the render host (real I/O): wait for idle.
+        await until(
+          () => r.controller.session.status == CastStatus.idle,
+          'hand-back to idle',
+        );
         expect((await r.store.read('uuid:tv')).noRendered, isFalse);
         expect(r.notices.whereType<HandedBackAfterFailure>(), hasLength(1));
       });
