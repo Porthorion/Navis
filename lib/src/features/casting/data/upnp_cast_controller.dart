@@ -55,6 +55,7 @@ typedef UpnpTransportFactory = RemoteTransport Function({
   required Set<String> flags,
   required FutureOr<void> Function({required bool supported})
   persistSupportsSetNext,
+  required int? Function(Uri url)? servedBytes,
 });
 
 const _mp3 = 'audio/mpeg';
@@ -940,6 +941,9 @@ class UpnpCastController implements CastController {
         }
         streamMode = CastStreamMode.proxy;
       }
+      // The old Stop and its settle (see `_doHandBack`): this renderer only.
+      await _stopping[deviceId]?.timeout(_stoppingWaitCap, onTimeout: () {});
+      if (overtaken()) return;
       final _SonosLink? link;
       final RendererClient client;
       if (isSonos) {
@@ -1029,6 +1033,7 @@ class UpnpCastController implements CastController {
         flags: flags,
         persistSupportsSetNext: ({required supported}) =>
             _persistSetNext(deviceId, supported),
+        servedBytes: hostSession?.servedBytes,
       );
       _wire(transport, hostSession);
       final sonos = _sonos = link?.client;
@@ -2030,7 +2035,18 @@ class UpnpCastController implements CastController {
     // The media STOP first, then the receiver app (a Cast session): a
     // late-starting load or a live pause must not be left on the receiver.
     Future<void> stopReceiver() async {
-      if (transport != null) await _stopRenderer(transport);
+      if (transport != null) {
+        final stop = _stopRenderer(transport);
+        // A re-cast to this renderer waits for the Stop and its settle
+        // (gmrender fast-fails a SetURI sent right after one).
+        if (device != null && castSession == null) {
+          _recordStopping(
+            device.id,
+            stop.then((_) => Future<void>.delayed(stopSettle)),
+          );
+        }
+        await stop;
+      }
       // The chain outlives this wait and disposes the session itself.
       if (castSession != null) {
         await _stopAppThenDispose(
@@ -2125,17 +2141,22 @@ class UpnpCastController implements CastController {
       );
     }
     if (deviceId != null) {
-      final done = run.then<void>((_) {}, onError: (Object _) {});
-      _stopping[deviceId] = done;
-      unawaited(
-        done.whenComplete(() {
-          if (identical(_stopping[deviceId], done)) {
-            unawaited(_stopping.remove(deviceId));
-          }
-        }),
-      );
+      _recordStopping(deviceId, run.then<void>((_) {}, onError: (Object _) {}));
     }
     await run;
+  }
+
+  /// Records [done] under [deviceId] until it ends (unless a newer chain
+  /// replaced it), so a reconnect to that device can wait for it.
+  void _recordStopping(String deviceId, Future<void> done) {
+    _stopping[deviceId] = done;
+    unawaited(
+      done.whenComplete(() {
+        if (identical(_stopping[deviceId], done)) {
+          unawaited(_stopping.remove(deviceId));
+        }
+      }),
+    );
   }
 
   Future<void> _stopThenDispose(CastReceiverSession session) async {

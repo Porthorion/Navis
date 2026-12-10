@@ -27,6 +27,11 @@ const _stall = Duration(seconds: 10);
 const _noPlayingAfter = Duration(seconds: 15);
 const _playingWait = Duration(seconds: 5);
 const _recoveryForgiven = Duration(seconds: 30);
+
+/// The pause after a Stop or Pause this transport sent, before the next
+/// SetURI or Play: gmrender fast-fails a re-cast sent 0.17-0.33 s after a
+/// Stop and takes one sent 0.69 s after (measured).
+const stopSettle = Duration(seconds: 1);
 const _confirmedEarly = Duration(seconds: 10);
 const _maxRecoveries = 2;
 const _unreachableCalls = 3;
@@ -97,6 +102,7 @@ class UpnpTransport implements RemoteTransport {
     this.supportsSetNext,
     this.flags = const {},
     this.persistSupportsSetNext,
+    this.servedBytes,
     this.clock,
     @visibleForTesting this.timer = Timer.new,
   });
@@ -124,6 +130,11 @@ class UpnpTransport implements RemoteTransport {
   final FutureOr<void> Function({required bool supported})?
   persistSupportsSetNext;
 
+  /// Body bytes the relay served for a URL this transport holds (null:
+  /// unknown, or direct mode). Judges a station that is PLAYING but never
+  /// fetched.
+  final int? Function(Uri url)? servedBytes;
+
   /// Monotonic time; one clock for the reducer, the watchdog and the seek
   /// guard. Defaults to a stopwatch.
   final Duration Function()? clock;
@@ -145,6 +156,8 @@ class UpnpTransport implements RemoteTransport {
   Uri? _pushedUri;
   var _active = false;
   var _disposed = false;
+  Timer? _settleTimer;
+  Completer<void>? _settling;
   var _failed = false;
   var _genaStarted = false;
   var _setNextOk = true;
@@ -175,6 +188,17 @@ class UpnpTransport implements RemoteTransport {
   var _failures = 0;
   var _recoveries = 0;
   var _lastRecoveryAt = Duration.zero;
+
+  /// The station's served bytes at its last SetURI (null: not a station, no
+  /// signal, or bytes already flowed since). A recovery reuses the URL, so the
+  /// count is relative to this.
+  int? _servedBase;
+
+  /// When PLAYING was first seen with nothing served since [_servedBase].
+  Duration? _servedSince;
+
+  /// When the last Stop or Pause this transport sent was answered.
+  Duration? _stoppedAt;
 
   /// When a ReloadLive recovery last succeeded (null: none since the load).
   Duration? _liveReloadAt;
@@ -294,6 +318,8 @@ class UpnpTransport implements RemoteTransport {
   /// timeout before every Play. Best effort; never touches the SetNext support
   /// flags (`_pushNext` classifies those).
   Future<void> _setUri(_Held h) async {
+    _servedBase = h.entry.media.live ? servedBytes?.call(h.url) : null;
+    _servedSince = null;
     await _c(_client.setUri(h.url.toString(), h.didl));
     final unsupported = supportsSetNext == false || _persisted;
     if (!gapless || unsupported || _clearOff || _disposed) return;
@@ -303,6 +329,27 @@ class UpnpTransport implements RemoteTransport {
       AppLogger.warning('UPnP transport: $e');
       if (e.kind == RendererErrorKind.timeout) _clearOff = true;
     }
+  }
+
+  /// Stop or Pause, stamped for [_settle].
+  Future<void> _sendStop() => _stamped(_client.stop());
+  Future<void> _sendPause() => _stamped(_client.pause());
+
+  Future<void> _stamped(Future<void> call) async {
+    await _quiet(call);
+    _stoppedAt = _now();
+  }
+
+  /// Waits out [stopSettle] after a Stop or Pause this transport sent.
+  Future<void> _settle() async {
+    final at = _stoppedAt;
+    if (at == null) return;
+    final wait = at + stopSettle - _now();
+    if (wait <= Duration.zero) return;
+    final done = _settling = Completer<void>();
+    final t = _settleTimer = timer(wait, done.complete);
+    await done.future;
+    if (identical(_settleTimer, t)) _settleTimer = null;
   }
 
   void _fail() {
@@ -410,7 +457,8 @@ class UpnpTransport implements RemoteTransport {
       _lastDuration = null;
       _confirmedRemaining = Duration.zero;
       _startGena();
-      if (flags.contains('stop_before_load')) await _quiet(_client.stop());
+      if (flags.contains('stop_before_load')) await _sendStop();
+      await _settle();
       if (_disposed) return;
       await _setUri(cur);
       if (_disposed) return;
@@ -425,6 +473,9 @@ class UpnpTransport implements RemoteTransport {
           if (_disposed) return;
         }
         if (_disposed) return;
+        // Deliberately not _sendPause(): this Pause is unstamped, so nothing
+        // waits a settle after it (plan BE-17 item 3 stamps only pause(),
+        // stop(), _attempt and stop_before_load).
         if (!play) await _quiet(_client.pause());
       } else if (play) {
         await _c(_client.play());
@@ -495,6 +546,8 @@ class UpnpTransport implements RemoteTransport {
       await _attempt();
       return;
     }
+    await _settle();
+    if (_disposed) return;
     await _quiet(_client.play());
   });
 
@@ -507,9 +560,9 @@ class UpnpTransport implements RemoteTransport {
       _livePaused = true;
       _reducer.stop();
       _stopActivity();
-      return _quiet(_client.stop());
+      return _sendStop();
     }
-    return _quiet(_client.pause());
+    return _sendPause();
   });
 
   @override
@@ -524,7 +577,7 @@ class UpnpTransport implements RemoteTransport {
     _reducer.stop();
     _playingDueSince = null;
     _stopActivity();
-    await _quiet(_client.stop());
+    await _sendStop();
   });
 
   @override
@@ -554,6 +607,9 @@ class UpnpTransport implements RemoteTransport {
     if (_disposed) return;
     _disposed = true;
     _stopActivity();
+    // A pending settle wait ends now; its caller sees _disposed and returns.
+    _settleTimer?.cancel();
+    if (_settling case final w? when !w.isCompleted) w.complete();
     unawaited(_genaSub?.cancel());
     await _gena?.stop();
     for (final h in _held) {
@@ -851,11 +907,23 @@ class UpnpTransport implements RemoteTransport {
       if (duration != null && duration > Duration.zero) {
         _lastDuration = duration;
       }
+      var trackUri = position.trackUri;
+      if ((state == TransportState.stopped ||
+              state == TransportState.noMediaPresent) &&
+          !_namesCurrent(trackUri) &&
+          trackUri?.trim() != _nxt?.url.toString()) {
+        // gmrender moves CurrentTrackURI only on Play: between our SetURI and
+        // Play it still names the previous session. Its CurrentURI is ours.
+        final media = await _media();
+        if (!_active) return;
+        final current = media?.currentUri?.trim();
+        if (current != null && current == _cur?.url.toString()) trackUri = null;
+      }
       _feed(
         RendererReport(
           now: now,
           state: state,
-          trackUri: position.trackUri,
+          trackUri: trackUri,
           position: position.position,
           duration: duration,
         ),
@@ -865,11 +933,15 @@ class UpnpTransport implements RemoteTransport {
       final station = _cur?.entry.media.live ?? false;
       // A station has no RelTime worth judging: many renderers report 0:00:00.
       _watch(now, state, station ? null : position.position, station: station);
-      if (station &&
-          state == TransportState.playing &&
-          _recoveries > 0 &&
-          now - _lastRecoveryAt >= _recoveryForgiven) {
-        _recoveries = 0; // the null-position watch never forgives
+      if (station && state == TransportState.playing) {
+        if (_namesCurrent(position.trackUri)) _watchServed(now);
+        // The null-position watch never forgives; bytes moving (or no byte
+        // signal) does, so a wedged station reaches the cap.
+        if (_servedBase == null &&
+            _recoveries > 0 &&
+            now - _lastRecoveryAt >= _recoveryForgiven) {
+          _recoveries = 0;
+        }
       }
       if (state == TransportState.playing && _namesCurrent(position.trackUri)) {
         _seen();
@@ -886,6 +958,26 @@ class UpnpTransport implements RemoteTransport {
   }
 
   // ---- watchdog -----------------------------------------------------------
+
+  /// A station PLAYING with no byte fetched for [_stallAfterLoad] (the renderer
+  /// wedged without ever opening the relay) is a stall. Bytes flowing once
+  /// disarms the rule: a later stall is the renderer's to report.
+  // ponytail: a track whose RelTime is null is not judged by bytes (the
+  // position watch only covers a RelTime stuck at a value); add that if a
+  // renderer that never fetches a track is seen.
+  void _watchServed(Duration now) {
+    final base = _servedBase;
+    final url = _cur?.url;
+    final served = base == null || url == null ? null : servedBytes?.call(url);
+    if (base == null || served == null) return;
+    if (served > base) {
+      _servedBase = null;
+      _servedSince = null;
+      return;
+    }
+    final since = _servedSince ??= now;
+    if (now - since >= _stallAfterLoad) _startRecovery();
+  }
 
   void _resetWatchdog() {
     _wdBaseline = false;
@@ -1011,7 +1103,8 @@ class UpnpTransport implements RemoteTransport {
     _nextDirty = _nxt != null;
     _confirmedRemaining = Duration.zero;
     try {
-      await _quiet(_client.stop());
+      await _sendStop();
+      await _settle();
       if (_disposed) return true;
       await _setUri(cur);
       if (_disposed) return true;

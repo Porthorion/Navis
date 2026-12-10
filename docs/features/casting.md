@@ -227,6 +227,12 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
   track after is then loaded by hand. A stall watchdog (10 s, 15 s after a load
   or advance; two recoveries, forgiven after 30 s of progress) re-sets the URI
   and seeks back; the third stall is `RemoteFailed` and hands playback back.
+  A station judged by nothing but PLAYING is also recovered when the relay
+  served it no bytes for 15 s after PLAYING (the media server counts bytes per
+  entry; no forgiveness until bytes move); a Stop is followed by a 1 s settle
+  before the next SetURI/Play (gmrender fast-fails a quick re-cast); a
+  hand-back records its Stop plus that settle, and a reconnect to the same
+  renderer (UPnP or Sonos) waits for it (other devices never do).
 - **GENA** (`data/upnp/gena_subscriber.dart`): SUBSCRIBE with the media
   server's callback URL, renewal at half the granted timeout, resync on a moved
   SID, stale and duplicate SEQs ignored, a NOTIFY that beats the SUBSCRIBE
@@ -240,7 +246,7 @@ flag off the fake is used and nothing opens a socket. Building it does no I/O.
 - **Tunables** (decision 10; measured against gmrender-resurrect, re-tuned on
   real hardware before the flag goes on): `_livePoll` 1 s, `_idlePoll` 5 s,
   `_stall` 10 s, `_stallAfterLoad` 15 s, `_maxRecoveries` 2,
-  `_recoveryForgiven` 30 s (`upnp_transport.dart`); the controller's stop cap
+  `_recoveryForgiven` 30 s, `_stopSettle` 1 s (`upnp_transport.dart`); the controller's stop cap
   (1 s) and Wi-Fi lock refresh (5 min).
 - **Device settings** (Playback settings > Cast Devices): gapless, volume step,
   stream mode and the compatibility flags `poll_only`, `stop_before_load`,

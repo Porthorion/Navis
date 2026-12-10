@@ -402,6 +402,30 @@ void main() {
       expect((await _request(urlA)).status, 404);
       expect((await _request(urlB)).body, [4, 5, 6]);
     });
+
+    test('servedBytes counts body bytes per entry; a new registration starts '
+        'at 0; null after unregister and for foreign tokens', () async {
+      await open();
+      final source = _FakeSource((s, e) async => _whole([1, 2, 3]));
+      final a = session.registerSource(source, format: 'mp3');
+      final b = session.registerSource(source, format: 'mp3');
+      expect(session.servedBytes(a), 0);
+      await _request(a);
+      expect(session.servedBytes(a), 3);
+      await _request(a);
+      expect(session.servedBytes(a), 6);
+      expect(session.servedBytes(b), 0, reason: 'per entry, not per source');
+      final foreign = a.replace(
+        pathSegments: [...a.pathSegments]..[1] = 'not-the-token',
+      );
+      expect(session.servedBytes(foreign), isNull);
+      expect(session.servedBytes(Uri.parse('http://lan/')), isNull);
+      session.unregister(a);
+      expect(session.servedBytes(a), isNull);
+      expect(session.servedBytes(b), 0);
+      await session.close();
+      expect(session.servedBytes(b), isNull);
+    });
   });
 
   group('upstream entries', () {
