@@ -201,6 +201,29 @@ Future<void> _openSongsTab(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
+/// Types into the toolbar's search field, opening it from the icon first.
+Future<void> _enterSearch(WidgetTester tester, String text) async {
+  if (find.byType(TextField).evaluate().isEmpty) {
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+  }
+  await tester.enterText(find.byType(TextField), text);
+}
+
+/// Sorts by name: the desktop dropdown, or the touch toolbar's funnel.
+Future<void> _pickNameSort(WidgetTester tester) async {
+  final control = find.byKey(const ValueKey<String>('genresSortControl'));
+  if (control.evaluate().isNotEmpty) {
+    await tester.tap(control);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name (A-Z)').last);
+  } else {
+    await tester.tap(find.byTooltip('Filters'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Name (A-Z)'));
+  }
+}
+
 void main() {
   setUpAll(() => _db = createTestDatabase());
   tearDownAll(() => _db.close());
@@ -278,17 +301,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Library'), findsNothing);
-    final field = tester.getRect(find.byType(TextField));
-    final sort = tester.getRect(
-      find.byKey(const ValueKey<String>('genresSortControl')),
-    );
-    final chip = tester.getRect(find.byType(FilterChip));
-    expect(field.center.dy, closeTo(sort.center.dy, 2));
-    expect(field.center.dy, closeTo(chip.center.dy, 2));
+    final count = tester.getRect(find.text('${many.length} genres'));
+    final search = tester.getRect(find.byTooltip('Search'));
+    final funnel = tester.getRect(find.byTooltip('Filters'));
+    expect(search.center.dy, closeTo(count.center.dy, 2));
+    expect(funnel.center.dy, closeTo(count.center.dy, 2));
+    expect(find.byType(FilterChip), findsNothing);
     // Status bar 24 + tabs 48 + one 52 dp row; the list starts right below.
     final body = tester.getRect(find.byType(TabBarView));
     expect(body.top, 24 + 48);
-    expect(field.bottom, lessThanOrEqualTo(24 + 48 + 52));
+    expect(funnel.bottom, lessThanOrEqualTo(24 + 48 + 52));
     final firstRow = tester.getRect(
       find.byKey(const ValueKey<String>('genre-row-rock')),
     );
@@ -414,11 +436,7 @@ void main() {
         ];
         await tester.pumpWidget(_app(_commonOverrides(genres: genres)));
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey<String>('genresSortControl')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Name (A-Z)').last);
+        await _pickNameSort(tester);
         await tester.pumpAndSettle();
         final rects = <Rect>[
           for (final genre in genres) tester.getRect(card(genre.key)),
@@ -443,9 +461,7 @@ void main() {
         _app(_commonOverrides(genres: const [_rock, _hipHop])),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey<String>('genresSortControl')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Name (A-Z)').last);
+      await _pickNameSort(tester);
       await tester.pumpAndSettle();
 
       expect(find.byType(ListTile), findsNothing);
@@ -476,14 +492,14 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.enterText(find.byType(TextField), 'ro');
+    await _enterSearch(tester, 'ro');
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(_requests.last.query, 'ro');
     expect(find.text('Rock'), findsOneWidget);
     expect(find.text('Hip-Hop'), findsNothing);
 
-    await tester.enterText(find.byType(TextField), 'zzz');
+    await _enterSearch(tester, 'zzz');
     await tester.pump(const Duration(milliseconds: 300));
     await tester.pumpAndSettle();
     expect(find.text('No results for "zzz"'), findsOneWidget);
@@ -492,7 +508,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Hip-Hop'), findsOneWidget);
-    expect(_requests.last.query, '');
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller?.text,
+      '',
+    );
   });
 
   testWidgets('typing waits for a pause before asking for the text', (
@@ -505,9 +524,9 @@ void main() {
     await tester.pumpAndSettle();
     _requests.clear();
 
-    await tester.enterText(find.byType(TextField), 'r');
+    await _enterSearch(tester, 'r');
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.enterText(find.byType(TextField), 'ro');
+    await _enterSearch(tester, 'ro');
     await tester.pump(const Duration(milliseconds: 100));
     expect(_requests.where((r) => r.query.isNotEmpty), isEmpty);
 
@@ -527,9 +546,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey<String>('genresSortControl')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Name (A-Z)').last);
+    await _pickNameSort(tester);
     await tester.pumpAndSettle();
 
     final rail = find.byKey(const Key('genreAlphabetRail'));
@@ -555,9 +572,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('genreAlphabetRail')), findsNothing);
 
-    await tester.tap(find.byKey(const ValueKey<String>('genresSortControl')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Name (A-Z)').last);
+    await _pickNameSort(tester);
     await tester.pumpAndSettle();
 
     expect(_requests.last.sort, GenreSortOrder.name);

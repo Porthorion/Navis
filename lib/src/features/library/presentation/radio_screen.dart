@@ -11,7 +11,9 @@ import 'package:navis/src/features/library/presentation/radio_station_dialogs.da
 import 'package:navis/src/routing/content_layout.dart';
 import 'package:navis/src/routing/desktop_layout.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
-import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/library/presentation/library_scroll_provider.dart';
+import 'package:navis/src/features/library/presentation/library_section_count_provider.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/providers/app_providers.dart';
@@ -181,9 +183,13 @@ class _RadioTabContentState extends ConsumerState<RadioTabContent> {
       );
     }
 
+    final desktopMode = resolveAdaptiveContextFor(context).useDesktopShell;
     final showFilterField =
-        !resolveAdaptiveContextFor(context).useDesktopShell &&
+        !desktopMode &&
         (local.isNotEmpty || (stationsAsync.value?.isNotEmpty ?? false));
+    // The empty state carries its own Add Station button then.
+    final emptyStateAdds =
+        local.isEmpty && (stationsAsync.value?.isEmpty ?? false);
     // A hidden field must not keep filtering stations that appear later.
     if (!showFilterField && _filterController.text.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -231,29 +237,44 @@ class _RadioTabContentState extends ConsumerState<RadioTabContent> {
             ),
           ),
         ),
-        Positioned(
-          bottom: 16,
-          // Clear of a right system strip (iPhone Duo cover screen).
-          right: 16 + rightSystemInsetFor(context),
-          child: FloatingActionButton(
-            key: const ValueKey<String>('radioAddFab'),
-            heroTag: 'library_radio_fab',
-            onPressed: () => showRadioStationEditor(context, ref),
-            tooltip: l10n.radioAddStation,
-            child: const Icon(Icons.add),
+        // Touch layouts add stations from the toolbar's plus.
+        if (desktopMode)
+          Positioned(
+            bottom: 16,
+            // Clear of a right system strip (iPhone Duo cover screen).
+            right: 16 + rightSystemInsetFor(context),
+            child: FloatingActionButton(
+              key: const ValueKey<String>('radioAddFab'),
+              heroTag: 'library_radio_fab',
+              onPressed: () => showRadioStationEditor(context, ref),
+              tooltip: l10n.radioAddStation,
+              child: const Icon(Icons.add),
+            ),
           ),
-        ),
       ],
     );
-    if (!showFilterField) return content;
+    if (desktopMode) return content;
     return Column(
       children: [
-        LibraryFilterField(
-          controller: _filterController,
-          alignWithContent: true,
+        LibraryToolbar(
+          count: libraryCountLabel(
+            l10n.libraryCountStations,
+            ref.watch(librarySectionCountProvider(LibrarySection.radio)),
+          ),
+          controller: showFilterField ? _filterController : null,
           hint: l10n.radioFilterHint,
           onChanged: (_) => setState(() {}),
           onClear: _clearFilter,
+          actions: <Widget>[
+            if (!emptyStateAdds)
+              IconButton(
+                key: const ValueKey<String>('radioAddFab'),
+                tooltip: l10n.radioAddStation,
+                color: Theme.of(context).colorScheme.primary,
+                icon: const Icon(Icons.add),
+                onPressed: () => showRadioStationEditor(context, ref),
+              ),
+          ],
         ),
         Expanded(child: content),
       ],

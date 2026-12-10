@@ -21,6 +21,7 @@ class ListFilterField extends StatelessWidget {
     this.alignWithContent = false,
     this.fieldKey,
     this.autofocus = false,
+    this.closeAlways = false,
   });
 
   final TextEditingController controller;
@@ -29,6 +30,10 @@ class ListFilterField extends StatelessWidget {
   final VoidCallback onClear;
   final bool dense;
   final bool autofocus;
+
+  /// Shows the close button while the field is empty too, for a field that
+  /// [onClear] dismisses (the Library toolbar's search).
+  final bool closeAlways;
 
   /// Insets by `ContentLayout.padding` (the Library grids' inset) instead of a
   /// fixed 12, so the field lines up with the chips and cards below it.
@@ -61,7 +66,7 @@ class ListFilterField extends StatelessWidget {
         decoration: InputDecoration(
           hintText: hint,
           prefixIcon: const Icon(Icons.search),
-          suffixIcon: controller.text.isNotEmpty
+          suffixIcon: closeAlways || controller.text.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.close),
                   tooltip: MaterialLocalizations.of(context).clearButtonTooltip,

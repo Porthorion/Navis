@@ -195,19 +195,62 @@ class _LibraryGenresTabState extends ConsumerState<_LibraryGenresTab>
       downloadedOnly: downloadedOnly,
       onDownloadedOnlyChanged: _setDownloadedOnly,
     );
-    final shortChrome = resolveAdaptiveContextFor(context).useShortHeightChrome;
+    final adaptive = resolveAdaptiveContextFor(context);
+    final shortChrome = adaptive.useShortHeightChrome;
+    final genreCount = ref.watch(
+      librarySectionCountProvider(LibrarySection.genres),
+    );
 
     return Column(
       children: <Widget>[
-        LibraryFilterField(
-          controller: search,
-          alignWithContent: true,
-          hint: l10n.genresSearchHint,
-          onChanged: onSearchChanged,
-          onClear: _clearQuery,
-          shortControls: sortRow.shortControls(l10n),
-        ),
-        if (!shortChrome) sortRow,
+        if (adaptive.useDesktopShell) ...<Widget>[
+          LibraryFilterField(
+            controller: search,
+            alignWithContent: true,
+            hint: l10n.genresSearchHint,
+            onChanged: onSearchChanged,
+            onClear: _clearQuery,
+            shortControls: sortRow.shortControls(l10n),
+          ),
+          if (!shortChrome) sortRow,
+        ] else
+          LibraryToolbar(
+            count: libraryCountLabel(l10n.libraryCountGenres, genreCount),
+            controller: genreCount == 0 ? null : search,
+            hint: l10n.genresSearchHint,
+            onChanged: onSearchChanged,
+            onClear: _clearQuery,
+            actions: <Widget>[
+              LikedDownloadedFilterButton(
+                toolbar: true,
+                buttonKey: const ValueKey<String>('libraryFilterButton'),
+                sortOptions: <FilterSortOption>[
+                  for (final (order, label) in <(GenreSortOrder, String)>[
+                    (GenreSortOrder.songs, l10n.genresSortSongs),
+                    (GenreSortOrder.albums, l10n.genresSortAlbums),
+                    (GenreSortOrder.name, l10n.genresSortName),
+                  ])
+                    FilterSortOption(
+                      key: ValueKey<String>('genresSort-${order.name}'),
+                      label: label,
+                      selected: _sort == order,
+                      onSelected: () => _setSort(order),
+                    ),
+                ],
+                likedOnly: false,
+                downloadedOnly: downloadedOnly,
+                onDownloadedOnlyChanged: _setDownloadedOnly,
+              ),
+            ],
+            filters: <LibraryActiveFilter>[
+              if (downloadedOnly)
+                LibraryActiveFilter(
+                  key: const ValueKey<String>('libraryActiveFilterDownloaded'),
+                  label: l10n.libraryDownloadedOnlyFilter,
+                  onRemove: () => _setDownloadedOnly(false),
+                ),
+            ],
+          ),
         Expanded(
           child: NavisRefreshIndicator(
             onRefresh: () => triggerLibrarySyncFromPull(ref),

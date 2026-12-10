@@ -14,6 +14,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:navis/src/api/models/models.dart';
 import 'package:navis/src/database/navis_database.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/features/auth/domain/server_config.dart';
 import 'package:navis/src/features/auth/domain/server_reachability.dart';
 import 'package:navis/src/features/auth/presentation/server_config_provider.dart';
@@ -1097,12 +1098,14 @@ void main() {
       expect(tester.getRect(_miniPlayerStrip()).right, stripLeft - 12);
     });
 
-    _testApp('Playlists FAB stays left of the strip', (tester) async {
+    _testApp('Playlists plus stays left of the strip', (tester) async {
       await _pumpApp(tester, _duoFolded);
       await _go(tester, AppRoutes.librarySection('playlists'));
 
-      final fab = tester.getRect(find.byType(FloatingActionButton));
-      expect(fab.right, lessThanOrEqualTo(stripLeft));
+      final plus = tester.getRect(
+        find.byKey(const ValueKey<String>('libraryPlaylistsAdd')),
+      );
+      expect(plus.right, lessThanOrEqualTo(stripLeft));
     });
 
     _testApp('Radio button stays left of the strip', (tester) async {
@@ -1120,20 +1123,25 @@ void main() {
       await _go(tester, AppRoutes.librarySection('artists'));
       await _go(tester, AppRoutes.librarySection('playlists'));
 
-      // The shell already pads this layout by the system inset; the FAB and
-      // rail must not add it a second time.
-      final fab = tester.getRect(find.byType(FloatingActionButton));
-      expect(fab.right, 844 - 47 - 16);
+      // The shell already pads this layout by the system inset; the toolbar
+      // and rail must not add it a second time.
+      final plus = tester.getRect(
+        find.byKey(const ValueKey<String>('libraryPlaylistsAdd')),
+      );
+      // The toolbar pads its trailing edge by the page inset less the icon button's own 12.
+      expect(plus.right, 844 - 47 - 12);
     });
 
-    _testApp('phone without a right inset keeps the 16 dp FAB margin', (
+    _testApp('phone without a right inset: the plus sits on the page edge', (
       tester,
     ) async {
       await _pumpApp(tester, _phone);
       await _go(tester, AppRoutes.librarySection('playlists'));
 
-      final fab = tester.getRect(find.byType(FloatingActionButton));
-      expect(fab.right, 393 - 16);
+      final plus = tester.getRect(
+        find.byKey(const ValueKey<String>('libraryPlaylistsAdd')),
+      );
+      expect(plus.right, 393);
     });
   });
 
@@ -3127,6 +3135,13 @@ void main() {
       );
       await _pumpApp(tester, viewport);
       await _go(tester, AppRoutes.librarySection('liked'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(LibraryToolbar),
+          matching: find.byTooltip('Search'),
+        ),
+      );
+      await _settle(tester, 5);
       tester.view.viewInsets = const FakeViewPadding(bottom: 200 * 3);
       await tester.pump();
       await _settle(tester, 5);

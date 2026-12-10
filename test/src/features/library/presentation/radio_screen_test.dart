@@ -99,6 +99,15 @@ Future<void> _pumpRadio(
   );
 }
 
+/// Types into the toolbar's search field, opening it from the icon first.
+Future<void> _enterSearch(WidgetTester tester, String text) async {
+  if (find.byType(TextField).evaluate().isEmpty) {
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+  }
+  await tester.enterText(find.byType(TextField), text);
+}
+
 Widget _tall(Size size, Widget child) => size != Size.zero
     ? child
     : AdaptiveContextScope(
@@ -514,7 +523,35 @@ void main() {
       tester,
     ) async {
       await pump(tester);
+      expect(find.byTooltip('Search'), findsOneWidget);
+    });
+
+    testWidgets('touch toolbar: count, search and a bare plus, no FAB', (
+      tester,
+    ) async {
+      await pump(tester);
+      expect(find.textContaining(RegExp(r'^\d+ stations?$')), findsOneWidget);
+      expect(find.byTooltip('Search'), findsOneWidget);
+      final plus = find.byKey(const ValueKey('radioAddFab'));
+      expect(plus, findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsNothing);
+      expect(find.byTooltip('Add Station'), findsOneWidget);
+      expect(
+        tester.getRect(find.byTooltip('Search')).right,
+        lessThanOrEqualTo(tester.getRect(plus).left),
+      );
+      await tester.tap(find.byTooltip('Search'));
+      await tester.pumpAndSettle();
       expect(find.text('Search stations...'), findsOneWidget);
+    });
+
+    testWidgets('empty radio: no toolbar plus, the empty state adds', (
+      tester,
+    ) async {
+      await pump(tester, server: const [], local: const []);
+      expect(find.byKey(const ValueKey('radioAddFab')), findsNothing);
+      expect(find.byTooltip('Search'), findsNothing);
+      expect(find.byKey(const ValueKey('radioEmptyAddAction')), findsOneWidget);
     });
 
     testWidgets('touch layouts hide the field when there are no stations', (
@@ -527,7 +564,7 @@ void main() {
 
     testWidgets('typing filters device and server sections', (tester) async {
       await pump(tester);
-      await tester.enterText(find.byType(TextField), 'BASE');
+      await _enterSearch(tester, 'BASE');
       await tester.pumpAndSettle();
       expect(find.text('Basement FM'), findsOneWidget);
       expect(find.text('Basement Jazz'), findsOneWidget);
@@ -535,7 +572,7 @@ void main() {
       expect(find.text('On This Device'), findsOneWidget);
       expect(find.text('On Your Server'), findsOneWidget);
 
-      await tester.enterText(find.byType(TextField), 'jazz');
+      await _enterSearch(tester, 'jazz');
       await tester.pumpAndSettle();
       expect(find.text('Basement Jazz'), findsOneWidget);
       expect(find.text('Basement FM'), findsNothing);
@@ -546,7 +583,7 @@ void main() {
       tester,
     ) async {
       await pump(tester);
-      await tester.enterText(find.byType(TextField), 'zzz');
+      await _enterSearch(tester, 'zzz');
       await tester.pumpAndSettle();
       expect(find.text('No Stations Match \u201czzz\u201d'), findsOneWidget);
 
@@ -570,7 +607,7 @@ void main() {
       await pump(tester, server: const [], localStream: stations.stream);
       stations.add(const [device]);
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'zzz');
+      await _enterSearch(tester, 'zzz');
       await tester.pumpAndSettle();
 
       stations.add(const []);
@@ -588,7 +625,7 @@ void main() {
 
     testWidgets('a whitespace-only query shows every station', (tester) async {
       await pump(tester);
-      await tester.enterText(find.byType(TextField), '   ');
+      await _enterSearch(tester, '   ');
       await tester.pumpAndSettle();
       expect(find.text('Ambient Radio'), findsOneWidget);
       expect(find.text('Basement FM'), findsOneWidget);
@@ -620,7 +657,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'amb');
+      await _enterSearch(tester, 'amb');
       await tester.pumpAndSettle();
 
       ProviderScope.containerOf(tester.element(find.byType(RadioTabContent)))

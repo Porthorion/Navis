@@ -191,12 +191,27 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
       children: [
         Column(
           children: <Widget>[
-            if (showFilterField)
-              LibraryFilterField(
-                controller: _filterController,
+            if (!desktopMode)
+              LibraryToolbar(
+                count: libraryCountLabel(
+                  l10n.libraryCountPlaylists,
+                  ref.watch(
+                    librarySectionCountProvider(LibrarySection.playlists),
+                  ),
+                ),
+                controller: showFilterField ? _filterController : null,
                 hint: l10n.playlistsFilterHint,
                 onChanged: (_) => setState(() {}),
                 onClear: _clearFilter,
+                actions: <Widget>[
+                  IconButton(
+                    key: const ValueKey<String>('libraryPlaylistsAdd'),
+                    tooltip: l10n.playlistsCreateAction,
+                    color: Theme.of(context).colorScheme.primary,
+                    icon: const Icon(Icons.add),
+                    onPressed: () => showCreatePlaylistDialog(context, ref),
+                  ),
+                ],
               ),
             Expanded(
               child: NavisRefreshIndicator(
@@ -278,17 +293,18 @@ class _LibraryPlaylistsTabState extends ConsumerState<_LibraryPlaylistsTab>
             right: 0,
             child: LinearProgressIndicator(),
           ),
-        Positioned(
-          bottom: 16,
-          // Clear of a right system strip (iPhone Duo cover screen).
-          right: 16 + rightSystemInsetFor(context),
-          child: FloatingActionButton(
-            heroTag: 'library_playlists_fab',
-            onPressed: () => showCreatePlaylistDialog(context, ref),
-            tooltip: l10n.playlistsCreateAction,
-            child: const Icon(Icons.add),
+        if (desktopMode)
+          Positioned(
+            bottom: 16,
+            // Clear of a right system strip (iPhone Duo cover screen).
+            right: 16 + rightSystemInsetFor(context),
+            child: FloatingActionButton(
+              heroTag: 'library_playlists_fab',
+              onPressed: () => showCreatePlaylistDialog(context, ref),
+              tooltip: l10n.playlistsCreateAction,
+              child: const Icon(Icons.add),
+            ),
           ),
-        ),
       ],
     );
   }

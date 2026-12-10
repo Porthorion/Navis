@@ -1105,6 +1105,43 @@
     }
   },
   "libraryEditPages": "Edit Pages",
+  "libraryCountAlbums": "{count, plural, =1{1 album} other{{count} albums}}",
+  "@libraryCountAlbums": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "libraryCountLikedSongs": "{count, plural, =1{1 liked song} other{{count} liked songs}}",
+  "@libraryCountLikedSongs": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "libraryCountArtists": "{count, plural, =1{1 artist} other{{count} artists}}",
+  "@libraryCountArtists": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "libraryCountGenres": "{count, plural, =1{1 genre} other{{count} genres}}",
+  "@libraryCountGenres": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "libraryCountPlaylists": "{count, plural, =1{1 playlist} other{{count} playlists}}",
+  "@libraryCountPlaylists": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "libraryCountStations": "{count, plural, =1{1 station} other{{count} stations}}",
+  "@libraryCountStations": {
+    "placeholders": {
+      "count": {"type": "int"}
+    }
+  },
+  "librarySearchPageAction": "Search",
   "libraryLikedOnlyEmptySubtitle": "Try turning off the liked filter or like more content.",
   "libraryAlbumsEmptyTitle": "No Albums Found",
   "libraryAlbumsEmptySubtitle": "Run a sync to populate your library.",

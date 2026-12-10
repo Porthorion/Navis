@@ -4161,6 +4161,48 @@ abstract class AppLocalizations {
   /// **'Edit Pages'**
   String get libraryEditPages;
 
+  /// No description provided for @libraryCountAlbums.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 album} other{{count} albums}}'**
+  String libraryCountAlbums(int count);
+
+  /// No description provided for @libraryCountLikedSongs.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 liked song} other{{count} liked songs}}'**
+  String libraryCountLikedSongs(int count);
+
+  /// No description provided for @libraryCountArtists.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 artist} other{{count} artists}}'**
+  String libraryCountArtists(int count);
+
+  /// No description provided for @libraryCountGenres.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 genre} other{{count} genres}}'**
+  String libraryCountGenres(int count);
+
+  /// No description provided for @libraryCountPlaylists.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 playlist} other{{count} playlists}}'**
+  String libraryCountPlaylists(int count);
+
+  /// No description provided for @libraryCountStations.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 station} other{{count} stations}}'**
+  String libraryCountStations(int count);
+
+  /// No description provided for @librarySearchPageAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Search'**
+  String get librarySearchPageAction;
+
   /// No description provided for @libraryLikedOnlyEmptySubtitle.
   ///
   /// In en, this message translates to:

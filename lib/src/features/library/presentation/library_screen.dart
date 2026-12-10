@@ -22,7 +22,9 @@ import 'package:navis/src/common_widgets/desktop_song_actions.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_context_menu.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/empty_state.dart';
+import 'package:navis/src/common_widgets/liked_downloaded_filter_button.dart';
 import 'package:navis/src/common_widgets/list_filter_field.dart';
+import 'package:navis/src/features/library/presentation/library_toolbar.dart';
 import 'package:navis/src/common_widgets/type_to_filter.dart';
 import 'package:navis/src/common_widgets/error_state.dart';
 import 'package:navis/src/common_widgets/shimmer_placeholder.dart';
@@ -119,6 +121,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   _AlbumSort _albumSort = _AlbumSort.recentlyAdded;
   bool _downloadedOnly = false;
   bool _artistsLikedOnly = false;
+  bool _albumsLikedOnly = false;
   final ScrollController _albumsScrollController = ScrollController();
   final ScrollController _likedScrollController = ScrollController();
   final TextEditingController _likedFilter = TextEditingController();
@@ -314,15 +317,17 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     clearTypeFilter();
   }
 
-  /// [child] under a touch filter field. Desktop uses type-to-filter and an
-  /// empty library has nothing to search, so [show] is false there; a hidden
-  /// field must not keep filtering content that appears later.
-  Widget _withTouchFilterField({
+  /// [child] under the page's touch toolbar. Desktop uses type-to-filter and
+  /// an empty library has nothing to search, so [show] is false there; a
+  /// hidden toolbar must not keep filtering content that appears later.
+  Widget _withTouchToolbar({
     required bool show,
     required TextEditingController controller,
     required String hint,
+    required String? count,
     required Widget child,
-    List<Widget> shortControls = const <Widget>[],
+    List<Widget> actions = const <Widget>[],
+    List<LibraryActiveFilter> filters = const <LibraryActiveFilter>[],
   }) {
     if (!show) {
       if (controller.text.isNotEmpty) {
@@ -336,18 +341,40 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
     return Column(
       children: <Widget>[
-        LibraryFilterField(
+        LibraryToolbar(
+          count: count,
           controller: controller,
-          alignWithContent: true,
           hint: hint,
           onChanged: (_) => _onTouchFilterChanged(controller),
           onClear: () => _clearTouchFilter(controller),
-          shortControls: shortControls,
+          actions: actions,
+          filters: filters,
         ),
         Expanded(child: child),
       ],
     );
   }
+
+  /// The active Liked and Downloaded filters as the toolbar's removable chips.
+  List<LibraryActiveFilter> _activeFilters(
+    AppLocalizations l10n, {
+    bool liked = false,
+    VoidCallback? onRemoveLiked,
+    bool downloaded = false,
+  }) => <LibraryActiveFilter>[
+    if (liked && onRemoveLiked != null)
+      LibraryActiveFilter(
+        key: const ValueKey<String>('libraryActiveFilterLiked'),
+        label: l10n.libraryLikedOnlyFilter,
+        onRemove: onRemoveLiked,
+      ),
+    if (downloaded)
+      LibraryActiveFilter(
+        key: const ValueKey<String>('libraryActiveFilterDownloaded'),
+        label: l10n.libraryDownloadedOnlyFilter,
+        onRemove: () => _updateDownloadedOnly(false),
+      ),
+  ];
 
   /// Gives an empty, filtered Library result a direct path back to content.
   /// A filter should never strand people on an otherwise indistinguishable
@@ -355,11 +382,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   /// Each tab owns its search text, so the caller says which one it may clear.
   Widget? _buildClearFiltersAction({
     bool includesLikedOnly = false,
+    bool includesAlbumsLiked = false,
     bool includesAlbumsText = false,
     bool includesArtistsText = false,
   }) {
     final hasActiveFilters =
         _downloadedOnly ||
+        (includesAlbumsLiked && _albumsLikedOnly) ||
         typeFilterQuery.isNotEmpty ||
         (includesAlbumsText && _albumsQuery.isNotEmpty) ||
         (includesArtistsText && _artistsQuery.isNotEmpty) ||
@@ -381,6 +410,9 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         clearTypeFilter();
         if (includesLikedOnly) {
           setState(() => _artistsLikedOnly = false);
+        }
+        if (includesAlbumsLiked) {
+          setState(() => _albumsLikedOnly = false);
         }
         _updateDownloadedOnly(false);
       },
@@ -943,24 +975,41 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   Widget _buildArtistsTab(BuildContext context, {required bool desktopMode}) {
     final l10n = AppLocalizations.of(context)!;
     final isGridMode = ref.watch(artistViewModeProvider) == 'grid';
-    final fieldShown =
+    final toolbarShown =
         !desktopMode &&
         ref.watch(artistsProvider).asData?.value.isNotEmpty != false;
-    // A short window folds the chips and view toggle into the field's row.
-    final shortChrome =
-        fieldShown && resolveAdaptiveContextFor(context).useShortHeightChrome;
-    return _withTouchFilterField(
-      show: fieldShown,
+    return _withTouchToolbar(
+      show: toolbarShown,
       controller: _artistsFilter,
       hint: l10n.libraryArtistsFilterHint,
-      shortControls: <Widget>[
-        ..._artistChips(l10n),
+      count: libraryCountLabel(
+        l10n.libraryCountArtists,
+        ref.watch(librarySectionCountProvider(LibrarySection.artists)),
+      ),
+      actions: <Widget>[
         _artistViewToggle(l10n, isGridMode),
+        LikedDownloadedFilterButton(
+          toolbar: true,
+          buttonKey: const ValueKey<String>('libraryFilterButton'),
+          likedOnly: _artistsLikedOnly,
+          downloadedOnly: _downloadedOnly,
+          onLikedOnlyChanged: (value) =>
+              setState(() => _artistsLikedOnly = value),
+          onDownloadedOnlyChanged: _updateDownloadedOnly,
+        ),
       ],
-      child: _buildArtistsContent(context, controlsInFieldRow: shortChrome),
+      filters: _activeFilters(
+        l10n,
+        liked: _artistsLikedOnly,
+        onRemoveLiked: () => setState(() => _artistsLikedOnly = false),
+        downloaded: _downloadedOnly,
+      ),
+      child: _buildArtistsContent(context, showChips: desktopMode),
     );
   }
 
+  /// The desktop chips row above the artists; touch layouts use the toolbar's
+  /// funnel instead.
   List<Widget> _artistChips(AppLocalizations l10n) => <Widget>[
     FilterChip(
       label: Text(l10n.libraryDownloadedOnlyFilter),
@@ -997,10 +1046,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     );
   }
 
-  Widget _buildArtistsContent(
-    BuildContext context, {
-    required bool controlsInFieldRow,
-  }) {
+  Widget _buildArtistsContent(BuildContext context, {required bool showChips}) {
     final l10n = AppLocalizations.of(context)!;
     final artists = ref.watch(
       _artistsLikedOnly ? likedArtistsProvider : artistsProvider,
@@ -1013,7 +1059,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     return Column(
       children: <Widget>[
-        if (!controlsInFieldRow)
+        if (showChips)
           LayoutBuilder(
             // Above a grid the chips sit on its page inset; list rows keep 16.
             builder: (context, constraints) {
@@ -1260,18 +1306,62 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   Widget _buildAlbumsTab(BuildContext context, {required bool desktopMode}) {
     final l10n = AppLocalizations.of(context)!;
-    final fieldShown =
-        !desktopMode && ref.watch(albumCountProvider).asData?.value != 0;
-    // A short window folds the chips and sort into the field's row.
-    final sortInFieldRow =
-        fieldShown && resolveAdaptiveContextFor(context).useShortHeightChrome;
-    return _withTouchFilterField(
-      show: fieldShown,
+    final totalAlbums = ref.watch(albumCountProvider).asData?.value;
+    return _withTouchToolbar(
+      show: !desktopMode && totalAlbums != 0,
       controller: _albumsFilter,
       hint: l10n.libraryAlbumsFilterHint,
-      shortControls: _albumSortRow(l10n).shortControls(l10n),
-      child: _buildAlbumsContent(context, sortInFieldRow: sortInFieldRow),
+      count: libraryCountLabel(
+        l10n.libraryCountAlbums,
+        ref.watch(librarySectionCountProvider(LibrarySection.albums)),
+      ),
+      actions: <Widget>[
+        LikedDownloadedFilterButton(
+          toolbar: true,
+          buttonKey: const ValueKey<String>('libraryFilterButton'),
+          sortOptions: <FilterSortOption>[
+            for (final (sort, label) in <(_AlbumSort, String)>[
+              (_AlbumSort.recentlyAdded, l10n.librarySortRecentlyAdded),
+              (_AlbumSort.newest, l10n.librarySortNewest),
+              (_AlbumSort.name, l10n.librarySortName),
+              (_AlbumSort.artist, l10n.librarySortArtist),
+              (_AlbumSort.byYear, l10n.librarySortByYear),
+            ])
+              FilterSortOption(
+                key: ValueKey<String>('libraryAlbumSort-${sort.name}'),
+                label: label,
+                selected: _albumSort == sort,
+                onSelected: () => _setAlbumSort(sort),
+              ),
+          ],
+          likedOnly: _albumsLikedOnly,
+          downloadedOnly: _downloadedOnly,
+          onLikedOnlyChanged: (value) =>
+              setState(() => _albumsLikedOnly = value),
+          onDownloadedOnlyChanged: _updateDownloadedOnly,
+        ),
+      ],
+      filters: _activeFilters(
+        l10n,
+        liked: _albumsLikedOnly,
+        onRemoveLiked: () => setState(() => _albumsLikedOnly = false),
+        downloaded: _downloadedOnly,
+      ),
+      child: _buildAlbumsContent(context, sortInToolbar: !desktopMode),
     );
+  }
+
+  void _setAlbumSort(_AlbumSort value) {
+    setState(() {
+      _albumSort = value;
+      _loadedAlbumPages = 1;
+      _cachedAlbums = null;
+      _yearListItems = const <_YearListItem>[];
+      _cachedYearSectionsSource = null;
+    });
+    if (_albumsScrollController.hasClients) {
+      _albumsScrollController.jumpTo(0);
+    }
   }
 
   LibrarySortFilterRow<_AlbumSort> _albumSortRow(
@@ -1305,18 +1395,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
         ),
       ],
       onSortChanged: (value) {
-        if (value != null) {
-          setState(() {
-            _albumSort = value;
-            _loadedAlbumPages = 1;
-            _cachedAlbums = null;
-            _yearListItems = const <_YearListItem>[];
-            _cachedYearSectionsSource = null;
-          });
-          if (_albumsScrollController.hasClients) {
-            _albumsScrollController.jumpTo(0);
-          }
-        }
+        if (value != null) _setAlbumSort(value);
       },
       downloadedOnly: _downloadedOnly,
       onDownloadedOnlyChanged: _updateDownloadedOnly,
@@ -1325,11 +1404,11 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   Widget _buildAlbumsContent(
     BuildContext context, {
-    required bool sortInFieldRow,
+    required bool sortInToolbar,
   }) {
     final l10n = AppLocalizations.of(context)!;
     if (_albumSort == _AlbumSort.byYear) {
-      return _buildAlbumsByYearTab(context, sortInFieldRow: sortInFieldRow);
+      return _buildAlbumsByYearTab(context, sortInToolbar: sortInToolbar);
     }
 
     final pageSize = ref.watch(albumPageSizeProvider);
@@ -1341,8 +1420,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
     final sortOrder = _toAlbumSortOrder(_albumSort);
     final albumsAsync = ref.watch(
-      _downloadedOnly || _albumsQuery.isNotEmpty
-          ? sortedAlbumsProvider((sort: sortOrder, likedOnly: false))
+      _downloadedOnly || _albumsLikedOnly || _albumsQuery.isNotEmpty
+          ? sortedAlbumsProvider((sort: sortOrder, likedOnly: _albumsLikedOnly))
           : pagedAlbumsProvider((sort: sortOrder, limit: limit)),
     );
 
@@ -1407,11 +1486,13 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
               if (mounted) _onAlbumsScroll();
             });
           }
-          final totalAlbums = _downloadedOnly || _albumsQuery.isNotEmpty
+          final totalAlbums =
+              _downloadedOnly || _albumsLikedOnly || _albumsQuery.isNotEmpty
               ? typeFiltered.length
               : (totalAlbumsAsync.asData?.value ?? items.length);
           final hasMore =
               !_downloadedOnly &&
+              !_albumsLikedOnly &&
               _albumsQuery.isEmpty &&
               items.length < totalAlbums;
           return LayoutBuilder(
@@ -1428,7 +1509,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                     controller: _albumsScrollController,
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: <Widget>[
-                      if (!sortInFieldRow)
+                      if (!sortInToolbar)
                         SliverToBoxAdapter(child: _albumSortRow(l10n)),
                       if (typeFiltered.isEmpty)
                         SliverFillRemaining(
@@ -1438,20 +1519,27 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                             child: EmptyState(
                               title: _albumsQuery.isNotEmpty
                                   ? l10n.libraryFilterNoResults(_albumsQuery)
+                                  : _albumsLikedOnly
+                                  ? l10n.libraryLikedOnlyEmptyTitle
                                   : _downloadedOnly
                                   ? l10n.libraryDownloadedOnlyEmpty
                                   : l10n.libraryAlbumsEmptyTitle,
                               subtitle: _albumsQuery.isNotEmpty
                                   ? null
+                                  : _albumsLikedOnly
+                                  ? l10n.libraryLikedOnlyEmptySubtitle
                                   : _downloadedOnly
                                   ? l10n.libraryDownloadedOnlyEmptySubtitle
                                   : l10n.libraryAlbumsEmptySubtitle,
                               icon: _albumsQuery.isNotEmpty
                                   ? Icons.search_off
+                                  : _albumsLikedOnly
+                                  ? Icons.favorite_border_outlined
                                   : _downloadedOnly
                                   ? Icons.download_done_outlined
                                   : Icons.album_outlined,
                               action: _buildClearFiltersAction(
+                                includesAlbumsLiked: true,
                                 includesAlbumsText: true,
                               ),
                             ),
@@ -1526,7 +1614,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
   Widget _buildAlbumsByYearTab(
     BuildContext context, {
-    required bool sortInFieldRow,
+    required bool sortInToolbar,
   }) {
     final l10n = AppLocalizations.of(context)!;
     if (_downloadedOnly) {
@@ -1534,7 +1622,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     }
     final sectionsAsync = ref.watch(
       albumYearSectionsProvider((
-        likedOnly: false,
+        likedOnly: _albumsLikedOnly,
         downloadedOnly: _downloadedOnly,
       )),
     );
@@ -1563,7 +1651,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
 
     return Column(
       children: <Widget>[
-        if (!sortInFieldRow) _albumSortRow(l10n, alignWithGrid: false),
+        if (!sortInToolbar) _albumSortRow(l10n, alignWithGrid: false),
         Expanded(
           child: NavisRefreshIndicator(
             onRefresh: _refreshLibrary,
@@ -1591,6 +1679,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
                             ? Icons.search_off_rounded
                             : Icons.calendar_today_outlined,
                         action: _buildClearFiltersAction(
+                          includesAlbumsLiked: true,
                           includesAlbumsText: true,
                         ),
                       ),
@@ -2135,11 +2224,16 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
     if (!showFilterField) return refreshable;
     return Column(
       children: <Widget>[
-        LibraryFilterField(
+        LibraryToolbar(
+          count: libraryCountLabel(
+            l10n.libraryCountLikedSongs,
+            ref.watch(librarySectionCountProvider(LibrarySection.liked)),
+          ),
           controller: _likedFilter,
           hint: l10n.libraryLikedFilterHint,
           onChanged: (_) => setState(() {}),
           onClear: _clearLikedFilter,
+          filters: _activeFilters(l10n, downloaded: _downloadedOnly),
         ),
         Expanded(child: refreshable),
       ],
@@ -2216,6 +2310,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen>
   void _onAlbumsScroll() {
     if (_albumSort == _AlbumSort.byYear ||
         _downloadedOnly ||
+        _albumsLikedOnly ||
         _albumsQuery.isNotEmpty ||
         !_albumsScrollController.hasClients) {
       return;
