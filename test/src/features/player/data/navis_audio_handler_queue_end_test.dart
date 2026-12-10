@@ -130,7 +130,7 @@ void main() {
       // #850: the Android Auto repeat button shows the restored mode.
       expect(
         handler.playbackState.value.controls
-            .lastWhere((c) => c.action == MediaAction.custom)
+            .firstWhere((c) => c.customAction?.name == 'cycleRepeatMode')
             .androidIcon,
         'drawable/ic_navis_$icon',
       );
@@ -180,10 +180,12 @@ void main() {
   });
 
   group('Android Auto shuffle and repeat buttons (#850)', () {
-    List<String?> icons(NavisAudioHandler h) => [
-      for (final c in h.playbackState.value.controls)
-        if (c.action == MediaAction.custom) c.androidIcon,
-    ];
+    String? iconOf(NavisAudioHandler h, String action) => h
+        .playbackState
+        .value
+        .controls
+        .firstWhere((c) => c.customAction?.name == action)
+        .androidIcon;
 
     test(
       'cycleRepeatMode walks off, all, one, off and the icon follows',
@@ -194,7 +196,10 @@ void main() {
           handler.playbackState.value.repeatMode,
           AudioServiceRepeatMode.none,
         );
-        expect(icons(handler).last, 'drawable/ic_navis_repeat_off');
+        expect(
+          iconOf(handler, 'cycleRepeatMode'),
+          'drawable/ic_navis_repeat_off',
+        );
         for (final (mode, icon) in [
           (AudioServiceRepeatMode.all, 'ic_navis_repeat_all'),
           (AudioServiceRepeatMode.one, 'ic_navis_repeat_one'),
@@ -202,7 +207,7 @@ void main() {
         ]) {
           await handler.customAction('cycleRepeatMode');
           expect(handler.playbackState.value.repeatMode, mode);
-          expect(icons(handler).last, 'drawable/$icon');
+          expect(iconOf(handler, 'cycleRepeatMode'), 'drawable/$icon');
         }
       },
     );
@@ -215,20 +220,29 @@ void main() {
         await handler.customAction('cycleRepeatMode');
         await handler.customAction('cycleRepeatMode');
         final song = handler.snapshot.currentSongId;
-        expect(icons(handler).first, 'drawable/ic_navis_shuffle_off');
+        expect(
+          iconOf(handler, 'toggleShuffle'),
+          'drawable/ic_navis_shuffle_off',
+        );
         await handler.customAction('toggleShuffle');
         expect(
           handler.playbackState.value.shuffleMode,
           AudioServiceShuffleMode.all,
         );
-        expect(icons(handler).first, 'drawable/ic_navis_shuffle_on');
+        expect(
+          iconOf(handler, 'toggleShuffle'),
+          'drawable/ic_navis_shuffle_on',
+        );
         expect(
           handler.playbackState.value.repeatMode,
           AudioServiceRepeatMode.one,
         );
         expect(handler.snapshot.currentSongId, song);
         await handler.customAction('toggleShuffle');
-        expect(icons(handler).first, 'drawable/ic_navis_shuffle_off');
+        expect(
+          iconOf(handler, 'toggleShuffle'),
+          'drawable/ic_navis_shuffle_off',
+        );
       },
     );
 
@@ -239,7 +253,12 @@ void main() {
         stationName: 'Fixture',
         streamUrl: 'https://radio.example/live',
       );
-      expect(icons(handler), isEmpty);
+      expect(
+        handler.playbackState.value.controls.where(
+          (c) => c.action == MediaAction.custom,
+        ),
+        isEmpty,
+      );
       await handler.customAction('cycleRepeatMode');
       await handler.customAction('toggleShuffle');
       expect(
