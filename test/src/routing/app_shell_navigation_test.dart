@@ -12573,6 +12573,8 @@ void main() {
         final container = await pumpSettings(tester, size, desktop: desktop);
         expect(find.byType(SettingsPaneScope), findsNothing, reason: '$size');
         expect(find.byType(PlaybackSettingsScreen), findsNothing);
+        await tester.ensureVisible(find.text(en.settingsSyncTitle));
+        await tester.pump();
         await tester.tap(find.text(en.settingsSyncTitle));
         await tester.pumpAndSettle();
         expect(location(container), SettingsPage.sync.location);

@@ -1,11 +1,15 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:navis/l10n/app_localizations.dart';
 import 'package:navis/l10n/navis_localizations.dart';
 import 'package:navis/src/common_widgets/desktop/desktop_primitives.dart';
 import 'package:navis/src/common_widgets/new_feature_tag.dart';
+import 'package:navis/src/common_widgets/mini_dock_card.dart';
+import 'package:navis/src/features/casting/presentation/cast_availability.dart';
 import 'package:navis/src/features/library/presentation/unavailable_review_screen.dart';
+import 'package:navis/src/theme/navis_shape_data.dart';
 import 'package:navis/src/features/onboarding/domain/setup_highlights.dart';
 import 'package:navis/src/features/onboarding/presentation/setup_highlights_provider.dart';
 import 'package:navis/src/features/settings/presentation/settings_screen.dart';
@@ -81,7 +85,7 @@ void main() {
 
     expect(find.byType(DesktopFrame), findsNothing);
     expect(find.byType(AppBar), findsNothing);
-    expect(find.text('Settings'), findsNothing);
+    expect(find.text('Settings'), findsOneWidget);
     expect(tester.takeException(), isNull);
 
     final transitions = <({Size size, bool desktopWorkspace})>[
@@ -600,5 +604,165 @@ void main() {
         reason: '$size',
       );
     }
+  });
+
+  Future<void> pumpPhone(
+    WidgetTester tester,
+    Size size, {
+    double dockSlot = 0,
+    double textScale = 1,
+    List<Override> extra = const <Override>[],
+  }) async {
+    setAdaptiveTestViewport(tester, size);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [..._noHighlights, ...extra],
+        child: MaterialApp(
+          localizationsDelegates: navisLocalizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              padding: EdgeInsets.only(bottom: dockSlot),
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: child!,
+          ),
+          home: const SettingsScreen(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('portrait root shows a Settings header, landscape the AppBar', (
+    tester,
+  ) async {
+    await pumpPhone(tester, const Size(390, 844));
+    expect(find.byType(AppBar), findsNothing);
+    final title = tester.widget<Text>(find.text('Settings'));
+    expect(title.style?.fontWeight, FontWeight.w700);
+    expect(
+      title.style?.fontSize,
+      Theme.of(tester.element(find.text('Settings')))
+          .textTheme
+          .headlineMedium
+          ?.fontSize,
+    );
+    expect(
+      find.ancestor(
+        of: find.text('Settings'),
+        matching: find.byWidgetPredicate(
+          (w) => w is Semantics && w.properties.header == true,
+        ),
+      ),
+      findsWidgets,
+    );
+
+    await pumpPhone(tester, const Size(844, 390));
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(
+      find.descendant(of: find.byType(AppBar), matching: find.text('Settings')),
+      findsOneWidget,
+    );
+    expect(find.text('Settings'), findsOneWidget);
+  });
+
+  testWidgets('group labels use the primary colour on phone and tablet list', (
+    tester,
+  ) async {
+    for (final size in const [
+      Size(390, 844),
+      Size(700, 1000),
+      Size(900, 420),
+    ]) {
+      await pumpPhone(tester, size);
+      final label = tester.widget<Text>(find.text('Server & Accounts').first);
+      final cs = Theme.of(tester.element(find.text('Server & Accounts').first))
+          .colorScheme;
+      expect(label.style?.color, cs.primary, reason: '$size');
+    }
+  });
+
+  testWidgets('desktop list keeps the muted group label', (tester) async {
+    await pumpPhone(tester, const Size(1920, 1080));
+    final label = tester.widget<Text>(find.text('Server & Accounts').first);
+    final cs = Theme.of(tester.element(find.text('Server & Accounts').first))
+        .colorScheme;
+    expect(label.style?.color, isNot(cs.primary));
+  });
+
+  for (final style in MiniDockStyle.values) {
+    for (final (size, scale) in const [
+      (Size(390, 844), 1.0),
+      (Size(320, 568), 2.0),
+    ]) {
+      // Docked at 320 / 2.0 waits for BUG-docked-reserve.
+      if (scale > 1 && style == MiniDockStyle.docked) continue;
+      testWidgets(
+        'search pill clears the ${style.name} dock at $size x$scale',
+        (tester) async {
+          final slot = miniDockGeometry(style).slotHeight;
+          await pumpPhone(tester, size, dockSlot: slot, textScale: scale);
+          final fieldFinder = find.byType(TextField);
+          final decoration = tester.widget<TextField>(fieldFinder).decoration!;
+          final radius = NavisShapeData.of(tester.element(fieldFinder))
+              .controlAll;
+          for (final b in [
+            decoration.border,
+            decoration.enabledBorder,
+            decoration.focusedBorder,
+          ]) {
+            expect((b! as OutlineInputBorder).borderRadius, radius);
+          }
+          final rect = tester.getRect(fieldFinder);
+          final dockTop = size.height - slot;
+          expect(rect.bottom, lessThanOrEqualTo(dockTop - 16));
+          expect(
+            rect.overlaps(Rect.fromLTWH(0, dockTop, size.width, slot)),
+            isFalse,
+          );
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
+  testWidgets('a cast-blocked Equalizer entry still reads disabled', (
+    tester,
+  ) async {
+    await pumpPhone(
+      tester,
+      const Size(390, 844),
+      extra: [
+        castFeatureUnavailableProvider(CastFeature.eq).overrideWithValue(true),
+      ],
+    );
+    Finder tile(String title) =>
+        find.ancestor(of: find.text(title), matching: find.byType(ListTile));
+    final eq = tile('Equalizer');
+    expect(tester.widget<ListTile>(eq).onTap, isNull);
+    Color? textColor(Finder f) => tester
+        .widget<RichText>(
+          find.descendant(of: f, matching: find.byType(RichText)).first,
+        )
+        .text
+        .style
+        ?.color;
+    final cs = Theme.of(tester.element(eq)).colorScheme;
+    final enabledColor = textColor(tile('Server Information'));
+    final disabledColor = textColor(eq);
+    expect(disabledColor, isNot(enabledColor));
+    expect(disabledColor, isNot(cs.primary));
+    expect(disabledColor!.a, lessThan(1));
+    final icon = tester.widget<Icon>(
+      find.descendant(of: eq, matching: find.byType(Icon)).first,
+    );
+    expect(icon.icon, Icons.equalizer_outlined);
+    final iconColor = IconTheme.of(
+      tester.element(
+        find.descendant(of: eq, matching: find.byType(Icon)).first,
+      ),
+    ).color;
+    expect(iconColor, disabledColor);
   });
 }

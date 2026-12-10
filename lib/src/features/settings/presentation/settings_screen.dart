@@ -98,30 +98,29 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   children: <Widget>[
                     // Landscape has no room for a bottom field with the
                     // keyboard up, so it sits at the top there.
-                    if (!portraitPhone) field,
+                    if (portraitPhone)
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                        child: Semantics(
+                          header: true,
+                          child: Text(
+                            l10n.settingsTitle,
+                            style: Theme.of(context).textTheme.headlineMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                        ),
+                      )
+                    else
+                      field,
                     if (searching)
                       results
                     else
                       for (final group in groups.entries) ...<Widget>[
-                        Padding(
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            16,
-                            16,
-                            16,
-                            4,
-                          ),
-                          child: Semantics(
-                            header: true,
-                            child: Text(
-                              group.key,
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: Theme.of(context)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                            ),
-                          ),
+                        _groupLabel(
+                          context,
+                          group.key,
+                          const EdgeInsetsDirectional.fromSTEB(16, 16, 16, 4),
+                          header: true,
                         ),
                         for (final entry in group.value)
                           ListTile(
@@ -131,6 +130,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ? null
                                 : Text(entry.subtitle!),
                             trailing: entry.trailing,
+                            enabled: entry.enabled,
                             onTap: entry.enabled
                                 ? () => _open(context, ref, entry)
                                 : null,
@@ -141,7 +141,11 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
               // Portrait: pinned above the dock and the keyboard (the
               // Scaffold shrinks the body by the insets).
-              if (portraitPhone) field,
+              if (portraitPhone)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 0, 8, 12),
+                  child: field,
+                ),
             ],
           ),
         ),
@@ -168,14 +172,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             else
               for (final group in groups.entries) ...<Widget>[
                 if (compactWideLandscapeMode) ...<Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(4, 10, 4, 4),
-                    child: Text(
-                      group.key,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    ),
+                  _groupLabel(
+                    context,
+                    group.key,
+                    const EdgeInsets.fromLTRB(4, 10, 4, 4),
                   ),
                   for (final entry in group.value)
                     ListTile(
@@ -185,6 +185,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ? null
                           : Text(entry.subtitle!),
                       trailing: entry.trailing,
+                      enabled: entry.enabled,
                       onTap: entry.enabled
                           ? () => _open(context, ref, entry)
                           : null,
@@ -196,17 +197,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 14, 16, 6),
-                          child: Text(
-                            group.key,
-                            style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant,
-                                ),
-                          ),
+                        _groupLabel(
+                          context,
+                          group.key,
+                          const EdgeInsets.fromLTRB(16, 14, 16, 6),
                         ),
                         for (final entry in group.value)
                           ListTile(
@@ -216,6 +210,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                                 ? null
                                 : Text(entry.subtitle!),
                             trailing: entry.trailing,
+                            enabled: entry.enabled,
                             onTap: entry.enabled
                                 ? () => _open(context, ref, entry)
                                 : null,
@@ -315,6 +310,28 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 }
 
+/// A group label of the phone and tablet lists: the board's primary-coloured
+/// heading. The desktop list and index keep their own muted labels.
+Widget _groupLabel(
+  BuildContext context,
+  String text,
+  EdgeInsetsGeometry padding, {
+  bool header = false,
+}) {
+  final theme = Theme.of(context);
+  final label = Text(
+    text,
+    style: theme.textTheme.labelLarge?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w600,
+    ),
+  );
+  return Padding(
+    padding: padding,
+    child: header ? Semantics(header: true, child: label) : label,
+  );
+}
+
 /// The index rows, in render order on every layout (About is last). One
 /// builder for the list, the two-pane index and search, so platform gating is
 /// shared.
@@ -340,7 +357,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
   return <String, List<_SettingsEntry>>{
     l10n.settingsGroupServerAccounts: <_SettingsEntry>[
       _SettingsEntry(
-        icon: Icons.storage_outlined,
+        icon: Icons.dns_outlined,
         title: l10n.settingsServerTitle,
         subtitle: l10n.settingsServerSubtitle,
         page: SettingsPage.server,
@@ -361,7 +378,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         adornment: playbackHasNewOptions ? newOptionsTag : null,
       ),
       _SettingsEntry(
-        icon: Icons.equalizer,
+        icon: Icons.equalizer_outlined,
         title: l10n.eqTitle,
         subtitle: castEqBlocked
             ? l10n.castNotAvailableWhileCasting
@@ -392,7 +409,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         page: SettingsPage.cache,
       ),
       _SettingsEntry(
-        icon: Icons.playlist_remove,
+        icon: Icons.playlist_remove_outlined,
         title: l10n.unavailableReviewTitle,
         subtitle: unavailableCount > 0
             ? l10n.settingsUnavailableItemsSubtitle(unavailableCount)
@@ -425,7 +442,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         )
       else
         _SettingsEntry(
-          icon: Icons.vibration,
+          icon: Icons.vibration_outlined,
           title: l10n.hapticsTitle,
           subtitle: l10n.hapticsSubtitle,
           page: SettingsPage.haptics,
@@ -543,6 +560,7 @@ Map<String, List<_SettingsEntry>> _settingsGroups(
         onChanged: (_) => onChanged(),
         onClear: onClear,
         alignWithContent: false,
+        pill: !desktopShell,
       ),
     ),
   );
